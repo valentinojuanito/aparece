@@ -13,7 +13,7 @@ En una terminal (PowerShell o CMD):
 
 ```
 cd %USERPROFILE%\Documents
-git clone https://github.com/ValentinoDiaz0509/aparece.git
+git clone https://github.com/valentinojuanito/aparece.git
 cd aparece\api
 python -m venv .venv
 .venv\Scripts\activate
