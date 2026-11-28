@@ -47,7 +47,7 @@ export default function Inicio() {
     setEnviando(true);
     try {
       const { id } = await api.crear({ ...form, motores: elegidos });
-      router.push(`/diagnosticos/${id}`);
+      router.push(`/diagnostico/?id=${id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear el diagnóstico.");
       setEnviando(false);
@@ -221,7 +221,7 @@ export default function Inicio() {
                 {historial.map((d) => (
                   <tr key={d.id} className="border-t border-slate-100">
                     <td className="py-2 pr-4 font-medium">
-                      <Link href={`/diagnosticos/${d.id}`} className="text-marca hover:underline">
+                      <Link href={`/diagnostico/?id=${d.id}`} className="text-marca hover:underline">
                         {d.local}
                       </Link>
                     </td>

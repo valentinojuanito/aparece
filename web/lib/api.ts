@@ -231,7 +231,7 @@ export function fechaCorta(iso: string): string {
 /** Link público del informe, para mandarle al dueño. */
 export function linkInforme(id: string): string {
   const base = typeof window === "undefined" ? "" : window.location.origin;
-  return `${base}/informe/${id}`;
+  return `${base}/informe/?id=${id}`;
 }
 
 /** Link de WhatsApp con un texto ya escrito. Sin número, WhatsApp deja elegir el contacto. */

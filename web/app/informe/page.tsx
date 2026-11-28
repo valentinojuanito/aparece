@@ -1,7 +1,7 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { GraficoEvolucion, textoEvolucion } from "@/components/Evolucion";
 import { Anillo, PildoraNivel } from "@/components/Puntaje";
 import { api, ErrorApi, fecha, linkWhatsApp, type Diagnostico } from "@/lib/api";
@@ -23,14 +23,27 @@ import {
 
 // Informe público para el dueño del local. Se abre desde el link que le llega por WhatsApp,
 // se descarga como PDF desde el celular y se imprime en A4.
-export default function Informe() {
-  const { id } = useParams<{ id: string }>();
+// La página se exporta estática: el id viaja en la URL (?id=...) y se lee en el navegador.
+export default function Pagina() {
+  return (
+    <Suspense fallback={<Mensaje texto="Cargando el informe…" />}>
+      <Informe />
+    </Suspense>
+  );
+}
+
+function Informe() {
+  const id = useSearchParams().get("id") ?? "";
   const [d, setD] = useState<Diagnostico | null>(null);
   const [falla, setFalla] = useState<string | null>(null);
   const [pdf, setPdf] = useState<"listo" | "generando" | "error">("listo");
   const [aviso, setAviso] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
+    if (!id) {
+      setFalla("Al link le falta el número de informe. Pedile a quien te lo mandó que lo reenvíe.");
+      return;
+    }
     try {
       setD(await api.diagnostico(id));
     } catch (e) {

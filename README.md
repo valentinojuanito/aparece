@@ -1,11 +1,12 @@
-# Aparecé: demo del diagnóstico automático
+# Aparecé: diagnóstico automático de visibilidad en IA
 
-Aparecé mide si un negocio aparece cuando alguien le pregunta a la IA por su rubro en su zona. Esta demo hace lo mismo que el diagnóstico manual del kit, pero sola:
+Aparecé mide si un negocio aparece cuando alguien le pregunta a la IA por su rubro en su zona. Hace lo mismo que el diagnóstico manual del kit, pero solo:
 
 1. Le hace las 12 consultas del kit a cada motor: 10 sobre el rubro en la zona y 2 sobre el local.
 2. Lee cada respuesta: qué negocios nombra, en qué orden, si aparece el local y qué fuentes cita.
 3. Calcula el puntaje de 0 a 100 con la misma cuenta que la planilla. Los tests lo comprueban con los mismos casos.
-4. Arma las tres recomendaciones, el mensaje de WhatsApp y el informe de una página, listo para imprimir o guardar como PDF.
+4. Arma las tres recomendaciones, el mensaje de WhatsApp y el informe para el dueño: un link público que se abre bien en el celular, con PDF para descargar o compartir, los planes y la evolución mes a mes.
+5. Guarda cada medición del mismo local, así el informe del mes siguiente se compara con el anterior.
 
 Sin claves de API funciona en **modo demo**, con respuestas simuladas y negocios inventados. Todo lo simulado dice que es simulado.
 
@@ -32,9 +33,9 @@ npm install
 npm run dev
 ```
 
-Abrí http://localhost:3000.
+Abrí http://localhost:3000. El panel (inicio y diagnósticos) pide la clave solo si la API tiene `ADMIN_CLAVE`; el informe para el cliente (`/informe/?id=…`) es público.
 
-**Tests:** `cd api && pytest`.
+**Tests:** `cd api && pytest`. **Web:** `npm run build` revisa tipos y lint y genera el sitio estático en `web/out`.
 
 ## Modo real
 
@@ -46,7 +47,10 @@ En `api/.env` cargá las claves que tengas. Cada motor se activa solo si tiene s
 | `GEMINI_API_KEY` | Gemini | API de Gemini con búsqueda en Google; es lo más parecido al Modo IA de Google, que no tiene API |
 | `ANTHROPIC_API_KEY` | Claude | Messages API con búsqueda web. Además, activa la lectura de respuestas con IA y el control de exactitud de los datos |
 
-Costo de Claude: la búsqueda web cuesta USD 10 cada 1.000 búsquedas, más los tokens ([precios](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)). Con 3 búsquedas como máximo por consulta, un diagnóstico usa hasta 36 búsquedas: hasta USD 0,36 más tokens. Revisá los precios de OpenAI y Google antes de usarlos a escala.
+**Costos.** `scripts/primer_caso.py` muestra el costo máximo antes de consultar y pide confirmación. Con los precios de noviembre de 2026: la prueba controlada (solo Claude, 5 consultas) cuesta hasta USD 0,21, y un diagnóstico completo con los tres motores, hasta USD 0,99. Claude cobra la búsqueda web a USD 10 cada 1.000 búsquedas, más los tokens ([precios](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)).
+
+- Prueba real paso a paso: `docs/prueba-real.md`.
+- Publicarlo (Neon, Render y sitio estático): `docs/deploy.md` y `render.yaml`.
 
 ## Límites que hay que tener en cuenta
 
@@ -68,9 +72,13 @@ api/
     puntaje.py          la cuenta de 0 a 100, igual a la planilla
     recomendaciones.py  competidores, fuentes, acciones y mensaje de WhatsApp
   tests/
+  scripts/primer_caso.py  diagnóstico real desde la terminal, con costo estimado y confirmación
+  casos/                  datos de cada caso real (el primero: el estudio jurídico)
 web/
-  app/                  inicio, diagnóstico e informe de una página
-  components/
-  lib/api.ts            cliente de la API
-docs/proximos-pasos.md  qué sigue, en orden
+  app/(panel)/          inicio y diagnóstico, con la clave del panel
+  app/informe/          informe público para el dueño del local
+  components/           InformePDF (el PDF), Evolucion (gráfico), Acceso (clave)
+  lib/                  cliente de la API y contenido del informe
+docs/                   prueba real, deploy y próximos pasos
+render.yaml             publicación en Render (API y web)
 ```

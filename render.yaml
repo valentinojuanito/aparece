@@ -1,0 +1,52 @@
+# Blueprint de Render: la API (Python) y la web (sitio estático).
+# Se crea desde el panel de Render con New > Blueprint, eligiendo este repositorio.
+# Las claves se cargan en el panel de Render cuando las pide (sync: false). Nunca se escriben acá.
+services:
+  - type: web
+    name: aparece-api
+    runtime: python
+    rootDir: api
+    region: virginia
+    # El plan gratis se duerme a los 15 minutos sin uso y tarda cerca de un minuto en despertar.
+    # Para vender, pasalo a 0.5c-512mb (USD 7 por mes), que no se duerme.
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/salud
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_CLAVE
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CONTACTO_WHATSAPP
+        sync: false
+      - key: FIRMA
+        value: Valentino, de Aparecé
+      - key: CLAUDE_MODEL
+        value: claude-haiku-5-5
+      - key: CLAUDE_MODELO_EXTRACCION
+        value: claude-haiku-5-5
+      - key: OPENAI_MODEL
+        value: gpt-6-luna
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+
+  - type: web
+    name: aparece-web
+    runtime: static
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    staticPublishPath: out
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        sync: false

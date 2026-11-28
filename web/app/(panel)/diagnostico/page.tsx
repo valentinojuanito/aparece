@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { GraficoEvolucion, textoEvolucion } from "@/components/Evolucion";
 import { Anillo, PildoraNivel } from "@/components/Puntaje";
 import { TextoIA } from "@/components/TextoIA";
@@ -27,8 +27,17 @@ function etiquetaCelda(r: Respuesta | undefined): { texto: string; clase: string
   return { texto: "No", clase: "bg-red-50 text-red-600" };
 }
 
-export default function VerDiagnostico() {
-  const { id } = useParams<{ id: string }>();
+// La página se exporta estática: el id viaja en la URL (?id=...) y se lee en el navegador.
+export default function Pagina() {
+  return (
+    <Suspense fallback={<p className="text-slate-500">Cargando…</p>}>
+      <VerDiagnostico />
+    </Suspense>
+  );
+}
+
+function VerDiagnostico() {
+  const id = useSearchParams().get("id") ?? "";
   const router = useRouter();
   const [d, setD] = useState<Diagnostico | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +47,10 @@ export default function VerDiagnostico() {
   const [repitiendo, setRepitiendo] = useState(false);
 
   const cargar = useCallback(async () => {
+    if (!id) {
+      setError("Falta el id del diagnóstico en la dirección.");
+      return;
+    }
     try {
       setD(await api.diagnostico(id));
     } catch (e) {
@@ -75,7 +88,7 @@ export default function VerDiagnostico() {
     setRepitiendo(true);
     try {
       const { id: nuevo } = await api.repetir(d.local_id, d.motores.map((m) => m.id));
-      router.push(`/diagnosticos/${nuevo}`);
+      router.push(`/diagnostico/?id=${nuevo}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo repetir el diagnóstico.");
       setRepitiendo(false);
@@ -127,7 +140,7 @@ export default function VerDiagnostico() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
-            href={`/informe/${d.id}`}
+            href={`/informe/?id=${d.id}`}
             target="_blank"
             className="rounded-lg bg-marca px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
           >
@@ -236,7 +249,7 @@ export default function VerDiagnostico() {
             </button>
           ) : (
             <Link
-              href={`/diagnosticos/${(d.evolucion ?? []).at(-1)?.id}`}
+              href={`/diagnostico/?id=${(d.evolucion ?? []).at(-1)?.id}`}
               className="block rounded-lg border border-slate-300 px-4 py-2 text-center font-semibold hover:bg-slate-50"
             >
               Ir a la última medición

@@ -9,7 +9,8 @@ load_dotenv()
 
 
 def _lista(valor: str) -> list[str]:
-    return [v.strip() for v in valor.split(",") if v.strip()]
+    """Separa por comas. Saca la barra final de cada dirección: el navegador manda el origen sin barra."""
+    return [v.strip().rstrip("/") for v in valor.split(",") if v.strip()]
 
 
 @dataclass(frozen=True)
