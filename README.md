@@ -1,0 +1,76 @@
+# Aparecé: demo del diagnóstico automático
+
+Aparecé mide si un negocio aparece cuando alguien le pregunta a la IA por su rubro en su zona. Esta demo hace lo mismo que el diagnóstico manual del kit, pero sola:
+
+1. Le hace las 12 consultas del kit a cada motor: 10 sobre el rubro en la zona y 2 sobre el local.
+2. Lee cada respuesta: qué negocios nombra, en qué orden, si aparece el local y qué fuentes cita.
+3. Calcula el puntaje de 0 a 100 con la misma cuenta que la planilla. Los tests lo comprueban con los mismos casos.
+4. Arma las tres recomendaciones, el mensaje de WhatsApp y el informe de una página, listo para imprimir o guardar como PDF.
+
+Sin claves de API funciona en **modo demo**, con respuestas simuladas y negocios inventados. Todo lo simulado dice que es simulado.
+
+## Cómo correrlo
+
+Necesitás Python 3.11 o más nuevo y Node 20 o más nuevo. Son dos procesos, cada uno en su terminal.
+
+**API** (puerto 8000):
+
+```bash
+cd api
+python -m venv .venv
+source .venv/bin/activate        # en Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env             # opcional: para usar los motores reales
+uvicorn app.main:app --reload --port 8000
+```
+
+**Web** (puerto 3000):
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Abrí http://localhost:3000.
+
+**Tests:** `cd api && pytest`.
+
+## Modo real
+
+En `api/.env` cargá las claves que tengas. Cada motor se activa solo si tiene su clave:
+
+| Clave | Motor | Qué usa |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | ChatGPT | Responses API con búsqueda web |
+| `GEMINI_API_KEY` | Gemini | API de Gemini con búsqueda en Google; es lo más parecido al Modo IA de Google, que no tiene API |
+| `ANTHROPIC_API_KEY` | Claude | Messages API con búsqueda web. Además, activa la lectura de respuestas con IA y el control de exactitud de los datos |
+
+Costo de Claude: la búsqueda web cuesta USD 10 cada 1.000 búsquedas, más los tokens ([precios](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)). Con 3 búsquedas como máximo por consulta, un diagnóstico usa hasta 36 búsquedas: hasta USD 0,36 más tokens. Revisá los precios de OpenAI y Google antes de usarlos a escala.
+
+## Límites que hay que tener en cuenta
+
+- Las respuestas por API pueden ser distintas de las de la app de cada motor. Comparalas en los primeros diagnósticos reales.
+- Los términos de OpenAI no permiten extraer respuestas de la app en forma automatizada: por eso todo va por API.
+- Copilot no tiene API pública para esto; queda afuera.
+- Cada diagnóstico es una foto del día: las respuestas cambian.
+
+## Estructura
+
+```
+api/
+  app/
+    main.py             rutas de la API
+    servicio.py         corre un diagnóstico de punta a punta
+    consultas.py        consultas base por rubro (gastronomía, ropa, alojamiento, estudios jurídicos)
+    motores/            ChatGPT, Gemini, Claude y el simulado
+    analisis.py         negocios nombrados, búsqueda del local, fuentes y exactitud
+    puntaje.py          la cuenta de 0 a 100, igual a la planilla
+    recomendaciones.py  competidores, fuentes, acciones y mensaje de WhatsApp
+  tests/
+web/
+  app/                  inicio, diagnóstico e informe de una página
+  components/
+  lib/api.ts            cliente de la API
+docs/proximos-pasos.md  qué sigue, en orden
+```

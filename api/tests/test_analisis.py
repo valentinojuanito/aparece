@@ -1,0 +1,50 @@
+from app.analisis import buscar_local, dominio, es_el_mismo, extraer_heuristico, juzgar_datos_simple, tipo_de_fuente
+
+RESPUESTA = """Estas son algunas opciones en el centro de La Plata:
+
+1. **Bodegón Don Ramón**: cocina casera y porciones abundantes.
+2. **Pizzería La Esquina** (calle 12): clásica.
+3. Café del Bosque – ideal para merendar.
+- **Verde Bistró**: opciones veganas.
+
+**Consejo:** reservá los fines de semana.
+"""
+
+
+def test_extrae_en_orden():
+    assert extraer_heuristico(RESPUESTA) == [
+        "Bodegón Don Ramón", "Pizzería La Esquina", "Café del Bosque", "Verde Bistró",
+    ]
+
+
+def test_mismo_local_con_y_sin_rubro():
+    assert es_el_mismo("La Esquina", "Pizzería La Esquina")
+    assert es_el_mismo("pizzeria la esquina", "Pizzería La Esquina")
+    assert es_el_mismo("Café del Bosque", "Cafe del Bosque")
+    assert not es_el_mismo("Café del Bosque", "Posada del Bosque Encantado")
+    assert not es_el_mismo("Bar", "Bar Diagonal")
+
+
+def test_buscar_local():
+    negocios = extraer_heuristico(RESPUESTA)
+    assert buscar_local("La Esquina", negocios, RESPUESTA) == (True, 2)
+    assert buscar_local("Sushi Kaze", negocios, RESPUESTA) == (False, None)
+    texto = RESPUESTA + "\nTambién te puede gustar Cantina Rossi."
+    assert buscar_local("Cantina Rossi", negocios, texto) == (True, None)
+
+
+def test_fuentes():
+    assert dominio({"url": "https://www.google.com/maps/place/x", "titulo": ""}) == "google.com/maps"
+    assert dominio({"url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc",
+                    "titulo": "tripadvisor.com.ar"}) == "tripadvisor.com.ar"
+    assert tipo_de_fuente("google.com/maps") == "Ficha de Google"
+    assert tipo_de_fuente("tripadvisor.com.ar") == "Tripadvisor"
+    assert tipo_de_fuente("labodegadonramon.com.ar", "Bodegón Don Ramón") == "Web del local"
+
+
+def test_juzgar_datos_simple():
+    texto = ["Don Ramón está en calle 12 nº 1234. Abre de 12 a 16."]
+    assert juzgar_datos_simple("Don Ramón", "calle 12 nº 1234", "de 12 a 16", texto)[0] == "correctos"
+    assert juzgar_datos_simple("Don Ramón", "calle 7 nº 50", "de 12 a 16", texto)[0] == "un_error"
+    assert juzgar_datos_simple("Don Ramón", None, None, texto)[0] is None
+    assert juzgar_datos_simple("Don Ramón", "x", "y", ["No encontré información confiable."])[0] == "no_lo_conoce"

@@ -1,0 +1,22 @@
+# Dependencias y builds
+node_modules/
+.next/
+out/
+.venv/
+__pycache__/
+.pytest_cache/
+*.tsbuildinfo
+next-env.d.ts
+
+# Datos locales
+*.db
+
+# Secretos: nunca se suben
+.env
+.env.*
+!.env.example
+
+# Varios
+*.log
+.DS_Store
+.vercel

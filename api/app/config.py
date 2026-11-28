@@ -1,0 +1,53 @@
+"""Configuración leída del entorno (.env). Sin claves de API, todo corre en modo demo."""
+
+import os
+from dataclasses import dataclass, field
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _lista(valor: str) -> list[str]:
+    return [v.strip() for v in valor.split(",") if v.strip()]
+
+
+@dataclass(frozen=True)
+class Config:
+    database_url: str
+    anthropic_api_key: str | None
+    openai_api_key: str | None
+    gemini_api_key: str | None
+    claude_model: str
+    claude_modelo_extraccion: str
+    openai_model: str
+    gemini_model: str
+    concurrencia: int
+    cors_origins: list[str] = field(default_factory=list)
+    # Datos para el informe y el mensaje de WhatsApp
+    firma: str = "Valentino, de Aparecé"
+    precio_medicion: str = "$40.000"
+    precio_gestion: str = "$150.000"
+
+    @property
+    def ia_disponible(self) -> bool:
+        """Hay una clave de Claude para extraer negocios y juzgar los datos."""
+        return bool(self.anthropic_api_key)
+
+
+def config() -> Config:
+    return Config(
+        database_url=os.getenv("DATABASE_URL", "sqlite:///./aparece.db"),
+        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or None,
+        openai_api_key=os.getenv("OPENAI_API_KEY") or None,
+        gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
+        claude_model=os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"),
+        claude_modelo_extraccion=os.getenv("CLAUDE_MODELO_EXTRACCION", "claude-haiku-5-5"),
+        openai_model=os.getenv("OPENAI_MODEL", "gpt-5-mini"),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-flash-latest"),
+        concurrencia=int(os.getenv("CONCURRENCIA", "4")),
+        cors_origins=_lista(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
+        firma=os.getenv("FIRMA", "Valentino, de Aparecé"),
+        precio_medicion=os.getenv("PRECIO_MEDICION", "$40.000"),
+        precio_gestion=os.getenv("PRECIO_GESTION", "$150.000"),
+    )

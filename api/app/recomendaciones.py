@@ -1,0 +1,90 @@
+"""Resumen para el dueño: quién aparece en su lugar, qué fuentes usa la IA y tres cosas para mejorar."""
+
+from collections import Counter
+
+from .analisis import dominio, es_el_mismo, tipo_de_fuente
+
+# tipo de fuente -> (acción corta para el WhatsApp, explicación para el informe)
+ACCIONES = {
+    "Ficha de Google": ("completar la ficha de Google",
+                        "Completar la ficha de Google: categoría, horarios, fotos, descripción y respuestas a las "
+                        "reseñas. Es la fuente que más usa la IA para recomendar lugares cercanos."),
+    "Tripadvisor": ("sumar reseñas en Tripadvisor",
+                    "Pedir reseñas en Tripadvisor a los clientes contentos, con un QR en la mesa o en el ticket."),
+    "Instagram": ("ordenar la bio de Instagram",
+                  "Poner en la bio de Instagram el rubro, la dirección y el horario, escritos igual que en Google."),
+    "Facebook": ("actualizar Facebook", "Actualizar la página de Facebook con los mismos datos que la ficha de Google."),
+    "Guías y medios": ("aparecer en guías y medios locales",
+                       "Escribirles a las guías y los medios locales que cita la IA para aparecer en sus notas."),
+    "Booking": ("completar el perfil de Booking",
+                "Completar el perfil en Booking con fotos, servicios y respuestas a las reseñas."),
+    "Apps de delivery": ("revisar las apps de delivery",
+                         "Revisar el perfil en las apps de delivery: nombre, categoría y fotos iguales a Google."),
+    "Web del local": ("sumar preguntas frecuentes a la web",
+                      "Sumar a la web una página de preguntas frecuentes con dirección, horario y especialidades."),
+}
+ACCION_DATOS = ("unificar los datos en todos lados",
+                "Unificar nombre, dirección, teléfono y horario en Google, Instagram y la web: hoy la IA da datos "
+                "equivocados.")
+ACCION_WEB = ("tener una página con los datos del local",
+              "Tener una web simple, o al menos una página, con dirección, horario, especialidades y preguntas "
+              "frecuentes.")
+ACCION_RESENAS = ("pedir reseñas recientes en Google",
+                  "Pedir reseñas recientes en Google que nombren lo que buscan los clientes (por ejemplo, «sin TACC» "
+                  "o «para ir en pareja»).")
+
+
+def competidores(local: str, respuestas: list[dict], maximo: int = 5) -> list[dict]:
+    """Negocios que aparecen en las respuestas base en lugar del local, ordenados por cantidad de respuestas."""
+    conteo: Counter[str] = Counter()
+    nombres: dict[str, str] = {}
+    for r in respuestas:
+        if r["tipo"] != "base":
+            continue
+        vistos: set[str] = set()
+        for nombre in r.get("negocios", []):
+            clave = nombre.lower()
+            if es_el_mismo(local, nombre) or clave in vistos:
+                continue
+            vistos.add(clave)
+            conteo[clave] += 1
+            nombres.setdefault(clave, nombre)
+    return [{"nombre": nombres[c], "veces": n} for c, n in conteo.most_common(maximo)]
+
+
+def fuentes(local: str, respuestas: list[dict], maximo: int = 6) -> list[dict]:
+    """Dominios que cita la IA, contados una vez por respuesta."""
+    conteo: Counter[str] = Counter()
+    for r in respuestas:
+        for dom in {dominio(f) for f in r.get("fuentes", [])}:
+            if dom:
+                conteo[dom] += 1
+    return [{"dominio": d, "tipo": tipo_de_fuente(d, local), "veces": n} for d, n in conteo.most_common(maximo)]
+
+
+def acciones(fuentes_citadas: list[dict], datos: str | None, apariciones: int) -> list[dict]:
+    candidatas: list[tuple[str, str]] = []
+    if datos in ("un_error", "varios_errores"):
+        candidatas.append(ACCION_DATOS)
+    if apariciones == 0 or datos == "no_lo_conoce":
+        candidatas.append(ACCIONES["Ficha de Google"])
+    for f in fuentes_citadas:
+        if f["tipo"] in ACCIONES:
+            candidatas.append(ACCIONES[f["tipo"]])
+    if not any(f["tipo"] == "Web del local" for f in fuentes_citadas):
+        candidatas.append(ACCION_WEB)
+    candidatas.append(ACCION_RESENAS)
+    unicas = list(dict.fromkeys(candidatas))[:3]
+    return [{"corto": corto, "detalle": detalle} for corto, detalle in unicas]
+
+
+def mensaje_whatsapp(local: str, apariciones: int, respuestas: int, competidores_: list[dict],
+                     acciones_: list[dict], firma: str) -> str:
+    rivales = [c["nombre"] for c in competidores_[:2]]
+    en_tu_lugar = " y ".join(rivales) if rivales else "otros locales de la zona"
+    pasos = "; ".join(f"{i}) {a['corto']}" for i, a in enumerate(acciones_, start=1))
+    return (
+        f"Hola, te paso el diagnóstico de {local}. En resumen: aparecés en {apariciones} de {respuestas} "
+        f"respuestas. En tu lugar aparecen {en_tu_lugar}. Lo que más te sumaría: {pasos}. "
+        f"¿Lo vemos 15 minutos esta semana?\n\n{firma}"
+    )
