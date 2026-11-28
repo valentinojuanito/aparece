@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LogoAparece } from "@/components/Logo";
 import { api, claveGuardada, ErrorApi, guardarClave } from "@/lib/api";
 
 // Pide la clave del panel cuando la API la exige (en producción). Los informes públicos no pasan por acá.
@@ -51,6 +52,7 @@ export function Acceso({ children }: { children: React.ReactNode }) {
     );
   return (
     <form onSubmit={entrar} className="mx-auto mt-16 max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <LogoAparece alto={28} />
       <h1 className="text-xl font-bold">Entrar al panel</h1>
       <input
         type="password"

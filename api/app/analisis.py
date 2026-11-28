@@ -196,21 +196,25 @@ _ESQUEMA_DATOS = {
 
 
 async def juzgar_datos_con_ia(local: str, rubro: str, direccion: str | None, horario: str | None,
-                              respuestas: list[str], cfg: Config) -> tuple[str, str]:
+                              respuestas: list[str], cfg: Config, apariciones: int = 0) -> tuple[str, str]:
     cliente = anthropic.AsyncAnthropic(api_key=cfg.anthropic_api_key)
     reales = f"Dirección: {direccion or 'no informada'}. Horario: {horario or 'no informado'}. Rubro: {rubro}."
+    contexto = (f"Además, la IA nombró a «{local}» en {apariciones} recomendaciones de la zona: sabe que existe. "
+                if apariciones else "")
     r = await cliente.messages.create(
         model=cfg.claude_modelo_extraccion,
         max_tokens=600,
         messages=[{
             "role": "user",
             "content": (
-                f"Datos reales del local «{local}»: {reales}\n\nRespuestas de un asistente de IA sobre ese local:\n"
-                + "\n---\n".join(respuestas)
-                + "\n\nCompará la dirección, el horario y el rubro que da el asistente con los datos reales. "
-                "Veredicto: «correctos» si todo coincide; «un_error» si hay un dato mal; «varios_errores» si hay "
-                "más de uno; «no_lo_conoce» si el asistente no tiene información del local. "
-                "En «detalle», una oración en castellano rioplatense con lo que está mal o bien."
+                f"Datos reales del local «{local}»: {reales}\n\nRespuestas de asistentes de IA a preguntas directas "
+                "sobre ese local:\n" + "\n---\n".join(respuestas)
+                + f"\n\n{contexto}Compará la dirección, el horario y el rubro que dan las respuestas con los datos "
+                "reales. Si una respuesta dice que no tiene información pero otra da datos, juzgá con la que da datos. "
+                "Veredicto: «correctos» si todo coincide; «un_error» si hay un dato mal o que falta; «varios_errores» "
+                "si hay más de uno; «no_lo_conoce» solo si ninguna respuesta da datos del local. "
+                "En «detalle», una oración en castellano rioplatense con lo que está mal o bien. Si la IA nombró al "
+                "local en recomendaciones, no digas que no lo conoce: decí que no da sus datos."
             ),
         }],
         extra_body={"output_config": {"format": {"type": "json_schema", "schema": _ESQUEMA_DATOS}}},
@@ -219,18 +223,39 @@ async def juzgar_datos_con_ia(local: str, rubro: str, direccion: str | None, hor
     return datos["veredicto"], datos["detalle"]
 
 
+NO_SABE = re.compile(
+    r"no (encontre|encuentro|tengo (datos|informacion)|dispongo|conozco|pude encontrar|hay (datos|informacion))"
+    r"|sin informacion|no cuento con informacion")
+
+
+def _dato_en(dato: str, texto: str) -> bool:
+    """El dato real aparece en la respuesta: todos sus números (calle, altura, horas) o, si no tiene, el texto."""
+    def sin_ceros(n: str) -> str:  # «09» y «9» son la misma hora
+        return n.lstrip("0") or "0"
+
+    numeros = re.findall(r"\d+", dato)
+    if numeros:
+        en_texto = {sin_ceros(n) for n in re.findall(r"\d+", texto)}
+        return all(sin_ceros(n) in en_texto for n in numeros)
+    return normalizar(dato) in texto
+
+
 def juzgar_datos_simple(local: str, direccion: str | None, horario: str | None,
-                        respuestas: list[str]) -> tuple[str | None, str]:
-    """Versión sin IA: busca la dirección y el horario informados dentro de las respuestas."""
-    texto = normalizar(" ".join(respuestas))
-    if not texto or "no encontre" in texto or "no tengo datos" in texto:
+                        respuestas: list[str], apariciones: int = 0) -> tuple[str | None, str]:
+    """Versión sin IA: busca la dirección y el horario reales en las respuestas que sí dan datos del local."""
+    textos = [normalizar(t) for t in respuestas if t]
+    utiles = [t for t in textos if not NO_SABE.search(t)]
+    if not utiles:
+        if apariciones:
+            return "no_lo_conoce", (f"Lo nombra en {apariciones} recomendaciones, pero cuando le preguntan directamente "
+                                    "no da la dirección ni el horario.")
         return "no_lo_conoce", "La IA no tiene información confiable del local."
     if not direccion and not horario:
         return None, "Cargá la dirección y el horario reales para medir la exactitud."
     errores = []
-    if direccion and normalizar(direccion) not in texto:
+    if direccion and not any(_dato_en(direccion, t) for t in utiles):
         errores.append("la dirección")
-    if horario and normalizar(horario) not in texto:
+    if horario and not any(_dato_en(horario, t) for t in utiles):
         errores.append("el horario")
     if not errores:
         return "correctos", "La dirección y el horario que da la IA coinciden con los reales."

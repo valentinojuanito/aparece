@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Acceso } from "@/components/Acceso";
+import { LogoAparece, LogoOblicua } from "@/components/Logo";
 
 // Panel interno: lo usa Valentino para hacer diagnósticos. En producción pide la clave (ADMIN_CLAVE).
 export default function PanelLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -7,8 +8,8 @@ export default function PanelLayout({ children }: Readonly<{ children: React.Rea
     <>
       <header className="no-imprimir border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link href="/" className="text-xl font-extrabold tracking-tight text-marca">
-            Aparecé
+          <Link href="/" aria-label="Aparecé, inicio">
+            <LogoAparece alto={30} />
           </Link>
           <nav className="flex gap-4 text-sm text-slate-600">
             <Link href="/" className="hover:text-slate-900">
@@ -23,8 +24,9 @@ export default function PanelLayout({ children }: Readonly<{ children: React.Rea
       <main className="mx-auto max-w-6xl px-4 py-6">
         <Acceso>{children}</Acceso>
       </main>
-      <footer className="no-imprimir mx-auto max-w-6xl px-4 pb-8 text-xs text-slate-400">
-        Aparecé · Diagonal Labs. Las respuestas de la IA cambian con el tiempo: cada diagnóstico es una foto del día.
+      <footer className="no-imprimir mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-8 text-xs text-slate-400">
+        <LogoOblicua alto={14} />
+        <span>Las respuestas de la IA cambian con el tiempo: cada diagnóstico es una foto del día.</span>
       </footer>
     </>
   );

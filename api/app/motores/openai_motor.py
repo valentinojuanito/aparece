@@ -1,8 +1,9 @@
-"""ChatGPT por la API de OpenAI (Responses API) con búsqueda web.
+"""ChatGPT por la API de OpenAI (Responses API) con búsqueda web obligatoria.
 
 Los términos de OpenAI no permiten extraer respuestas de la app en forma automatizada:
 por eso se usa la API. Las respuestas pueden diferir de las de la app.
-Revisá el nombre del modelo y de la herramienta en la documentación de OpenAI antes de usarlo a escala.
+El modelo por defecto (gpt-6-luna) admite la herramienta web_search en la Responses API:
+https://developers.openai.com/api/docs/models/gpt-6-luna
 """
 
 import httpx
@@ -20,7 +21,7 @@ class OpenAIMotor:
         self.modelo = modelo
 
     async def preguntar(self, consulta: str, ctx: Contexto) -> RespuestaMotor:
-        ubicacion = {"type": "approximate", "country": ctx.pais}
+        ubicacion = {"type": "approximate", "country": ctx.pais, "timezone": "America/Argentina/Buenos_Aires"}
         ciudad = ctx.ciudad or ciudad_de(ctx.zona)
         if ciudad:
             ubicacion.update({"city": ciudad, "region": ctx.region})
@@ -28,6 +29,8 @@ class OpenAIMotor:
             "model": self.modelo,
             "input": consulta,
             "tools": [{"type": "web_search", "user_location": ubicacion}],
+            # Siempre busca: las recomendaciones tienen que salir de la web de hoy, no de la memoria del modelo.
+            "tool_choice": "required",
         }
         try:
             async with httpx.AsyncClient(timeout=120) as http:

@@ -224,6 +224,11 @@ export default function Inicio() {
                       <Link href={`/diagnostico/?id=${d.id}`} className="text-marca hover:underline">
                         {d.local}
                       </Link>
+                      {d.local_id && (
+                        <Link href={`/local/?id=${d.local_id}`} className="ml-2 text-xs text-slate-500 hover:text-marca">
+                          Gestión
+                        </Link>
+                      )}
                     </td>
                     <td className="py-2 pr-4">{d.zona}</td>
                     <td className="py-2 pr-4">{d.rubro_nombre}</td>

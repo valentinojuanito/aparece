@@ -91,3 +91,25 @@ def test_clave_del_panel(cliente, monkeypatch):
     # El informe sigue siendo público por su link.
     assert cliente.get(f"/api/diagnosticos/{diag['id']}").status_code == 200
     assert cliente.get("/api/salud").json()["pide_clave"] is True
+
+
+def test_gestion_del_cliente(cliente):
+    diag = cliente.post("/api/diagnosticos", json={
+        "local": "Estudio Díaz", "zona": "el centro de La Plata", "rubro": "abogados",
+        "direccion": "calle 48 nº 726", "horario": "de lunes a viernes de 9 a 18"}).json()
+    local_id = cliente.get(f"/api/diagnosticos/{diag['id']}").json()["local_id"]
+
+    g = cliente.get(f"/api/locales/{local_id}/gestion?mes=2026-12").json()
+    assert len(g["items"]) == 9
+    assert g["hechas"] == 0 and g["ultimo"]["id"] == diag["id"] and g["contenido"] is None
+
+    g = cliente.put(f"/api/locales/{local_id}/gestion/2026-12/ficha_fotos", json={"hecha": True}).json()
+    assert g["hechas"] == 1
+    assert next(i for i in g["items"] if i["clave"] == "ficha_fotos")["fecha"]
+    assert cliente.get(f"/api/locales/{local_id}/gestion?mes=2027-01").json()["hechas"] == 0, "cada mes arranca de cero"
+    assert cliente.put(f"/api/locales/{local_id}/gestion/2026-12/inventada", json={"hecha": True}).status_code == 404
+
+    c = cliente.post(f"/api/locales/{local_id}/gestion/contenidos").json()
+    assert c["origen"] == "demo" and len(c["faqs"]) == 5 and len(c["resenas"]) == 3
+    assert "estudio jurídico" in c["descripcion"] and "calle 48 nº 726" in c["descripcion"]
+    assert cliente.get(f"/api/locales/{local_id}/gestion").json()["contenido"]["id"] == c["id"]

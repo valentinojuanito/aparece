@@ -1,4 +1,4 @@
-"""Gemini por la API de Google, con búsqueda en Google (grounding).
+"""Gemini por la API de Google, con búsqueda en Google (grounding) activada en cada consulta.
 
 Es lo más parecido que hay por API al Modo IA de Google, que no tiene API oficial.
 Revisá el nombre del modelo en la documentación de Google antes de usarlo a escala.

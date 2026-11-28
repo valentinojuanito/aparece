@@ -1,4 +1,4 @@
-"""Claude por la API de Anthropic, con la herramienta de búsqueda web.
+"""Claude por la API de Anthropic, con la herramienta de búsqueda web (disponible para todos los modelos).
 
 Docs: https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
 Costo: USD 10 cada 1.000 búsquedas, más los tokens.
@@ -7,6 +7,10 @@ Costo: USD 10 cada 1.000 búsquedas, más los tokens.
 import anthropic
 
 from .base import Contexto, RespuestaMotor, ciudad_de
+
+# La herramienta no se puede forzar: se le pide que busque cuando la pregunta es por lugares o profesionales.
+SISTEMA = ("Respondés a personas de Argentina. Si te piden recomendaciones de lugares, negocios o profesionales, "
+           "buscá en la web antes de responder.")
 
 
 class ClaudeMotor:
@@ -30,7 +34,7 @@ class ClaudeMotor:
             # La API puede pausar un turno largo (pause_turn): se reenvía para que siga.
             for _ in range(3):
                 r = await self.cliente.messages.create(
-                    model=self.modelo, max_tokens=2048, messages=mensajes, tools=[herramienta]
+                    model=self.modelo, max_tokens=2048, system=SISTEMA, messages=mensajes, tools=[herramienta]
                 )
                 for bloque in r.content:
                     if bloque.type == "text":

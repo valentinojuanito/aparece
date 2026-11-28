@@ -40,6 +40,8 @@ services:
         value: gpt-6-luna
       - key: GEMINI_MODEL
         value: gemini-flash-latest
+      - key: CLAUDE_MODELO_CONTENIDOS
+        value: claude-sonnet-5-5
 
   - type: web
     name: aparece-web
@@ -50,3 +52,5 @@ services:
     envVars:
       - key: NEXT_PUBLIC_API_URL
         sync: false
+      - key: NEXT_PUBLIC_WHATSAPP_NUMERO
+        value: "5492216065005"

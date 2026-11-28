@@ -80,16 +80,18 @@ async def cerrar(diag_id: str, cfg: Config | None = None, juzgar: bool = True) -
         ]
         if juzgar and d.datos_origen != "manual":
             textos_local = [r["texto"] for r in respuestas if r["tipo"] == "local" and r["texto"]]
+            # Si la IA lo nombra en recomendaciones, sabe que existe: el veredicto no puede decir que no lo conoce.
+            nombrado = sum(1 for r in respuestas if r["tipo"] == "base" and not r["error"] and r["aparece"])
             veredicto, detalle, origen = None, "", None
             if cfg.ia_disponible and (d.direccion or d.horario) and textos_local:
                 try:
                     veredicto, detalle = await juzgar_datos_con_ia(
-                        d.local, RUBROS[d.rubro]["nombre"], d.direccion, d.horario, textos_local, cfg)
+                        d.local, RUBROS[d.rubro]["nombre"], d.direccion, d.horario, textos_local, cfg, nombrado)
                     origen = "ia"
                 except Exception:
                     veredicto = None
             if veredicto is None:
-                veredicto, detalle = juzgar_datos_simple(d.local, d.direccion, d.horario, textos_local)
+                veredicto, detalle = juzgar_datos_simple(d.local, d.direccion, d.horario, textos_local, nombrado)
                 origen = "auto" if veredicto else None
             d.datos, d.datos_detalle, d.datos_origen = veredicto, detalle, origen
 

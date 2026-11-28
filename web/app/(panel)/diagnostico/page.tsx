@@ -17,7 +17,7 @@ import {
   type Diagnostico,
   type Respuesta,
 } from "@/lib/api";
-import { evolucionHasta, mensajeConLink } from "@/lib/informe";
+import { etiquetaCortaDatos, evolucionHasta, mensajeConLink } from "@/lib/informe";
 
 function etiquetaCelda(r: Respuesta | undefined): { texto: string; clase: string } {
   if (!r) return { texto: "…", clase: "text-slate-400" };
@@ -160,6 +160,14 @@ function VerDiagnostico() {
           >
             {copiado === "link" ? "¡Link copiado!" : "Copiar link del informe"}
           </button>
+          {d.local_id && (
+            <Link
+              href={`/local/?id=${d.local_id}`}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50"
+            >
+              Gestión del cliente
+            </Link>
+          )}
         </div>
       </div>
 
@@ -202,7 +210,7 @@ function VerDiagnostico() {
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-sm font-semibold text-slate-500">Datos que da la IA</h2>
           <p className="mt-2 text-sm">
-            {d.datos ? <strong>{DATOS[d.datos]}.</strong> : <strong>Sin revisar.</strong>} {d.datos_detalle}
+            <strong>{etiquetaCortaDatos(d)}.</strong> {d.datos_detalle}
           </p>
           <p className="mt-3 text-xs text-slate-500">Corregilo a mano si hace falta:</p>
           <div className="mt-1 flex flex-wrap gap-1.5">

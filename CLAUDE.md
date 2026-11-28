@@ -1,6 +1,6 @@
 # Aparecé
 
-Producto de Diagonal Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía y ropa en La Plata, CABA y Pinamar. Planes: Medición ($40.000 a $60.000 por mes) y Gestión ($150.000 a $300.000 por mes).
+Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía y ropa en La Plata, CABA y Pinamar. Planes: Medición ($45.000 por mes) y Gestión ($150.000 por mes), con 50% de descuento el primer mes para los primeros 10 clientes.
 
 ## Stack
 

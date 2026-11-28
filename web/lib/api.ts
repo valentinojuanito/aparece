@@ -1,5 +1,7 @@
 // Cliente de la API de Aparecé. La URL se configura con NEXT_PUBLIC_API_URL.
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Número de WhatsApp de Aparecé para el botón "Quiero el plan", solo dígitos (por ejemplo, 5492216065005).
+export const WHATSAPP_NUMERO = (process.env.NEXT_PUBLIC_WHATSAPP_NUMERO ?? "").replace(/\D/g, "");
 
 export type Nivel = "rojo" | "amarillo" | "verde";
 export type Datos = "correctos" | "un_error" | "varios_errores" | "no_lo_conoce";
@@ -116,6 +118,32 @@ export type LocalDetalle = {
   evolucion: Medicion[];
 };
 
+export type TareaGestion = { clave: string; area: string; texto: string; hecha: boolean; fecha: string | null };
+
+export type ContenidoGestion = {
+  id: string;
+  origen: "ia" | "demo";
+  creado: string;
+  diagnostico_id: string | null;
+  descripcion: string;
+  faqs: { pregunta: string; respuesta: string }[];
+  resenas: { caso: string; texto: string }[];
+  aviso?: string | null;
+};
+
+export type Gestion = {
+  local: { id: string; nombre: string; zona: string; rubro: string; rubro_nombre: string; direccion: string | null; horario: string | null };
+  mes: string;
+  items: TareaGestion[];
+  hechas: number;
+  ultimo: { id: string; fecha: string; puntaje: number | null; nivel: Nivel | null } | null;
+  fuentes: { dominio: string; tipo: string; veces: number }[];
+  evolucion: Medicion[];
+  contenido: ContenidoGestion | null;
+  ia: boolean;
+  costo_contenidos_usd: number;
+};
+
 export type Salud = { ok: boolean; modo: "demo" | "real"; motores_reales: string[]; ia: boolean; pide_clave: boolean };
 
 const CLAVE = "aparece_clave";
@@ -187,6 +215,12 @@ export const api = {
   borrar: (id: string) => pedir<void>(`/api/diagnosticos/${id}`, { method: "DELETE" }),
   locales: () => pedir<LocalResumen[]>("/api/locales"),
   local: (id: string) => pedir<LocalDetalle>(`/api/locales/${id}`),
+  gestion: (localId: string, mes?: string) =>
+    pedir<Gestion>(`/api/locales/${localId}/gestion${mes ? `?mes=${mes}` : ""}`),
+  marcarTarea: (localId: string, mes: string, clave: string, hecha: boolean) =>
+    pedir<Gestion>(`/api/locales/${localId}/gestion/${mes}/${clave}`, { method: "PUT", body: JSON.stringify({ hecha }) }),
+  generarContenidos: (localId: string) =>
+    pedir<ContenidoGestion>(`/api/locales/${localId}/gestion/contenidos`, { method: "POST" }),
   repetir: (localId: string, motores?: string[]) =>
     pedir<{ id: string }>(`/api/locales/${localId}/diagnosticos`, {
       method: "POST",
@@ -232,6 +266,18 @@ export function fechaCorta(iso: string): string {
 export function linkInforme(id: string): string {
   const base = typeof window === "undefined" ? "" : window.location.origin;
   return `${base}/informe/?id=${id}`;
+}
+
+/** Número argentino para mostrar: 5492216065005 -> +54 9 221 606-5005. */
+export function telefonoLegible(numero: string): string {
+  const d = numero.replace(/\D/g, "");
+  if (/^549\d{10}$/.test(d)) {
+    const resto = d.slice(3);
+    const area = resto.startsWith("11") ? resto.slice(0, 2) : resto.slice(0, 3);
+    const abonado = resto.slice(area.length);
+    return `+54 9 ${area} ${abonado.slice(0, abonado.length - 4)}-${abonado.slice(-4)}`;
+  }
+  return d ? `+${d}` : numero;
 }
 
 /** Link de WhatsApp con un texto ya escrito. Sin número, WhatsApp deja elegir el contacto. */

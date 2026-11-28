@@ -2,18 +2,21 @@
 
 import hmac
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from . import db
+from . import gestion as G
 from . import motores as M
 from .config import config
 from .consultas import RUBROS, consultas_para
-from .db import Diagnostico, Local, buscar_o_crear_local, sesion
+from .db import ChecklistMes, Contenido, Diagnostico, Local, buscar_o_crear_local, sesion
 from .servicio import cerrar, ejecutar
 
 
@@ -271,3 +274,110 @@ def repetir_diagnostico(local_id: str, pedido: Repeticion, tareas: BackgroundTas
         diag_id = _crear(s, loc, motores)
     tareas.add_task(ejecutar, diag_id)
     return {"id": diag_id}
+
+
+# ---------- Plan Gestión (panel interno) ----------
+
+class CambioTarea(BaseModel):
+    hecha: bool
+
+
+def _mes_actual() -> str:
+    return datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).strftime("%Y-%m")
+
+
+def _ultimo_listo(s, local_id: str) -> Diagnostico | None:
+    return s.scalar(select(Diagnostico).where(Diagnostico.local_id == local_id, Diagnostico.estado == "listo")
+                    .order_by(Diagnostico.creado.desc()).limit(1))
+
+
+def _contenido_dict(c: Contenido | None) -> dict | None:
+    if c is None:
+        return None
+    return {"id": c.id, "origen": c.origen, "creado": c.creado.isoformat(), "diagnostico_id": c.diagnostico_id,
+            **c.datos}
+
+
+def _local_info(loc: Local) -> dict:
+    return {"id": loc.id, "nombre": loc.nombre, "zona": loc.zona, "rubro": loc.rubro,
+            "rubro_nombre": RUBROS.get(loc.rubro, {}).get("nombre", loc.rubro), "direccion": loc.direccion,
+            "horario": loc.horario}
+
+
+@app.get("/api/locales/{local_id}/gestion", dependencies=[Depends(requiere_clave)])
+def ver_gestion(local_id: str, mes: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$")) -> dict:
+    """Checklist del mes, último diagnóstico y los últimos textos generados para el cliente."""
+    mes = mes or _mes_actual()
+    with sesion() as s:
+        loc = s.get(Local, local_id)
+        if loc is None:
+            raise HTTPException(404, "No existe ese local")
+        lista = s.scalar(select(ChecklistMes).where(ChecklistMes.local_id == local_id, ChecklistMes.mes == mes))
+        estado = (lista.estado if lista else {}) or {}
+        items = [{**t, "hecha": bool(estado.get(t["clave"], {}).get("hecha")),
+                  "fecha": estado.get(t["clave"], {}).get("fecha")} for t in G.CHECKLIST]
+        ultimo = _ultimo_listo(s, local_id)
+        contenido = s.scalar(select(Contenido).where(Contenido.local_id == local_id)
+                             .order_by(Contenido.creado.desc()).limit(1))
+        return {
+            "local": _local_info(loc),
+            "mes": mes,
+            "items": items,
+            "hechas": sum(1 for i in items if i["hecha"]),
+            "ultimo": ({"id": ultimo.id, "fecha": ultimo.creado.isoformat(), "puntaje": ultimo.puntaje,
+                        "nivel": ultimo.nivel} if ultimo else None),
+            "fuentes": (ultimo.resumen or {}).get("fuentes", []) if ultimo else [],
+            "evolucion": evolucion(s, local_id),
+            "contenido": _contenido_dict(contenido),
+            "ia": config().ia_disponible,
+            "costo_contenidos_usd": G.COSTO_MAXIMO_USD,
+        }
+
+
+@app.put("/api/locales/{local_id}/gestion/{mes}/{clave}", dependencies=[Depends(requiere_clave)])
+def marcar_tarea(local_id: str, mes: str, clave: str, cambio: CambioTarea) -> dict:
+    if clave not in G.CLAVES:
+        raise HTTPException(404, "No existe esa tarea")
+    if not (len(mes) == 7 and mes[4] == "-" and mes.replace("-", "").isdigit()):
+        raise HTTPException(422, "El mes va como AAAA-MM")
+    with sesion() as s:
+        if s.get(Local, local_id) is None:
+            raise HTTPException(404, "No existe ese local")
+        lista = s.scalar(select(ChecklistMes).where(ChecklistMes.local_id == local_id, ChecklistMes.mes == mes))
+        if lista is None:
+            lista = ChecklistMes(local_id=local_id, mes=mes, estado={})
+            s.add(lista)
+        estado = dict(lista.estado or {})
+        estado[clave] = {"hecha": cambio.hecha, "fecha": datetime.now(ZoneInfo("UTC")).isoformat() if cambio.hecha else None}
+        lista.estado = estado
+        s.commit()
+    return ver_gestion(local_id, mes)
+
+
+@app.post("/api/locales/{local_id}/gestion/contenidos", status_code=201, dependencies=[Depends(requiere_clave)])
+async def generar_contenidos(local_id: str) -> dict:
+    """Descripción para Google Maps, 5 preguntas frecuentes y 3 respuestas a reseñas, a partir del último diagnóstico."""
+    with sesion() as s:
+        loc = s.get(Local, local_id)
+        if loc is None:
+            raise HTTPException(404, "No existe ese local")
+        ultimo = _ultimo_listo(s, local_id)
+        if ultimo is None:
+            raise HTTPException(409, "Primero hacé un diagnóstico de este local.")
+        info, resumen, diag_id = _local_info(loc), dict(ultimo.resumen or {}), ultimo.id
+        consultas = [c["consulta"] for c in consultas_para(loc.rubro, loc.zona, loc.nombre) if c["tipo"] == "base"]
+    cfg = config()
+    aviso = None
+    if cfg.ia_disponible:
+        try:
+            datos, origen = await G.generar_con_ia(info, resumen, consultas, cfg), "ia"
+        except Exception:
+            datos, origen = G.generar_borrador(info, resumen, consultas), "demo"
+            aviso = "La IA no respondió: quedó un borrador con lugares para completar."
+    else:
+        datos, origen = G.generar_borrador(info, resumen, consultas), "demo"
+    with sesion() as s:
+        c = Contenido(local_id=local_id, diagnostico_id=diag_id, origen=origen, datos=datos)
+        s.add(c)
+        s.commit()
+        return {**_contenido_dict(c), "aviso": aviso}

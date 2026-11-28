@@ -1,5 +1,5 @@
 // Contenido del informe para el dueño del local. Lo usan la página pública y el PDF, así dicen lo mismo.
-import { fecha, NIVELES, type Diagnostico, type Medicion, type Nivel, type Oferta } from "@/lib/api";
+import { fecha, NIVELES, WHATSAPP_NUMERO, type Diagnostico, type Medicion, type Nivel, type Oferta } from "@/lib/api";
 
 export type Celda = { texto: string; aparece: boolean; error: boolean };
 export type Fila = { numero: number; consulta: string; celdas: Celda[] };
@@ -108,11 +108,41 @@ function etiquetaDatos(datos: string, rubro: string): string {
 /** Qué tan bien da la IA los datos del local, sin repetir lo mismo dos veces. */
 export function textoDatos(d: Diagnostico): string {
   if (!d.datos) return "Todavía no revisamos tus datos.";
+  const apariciones = d.resumen?.apariciones ?? 0;
+  // Si la IA lo nombra en recomendaciones, sabe que existe: lo que falla son sus datos.
+  if (d.datos === "no_lo_conoce" && apariciones > 0) {
+    const veces = apariciones === 1 ? "1 recomendación" : `${apariciones} recomendaciones`;
+    return `La IA te nombra en ${veces}, pero cuando le preguntan directamente por tu ${sustantivo(d.rubro).uno} no da tu dirección ni tu horario.`;
+  }
   const etiqueta = etiquetaDatos(d.datos, d.rubro);
   const detalle = d.datos_detalle ?? "";
   const repetido = d.datos === "no_lo_conoce" && d.datos_origen !== "ia";
   if (!detalle || detalle === "Marcado a mano." || repetido) return etiqueta;
   return `${etiqueta} ${detalle}`;
+}
+
+/** Etiqueta corta del panel: «No lo conoce» solo si tampoco lo nombra en las recomendaciones. */
+export function etiquetaCortaDatos(d: Diagnostico): string {
+  const etiquetas: Record<string, string> = {
+    correctos: "Correctos",
+    un_error: "Un error",
+    varios_errores: "Varios errores",
+    no_lo_conoce: (d.resumen?.apariciones ?? 0) > 0 ? "No da sus datos" : "No lo conoce",
+  };
+  return d.datos ? etiquetas[d.datos] : "Sin revisar";
+}
+
+/** Número para el botón de contratar: el de la web (NEXT_PUBLIC_WHATSAPP_NUMERO) o, si no está, el de la API. */
+export function numeroContacto(o: Oferta): string {
+  return WHATSAPP_NUMERO || o.contacto_whatsapp.replace(/\D/g, "");
+}
+
+/** Precio del primer mes con la promo del 50%: «$45.000» -> «$22.500». Si el precio no es un número cerrado, nada. */
+export function precioPrimerMes(precio: string): string | null {
+  if (!/^\$?\s*[\d.]+$/.test(precio.trim())) return null;
+  const valor = Number(precio.replace(/\D/g, ""));
+  if (!valor) return null;
+  return `$${Math.round(valor / 2).toLocaleString("es-AR")}`;
 }
 
 export type Plan = { nombre: string; precio: string; puntos: string[] };

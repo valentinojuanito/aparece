@@ -7,6 +7,11 @@ Aparecé mide si un negocio aparece cuando alguien le pregunta a la IA por su ru
 3. Calcula el puntaje de 0 a 100 con la misma cuenta que la planilla. Los tests lo comprueban con los mismos casos.
 4. Arma las tres recomendaciones, el mensaje de WhatsApp y el informe para el dueño: un link público que se abre bien en el celular, con PDF para descargar o compartir, los planes y la evolución mes a mes.
 5. Guarda cada medición del mismo local, así el informe del mes siguiente se compara con el anterior.
+6. **Plan Gestión:** una vista por cliente con el checklist del mes (ficha de Google, reseñas, web y preguntas frecuentes, directorios) y un botón que arma con IA la descripción para Google Maps, 5 preguntas frecuentes y 3 respuestas a reseñas, listas para copiar.
+
+Los tres motores buscan en la web en cada consulta: ChatGPT con la búsqueda obligatoria (`tool_choice: required`), Claude con la herramienta de búsqueda web y Gemini con la búsqueda de Google. Así las recomendaciones salen de la web de hoy y no de la memoria del modelo.
+
+Planes del informe: Medición $45.000 y Gestión $150.000 por mes, con 50% de descuento el primer mes para los primeros 10 clientes. El botón "Quiero el plan" abre WhatsApp al número de `NEXT_PUBLIC_WHATSAPP_NUMERO` con el nombre del local y el plan elegido.
 
 Sin claves de API funciona en **modo demo**, con respuestas simuladas y negocios inventados. Todo lo simulado dice que es simulado.
 
@@ -81,4 +86,5 @@ web/
   lib/                  cliente de la API y contenido del informe
 docs/                   prueba real, deploy y próximos pasos
 render.yaml             publicación en Render (API y web)
+brand/                  logos de Oblicua Labs, Aparecé y Apuntá (SVG)
 ```

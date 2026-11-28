@@ -3,8 +3,9 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { GraficoEvolucion, textoEvolucion } from "@/components/Evolucion";
+import { LogoAparece, LogoOblicua } from "@/components/Logo";
 import { Anillo, PildoraNivel } from "@/components/Puntaje";
-import { api, ErrorApi, fecha, linkWhatsApp, type Diagnostico } from "@/lib/api";
+import { api, ErrorApi, fecha, linkWhatsApp, telefonoLegible, type Diagnostico } from "@/lib/api";
 import {
   contraAnterior,
   ejemplo,
@@ -15,7 +16,9 @@ import {
   matriz,
   nombreArchivo,
   nombreMotor,
+  numeroContacto,
   planes,
+  precioPrimerMes,
   textoContratar,
   sustantivo,
   textoDatos,
@@ -135,6 +138,7 @@ function Informe() {
   const evo = evolucionHasta(d);
   const anterior = contraAnterior(d);
   const oferta = d.oferta;
+  const contacto = oferta ? numeroContacto(oferta) : "";
   const motores = d.motores.map((m) => nombreMotor(m.nombre));
   const listaMotores = motores.length > 1 ? `${motores.slice(0, -1).join(", ")} y ${motores.at(-1)}` : motores[0];
   const tiposFuente = Array.from(
@@ -144,7 +148,7 @@ function Informe() {
   return (
     <div className="min-h-screen bg-papel pb-10 print:bg-white print:pb-0">
       <div className="no-imprimir mx-auto flex max-w-[800px] flex-wrap items-center justify-between gap-3 px-4 pt-5">
-        <span className="titular text-xl font-extrabold text-marca">Aparecé</span>
+        <LogoAparece alto={30} />
         <div className="flex flex-wrap gap-2">
           <button
             onClick={compartir}
@@ -371,8 +375,15 @@ function Informe() {
               {planes(oferta).map((p) => (
                 <div key={p.nombre} className="flex flex-col rounded-2xl bg-white/10 p-5">
                   <h3 className="titular text-lg font-semibold">Plan {p.nombre}</h3>
-                  <p className="mt-1 text-[22px] font-bold tabular-nums">{p.precio}</p>
-                  <p className="text-sm text-white/75">por mes</p>
+                  <p className="mt-1 text-[26px] font-bold tabular-nums">
+                    {p.precio}
+                    <span className="ml-1 text-sm font-medium text-white/75">por mes</span>
+                  </p>
+                  {oferta.promo && precioPrimerMes(p.precio) && (
+                    <p className="text-sm text-white/85">
+                      Primer mes: <strong className="tabular-nums">{precioPrimerMes(p.precio)}</strong> con la promo
+                    </p>
+                  )}
                   <ul className="mt-4 flex-1 space-y-2 text-[15px] leading-snug text-white/90">
                     {p.puntos.map((x) => (
                       <li key={x} className="flex gap-2">
@@ -381,9 +392,9 @@ function Informe() {
                       </li>
                     ))}
                   </ul>
-                  {oferta.contacto_whatsapp && (
+                  {contacto && (
                     <a
-                      href={linkWhatsApp(textoContratar(d.local, p.nombre), oferta.contacto_whatsapp)}
+                      href={linkWhatsApp(textoContratar(d.local, p.nombre), contacto)}
                       target="_blank"
                       rel="noreferrer"
                       className="no-imprimir mt-5 rounded-full bg-white px-4 py-2.5 text-center text-sm font-semibold text-marca hover:bg-marca-claro"
@@ -395,8 +406,8 @@ function Informe() {
               ))}
             </div>
             <p className="mt-5 text-[15px] text-white/85">
-              {oferta.contacto_whatsapp
-                ? `Escribinos por WhatsApp al ${oferta.contacto_whatsapp} para arrancar.`
+              {contacto
+                ? `Escribinos por WhatsApp al ${telefonoLegible(contacto)} para arrancar.`
                 : "Para arrancar, respondé el mensaje con el que te llegó este informe."}
             </p>
           </section>
@@ -413,6 +424,10 @@ function Informe() {
             podemos prometer que la IA te nombre; medimos y mejoramos las señales que suele usar.
           </p>
           {oferta?.firma && <p className="font-medium text-slate-600">{oferta.firma}</p>}
+          <p className="flex items-center gap-2 pt-2">
+            <span>Aparecé es un producto de</span>
+            <LogoOblicua alto={13} />
+          </p>
         </footer>
       </article>
     </div>

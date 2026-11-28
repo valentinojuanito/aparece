@@ -65,3 +65,13 @@ def test_fuentes_de_estudios_juridicos():
 
     assert tipo_de_fuente("calp.org.ar") == "Colegio de Abogados"
     assert tipo_de_fuente("cpacf.org.ar") == "Colegio de Abogados"
+
+
+def test_datos_sin_contradicciones():
+    # Una IA no sabe nada y otra da bien los datos: los datos son correctos, no «no lo conoce».
+    respuestas = ["No encontré información confiable sobre ese estudio.", "Está en 12 nro. 1234 y abre de 9:00 a 18:00."]
+    assert juzgar_datos_simple("Estudio Díaz", "calle 12 nº 1234", "de 09 a 18", respuestas)[0] == "correctos"
+    # Ninguna da datos, pero la IA lo nombra en recomendaciones: el detalle no dice que no lo conoce.
+    veredicto, detalle = juzgar_datos_simple("Estudio Díaz", "calle 12 nº 1234", None, ["No tengo información."], 4)
+    assert veredicto == "no_lo_conoce" and "Lo nombra en 4 recomendaciones" in detalle
+    assert juzgar_datos_simple("Estudio Díaz", "calle 7 nº 50", "de 9 a 18", respuestas)[0] == "un_error"

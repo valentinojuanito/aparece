@@ -8,6 +8,10 @@ En orden. Cada uno es una tarea para pedirle a Claude Code.
 - Varias mediciones por local, gráfico de evolución y botón para repetir el diagnóstico.
 - Clave del panel (`ADMIN_CLAVE`) y archivos para publicar (`render.yaml`, `docs/deploy.md`).
 - Script de prueba real con costo estimado (`scripts/primer_caso.py`).
+- Precios cerrados en el informe y botón de WhatsApp con el plan elegido.
+- Plan Gestión: checklist mensual por cliente y textos con IA para la ficha, la web y las reseñas.
+- Búsqueda web obligatoria en ChatGPT y exactitud sin contradicciones cuando el local aparece.
+- Marca: logos de Oblicua Labs y Aparecé, favicon y logo en el informe y en el PDF.
 
 ## Esta semana
 

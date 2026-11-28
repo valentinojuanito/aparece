@@ -1,7 +1,8 @@
 // Versión PDF del informe (A4). Se arma en el navegador con @react-pdf/renderer, así se descarga
 // o se comparte por WhatsApp desde el celular sin pasar por "Imprimir".
 import { Circle, Document, Line, Link, Page, Path, Polyline, Rect, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
-import { fecha, fechaCorta, linkWhatsApp, NIVELES, type Diagnostico } from "@/lib/api";
+import { LOGOS } from "@/components/logos-datos";
+import { fecha, fechaCorta, linkWhatsApp, NIVELES, telefonoLegible, type Diagnostico } from "@/lib/api";
 import {
   contraAnterior,
   ejemplo,
@@ -11,7 +12,9 @@ import {
   hallazgo,
   matriz,
   nombreMotor,
+  numeroContacto,
   planes,
+  precioPrimerMes,
   textoContratar,
   sustantivo,
   textoDatos,
@@ -24,7 +27,6 @@ const LINEA = "#e2e8f0";
 
 const s = StyleSheet.create({
   pagina: { paddingTop: 36, paddingBottom: 44, paddingHorizontal: 40, fontFamily: "Helvetica", fontSize: 10, color: TINTA },
-  marca: { fontFamily: "Helvetica-Bold", fontSize: 13, color: MARCA },
   chico: { fontSize: 8.5, color: GRIS },
   titulo: { fontFamily: "Helvetica-Bold", fontSize: 22, marginTop: 4 },
   subtitulo: { fontSize: 10.5, color: "#475569", marginTop: 4, lineHeight: 1.35 },
@@ -40,6 +42,17 @@ function arco(cx: number, cy: number, r: number, p: number): string {
   const x = cx + r * Math.sin(t);
   const y = cy - r * Math.cos(t);
   return `M ${cx} ${cy - r} A ${r} ${r} 0 ${p > 0.5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}`;
+}
+
+function LogoPDF({ alto }: { alto: number }) {
+  const l = LOGOS.aparece;
+  return (
+    <Svg width={(alto * l.ancho) / l.alto} height={alto} viewBox={`0 0 ${l.ancho} ${l.alto}`}>
+      {[...l.marca, ...l.palabra].map((t, i) => (
+        <Path key={i} d={t.d} fill={t.fill} />
+      ))}
+    </Svg>
+  );
 }
 
 function AnilloPDF({ puntaje, color }: { puntaje: number; color: string }) {
@@ -114,6 +127,7 @@ export function InformePDF({ d }: { d: Diagnostico }) {
   const evo = evolucionHasta(d);
   const anterior = contraAnterior(d);
   const oferta = d.oferta;
+  const contacto = oferta ? numeroContacto(oferta) : "";
   const motores = d.motores.map((m) => nombreMotor(m.nombre));
   const listaMotores = motores.length > 1 ? `${motores.slice(0, -1).join(", ")} y ${motores[motores.length - 1]}` : motores[0];
   const anchoMotor = 62;
@@ -122,7 +136,7 @@ export function InformePDF({ d }: { d: Diagnostico }) {
     <Document title={`Diagnóstico de ${d.local}`} author="Aparecé" language="es-AR">
       <Page size="A4" style={s.pagina}>
         <View style={[s.fila, { justifyContent: "space-between", alignItems: "center" }]}>
-          <Text style={s.marca}>Aparecé</Text>
+          <LogoPDF alto={22} />
           <Text style={s.chico}>Diagnóstico de visibilidad en IA</Text>
         </View>
 
@@ -331,14 +345,19 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                   <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 11, color: "#ffffff" }}>Plan {p.nombre}</Text>
                   <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 13, color: "#ffffff", marginTop: 3 }}>{p.precio}</Text>
                   <Text style={{ fontSize: 8, color: "#ddd6fe" }}>por mes</Text>
+                  {oferta.promo && precioPrimerMes(p.precio) ? (
+                    <Text style={{ fontSize: 8.5, color: "#ffffff", marginTop: 2 }}>
+                      Primer mes: {precioPrimerMes(p.precio)} con la promo
+                    </Text>
+                  ) : null}
                   {p.puntos.map((x) => (
                     <Text key={x} style={{ fontSize: 8.5, color: "#f5f3ff", marginTop: 4, lineHeight: 1.35 }}>
                       · {x}
                     </Text>
                   ))}
-                  {oferta.contacto_whatsapp ? (
+                  {contacto ? (
                     <Link
-                      src={linkWhatsApp(textoContratar(d.local, p.nombre), oferta.contacto_whatsapp)}
+                      src={linkWhatsApp(textoContratar(d.local, p.nombre), contacto)}
                       style={{ fontSize: 8.5, color: "#ffffff", fontFamily: "Helvetica-Bold", marginTop: 7 }}
                     >
                       Quiero el plan {p.nombre}
@@ -348,8 +367,8 @@ export function InformePDF({ d }: { d: Diagnostico }) {
               ))}
             </View>
             <Text style={{ fontSize: 9, color: "#ede9fe", marginTop: 9 }}>
-              {oferta.contacto_whatsapp
-                ? `Escribinos por WhatsApp al ${oferta.contacto_whatsapp} para arrancar.`
+              {contacto
+                ? `Escribinos por WhatsApp al ${telefonoLegible(contacto)} para arrancar.`
                 : "Para arrancar, respondé el mensaje con el que te llegó este informe."}
             </Text>
           </View>

@@ -100,6 +100,27 @@ class Respuesta(Base):
     diagnostico: Mapped[Diagnostico] = relationship(back_populates="respuestas")
 
 
+class ChecklistMes(Base):
+    """Tareas del Plan Gestión de un local en un mes (YYYY-MM): qué se hizo y cuándo."""
+    __tablename__ = "checklists"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    local_id: Mapped[str] = mapped_column(ForeignKey("locales.id"), index=True)
+    mes: Mapped[str] = mapped_column(String(7))
+    estado: Mapped[dict] = mapped_column(JSON, default=dict)  # {clave: {"hecha": bool, "fecha": iso}}
+    actualizado: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, onupdate=_ahora)
+
+
+class Contenido(Base):
+    """Textos para copiar y pegar del Plan Gestión: descripción de la ficha, preguntas frecuentes y respuestas."""
+    __tablename__ = "contenidos"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    local_id: Mapped[str] = mapped_column(ForeignKey("locales.id"), index=True)
+    diagnostico_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    origen: Mapped[str] = mapped_column(String(10))  # ia | demo
+    datos: Mapped[dict] = mapped_column(JSON, default=dict)
+    creado: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
 def buscar_o_crear_local(s, nombre: str, zona: str, rubro: str, direccion: str | None = None,
                          horario: str | None = None) -> Local:
     clave = clave_local(nombre, zona, rubro)

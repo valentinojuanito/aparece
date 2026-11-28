@@ -36,9 +36,10 @@ Después de esto, cada push a `main` redeploya solo.
 | `ANTHROPIC_API_KEY` | Clave de Claude. También activa la lectura de respuestas y el control de datos. | `sk-ant-…` |
 | `OPENAI_API_KEY` | Clave de ChatGPT. Vacía = no se usa ese motor. | `sk-…` |
 | `GEMINI_API_KEY` | Clave de Gemini. Vacía = no se usa ese motor. | `AIza…` |
-| `CONTACTO_WHATSAPP` | Tu número comercial para el botón "Quiero el plan" del informe. Se muestra como lo escribas. | `+54 9 221 555-1234` |
+| `CONTACTO_WHATSAPP` | Respaldo del número de WhatsApp si la web no tiene `NEXT_PUBLIC_WHATSAPP_NUMERO`. | `5492216065005` |
 | `FIRMA` | Cómo firmás el mensaje de WhatsApp y el informe. | `Valentino, de Aparecé` |
-| `PRECIO_MEDICION`, `PRECIO_GESTION`, `PROMO` | Textos de los planes en el informe. Opcionales: si no están, van los de abajo. | `$40.000 a $60.000`, `$150.000 a $300.000`, `50% de descuento el primer mes para los primeros 10 clientes` |
+| `PRECIO_MEDICION`, `PRECIO_GESTION`, `PROMO` | Precios y promo del informe. Opcionales: si no están, van los de abajo. El informe calcula solo el precio del primer mes con la promo. | `$45.000`, `$150.000`, `50% de descuento el primer mes para los primeros 10 clientes` |
+| `CLAUDE_MODELO_CONTENIDOS` | Modelo para los textos del Plan Gestión (ficha, preguntas frecuentes y reseñas). Hasta USD 0,03 por vez. | `claude-sonnet-5-5` |
 | `CLAUDE_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL` | Modelos de cada motor. | `claude-haiku-5-5`, `gpt-6-luna`, `gemini-flash-latest` |
 | `PYTHON_VERSION` | Versión de Python en Render. | `3.13.5` |
 
@@ -47,6 +48,7 @@ Después de esto, cada push a `main` redeploya solo.
 | Variable | Qué es | Ejemplo |
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | Dirección de la API. Se graba al compilar: si cambia, hay que redeployar la web. | `https://aparece-api.onrender.com` |
+| `NEXT_PUBLIC_WHATSAPP_NUMERO` | Número de WhatsApp de Aparecé, solo dígitos. El botón "Quiero el plan" abre `wa.me` con el nombre del local y el plan elegido. Ya viene en `render.yaml`. | `5492216065005` |
 
 ## Dominio propio
 
