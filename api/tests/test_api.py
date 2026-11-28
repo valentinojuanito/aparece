@@ -59,3 +59,35 @@ def test_motor_sin_clave(cliente):
         "local": "Tienda Alma", "zona": "Palermo", "rubro": "ropa", "motores": ["chatgpt"],
     })
     assert r.status_code == 422
+
+
+def test_evolucion_de_un_local(cliente):
+    datos = {"local": "Verde Bistró", "zona": "Palermo", "rubro": "gastronomia"}
+    primero = cliente.post("/api/diagnosticos", json=datos).json()["id"]
+    d1 = cliente.get(f"/api/diagnosticos/{primero}").json()
+    assert d1["local_id"]
+    assert len(d1["evolucion"]) == 1
+
+    # El mismo local escrito distinto es el mismo local.
+    segundo = cliente.post("/api/diagnosticos", json={**datos, "local": "verde bistro"}).json()["id"]
+    d2 = cliente.get(f"/api/diagnosticos/{segundo}").json()
+    assert d2["local_id"] == d1["local_id"]
+
+    tercero = cliente.post(f"/api/locales/{d1['local_id']}/diagnosticos", json={}).json()["id"]
+    d3 = cliente.get(f"/api/diagnosticos/{tercero}").json()
+    assert [e["id"] for e in d3["evolucion"]] == [primero, segundo, tercero]
+    assert d3["oferta"]["promo"]
+
+    locales = cliente.get("/api/locales").json()
+    assert locales[0]["mediciones"] == 3
+
+
+def test_clave_del_panel(cliente, monkeypatch):
+    diag = cliente.post("/api/diagnosticos", json={"local": "Tienda Alma", "zona": "Palermo", "rubro": "ropa"}).json()
+    monkeypatch.setenv("ADMIN_CLAVE", "secreta")
+    assert cliente.get("/api/diagnosticos").status_code == 401
+    assert cliente.get("/api/diagnosticos", headers={"X-Clave": "otra"}).status_code == 401
+    assert cliente.get("/api/diagnosticos", headers={"X-Clave": "secreta"}).status_code == 200
+    # El informe sigue siendo público por su link.
+    assert cliente.get(f"/api/diagnosticos/{diag['id']}").status_code == 200
+    assert cliente.get("/api/salud").json()["pide_clave"] is True

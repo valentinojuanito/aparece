@@ -3,7 +3,9 @@
 @theme {
   --color-marca: #5b21b6;
   --color-marca-claro: #ede9fe;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-papel: #f5f3fb;
+  /* Encode Sans: familia de Impallari Type (Rosario). El ancho variable da los títulos expandidos. */
+  --font-sans: "Encode Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 body {
@@ -11,15 +13,28 @@ body {
   color: #0f172a;
 }
 
+.titular {
+  font-stretch: 120%;
+  letter-spacing: -0.012em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-marca);
+  outline-offset: 2px;
+}
+
 @media print {
   body {
-    background: #ffffff;
+    background: #ffffff !important;
   }
   .no-imprimir {
     display: none !important;
   }
+  .sin-cortes {
+    break-inside: avoid;
+  }
   @page {
     size: A4;
-    margin: 14mm;
+    margin: 12mm;
   }
 }

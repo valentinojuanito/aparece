@@ -14,6 +14,7 @@ class Contexto:
     pais: str = "AR"
     direccion: str | None = None
     horario: str | None = None
+    corrida: int = 0  # cuántos diagnósticos anteriores tiene el local (lo usa el motor simulado)
 
 
 @dataclass

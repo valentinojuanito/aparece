@@ -24,10 +24,14 @@ class Config:
     gemini_model: str
     concurrencia: int
     cors_origins: list[str] = field(default_factory=list)
-    # Datos para el informe y el mensaje de WhatsApp
+    # Clave para usar el panel en producción. Vacía = sin clave (solo para correrlo en tu compu).
+    admin_clave: str = ""
+    # Datos comerciales para el informe y el mensaje de WhatsApp
     firma: str = "Valentino, de Aparecé"
-    precio_medicion: str = "$40.000"
-    precio_gestion: str = "$150.000"
+    contacto_whatsapp: str = ""
+    precio_medicion: str = "$40.000 a $60.000"
+    precio_gestion: str = "$150.000 a $300.000"
+    promo: str = "50% de descuento el primer mes para los primeros 10 clientes"
 
     @property
     def ia_disponible(self) -> bool:
@@ -43,11 +47,14 @@ def config() -> Config:
         gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
         claude_model=os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"),
         claude_modelo_extraccion=os.getenv("CLAUDE_MODELO_EXTRACCION", "claude-haiku-5-5"),
-        openai_model=os.getenv("OPENAI_MODEL", "gpt-5-mini"),
+        openai_model=os.getenv("OPENAI_MODEL", "gpt-6-luna"),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-flash-latest"),
         concurrencia=int(os.getenv("CONCURRENCIA", "4")),
         cors_origins=_lista(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
+        admin_clave=os.getenv("ADMIN_CLAVE", ""),
         firma=os.getenv("FIRMA", "Valentino, de Aparecé"),
-        precio_medicion=os.getenv("PRECIO_MEDICION", "$40.000"),
-        precio_gestion=os.getenv("PRECIO_GESTION", "$150.000"),
+        contacto_whatsapp=os.getenv("CONTACTO_WHATSAPP", ""),
+        precio_medicion=os.getenv("PRECIO_MEDICION", "$40.000 a $60.000"),
+        precio_gestion=os.getenv("PRECIO_GESTION", "$150.000 a $300.000"),
+        promo=os.getenv("PROMO", "50% de descuento el primer mes para los primeros 10 clientes"),
     )

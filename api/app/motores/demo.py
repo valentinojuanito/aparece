@@ -79,12 +79,13 @@ class DemoMotor:
         return self._lista(consulta, ctx)
 
     def _lista(self, consulta: str, ctx: Contexto) -> RespuestaMotor:
-        n = _numero(self.id, consulta, ctx.local)
+        n = _numero(self.id, consulta, ctx.local, str(ctx.corrida))
         pool = NEGOCIOS.get(ctx.rubro, NEGOCIOS["gastronomia"])
         largo = 4 + n % 3
         inicio = (n // 7) % len(pool)
         nombres = [pool[(inicio + i) % len(pool)] for i in range(largo)]
-        if n % 100 < 35:  # el local aparece en un tercio de las respuestas
+        # El local aparece en un tercio de las respuestas, y un poco más en cada medición mensual simulada.
+        if n % 100 < min(85, 35 + 12 * ctx.corrida):
             nombres.insert((n // 100) % 5, ctx.local)
             nombres = nombres[:largo]
         lineas = [f"Estas son algunas opciones en {ctx.zona}:", ""]

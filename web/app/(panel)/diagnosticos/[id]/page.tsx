@@ -1,11 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { GraficoEvolucion, textoEvolucion } from "@/components/Evolucion";
 import { Anillo, PildoraNivel } from "@/components/Puntaje";
 import { TextoIA } from "@/components/TextoIA";
-import { api, DATOS, fecha, NIVELES, type Datos, type Diagnostico, type Respuesta } from "@/lib/api";
+import {
+  api,
+  DATOS,
+  fecha,
+  linkInforme,
+  linkWhatsApp,
+  NIVELES,
+  type Datos,
+  type Diagnostico,
+  type Respuesta,
+} from "@/lib/api";
+import { evolucionHasta, mensajeConLink } from "@/lib/informe";
 
 function etiquetaCelda(r: Respuesta | undefined): { texto: string; clase: string } {
   if (!r) return { texto: "…", clase: "text-slate-400" };
@@ -17,11 +29,13 @@ function etiquetaCelda(r: Respuesta | undefined): { texto: string; clase: string
 
 export default function VerDiagnostico() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const [d, setD] = useState<Diagnostico | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elegida, setElegida] = useState<Respuesta | null>(null);
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [repitiendo, setRepitiendo] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -50,10 +64,22 @@ export default function VerDiagnostico() {
     }
   }
 
-  async function copiar(texto: string) {
+  async function copiar(texto: string, cual: string) {
     await navigator.clipboard.writeText(texto);
-    setCopiado(true);
-    setTimeout(() => setCopiado(false), 2000);
+    setCopiado(cual);
+    setTimeout(() => setCopiado(null), 2000);
+  }
+
+  async function repetir() {
+    if (!d?.local_id) return;
+    setRepitiendo(true);
+    try {
+      const { id: nuevo } = await api.repetir(d.local_id, d.motores.map((m) => m.id));
+      router.push(`/diagnosticos/${nuevo}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo repetir el diagnóstico.");
+      setRepitiendo(false);
+    }
   }
 
   if (error) return <p className="rounded-lg bg-red-50 p-4 text-red-700">{error}</p>;
@@ -85,6 +111,10 @@ export default function VerDiagnostico() {
   const base = d.respuestas.filter((x) => x.tipo === "base");
   const numeros = Array.from(new Set(base.map((x) => x.numero))).sort((a, b) => a - b);
   const sobreLocal = d.respuestas.filter((x) => x.tipo === "local");
+  const link = linkInforme(d.id);
+  const mensaje = mensajeConLink(d, link);
+  const evo = evolucionHasta(d);
+  const esElUltimo = (d.evolucion ?? []).at(-1)?.id === d.id;
 
   return (
     <div className="space-y-6">
@@ -95,18 +125,27 @@ export default function VerDiagnostico() {
             {d.zona} · {d.rubro_nombre} · {fecha(d.creado)} · {d.motores.map((m) => m.nombre).join(", ")}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link
-            href={`/diagnosticos/${d.id}/informe`}
+            href={`/informe/${d.id}`}
+            target="_blank"
             className="rounded-lg bg-marca px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
           >
-            Ver informe de una página
+            Ver informe para el cliente
           </Link>
-          <button
-            onClick={() => copiar(r.whatsapp)}
+          <a
+            href={linkWhatsApp(mensaje)}
+            target="_blank"
+            rel="noreferrer"
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50"
           >
-            {copiado ? "¡Copiado!" : "Copiar WhatsApp"}
+            Mandar por WhatsApp
+          </a>
+          <button
+            onClick={() => copiar(link, "link")}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50"
+          >
+            {copiado === "link" ? "¡Link copiado!" : "Copiar link del informe"}
           </button>
         </div>
       </div>
@@ -167,6 +206,42 @@ export default function VerDiagnostico() {
               </button>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:grid-cols-[1fr_260px]">
+        <div>
+          <h2 className="font-semibold">Evolución del local</h2>
+          <p className="text-sm text-slate-600">
+            {evo.length} {evo.length === 1 ? "medición" : "mediciones"}. {textoEvolucion(evo)}
+          </p>
+          {evo.length > 1 && (
+            <div className="mt-3">
+              <GraficoEvolucion mediciones={evo} alto={170} />
+            </div>
+          )}
+        </div>
+        <div className="space-y-3 text-sm lg:border-l lg:border-slate-100 lg:pl-5">
+          <p className="text-slate-600">
+            Para el informe del mes que viene, repetí el diagnóstico con los mismos motores. El informe compara
+            contra esta medición.
+          </p>
+          {esElUltimo ? (
+            <button
+              onClick={repetir}
+              disabled={repitiendo || !d.local_id}
+              className="w-full rounded-lg bg-marca px-4 py-2 font-semibold text-white hover:opacity-90 disabled:opacity-60"
+            >
+              {repitiendo ? "Creando…" : "Repetir diagnóstico"}
+            </button>
+          ) : (
+            <Link
+              href={`/diagnosticos/${(d.evolucion ?? []).at(-1)?.id}`}
+              className="block rounded-lg border border-slate-300 px-4 py-2 text-center font-semibold hover:bg-slate-50"
+            >
+              Ir a la última medición
+            </Link>
+          )}
         </div>
       </section>
 
@@ -302,14 +377,24 @@ export default function VerDiagnostico() {
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="font-semibold">Mensaje para mandar por WhatsApp</h2>
           <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 font-sans text-sm text-slate-700">
-            {r.whatsapp}
+            {mensaje}
           </pre>
-          <button
-            onClick={() => copiar(r.whatsapp)}
-            className="mt-3 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50"
-          >
-            {copiado ? "¡Copiado!" : "Copiar"}
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href={linkWhatsApp(mensaje)}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg bg-marca px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90"
+            >
+              Abrir en WhatsApp
+            </a>
+            <button
+              onClick={() => copiar(mensaje, "mensaje")}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50"
+            >
+              {copiado === "mensaje" ? "¡Copiado!" : "Copiar"}
+            </button>
+          </div>
           <p className="mt-2 text-xs text-slate-500">
             Mandalo solo al número comercial que publica el local, con un seguimiento como máximo.
           </p>

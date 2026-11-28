@@ -20,18 +20,33 @@ ACCIONES = {
                 "Completar el perfil en Booking con fotos, servicios y respuestas a las reseñas."),
     "Apps de delivery": ("revisar las apps de delivery",
                          "Revisar el perfil en las apps de delivery: nombre, categoría y fotos iguales a Google."),
+    "Colegio de Abogados": ("revisar tus datos en el Colegio de Abogados",
+                            "Revisar tus datos en el Colegio de Abogados: dirección, teléfono y especialidades "
+                            "iguales a los de Google. La IA lo usa como fuente."),
+    "Directorios": ("revisar los directorios que cita la IA",
+                    "Revisar los directorios que cita la IA y dejar nombre, dirección y teléfono iguales a Google."),
     "Web del local": ("sumar preguntas frecuentes a la web",
                       "Sumar a la web una página de preguntas frecuentes con dirección, horario y especialidades."),
 }
 ACCION_DATOS = ("unificar los datos en todos lados",
                 "Unificar nombre, dirección, teléfono y horario en Google, Instagram y la web: hoy la IA da datos "
                 "equivocados.")
-ACCION_WEB = ("tener una página con los datos del local",
+ACCION_WEB = ("tener una página con tus datos",
               "Tener una web simple, o al menos una página, con dirección, horario, especialidades y preguntas "
               "frecuentes.")
-ACCION_RESENAS = ("pedir reseñas recientes en Google",
-                  "Pedir reseñas recientes en Google que nombren lo que buscan los clientes (por ejemplo, «sin TACC» "
-                  "o «para ir en pareja»).")
+# Ejemplos de lo que buscan los clientes de cada rubro, para el pedido de reseñas.
+EJEMPLOS_RESENAS = {
+    "gastronomia": "«sin TACC» o «para ir en pareja»",
+    "ropa": "«talles grandes» o «buena atención»",
+    "alojamiento": "«cerca de la playa» o «con desayuno»",
+    "abogados": "«despido» o «sucesión»",
+}
+
+
+def accion_resenas(rubro: str | None) -> tuple[str, str]:
+    ejemplos = EJEMPLOS_RESENAS.get(rubro or "", EJEMPLOS_RESENAS["gastronomia"])
+    return ("pedir reseñas recientes en Google",
+            f"Pedir reseñas recientes en Google que nombren lo que buscan los clientes (por ejemplo, {ejemplos}).")
 
 
 def competidores(local: str, respuestas: list[dict], maximo: int = 5) -> list[dict]:
@@ -62,7 +77,8 @@ def fuentes(local: str, respuestas: list[dict], maximo: int = 6) -> list[dict]:
     return [{"dominio": d, "tipo": tipo_de_fuente(d, local), "veces": n} for d, n in conteo.most_common(maximo)]
 
 
-def acciones(fuentes_citadas: list[dict], datos: str | None, apariciones: int) -> list[dict]:
+def acciones(fuentes_citadas: list[dict], datos: str | None, apariciones: int,
+             rubro: str | None = None) -> list[dict]:
     candidatas: list[tuple[str, str]] = []
     if datos in ("un_error", "varios_errores"):
         candidatas.append(ACCION_DATOS)
@@ -73,7 +89,7 @@ def acciones(fuentes_citadas: list[dict], datos: str | None, apariciones: int) -
             candidatas.append(ACCIONES[f["tipo"]])
     if not any(f["tipo"] == "Web del local" for f in fuentes_citadas):
         candidatas.append(ACCION_WEB)
-    candidatas.append(ACCION_RESENAS)
+    candidatas.append(accion_resenas(rubro))
     unicas = list(dict.fromkeys(candidatas))[:3]
     return [{"corto": corto, "detalle": detalle} for corto, detalle in unicas]
 

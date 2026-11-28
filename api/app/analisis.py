@@ -158,6 +158,8 @@ _TIPOS_FUENTE = [
      "Guías y medios"),
     (("mercadolibre",), "Mercado Libre"),
     (("linkedin",), "LinkedIn"),
+    (("calp.org.ar", "cpacf.org.ar", "colproba", "colegiodeabogados", "colegioabogados"), "Colegio de Abogados"),
+    (("paginasamarillas", "guiadeabogados", "abogados.com.ar"), "Directorios"),
 ]
 
 

@@ -2,6 +2,8 @@
 
 import asyncio
 
+from sqlalchemy import func, select
+
 from . import motores as M
 from .analisis import buscar_local, extraer_negocios, juzgar_datos_con_ia, juzgar_datos_simple
 from .config import Config, config
@@ -11,14 +13,23 @@ from .puntaje import calcular
 from .recomendaciones import acciones, competidores, fuentes, mensaje_whatsapp
 
 
-async def ejecutar(diag_id: str) -> None:
+async def ejecutar(diag_id: str, max_base: int | None = None) -> None:
+    """Corre las consultas. max_base limita las consultas sobre el rubro (para pruebas de costo controlado)."""
     cfg = config()
     with sesion() as s:
         d = s.get(Diagnostico, diag_id)
         if d is None:
             return
-        ctx = M.Contexto(zona=d.zona, rubro=d.rubro, local=d.local, direccion=d.direccion, horario=d.horario)
-        plan = [(c, m) for c in consultas_para(d.rubro, d.zona, d.local) for m in d.motores]
+        anteriores = s.scalar(
+            select(func.count()).select_from(Diagnostico)
+            .where(Diagnostico.local_id == d.local_id, Diagnostico.id != d.id, Diagnostico.creado < d.creado)
+        ) if d.local_id else 0
+        ctx = M.Contexto(zona=d.zona, rubro=d.rubro, local=d.local, direccion=d.direccion, horario=d.horario,
+                         corrida=anteriores or 0)
+        consultas = consultas_para(d.rubro, d.zona, d.local)
+        if max_base is not None:
+            consultas = [c for c in consultas if c["tipo"] == "local" or c["numero"] <= max_base]
+        plan = [(c, m) for c in consultas for m in d.motores]
         motores_ids = list(d.motores)
         d.total, d.progreso, d.estado = len(plan), 0, "en_curso"
         s.commit()
@@ -86,7 +97,7 @@ async def cerrar(diag_id: str, cfg: Config | None = None, juzgar: bool = True) -
         calc = calcular(base, d.datos)
         comps = competidores(d.local, respuestas)
         fts = fuentes(d.local, respuestas)
-        accs = acciones(fts, d.datos, calc["apariciones"])
+        accs = acciones(fts, d.datos, calc["apariciones"], d.rubro)
         d.puntaje, d.nivel = calc["puntaje"], calc["nivel"]
         d.resumen = {
             **calc,
@@ -95,8 +106,6 @@ async def cerrar(diag_id: str, cfg: Config | None = None, juzgar: bool = True) -
             "acciones": accs,
             "whatsapp": mensaje_whatsapp(d.local, calc["apariciones"], calc["respuestas"], comps, accs, cfg.firma),
             "errores": sum(1 for r in respuestas if r["error"]),
-            "precio_medicion": cfg.precio_medicion,
-            "precio_gestion": cfg.precio_gestion,
         }
         d.estado = "listo"
         s.commit()

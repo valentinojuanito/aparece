@@ -48,3 +48,20 @@ def test_juzgar_datos_simple():
     assert juzgar_datos_simple("Don Ramón", "calle 7 nº 50", "de 12 a 16", texto)[0] == "un_error"
     assert juzgar_datos_simple("Don Ramón", None, None, texto)[0] is None
     assert juzgar_datos_simple("Don Ramón", "x", "y", ["No encontré información confiable."])[0] == "no_lo_conoce"
+
+
+def test_resenas_segun_el_rubro():
+    from app.recomendaciones import acciones
+
+    estudio = acciones([], "correctos", 3, "abogados")
+    assert any("sucesión" in a["detalle"] for a in estudio)
+    assert not any("TACC" in a["detalle"] for a in estudio)
+    resto = acciones([], "correctos", 3, "gastronomia")
+    assert any("TACC" in a["detalle"] for a in resto)
+
+
+def test_fuentes_de_estudios_juridicos():
+    from app.analisis import tipo_de_fuente
+
+    assert tipo_de_fuente("calp.org.ar") == "Colegio de Abogados"
+    assert tipo_de_fuente("cpacf.org.ar") == "Colegio de Abogados"

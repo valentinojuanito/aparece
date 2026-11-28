@@ -47,12 +47,28 @@ export type Resumen = {
   acciones: { corto: string; detalle: string }[];
   whatsapp: string;
   errores: number;
+};
+
+export type Medicion = {
+  id: string;
+  fecha: string;
+  puntaje: number | null;
+  nivel: Nivel | null;
+  apariciones: number | null;
+  respuestas: number | null;
+};
+
+export type Oferta = {
   precio_medicion: string;
   precio_gestion: string;
+  promo: string;
+  contacto_whatsapp: string;
+  firma: string;
 };
 
 export type Diagnostico = {
   id: string;
+  local_id: string | null;
   creado: string;
   local: string;
   zona: string;
@@ -72,16 +88,70 @@ export type Diagnostico = {
   error: string | null;
   resumen?: Resumen;
   respuestas?: Respuesta[];
+  evolucion?: Medicion[];
+  oferta?: Oferta;
   apariciones?: number | null;
   respuestas_base?: number | null;
 };
 
-export type Salud = { ok: boolean; modo: "demo" | "real"; motores_reales: string[]; ia: boolean };
+export type LocalResumen = {
+  id: string;
+  nombre: string;
+  zona: string;
+  rubro: string;
+  rubro_nombre: string;
+  mediciones: number;
+  ultimo: Medicion | null;
+  primero: Medicion | null;
+};
+
+export type LocalDetalle = {
+  id: string;
+  nombre: string;
+  zona: string;
+  rubro: string;
+  rubro_nombre: string;
+  direccion: string | null;
+  horario: string | null;
+  evolucion: Medicion[];
+};
+
+export type Salud = { ok: boolean; modo: "demo" | "real"; motores_reales: string[]; ia: boolean; pide_clave: boolean };
+
+const CLAVE = "aparece_clave";
+
+export function claveGuardada(): string {
+  try {
+    return localStorage.getItem(CLAVE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function guardarClave(clave: string) {
+  try {
+    if (clave) localStorage.setItem(CLAVE, clave);
+    else localStorage.removeItem(CLAVE);
+  } catch {
+    // sin almacenamiento: se pide la clave de nuevo
+  }
+}
+
+export class ErrorApi extends Error {
+  constructor(public estado: number, mensaje: string) {
+    super(mensaje);
+  }
+}
 
 async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
+  const clave = typeof window === "undefined" ? "" : claveGuardada();
   const r = await fetch(`${API}${ruta}`, {
     ...opciones,
-    headers: { "content-type": "application/json", ...(opciones?.headers ?? {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(clave ? { "x-clave": clave } : {}),
+      ...(opciones?.headers ?? {}),
+    },
     cache: "no-store",
   });
   if (!r.ok) {
@@ -92,13 +162,14 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
     } catch {
       // sin cuerpo JSON
     }
-    throw new Error(detalle);
+    throw new ErrorApi(r.status, detalle);
   }
   return r.status === 204 ? (undefined as T) : r.json();
 }
 
 export const api = {
   salud: () => pedir<Salud>("/api/salud"),
+  acceso: () => pedir<{ ok: boolean }>("/api/acceso"),
   motores: () => pedir<Motor[]>("/api/motores"),
   rubros: () => pedir<Rubro[]>("/api/rubros"),
   diagnosticos: () => pedir<Diagnostico[]>("/api/diagnosticos"),
@@ -114,13 +185,33 @@ export const api = {
   marcarDatos: (id: string, datos: Datos) =>
     pedir<Diagnostico>(`/api/diagnosticos/${id}/datos`, { method: "PATCH", body: JSON.stringify({ datos }) }),
   borrar: (id: string) => pedir<void>(`/api/diagnosticos/${id}`, { method: "DELETE" }),
+  locales: () => pedir<LocalResumen[]>("/api/locales"),
+  local: (id: string) => pedir<LocalDetalle>(`/api/locales/${id}`),
+  repetir: (localId: string, motores?: string[]) =>
+    pedir<{ id: string }>(`/api/locales/${localId}/diagnosticos`, {
+      method: "POST",
+      body: JSON.stringify({ motores: motores ?? null }),
+    }),
 };
 
-export const NIVELES: Record<Nivel, { etiqueta: string; texto: string; fondo: string; borde: string }> = {
-  rojo: { etiqueta: "Casi invisible", texto: "text-red-700", fondo: "bg-red-50", borde: "border-red-200" },
-  amarillo: { etiqueta: "Aparece a veces", texto: "text-amber-700", fondo: "bg-amber-50", borde: "border-amber-200" },
-  verde: { etiqueta: "Bien posicionado", texto: "text-emerald-700", fondo: "bg-emerald-50", borde: "border-emerald-200" },
-};
+export const NIVELES: Record<Nivel, { etiqueta: string; texto: string; fondo: string; borde: string; color: string }> =
+  {
+    rojo: { etiqueta: "Casi invisible", texto: "text-red-700", fondo: "bg-red-50", borde: "border-red-200", color: "#dc2626" },
+    amarillo: {
+      etiqueta: "Aparece a veces",
+      texto: "text-amber-700",
+      fondo: "bg-amber-50",
+      borde: "border-amber-200",
+      color: "#d97706",
+    },
+    verde: {
+      etiqueta: "Bien posicionado",
+      texto: "text-emerald-700",
+      fondo: "bg-emerald-50",
+      borde: "border-emerald-200",
+      color: "#059669",
+    },
+  };
 
 export const DATOS: Record<Datos, string> = {
   correctos: "Correctos",
@@ -131,4 +222,20 @@ export const DATOS: Record<Datos, string> = {
 
 export function fecha(iso: string): string {
   return new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" });
+}
+
+export function fechaCorta(iso: string): string {
+  return new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+}
+
+/** Link público del informe, para mandarle al dueño. */
+export function linkInforme(id: string): string {
+  const base = typeof window === "undefined" ? "" : window.location.origin;
+  return `${base}/informe/${id}`;
+}
+
+/** Link de WhatsApp con un texto ya escrito. Sin número, WhatsApp deja elegir el contacto. */
+export function linkWhatsApp(texto: string, numero = ""): string {
+  const limpio = numero.replace(/\D/g, "");
+  return `https://wa.me/${limpio}?text=${encodeURIComponent(texto)}`;
 }

@@ -1,9 +1,12 @@
-"""Base de datos: SQLite para la demo. Con DATABASE_URL apuntando a Postgres funciona igual."""
+"""Base de datos: SQLite en local; en producción, Postgres con DATABASE_URL (Neon, Supabase, Render o Railway)."""
 
+import re
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import (JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, create_engine, inspect, select,
+                        text)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import config
@@ -17,14 +20,41 @@ def _id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def clave_local(nombre: str, zona: str, rubro: str) -> str:
+    """Identifica a un local aunque cambien mayúsculas, tildes o espacios: «Café del Bosque» = «cafe del bosque»."""
+    def limpiar(t: str) -> str:
+        t = unicodedata.normalize("NFKD", t.lower())
+        t = "".join(c for c in t if not unicodedata.combining(c))
+        return re.sub(r"[^a-z0-9]+", " ", t).strip()
+    return f"{limpiar(nombre)}|{limpiar(zona)}|{rubro}"
+
+
 class Base(DeclarativeBase):
     pass
+
+
+class Local(Base):
+    """Un negocio que se mide mes a mes. Cada diagnóstico es una foto; el local junta la evolución."""
+
+    __tablename__ = "locales"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    clave: Mapped[str] = mapped_column(String(400), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    zona: Mapped[str] = mapped_column(String(120))
+    rubro: Mapped[str] = mapped_column(String(40))
+    direccion: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    horario: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    creado: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+    diagnosticos: Mapped[list["Diagnostico"]] = relationship(back_populates="local_ref", order_by="Diagnostico.creado")
 
 
 class Diagnostico(Base):
     __tablename__ = "diagnosticos"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    local_id: Mapped[str | None] = mapped_column(ForeignKey("locales.id"), nullable=True, index=True)
     creado: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
     local: Mapped[str] = mapped_column(String(120))
     zona: Mapped[str] = mapped_column(String(120))
@@ -38,12 +68,13 @@ class Diagnostico(Base):
     # Exactitud de los datos: correctos | un_error | varios_errores | no_lo_conoce | None (sin revisar)
     datos: Mapped[str | None] = mapped_column(String(20), nullable=True)
     datos_detalle: Mapped[str | None] = mapped_column(Text, nullable=True)
-    datos_origen: Mapped[str | None] = mapped_column(String(20), nullable=True)  # ia | demo | manual
+    datos_origen: Mapped[str | None] = mapped_column(String(20), nullable=True)  # ia | auto | manual
     puntaje: Mapped[int | None] = mapped_column(Integer, nullable=True)
     nivel: Mapped[str | None] = mapped_column(String(10), nullable=True)
     resumen: Mapped[dict] = mapped_column(JSON, default=dict)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    local_ref: Mapped[Local | None] = relationship(back_populates="diagnosticos")
     respuestas: Mapped[list["Respuesta"]] = relationship(
         back_populates="diagnostico", cascade="all, delete-orphan", order_by="Respuesta.orden"
     )
@@ -69,6 +100,43 @@ class Respuesta(Base):
     diagnostico: Mapped[Diagnostico] = relationship(back_populates="respuestas")
 
 
+def buscar_o_crear_local(s, nombre: str, zona: str, rubro: str, direccion: str | None = None,
+                         horario: str | None = None) -> Local:
+    clave = clave_local(nombre, zona, rubro)
+    local = s.scalar(select(Local).where(Local.clave == clave))
+    if local is None:
+        local = Local(clave=clave, nombre=nombre, zona=zona, rubro=rubro, direccion=direccion, horario=horario)
+        s.add(local)
+        s.flush()
+    else:  # se guardan los datos reales más nuevos
+        local.direccion = direccion or local.direccion
+        local.horario = horario or local.horario
+    return local
+
+
+def _url(url: str) -> str:
+    """Render y Railway dan URLs «postgres://»; SQLAlchemy con psycopg 3 necesita «postgresql+psycopg://»."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+def _migrar(motor) -> None:
+    """Agrega la columna local_id a bases creadas antes del historial y agrupa los diagnósticos viejos por local."""
+    columnas = {c["name"] for c in inspect(motor).get_columns("diagnosticos")}
+    if "local_id" not in columnas:
+        with motor.begin() as con:
+            con.execute(text("ALTER TABLE diagnosticos ADD COLUMN local_id VARCHAR(32)"))
+    with _Session() as s:
+        sueltos = s.scalars(select(Diagnostico).where(Diagnostico.local_id.is_(None))).all()
+        for d in sueltos:
+            d.local_id = buscar_o_crear_local(s, d.local, d.zona, d.rubro, d.direccion, d.horario).id
+        if sueltos:
+            s.commit()
+
+
 _engine = None
 _Session = None
 
@@ -76,11 +144,12 @@ _Session = None
 def iniciar(url: str | None = None) -> None:
     """Crea el motor de base de datos y las tablas. Se puede llamar de nuevo en los tests."""
     global _engine, _Session
-    url = url or config().database_url
-    kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+    url = _url(url or config().database_url)
+    kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {"pool_pre_ping": True}
     _engine = create_engine(url, **kwargs)
     _Session = sessionmaker(bind=_engine, expire_on_commit=False)
     Base.metadata.create_all(_engine)
+    _migrar(_engine)
 
 
 def sesion():
