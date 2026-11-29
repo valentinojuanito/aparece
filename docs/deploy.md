@@ -39,6 +39,7 @@ Después de esto, cada push a `main` redeploya solo.
 | `CONTACTO_WHATSAPP` | Respaldo del número de WhatsApp si la web no tiene `NEXT_PUBLIC_WHATSAPP_NUMERO`. | `5492216065005` |
 | `FIRMA` | Cómo firmás el mensaje de WhatsApp y el informe. | `Valentino, de Aparecé` |
 | `PRECIO_MEDICION`, `PRECIO_GESTION`, `PROMO` | Precios y promo del informe. Opcionales: si no están, van los de abajo. El informe calcula solo el precio del primer mes con la promo. | `$45.000`, `$150.000`, `50% de descuento el primer mes para los primeros 10 clientes` |
+| `PERMANENCIA_GESTION` | Meses mínimos del plan Gestión; el informe lo muestra en la tarjeta del plan. `0` = sin permanencia. | `3` |
 | `CLAUDE_MODELO_CONTENIDOS` | Modelo para los textos del Plan Gestión (ficha, preguntas frecuentes y reseñas). Hasta USD 0,03 por vez. | `claude-sonnet-5-5` |
 | `CLAUDE_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL` | Modelos de cada motor. | `claude-haiku-5-5`, `gpt-6-luna`, `gemini-flash-latest` |
 | `PYTHON_VERSION` | Versión de Python en Render. | `3.13.5` |

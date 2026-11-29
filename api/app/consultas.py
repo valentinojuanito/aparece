@@ -20,6 +20,36 @@ RUBROS: dict[str, dict] = {
             "¿Dónde cenar con amigos en {zona}?",
         ],
     },
+    "odontologia": {
+        "nombre": "Odontología",
+        "consultas": [
+            "¿Qué dentista me recomendás en {zona}?",
+            "Mejores consultorios odontológicos de {zona}",
+            "Odontólogo de confianza en {zona}",
+            "¿Dónde hacerme una limpieza dental en {zona}?",
+            "¿Dónde hacerme un blanqueamiento dental en {zona}?",
+            "Implantes dentales en {zona}",
+            "Ortodoncia para adultos en {zona}",
+            "Odontopediatra recomendado en {zona}",
+            "Dentista de urgencia en {zona}",
+            "Dentista que atienda con obra social o prepaga en {zona}",
+        ],
+    },
+    "estetica": {
+        "nombre": "Estética",
+        "consultas": [
+            "Centro de estética recomendado en {zona}",
+            "Mejores centros de estética de {zona}",
+            "¿Dónde hacerme depilación láser en {zona}?",
+            "¿Dónde hacerme una limpieza facial en {zona}?",
+            "Tratamiento para manchas en la piel en {zona}",
+            "¿Dónde aplicarme bótox en {zona}?",
+            "Masajes descontracturantes en {zona}",
+            "Tratamientos corporales en {zona}",
+            "Lifting de pestañas en {zona}",
+            "Medicina estética de confianza en {zona}",
+        ],
+    },
     "ropa": {
         "nombre": "Ropa",
         "consultas": [

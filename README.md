@@ -71,7 +71,7 @@ api/
   app/
     main.py             rutas de la API
     servicio.py         corre un diagnóstico de punta a punta
-    consultas.py        consultas base por rubro (gastronomía, ropa, alojamiento, estudios jurídicos)
+    consultas.py        consultas base por rubro (gastronomía, odontología, estética, ropa, alojamiento, estudios jurídicos)
     motores/            ChatGPT, Gemini, Claude y el simulado
     analisis.py         negocios nombrados, búsqueda del local, fuentes y exactitud
     puntaje.py          la cuenta de 0 a 100, igual a la planilla

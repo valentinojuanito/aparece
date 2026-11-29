@@ -67,7 +67,8 @@ async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: 
         "negativa. En «caso» poné cuál es. Cortas y cordiales; la negativa invita a seguir la charla por privado. "
         "Nunca menciones datos del cliente ni detalles de lo que contrató.\n\n"
         "No inventes datos: lo que no sepas (especialidades, servicios, años de trayectoria), dejalo como "
-        "[completar: qué va]. Usá la dirección y el horario solo si están informados."
+        "[completar: qué va]. Usá la dirección y el horario solo si están informados. No prometas resultados ni "
+        "plazos de tratamientos."
     )
     cliente = anthropic.AsyncAnthropic(api_key=cfg.anthropic_api_key)
     r = await cliente.messages.create(
@@ -81,11 +82,16 @@ async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: 
 
 
 # Cómo se nombra al negocio y qué suele preguntar su cliente, por rubro (para el borrador sin IA).
-SINGULAR = {"gastronomia": "un local gastronómico", "ropa": "un local de ropa", "alojamiento": "un alojamiento",
+SINGULAR = {"gastronomia": "un local gastronómico", "odontologia": "un consultorio odontológico",
+            "estetica": "un centro de estética", "ropa": "un local de ropa", "alojamiento": "un alojamiento",
             "abogados": "un estudio jurídico"}
 PREGUNTAS = {
     "gastronomia": ["¿Hay que reservar?", "¿Tienen opciones sin TACC o vegetarianas?", "¿Hacen delivery o take away?",
                     "¿Qué medios de pago aceptan?"],
+    "odontologia": ["¿Atienden con obra social o prepaga?", "¿Cómo saco un turno?", "¿Atienden urgencias?",
+                    "¿Atienden a chicos?"],
+    "estetica": ["¿Qué tratamientos hacen?", "¿Cómo saco un turno?", "¿Cuántas sesiones hacen falta?",
+                 "¿Qué medios de pago aceptan?"],
     "ropa": ["¿Qué talles tienen?", "¿Hacen envíos?", "¿Se pueden hacer cambios?", "¿Qué medios de pago aceptan?"],
     "alojamiento": ["¿El desayuno está incluido?", "¿Aceptan mascotas?", "¿Tienen estacionamiento?",
                     "¿Cómo se reserva?"],

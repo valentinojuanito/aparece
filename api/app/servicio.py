@@ -47,7 +47,7 @@ async def ejecutar(diag_id: str, max_base: int | None = None) -> None:
             aparece, posicion = False, None
             if r.texto and consulta["tipo"] == "base":
                 negocios = await extraer_negocios(r.texto, cfg)
-                aparece, posicion = buscar_local(ctx.local, negocios, r.texto)
+                aparece, posicion = buscar_local(ctx.local, negocios, r.texto, ctx.zona)
         with sesion() as s:
             s.add(Respuesta(
                 diagnostico_id=diag_id, orden=orden, numero=consulta["numero"], tipo=consulta["tipo"],
@@ -97,7 +97,7 @@ async def cerrar(diag_id: str, cfg: Config | None = None, juzgar: bool = True) -
 
         base = [(r["aparece"], r["posicion"]) for r in respuestas if r["tipo"] == "base" and not r["error"]]
         calc = calcular(base, d.datos)
-        comps = competidores(d.local, respuestas)
+        comps = competidores(d.local, respuestas, zona=d.zona)
         fts = fuentes(d.local, respuestas)
         accs = acciones(fts, d.datos, calc["apariciones"], d.rubro)
         d.puntaje, d.nivel = calc["puntaje"], calc["nivel"]

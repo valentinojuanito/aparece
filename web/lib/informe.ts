@@ -77,6 +77,8 @@ export function deZona(zona: string): string {
 /** Cómo se le dice al negocio según el rubro: a un estudio jurídico no se le dice "local". */
 const SUSTANTIVOS: Record<string, { uno: string; varios: string }> = {
   gastronomia: { uno: "local", varios: "locales" },
+  odontologia: { uno: "consultorio", varios: "consultorios" },
+  estetica: { uno: "centro", varios: "centros" },
   ropa: { uno: "local", varios: "locales" },
   alojamiento: { uno: "alojamiento", varios: "alojamientos" },
   abogados: { uno: "estudio", varios: "estudios" },
@@ -145,9 +147,11 @@ export function precioPrimerMes(precio: string): string | null {
   return `$${Math.round(valor / 2).toLocaleString("es-AR")}`;
 }
 
-export type Plan = { nombre: string; precio: string; puntos: string[] };
+/** Condición del plan, si tiene: «Mínimo 3 meses». */
+export type Plan = { nombre: string; precio: string; puntos: string[]; condicion?: string };
 
 export function planes(o: Oferta): Plan[] {
+  const meses = o.permanencia_gestion ?? 0;
   return [
     {
       nombre: "Medición",
@@ -161,9 +165,10 @@ export function planes(o: Oferta): Plan[] {
     {
       nombre: "Gestión",
       precio: o.precio_gestion,
+      condicion: meses > 0 ? `Mínimo ${meses} ${meses === 1 ? "mes" : "meses"}` : undefined,
       puntos: [
         "Todo lo del plan Medición.",
-        "Hacemos los cambios por vos: ficha de Google, respuestas a reseñas, web y directorios.",
+        "Hacemos los cambios por vos: ficha de Google, respuestas a reseñas, preguntas frecuentes para tu web y datos en directorios.",
         "Seguimiento mensual con vos para ver qué funcionó.",
       ],
     },

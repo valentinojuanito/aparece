@@ -37,6 +37,8 @@ ACCION_WEB = ("tener una página con tus datos",
 # Ejemplos de lo que buscan los clientes de cada rubro, para el pedido de reseñas.
 EJEMPLOS_RESENAS = {
     "gastronomia": "«sin TACC» o «para ir en pareja»",
+    "odontologia": "«implantes» o «atención a chicos»",
+    "estetica": "«depilación láser» o «limpieza facial»",
     "ropa": "«talles grandes» o «buena atención»",
     "alojamiento": "«cerca de la playa» o «con desayuno»",
     "abogados": "«despido» o «sucesión»",
@@ -49,7 +51,7 @@ def accion_resenas(rubro: str | None) -> tuple[str, str]:
             f"Pedir reseñas recientes en Google que nombren lo que buscan los clientes (por ejemplo, {ejemplos}).")
 
 
-def competidores(local: str, respuestas: list[dict], maximo: int = 5) -> list[dict]:
+def competidores(local: str, respuestas: list[dict], maximo: int = 5, zona: str = "") -> list[dict]:
     """Negocios que aparecen en las respuestas base en lugar del local, ordenados por cantidad de respuestas."""
     conteo: Counter[str] = Counter()
     nombres: dict[str, str] = {}
@@ -59,7 +61,7 @@ def competidores(local: str, respuestas: list[dict], maximo: int = 5) -> list[di
         vistos: set[str] = set()
         for nombre in r.get("negocios", []):
             clave = nombre.lower()
-            if es_el_mismo(local, nombre) or clave in vistos:
+            if es_el_mismo(local, nombre, zona) or clave in vistos:
                 continue
             vistos.add(clave)
             conteo[clave] += 1

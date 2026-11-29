@@ -384,6 +384,7 @@ function Informe() {
                       Primer mes: <strong className="tabular-nums">{precioPrimerMes(p.precio)}</strong> con la promo
                     </p>
                   )}
+                  {p.condicion && <p className="text-sm font-semibold text-white">{p.condicion}</p>}
                   <ul className="mt-4 flex-1 space-y-2 text-[15px] leading-snug text-white/90">
                     {p.puntos.map((x) => (
                       <li key={x} className="flex gap-2">

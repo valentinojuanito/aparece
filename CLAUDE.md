@@ -1,6 +1,6 @@
 # Aparecé
 
-Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía y ropa en La Plata, CABA y Pinamar. Planes: Medición ($45.000 por mes) y Gestión ($150.000 por mes), con 50% de descuento el primer mes para los primeros 10 clientes.
+Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía, odontología y estética en La Plata y CABA, y gastronomía en Pinamar. Planes: Medición ($45.000 por mes) y Gestión ($150.000 por mes, mínimo 3 meses), con 50% de descuento el primer mes para los primeros 10 clientes. Gestión es ficha de Google, reseñas, preguntas frecuentes y directorios: no armamos webs ni manejamos redes.
 
 ## Stack
 

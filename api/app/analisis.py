@@ -16,7 +16,10 @@ GENERICAS = {
     "heladeria", "panaderia", "cerveceria", "bodegon", "cantina", "trattoria", "bistro", "sushi", "grill",
     "burger", "hamburgueseria", "empanadas", "local", "tienda", "boutique", "store", "shop", "showroom",
     "hotel", "hosteria", "posada", "hostel", "cabanas", "apart", "spa", "estudio", "juridico", "abogados",
-    "asociados", "la", "el", "los", "las", "de", "del", "y", "e", "and",
+    "asociados", "odontologia", "odontologica", "odontologico", "odontologicas", "odontologicos", "odontologo",
+    "odontologa", "dental", "dentista", "consultorio", "consultorios", "clinica", "centro", "estetica", "esteticas",
+    "medicina", "dra", "dr", "studio", "belleza", "beauty", "aesthetic",
+    "la", "el", "los", "las", "de", "del", "en", "y", "e", "and",
 }
 
 ENCABEZADOS = {
@@ -117,15 +120,22 @@ async def extraer_negocios(texto: str, cfg: Config) -> list[str]:
 
 # ---------- Búsqueda del local ----------
 
-def es_el_mismo(local: str, candidato: str) -> bool:
+def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
     a, b = normalizar(local), normalizar(candidato)
     if not a or not b:
         return False
-    if a == b or SequenceMatcher(None, a, b).ratio() >= 0.85:
+    if a == b:
         return True
-    sa, sb = set(_significativas(local)), set(_significativas(candidato))
-    if not sa or not sb:
-        return False
+    # Se comparan las palabras propias del nombre: ni el rubro ni la zona distinguen a un negocio
+    # («Consultorio Odontológico Caballito» y «Centro Odontológico Caballito» son otros).
+    lugar = set(_significativas(zona))
+    pa = [t for t in _significativas(local) if t not in lugar]
+    pb = [t for t in _significativas(candidato) if t not in lugar]
+    if not pa or not pb:
+        return SequenceMatcher(None, a, b).ratio() >= 0.95  # sin palabras propias, solo si es casi idéntico
+    if SequenceMatcher(None, " ".join(pa), " ".join(pb)).ratio() >= 0.85:  # errores de tipeo
+        return True
+    sa, sb = set(pa), set(pb)
     # «La Esquina» y «Pizzería La Esquina» son el mismo local (solo cambia el rubro).
     if sa == sb:
         return True
@@ -134,10 +144,10 @@ def es_el_mismo(local: str, candidato: str) -> bool:
     return sb < sa and sum(len(t) for t in sb) >= 5
 
 
-def buscar_local(local: str, negocios: list[str], texto: str) -> tuple[bool, int | None]:
+def buscar_local(local: str, negocios: list[str], texto: str, zona: str = "") -> tuple[bool, int | None]:
     """Devuelve si aparece el local y en qué posición de la lista (None si solo se lo menciona)."""
     for i, nombre in enumerate(negocios, start=1):
-        if es_el_mismo(local, nombre):
+        if es_el_mismo(local, nombre, zona):
             return True, i
     nombre = normalizar(local)
     if nombre and f" {nombre} " in f" {normalizar(texto)} ":
@@ -159,7 +169,7 @@ _TIPOS_FUENTE = [
     (("mercadolibre",), "Mercado Libre"),
     (("linkedin",), "LinkedIn"),
     (("calp.org.ar", "cpacf.org.ar", "colproba", "colegiodeabogados", "colegioabogados"), "Colegio de Abogados"),
-    (("paginasamarillas", "guiadeabogados", "abogados.com.ar"), "Directorios"),
+    (("paginasamarillas", "guiadeabogados", "abogados.com.ar", "doctoralia", "topdoctors"), "Directorios"),
 ]
 
 

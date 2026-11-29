@@ -64,6 +64,8 @@ export type Oferta = {
   precio_medicion: string;
   precio_gestion: string;
   promo: string;
+  /** Meses mínimos del plan Gestión; 0 = sin permanencia. */
+  permanencia_gestion?: number;
   contacto_whatsapp: string;
   firma: string;
 };

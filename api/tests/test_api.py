@@ -113,3 +113,26 @@ def test_gestion_del_cliente(cliente):
     assert c["origen"] == "demo" and len(c["faqs"]) == 5 and len(c["resenas"]) == 3
     assert "estudio jurídico" in c["descripcion"] and "calle 48 nº 726" in c["descripcion"]
     assert cliente.get(f"/api/locales/{local_id}/gestion").json()["contenido"]["id"] == c["id"]
+
+
+def test_rubros_de_salud_y_estetica(cliente):
+    rubros = {r["id"]: r for r in cliente.get("/api/rubros").json()}
+    assert {"odontologia", "estetica"} <= set(rubros)
+    assert rubros["odontologia"]["nombre"] == "Odontología" and len(rubros["odontologia"]["consultas"]) == 12
+    for rubro, local in (("odontologia", "Consultorio Sonríe"), ("estetica", "Estética Lumière")):
+        diag = cliente.post("/api/diagnosticos", json={"local": local, "zona": "City Bell", "rubro": rubro}).json()
+        d = cliente.get(f"/api/diagnosticos/{diag['id']}").json()
+        assert d["estado"] == "listo" and d["resumen"]["competidores"]
+        assert "City Bell" in d["respuestas"][0]["consulta"]
+        c = cliente.post(f"/api/locales/{d['local_id']}/gestion/contenidos").json()
+        assert len(c["faqs"]) == 5
+        singular = {"odontologia": "consultorio odontológico", "estetica": "centro de estética"}[rubro]
+        assert singular in c["descripcion"]
+
+
+def test_permanencia_de_gestion(cliente, monkeypatch):
+    diag = cliente.post("/api/diagnosticos", json={"local": "Verde Bistró", "zona": "Palermo", "rubro": "gastronomia"})
+    d = cliente.get(f"/api/diagnosticos/{diag.json()['id']}").json()
+    assert d["oferta"]["permanencia_gestion"] == 3
+    monkeypatch.setenv("PERMANENCIA_GESTION", "0")
+    assert cliente.get(f"/api/diagnosticos/{d['id']}").json()["oferta"]["permanencia_gestion"] == 0

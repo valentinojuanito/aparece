@@ -65,6 +65,7 @@ def oferta() -> dict:
         "precio_medicion": cfg.precio_medicion,
         "precio_gestion": cfg.precio_gestion,
         "promo": cfg.promo,
+        "permanencia_gestion": cfg.permanencia_gestion,
         "contacto_whatsapp": cfg.contacto_whatsapp,
         "firma": cfg.firma,
     }

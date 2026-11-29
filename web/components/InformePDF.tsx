@@ -350,6 +350,11 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                       Primer mes: {precioPrimerMes(p.precio)} con la promo
                     </Text>
                   ) : null}
+                  {p.condicion ? (
+                    <Text style={{ fontSize: 8.5, color: "#ffffff", fontFamily: "Helvetica-Bold", marginTop: 2 }}>
+                      {p.condicion}
+                    </Text>
+                  ) : null}
                   {p.puntos.map((x) => (
                     <Text key={x} style={{ fontSize: 8.5, color: "#f5f3ff", marginTop: 4, lineHeight: 1.35 }}>
                       · {x}

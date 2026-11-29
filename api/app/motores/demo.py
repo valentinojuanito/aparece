@@ -13,6 +13,14 @@ NEGOCIOS = {
         "Bodegón Don Ramón", "Pizzería La Esquina", "Café del Bosque", "Parrilla El Fogón", "Sushi Kaze",
         "Cantina Rossi", "Verde Bistró", "La Tostadora", "Empanadas del Sur", "Trattoria Nonna Pia",
     ],
+    "odontologia": [
+        "Consultorio Sonríe", "Clínica Dental del Parque", "Odontología Integral Sur", "Dental Studio Norte",
+        "Centro Odontológico Plaza", "Ortodoncia Arcoíris", "Odontología Familiar Las Lomas", "Implantes Centro",
+    ],
+    "estetica": [
+        "Estética Lumière", "Centro Piel Sana", "Spa Urbano Calma", "Clínica Estética Aura",
+        "Depilación Láser Seda", "Estética Integral Nácar", "Dermo Vital", "Gabinete Brillo",
+    ],
     "ropa": [
         "Tienda Alma", "Indigo Jeans", "Boutique Lila", "Urbano Hombre", "Talles Reales",
         "Sport Center 7", "Atelier Mora", "Mini Moda", "Playa Linda Swim", "Ropería Central",
@@ -34,6 +42,17 @@ FUENTES = {
         ("https://www.instagram.com/", "Instagram"),
         ("https://www.guiaoleo.com.ar/", "Guía Oleo"),
         ("https://www.eldia.com/", "Diario El Día"),
+    ],
+    "odontologia": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.doctoralia.com.ar/", "Doctoralia"),
+        ("https://www.instagram.com/", "Instagram"),
+    ],
+    "estetica": [
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.doctoralia.com.ar/", "Doctoralia"),
+        ("https://www.facebook.com/", "Facebook"),
     ],
     "ropa": [
         ("https://www.instagram.com/", "Instagram"),

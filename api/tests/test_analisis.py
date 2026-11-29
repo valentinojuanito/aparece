@@ -75,3 +75,21 @@ def test_datos_sin_contradicciones():
     veredicto, detalle = juzgar_datos_simple("Estudio Díaz", "calle 12 nº 1234", None, ["No tengo información."], 4)
     assert veredicto == "no_lo_conoce" and "Lo nombra en 4 recomendaciones" in detalle
     assert juzgar_datos_simple("Estudio Díaz", "calle 7 nº 50", "de 9 a 18", respuestas)[0] == "un_error"
+
+
+def test_nombres_genericos_de_salud_y_estetica():
+    # Ni el rubro ni la zona distinguen: otro consultorio de la misma zona no es el local.
+    assert not es_el_mismo("Odontología City Bell", "Clínica Dental City Bell", zona="City Bell")
+    assert not es_el_mismo("Consultorio Odontológico Caballito", "Centro Odontológico Caballito", zona="Caballito")
+    assert not es_el_mismo("Estética Palermo", "Spa Palermo", zona="Palermo")
+    assert not es_el_mismo("Belgrano Studio Dental", "Consultorio Odontológico en Belgrano", zona="Belgrano")
+    assert not es_el_mismo("Myos Consultorios Odontológicos", "Consultorio odontológico")
+    # El mismo local, nombrado de otra forma.
+    assert es_el_mismo("Estética Palermo", "Estetica Palermo", zona="Palermo")
+    assert es_el_mismo("Odontología Sofía Leban", "Dra. Sofía Leban", zona="Gonnet")
+    assert es_el_mismo("Odontología Sofía Leban", "Clínica Odontológica Sofía Leban")
+    assert es_el_mismo("Medea Medicina Estética", "Medea")
+    assert es_el_mismo("Pizzería La Esquna", "Pizzería La Esquina"), "un error de tipeo sigue siendo el mismo local"
+    negocios = ["Centro Odontológico Caballito", "Armonident"]
+    assert buscar_local("Consultorio Odontológico Caballito", negocios, "", zona="Caballito") == (False, None)
+    assert tipo_de_fuente("doctoralia.com.ar") == "Directorios"
