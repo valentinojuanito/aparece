@@ -20,7 +20,7 @@ Las claves y la conexión a la base se pegan en los paneles de Neon y Render. Nu
 2. **Render.** Creá la cuenta con tu GitHub. Tocá *New > Blueprint* y elegí el repositorio `aparece`. Render lee `render.yaml` y arma dos servicios: `aparece-api` y `aparece-web`. Te pide los valores marcados (ver la tabla de abajo).
 3. **Primer deploy.** Cuando termine, abrí `https://aparece-api.onrender.com/api/salud` (o la dirección que te dé Render). Tiene que decir `"modo": "real"` y `"pide_clave": true`.
 4. **Ajustá las direcciones.** Si Render les puso otro nombre a los servicios, corregí `CORS_ORIGINS` en la API y `NEXT_PUBLIC_API_URL` en la web, y redeployá la web (*Manual Deploy*): esa variable se graba al compilar.
-5. **Entrá al panel.** Abrí la web, poné la `ADMIN_CLAVE` y hacé un diagnóstico de prueba. Con claves reales, cada diagnóstico completo con los tres motores cuesta hasta USD 1.
+5. **Entrá al panel.** Abrí la web en `/admin` (la raíz es la portada para clientes), poné la `ADMIN_CLAVE` y hacé un diagnóstico de prueba. Con claves reales, cada diagnóstico completo con los tres motores cuesta hasta USD 1.
 
 Después de esto, cada push a `main` redeploya solo.
 
@@ -49,14 +49,15 @@ Después de esto, cada push a `main` redeploya solo.
 | Variable | Qué es | Ejemplo |
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | Dirección de la API. Se graba al compilar: si cambia, hay que redeployar la web. | `https://aparece-api.onrender.com` |
-| `NEXT_PUBLIC_WHATSAPP_NUMERO` | Número de WhatsApp de Aparecé, solo dígitos. El botón "Quiero el plan" abre `wa.me` con el nombre del local y el plan elegido. Ya viene en `render.yaml`. | `5492216065005` |
+| `NEXT_PUBLIC_WHATSAPP_NUMERO` | Número de WhatsApp de Aparecé, en formato internacional y sin `+`. Lo usan los botones de la portada y el "Quiero el plan" del informe. Ya viene en `render.yaml`; si falta o no es un número, la portada usa el de siempre y el build no se rompe. | `5492216065005` |
 
 ## Dominio propio
 
 Cuando registres `aparece.com.ar` en NIC Argentina:
 
-1. En `aparece-web`, *Settings > Custom Domains*, agregá `aparece.com.ar` y seguí las instrucciones de DNS que te da Render.
-2. Agregá `https://aparece.com.ar` a `CORS_ORIGINS` de la API.
+1. En `aparece-web`, *Settings > Custom Domains*, agregá `aparece.com.ar` (y `www.aparece.com.ar`, si lo querés) y seguí las instrucciones de DNS que te da Render.
+2. Agregá esas direcciones a `CORS_ORIGINS` de la API, separadas por comas: `https://aparece.com.ar,https://www.aparece.com.ar,https://aparece-web.onrender.com`. Sin esto, el panel y los informes abiertos desde el dominio no cargan.
+3. La portada (`/`) no usa la API: anda aunque la API esté dormida. El panel queda en `aparece.com.ar/admin`.
 
 Los links de informes ya mandados siguen andando en la dirección vieja de Render.
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { GraficoEvolucion, textoEvolucion } from "@/components/Evolucion";
@@ -23,6 +24,7 @@ import {
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
+import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, OFERTA_PUBLICA } from "@/lib/portada";
 
 // Informe público para el dueño del local. Se abre desde el link que le llega por WhatsApp,
 // se descarga como PDF desde el celular y se imprime en A4.
@@ -48,7 +50,7 @@ function Informe() {
       return;
     }
     try {
-      setD(await api.diagnostico(id));
+      setD(id === ID_EJEMPLO ? await informeEjemplo() : await api.diagnostico(id));
     } catch (e) {
       setFalla(
         e instanceof ErrorApi && e.estado === 404
@@ -138,6 +140,7 @@ function Informe() {
   const evo = evolucionHasta(d);
   const anterior = contraAnterior(d);
   const oferta = d.oferta;
+  const esEjemplo = d.id === ID_EJEMPLO;
   const contacto = oferta ? numeroContacto(oferta) : "";
   const motores = d.motores.map((m) => nombreMotor(m.nombre));
   const listaMotores = motores.length > 1 ? `${motores.slice(0, -1).join(", ")} y ${motores.at(-1)}` : motores[0];
@@ -148,7 +151,13 @@ function Informe() {
   return (
     <div className="min-h-screen bg-papel pb-10 print:bg-white print:pb-0">
       <div className="no-imprimir mx-auto flex max-w-[800px] flex-wrap items-center justify-between gap-3 px-4 pt-5">
-        <LogoAparece alto={30} />
+        {esEjemplo ? (
+          <Link href="/" aria-label="Aparecé, inicio">
+            <LogoAparece alto={30} />
+          </Link>
+        ) : (
+          <LogoAparece alto={30} />
+        )}
         <div className="flex flex-wrap gap-2">
           <button
             onClick={compartir}
@@ -177,6 +186,25 @@ function Informe() {
           </p>
         )}
       </div>
+
+      {esEjemplo && (
+        <div className="no-imprimir mx-4 mt-4 flex flex-col gap-3 rounded-2xl bg-marca-claro px-5 py-4 sm:mx-auto sm:max-w-[800px] sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[15px] leading-snug text-slate-800">
+            <strong className="font-semibold">Informe de ejemplo:</strong> un negocio inventado, con respuestas
+            simuladas. Así se ve el diagnóstico del tuyo.
+          </p>
+          {contacto && (
+            <a
+              href={linkWhatsApp(MENSAJE_DIAGNOSTICO, contacto)}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded-full bg-marca px-4 py-2 text-center text-sm font-semibold text-white hover:opacity-90"
+            >
+              Pedí el de tu negocio
+            </a>
+          )}
+        </div>
+      )}
 
       <article className="mx-auto mt-4 max-w-[800px] bg-white px-5 py-8 [print-color-adjust:exact] sm:rounded-3xl sm:px-10 sm:py-10 sm:shadow-[0_1px_2px_rgba(15,23,42,0.05),0_12px_32px_rgba(91,33,182,0.07)] print:mt-0 print:max-w-none print:rounded-none print:p-0 print:shadow-none">
         <header>
@@ -393,7 +421,8 @@ function Informe() {
                       </li>
                     ))}
                   </ul>
-                  {contacto && (
+                  {p.nota && <p className="mt-3 text-[13px] text-white/70">{p.nota}</p>}
+                  {contacto && !esEjemplo && (
                     <a
                       href={linkWhatsApp(textoContratar(d.local, p.nombre), contacto)}
                       target="_blank"
@@ -406,10 +435,22 @@ function Informe() {
                 </div>
               ))}
             </div>
+            {esEjemplo && contacto && (
+              <a
+                href={linkWhatsApp(MENSAJE_DIAGNOSTICO, contacto)}
+                target="_blank"
+                rel="noreferrer"
+                className="no-imprimir mt-6 block rounded-full bg-white px-5 py-3 text-center text-[15px] font-semibold text-marca hover:bg-marca-claro sm:inline-block"
+              >
+                Pedí tu diagnóstico gratis por WhatsApp
+              </a>
+            )}
             <p className="mt-5 text-[15px] text-white/85">
-              {contacto
-                ? `Escribinos por WhatsApp al ${telefonoLegible(contacto)} para arrancar.`
-                : "Para arrancar, respondé el mensaje con el que te llegó este informe."}
+              {!contacto
+                ? "Para arrancar, respondé el mensaje con el que te llegó este informe."
+                : esEjemplo
+                  ? `O escribinos al ${telefonoLegible(contacto)} con el nombre de tu negocio y tu zona.`
+                  : `Escribinos por WhatsApp al ${telefonoLegible(contacto)} para arrancar.`}
             </p>
           </section>
         )}
@@ -433,6 +474,22 @@ function Informe() {
       </article>
     </div>
   );
+}
+
+/** El informe de ejemplo de la portada: un archivo estático hecho con los motores simulados, con la fecha de hoy
+ * y las condiciones de la portada. No llama a la API. */
+async function informeEjemplo(): Promise<Diagnostico> {
+  const r = await fetch("/informe-ejemplo.json");
+  if (!r.ok) throw new Error(`No se pudo leer el informe de ejemplo (${r.status})`);
+  const d: Diagnostico = await r.json();
+  const hoy = new Date().toISOString();
+  return {
+    ...d,
+    id: ID_EJEMPLO,
+    creado: hoy,
+    oferta: OFERTA_PUBLICA,
+    evolucion: (d.evolucion ?? []).map((m) => ({ ...m, fecha: hoy })),
+  };
 }
 
 function Mensaje({ texto }: { texto: string }) {

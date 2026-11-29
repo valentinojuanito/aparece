@@ -38,7 +38,7 @@ npm install
 npm run dev
 ```
 
-Abrí http://localhost:3000. El panel (inicio y diagnósticos) pide la clave solo si la API tiene `ADMIN_CLAVE`; el informe para el cliente (`/informe/?id=…`) es público.
+Abrí http://localhost:3000: es la portada pública para clientes, con planes, precios y el botón de WhatsApp. El panel está en http://localhost:3000/admin y pide la clave solo si la API tiene `ADMIN_CLAVE`. El informe para el cliente (`/informe/?id=…`) es público, y `/informe/?id=ejemplo` muestra uno de ejemplo sin llamar a la API.
 
 **Tests:** `cd api && pytest`. **Web:** `npm run build` revisa tipos y lint y genera el sitio estático en `web/out`.
 
@@ -80,10 +80,12 @@ api/
   scripts/primer_caso.py  diagnóstico real desde la terminal, con costo estimado y confirmación
   casos/                  datos de cada caso real (el primero: el estudio jurídico)
 web/
-  app/(panel)/          inicio y diagnóstico, con la clave del panel
+  app/page.tsx          portada pública (/): qué medimos, cómo funciona, planes y WhatsApp
+  app/admin/            panel interno (/admin): diagnósticos, historial y Plan Gestión, con la clave
   app/informe/          informe público para el dueño del local
   components/           InformePDF (el PDF), Evolucion (gráfico), Acceso (clave)
-  lib/                  cliente de la API y contenido del informe
+  lib/                  cliente de la API, contenido del informe y condiciones de la portada (portada.ts)
+  public/               informe-ejemplo.json, hecho con los motores simulados
 docs/                   prueba real, deploy y próximos pasos
 render.yaml             publicación en Render (API y web)
 brand/                  logos de Oblicua Labs, Aparecé y Apuntá (SVG)

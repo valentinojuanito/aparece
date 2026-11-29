@@ -107,7 +107,7 @@ function GestionDelCliente() {
             </span>
             {g.ultimo.nivel && <PildoraNivel nivel={g.ultimo.nivel} />}
             <Link
-              href={`/diagnostico/?id=${g.ultimo.id}`}
+              href={`/admin/diagnostico/?id=${g.ultimo.id}`}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold hover:bg-slate-50"
             >
               Ver diagnóstico

@@ -360,6 +360,9 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                       · {x}
                     </Text>
                   ))}
+                  {p.nota ? (
+                    <Text style={{ fontSize: 7.5, color: "#ddd6fe", marginTop: 5, lineHeight: 1.35 }}>{p.nota}</Text>
+                  ) : null}
                   {contacto ? (
                     <Link
                       src={linkWhatsApp(textoContratar(d.local, p.nombre), contacto)}

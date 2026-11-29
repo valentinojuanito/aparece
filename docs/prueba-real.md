@@ -72,7 +72,7 @@ npm install
 npm run dev
 ```
 
-Abrí el link que imprimió el script (`http://localhost:3000/informe/?id=…`). El panel está en `http://localhost:3000`.
+Abrí el link que imprimió el script (`http://localhost:3000/informe/?id=…`). El panel está en `http://localhost:3000/admin`.
 
 ## 5. Diagnóstico completo: hasta USD 0,99
 

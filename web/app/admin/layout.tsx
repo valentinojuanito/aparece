@@ -1,21 +1,27 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Acceso } from "@/components/Acceso";
 import { LogoAparece, LogoOblicua } from "@/components/Logo";
 
-// Panel interno: lo usa Valentino para hacer diagnósticos. En producción pide la clave (ADMIN_CLAVE).
+export const metadata: Metadata = {
+  title: "Panel · Aparecé",
+  robots: { index: false, follow: false },
+};
+
+// Panel interno, en /admin: lo usa Valentino para hacer diagnósticos. En producción pide la clave (ADMIN_CLAVE).
 export default function PanelLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <>
       <header className="no-imprimir border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link href="/" aria-label="Aparecé, inicio">
+          <Link href="/admin/" aria-label="Aparecé, panel">
             <LogoAparece alto={30} />
           </Link>
           <nav className="flex gap-4 text-sm text-slate-600">
-            <Link href="/" className="hover:text-slate-900">
+            <Link href="/admin/" className="hover:text-slate-900">
               Nuevo diagnóstico
             </Link>
-            <Link href="/#historial" className="hover:text-slate-900">
+            <Link href="/admin/#historial" className="hover:text-slate-900">
               Historial
             </Link>
           </nav>

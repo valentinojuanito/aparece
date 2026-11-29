@@ -147,8 +147,9 @@ export function precioPrimerMes(precio: string): string | null {
   return `$${Math.round(valor / 2).toLocaleString("es-AR")}`;
 }
 
-/** Condición del plan, si tiene: «Mínimo 3 meses». */
-export type Plan = { nombre: string; precio: string; puntos: string[]; condicion?: string };
+/** `condicion`: lo que hay que saber antes de contratar («Mínimo 3 meses»). `nota`: lo que el plan no incluye.
+ * Los usan el informe, el PDF y la portada: las condiciones son las del kit de venta. */
+export type Plan = { nombre: string; precio: string; puntos: string[]; condicion?: string; nota?: string };
 
 export function planes(o: Oferta): Plan[] {
   const meses = o.permanencia_gestion ?? 0;
@@ -156,10 +157,11 @@ export function planes(o: Oferta): Plan[] {
     {
       nombre: "Medición",
       precio: o.precio_medicion,
+      condicion: "Garantía: si el primer informe no te sirve, te devolvemos el primer mes",
       puntos: [
-        "Medimos todos los meses en ChatGPT, Gemini y Claude.",
-        "Informe con tu puntaje y la comparación con el mes anterior.",
-        "5 recomendaciones concretas para el mes.",
+        "Diagnóstico todos los meses en ChatGPT, Gemini y Claude.",
+        "Tu puntaje y cómo cambia de un mes a otro.",
+        "Plan de acción con 5 recomendaciones concretas.",
       ],
     },
     {
@@ -168,9 +170,11 @@ export function planes(o: Oferta): Plan[] {
       condicion: meses > 0 ? `Mínimo ${meses} ${meses === 1 ? "mes" : "meses"}` : undefined,
       puntos: [
         "Todo lo del plan Medición.",
-        "Hacemos los cambios por vos: ficha de Google, respuestas a reseñas, preguntas frecuentes para tu web y datos en directorios.",
-        "Seguimiento mensual con vos para ver qué funcionó.",
+        "Optimizamos tu ficha de Google y respondemos tus reseñas.",
+        "Preguntas frecuentes para tu web y tus datos unificados en directorios.",
+        "Una charla mensual de 20 minutos para ver qué funcionó.",
       ],
+      nota: "No incluye armar webs ni manejar redes.",
     },
   ];
 }

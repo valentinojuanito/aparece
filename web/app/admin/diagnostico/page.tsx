@@ -88,7 +88,7 @@ function VerDiagnostico() {
     setRepitiendo(true);
     try {
       const { id: nuevo } = await api.repetir(d.local_id, d.motores.map((m) => m.id));
-      router.push(`/diagnostico/?id=${nuevo}`);
+      router.push(`/admin/diagnostico/?id=${nuevo}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo repetir el diagnóstico.");
       setRepitiendo(false);
@@ -162,7 +162,7 @@ function VerDiagnostico() {
           </button>
           {d.local_id && (
             <Link
-              href={`/local/?id=${d.local_id}`}
+              href={`/admin/local/?id=${d.local_id}`}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50"
             >
               Gestión del cliente
@@ -257,7 +257,7 @@ function VerDiagnostico() {
             </button>
           ) : (
             <Link
-              href={`/diagnostico/?id=${(d.evolucion ?? []).at(-1)?.id}`}
+              href={`/admin/diagnostico/?id=${(d.evolucion ?? []).at(-1)?.id}`}
               className="block rounded-lg border border-slate-300 px-4 py-2 text-center font-semibold hover:bg-slate-50"
             >
               Ir a la última medición

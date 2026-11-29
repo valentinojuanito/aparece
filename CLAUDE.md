@@ -2,6 +2,13 @@
 
 Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía, odontología y estética en La Plata y CABA, y gastronomía en Pinamar. Planes: Medición ($45.000 por mes) y Gestión ($150.000 por mes, mínimo 3 meses), con 50% de descuento el primer mes para los primeros 10 clientes. Gestión es ficha de Google, reseñas, preguntas frecuentes y directorios: no armamos webs ni manejamos redes.
 
+## Sitio
+
+- `/`: portada pública para clientes (se vende 100% online). Estática, sin llamadas a la API. Precios y condiciones en `web/lib/portada.ts`.
+- `/admin`: panel interno con la clave (`ADMIN_CLAVE`).
+- `/informe/?id=…`: informe público del dueño; esos links no se rompen nunca. `?id=ejemplo` lee `web/public/informe-ejemplo.json`.
+- Si cambian precios o condiciones, cambian juntos `web/lib/portada.ts`, `planes()` en `web/lib/informe.ts`, la API (`PRECIO_*`, `PROMO`, `PERMANENCIA_GESTION`) y el kit. La garantía de devolución es solo para Medición.
+
 ## Stack
 
 - `api/`: FastAPI + SQLAlchemy 2 (SQLite en local; Postgres con `DATABASE_URL`). Python 3.11+.
