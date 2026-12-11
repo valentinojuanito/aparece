@@ -310,3 +310,19 @@ def test_boton_de_baja_y_arrepentimiento(entorno):
     assert r["codigo"].startswith("ARR-") and mp.suscripciones["pre2"]["status"] == "cancelled"
     revisar = c.get("/api/cobros/panel").json()["pedidos_para_revisar"]
     assert any("Devolver" in (x["detalle"] or "") for x in revisar)
+
+
+def test_mensaje_de_error_de_mercado_pago():
+    import httpx as _httpx
+    from app.cobros import mercadopago as mp
+    from app.cobros.rutas import NO_RESPONDIO, mensaje_error_mp
+
+    def err(codigo, cuerpo):
+        return mp.ErrorMercadoPago(f"Mercado Pago respondió {codigo}: {cuerpo}")
+
+    assert "WEB_URL" in mensaje_error_mp(err(400, '{"message":"Invalid value for back_url, must be a valid URL"}'))
+    assert "no aceptó ese mail" in mensaje_error_mp(err(400, '{"message":"Invalid users involved","cause":"payer_email"}'))
+    assert "no aceptó ese mail" in mensaje_error_mp(err(400, '{"message":"Both payer and collector must be real or test users"}'))
+    assert mensaje_error_mp(err(503, "Service Unavailable")) == NO_RESPONDIO
+    assert mensaje_error_mp(_httpx.ReadTimeout("timed out")) == NO_RESPONDIO
+    assert mensaje_error_mp(err(400, '{"message":"Cannot pay an amount lower than 15"}')).startswith("Mercado Pago rechazó el pago")

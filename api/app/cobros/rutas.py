@@ -1,9 +1,11 @@
 """Rutas de cobros: /api/cobros/…"""
 
 import logging
+import re
 from datetime import date, timedelta
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -19,6 +21,27 @@ log = logging.getLogger("aparece.cobros")
 router = APIRouter(prefix="/api/cobros", tags=["cobros"])
 
 EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+NO_RESPONDIO = "Mercado Pago no respondió. Probá de nuevo en un rato o escribinos por WhatsApp."
+
+
+def mensaje_error_mp(error: Exception | str) -> str:
+    """Lo que ve el cliente cuando Mercado Pago no crea la suscripción, según lo que respondió."""
+    texto = str(error)
+    t = texto.lower()
+    if isinstance(error, httpx.TimeoutException) or "timeout" in t or "timed out" in t:
+        return NO_RESPONDIO
+    codigo = re.search(r"respondió (\d{3})", texto)
+    if codigo and codigo.group(1).startswith("5"):
+        return NO_RESPONDIO
+    if "back_url" in t:
+        return ("Falta configurar la dirección de vuelta de Mercado Pago: WEB_URL tiene que ser una dirección "
+                "pública con https. Escribinos por WhatsApp.")
+    if "payer" in t or "email" in t or "test user" in t:
+        return "Mercado Pago no aceptó ese mail. Usá el mail de tu cuenta de Mercado Pago y probá de nuevo."
+    if isinstance(error, httpx.HTTPError) and not codigo:
+        return NO_RESPONDIO
+    return "Mercado Pago rechazó el pago. Revisá los datos y probá de nuevo, o escribinos por WhatsApp."
 
 
 class Checkout(BaseModel):
@@ -111,9 +134,9 @@ def checkout(datos: Checkout, tareas: BackgroundTasks) -> dict:
             raise HTTPException(503, str(e))
         except ValueError as e:
             raise HTTPException(422, str(e))
-        except mp.ErrorMercadoPago as e:
+        except (mp.ErrorMercadoPago, httpx.HTTPError) as e:
             log.warning("Checkout de Mercado Pago: %s", e)
-            raise HTTPException(502, "Mercado Pago no respondió. Probá de nuevo en un rato o escribinos por WhatsApp.")
+            raise HTTPException(502, mensaje_error_mp(e))
         _arrancar_diagnosticos(s, tareas)
         return salida
 
