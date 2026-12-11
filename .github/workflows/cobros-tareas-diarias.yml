@@ -1,0 +1,26 @@
+# Una vez por día (8 de la mañana en Argentina): concilia Mercado Pago, pide los cobros de afuera y reintenta
+# las facturas que fallaron. Necesita los secretos API_URL (por ejemplo https://aparece-api.onrender.com) y
+# ADMIN_CLAVE en Settings > Secrets and variables > Actions. Sin ellos no hace nada.
+name: Cobros, tareas del día
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+jobs:
+  tareas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Llamar a la API
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          ADMIN_CLAVE: ${{ secrets.ADMIN_CLAVE }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$ADMIN_CLAVE" ]; then
+            echo "Faltan los secretos API_URL y ADMIN_CLAVE: no hay nada que hacer."
+            exit 0
+          fi
+          # La API gratis de Render tarda hasta un minuto en despertar: se le da tiempo y un reintento.
+          curl --fail-with-body --silent --show-error --max-time 180 --retry 2 --retry-delay 30 \
+            -X POST "$API_URL/api/cobros/tareas-diarias" -H "x-clave: $ADMIN_CLAVE"

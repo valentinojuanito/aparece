@@ -1,12 +1,11 @@
 """API de Aparecé: diagnósticos de visibilidad en respuestas de IA."""
 
-import hmac
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -17,6 +16,7 @@ from . import motores as M
 from .config import config
 from .consultas import RUBROS, consultas_para
 from .db import ChecklistMes, Contenido, Diagnostico, Local, buscar_o_crear_local, sesion
+from .seguridad import requiere_clave
 from .servicio import cerrar, ejecutar
 
 
@@ -33,13 +33,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-def requiere_clave(x_clave: str | None = Header(default=None)) -> None:
-    """En producción, el panel pide ADMIN_CLAVE. Los informes quedan públicos por su link."""
-    clave = config().admin_clave
-    if clave and not hmac.compare_digest(x_clave or "", clave):
-        raise HTTPException(401, "Clave incorrecta")
 
 
 class NuevoDiagnostico(BaseModel):
@@ -381,3 +374,10 @@ async def generar_contenidos(local_id: str) -> dict:
         s.add(c)
         s.commit()
         return {**_contenido_dict(c), "aviso": aviso}
+
+
+# ---------- Cobros (Mercado Pago, afuera y facturas) ----------
+
+from .cobros.rutas import router as router_cobros  # noqa: E402  (al final: usa funciones de este módulo)
+
+app.include_router(router_cobros)

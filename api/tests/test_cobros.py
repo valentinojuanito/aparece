@@ -1,0 +1,312 @@
+"""Cobros en modo prueba: Mercado Pago, Afip SDK y Resend simulados con httpx.MockTransport (sin llamadas reales)."""
+
+import hashlib
+import hmac
+import json
+from datetime import date, timedelta
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+
+class MercadoPagoFalso:
+    def __init__(self):
+        self.suscripciones: dict[str, dict] = {}
+        self.cobros: dict[str, dict] = {}
+        self.cambios: list[tuple[str, dict]] = []
+
+    def cobrar(self, pre_id: str, monto: float, estado: str = "approved") -> str:
+        cid = str(7000 + len(self.cobros))
+        self.cobros[cid] = {"id": int(cid), "preapproval_id": pre_id, "transaction_amount": monto,
+                            "date_created": "2027-01-10T12:00:00.000-03:00", "status": "processed",
+                            "payment": {"id": 1, "status": estado}}
+        self.suscripciones[pre_id]["status"] = "authorized"
+        return cid
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        ruta = req.url.path
+        assert req.headers["authorization"] == "Bearer TEST-token"
+        if req.method == "POST" and ruta == "/preapproval":
+            cuerpo = json.loads(req.content)
+            pid = f"pre{len(self.suscripciones) + 1}"
+            self.suscripciones[pid] = {**cuerpo, "id": pid, "status": "pending",
+                                       "init_point": f"https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_id={pid}"}
+            return httpx.Response(201, json=self.suscripciones[pid])
+        if ruta.startswith("/preapproval/"):
+            pid = ruta.rsplit("/", 1)[1]
+            if req.method == "PUT":
+                cambio = json.loads(req.content)
+                self.cambios.append((pid, cambio))
+                if "auto_recurring" in cambio:
+                    self.suscripciones[pid]["auto_recurring"].update(cambio["auto_recurring"])
+                if "status" in cambio:
+                    self.suscripciones[pid]["status"] = cambio["status"]
+            return httpx.Response(200, json=self.suscripciones[pid])
+        if ruta == "/authorized_payments/search":
+            pid = req.url.params["preapproval_id"]
+            return httpx.Response(200, json={"results": [c for c in self.cobros.values() if c["preapproval_id"] == pid]})
+        if ruta.startswith("/authorized_payments/"):
+            return httpx.Response(200, json=self.cobros[ruta.rsplit("/", 1)[1]])
+        return httpx.Response(404, json={"message": "no"})
+
+
+class AfipFalso:
+    def __init__(self):
+        self.pedidos: list[dict] = []
+        self.ultimo = 0
+        self.fallar = False
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        cuerpo = json.loads(req.content)
+        self.pedidos.append(cuerpo)
+        if req.url.path.endswith("/auth"):
+            return httpx.Response(200, json={"token": "T", "sign": "S", "expiration": "2027-01-11"})
+        if self.fallar:
+            return httpx.Response(500, json={"message": "ARCA no responde"})
+        if cuerpo["method"] == "FECompUltimoAutorizado":
+            return httpx.Response(200, json={"FECompUltimoAutorizadoResult": {"CbteNro": self.ultimo}})
+        self.ultimo += 1
+        return httpx.Response(200, json={"FECAESolicitarResult": {"FeDetResp": {"FECAEDetResponse": [
+            {"Resultado": "A", "CAE": "74123456789012", "CAEFchVto": "20270120"}]}}})
+
+
+@pytest.fixture()
+def entorno(tmp_path, monkeypatch):
+    for clave in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MP_WEBHOOK_SECRETO", "COBROS_DEMO",
+                  "DATOS_TRANSFERENCIA_USD", "DATOS_TRANSFERENCIA_EUR", "ADMIN_CLAVE"):
+        monkeypatch.setenv(clave, "")
+    monkeypatch.setenv("MP_ACCESS_TOKEN", "TEST-token")
+    monkeypatch.setenv("AFIPSDK_ACCESS_TOKEN", "sdk-token")
+    monkeypatch.setenv("AFIP_CUIT", "20409378472")  # CUIT de prueba de Afip SDK
+    monkeypatch.setenv("AFIP_ENTORNO", "dev")
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("AVISOS_ADMIN", "admin@ejemplo.com")
+    monkeypatch.setenv("WEB_URL", "https://aparece.com.ar")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
+    from app import db
+    from app.cobros import avisos, facturacion, mercadopago
+    from app.main import app
+
+    mp, afip = MercadoPagoFalso(), AfipFalso()
+    monkeypatch.setattr(mercadopago, "transporte", httpx.MockTransport(mp))
+    monkeypatch.setattr(facturacion, "transporte", httpx.MockTransport(afip))
+    monkeypatch.setattr(avisos, "transporte", httpx.MockTransport(lambda r: httpx.Response(200, json={"id": "m"})))
+    avisos.enviados.clear()
+    db.iniciar(f"sqlite:///{tmp_path / 'test.db'}")
+    with TestClient(app) as c:
+        yield c, mp, afip
+
+
+DATOS = {"plan": "medicion", "periodo": "mensual", "moneda": "ARS", "negocio": "Café del Bosque",
+         "zona": "el centro de La Plata", "rubro": "gastronomia", "nombre": "Ana Pérez", "email": "ana@ejemplo.com",
+         "whatsapp": "+54 9 221 555-1234"}
+
+
+def _webhook(c, tipo: str, data_id: str, **headers):
+    return c.post(f"/api/cobros/mercadopago/webhook?data.id={data_id}&type={tipo}",
+                  json={"type": tipo, "data": {"id": data_id}}, headers=headers)
+
+
+def test_suscripcion_mensual_con_promo_alta_y_factura(entorno):
+    c, mp, afip = entorno
+    r = c.post("/api/cobros/checkout", json=DATOS)
+    assert r.status_code == 201, r.text
+    salida = r.json()
+    assert salida["promo"] is True and salida["monto"] == 22500
+    assert salida["ir_a"].startswith("https://www.mercadopago.com.ar/subscriptions/checkout")
+    pre = mp.suscripciones["pre1"]
+    assert pre["auto_recurring"] == {"frequency": 1, "frequency_type": "months", "transaction_amount": 22500,
+                                     "currency_id": "ARS"}
+    assert pre["external_reference"] == salida["suscripcion"] and pre["status"] == "pending"
+    assert pre["back_url"] == f"https://aparece.com.ar/contratar/listo/?s={salida['suscripcion']}"
+
+    # Antes de pagar, sigue pendiente.
+    assert c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()["estado"] == "pendiente"
+
+    cobro = mp.cobrar("pre1", 22500)
+    r = _webhook(c, "subscription_authorized_payment", cobro)
+    assert r.status_code == 200 and r.json()["resultado"] == "activa"
+
+    estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
+    assert estado["estado"] == "activa" and estado["factura"]
+    # Después del primer mes con 50%, Mercado Pago cobra el precio de lista.
+    assert mp.suscripciones["pre1"]["auto_recurring"]["transaction_amount"] == 45000
+
+    # Factura C por wsfe: servicios, sin IVA, a consumidor final.
+    pedido = [p for p in afip.pedidos if p.get("method") == "FECAESolicitar"][0]
+    det = pedido["params"]["FeCAEReq"]["FeDetReq"]["FECAEDetRequest"]
+    assert pedido["params"]["FeCAEReq"]["FeCabReq"]["CbteTipo"] == 11
+    assert det["ImpTotal"] == 22500 and det["ImpIVA"] == 0 and det["Concepto"] == 2
+    assert det["DocTipo"] == 99 and det["CondicionIVAReceptorId"] == 5
+    f = c.get(f"/api/cobros/facturas/{estado['factura']}").json()
+    assert f["cae"] == "74123456789012" and f["numero"] == 1 and f["qr"].startswith("https://www.afip.gob.ar/fe/qr/?p=")
+
+    # Alta automática: el local queda creado y arranca su primer diagnóstico (en modo demo).
+    panel = c.get("/api/cobros/panel").json()
+    assert panel["activos"] == 1
+    local_id = panel["clientes"][0]["local_id"]
+    assert c.get(f"/api/locales/{local_id}").json()["evolucion"], "tiene que haber un diagnóstico del alta"
+    from app.cobros import avisos
+    asuntos = [m["subject"] for m in avisos.enviados]
+    assert "¡Bienvenido a Aparecé!" in asuntos and any("Cliente nuevo" in a for a in asuntos)
+
+    # El mismo aviso dos veces no duplica el pago.
+    _webhook(c, "subscription_authorized_payment", cobro)
+    assert len([p for p in afip.pedidos if p.get("method") == "FECAESolicitar"]) == 1
+
+
+def test_baja_desde_mercado_pago_y_desde_el_panel(entorno):
+    c, mp, _ = entorno
+    s1 = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    mp.suscripciones["pre1"]["status"] = "cancelled"
+    _webhook(c, "subscription_preapproval", "pre1")
+    assert c.get(f"/api/cobros/estado/{s1}").json()["estado"] == "cancelada"
+    assert c.get("/api/cobros/panel").json()["clientes"][0]["estado"] == "baja"
+
+    s2 = c.post("/api/cobros/checkout", json={**DATOS, "negocio": "Otro Café"}).json()["suscripcion"]
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre2", 22500))
+    r = c.post(f"/api/cobros/suscripciones/{s2}/baja")
+    assert r.status_code == 200 and r.json()["estado"] == "cancelada"
+    assert mp.suscripciones["pre2"]["status"] == "cancelled"
+
+
+def test_anual_sin_promo(entorno):
+    c, mp, _ = entorno
+    r = c.post("/api/cobros/checkout", json={**DATOS, "plan": "gestion", "periodo": "anual"}).json()
+    assert r["promo"] is False and r["monto"] == 1500000
+    assert mp.suscripciones["pre1"]["auto_recurring"]["frequency"] == 12
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 1500000))
+    susc = c.get("/api/cobros/panel").json()["clientes"][0]["suscripciones"][0]
+    assert susc["proximo_cobro"] == "2028-01-10"
+
+
+def test_promo_solo_para_los_primeros(entorno, monkeypatch):
+    c, mp, _ = entorno
+    monkeypatch.setenv("PROMO_CUPOS", "1")
+    c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    r = c.post("/api/cobros/checkout", json={**DATOS, "negocio": "Segundo"}).json()
+    assert r["promo"] is False and r["monto"] == 45000
+
+
+def test_firma_del_webhook(entorno, monkeypatch):
+    c, mp, _ = entorno
+    monkeypatch.setenv("MP_WEBHOOK_SECRETO", "secreto")
+    c.post("/api/cobros/checkout", json=DATOS)
+    assert _webhook(c, "subscription_preapproval", "pre1", **{"x-signature": "ts=1,v1=malo"}).status_code == 401
+    manifiesto = "id:pre1;request-id:abc;ts:1700000000;"
+    v1 = hmac.new(b"secreto", manifiesto.encode(), hashlib.sha256).hexdigest()
+    r = _webhook(c, "subscription_preapproval", "pre1",
+                 **{"x-signature": f"ts=1700000000,v1={v1}", "x-request-id": "abc"})
+    assert r.status_code == 200
+
+
+def test_afuera_payoneer_pedido_mensual_y_factura_e(entorno):
+    c, _, _ = entorno
+    r = c.post("/api/cobros/checkout", json={**DATOS, "moneda": "USD", "metodo": "payoneer", "pais": "México",
+                                             "zona": "Polanco, CDMX"})
+    assert r.status_code == 201, r.text
+    salida = r.json()
+    assert salida["monto_texto"] == "US$14,50" and salida["instrucciones"]["metodo"] == "payoneer"
+    panel = c.get("/api/cobros/panel").json()
+    assert panel["cobros_pendientes"][0]["monto_texto"] == "US$14,50"
+    pago_id = panel["cobros_pendientes"][0]["id"]
+
+    hoy = date.today()
+    r = c.post(f"/api/cobros/pagos/{pago_id}/confirmar", json={"fecha": hoy.isoformat()})
+    assert r.status_code == 200
+    panel = c.get("/api/cobros/panel").json()
+    assert panel["clientes"][0]["estado"] == "activo"
+    fe = panel["facturas_para_revisar"][0]
+    assert fe["tipo"] == "E" and fe["estado"] == "pendiente" and fe["datos"]["moneda_arca"] == "DOL"
+    r = c.post(f"/api/cobros/facturas/{fe['id']}/emitida", json={"numero": 1, "cae": "123"})
+    assert r.json()["estado"] == "emitida"
+
+    # Cinco días antes del próximo vencimiento sale el pedido del mes siguiente, a precio de lista y una sola vez.
+    from app import db
+    from app.cobros import ajustes, servicio
+    with db.sesion() as s:
+        cerca = servicio.sumar_meses(hoy, 1) - timedelta(days=4)
+        assert servicio.tareas_diarias(s, ajustes.ajustes(), cerca)["cobros_afuera_nuevos"] == 1
+        assert servicio.tareas_diarias(s, ajustes.ajustes(), cerca)["cobros_afuera_nuevos"] == 0
+    pendientes = c.get("/api/cobros/panel").json()["cobros_pendientes"]
+    assert [p["monto_texto"] for p in pendientes] == ["US$29"]
+
+
+def test_transferencia_necesita_datos(entorno, monkeypatch):
+    c, _, _ = entorno
+    pedido = {**DATOS, "moneda": "EUR", "metodo": "transferencia", "pais": "España", "periodo": "anual"}
+    assert c.post("/api/cobros/checkout", json=pedido).status_code == 503
+    monkeypatch.setenv("DATOS_TRANSFERENCIA_EUR", "IBAN de prueba")
+    r = c.post("/api/cobros/checkout", json=pedido).json()
+    assert r["monto_texto"] == "€270" and r["instrucciones"]["datos_transferencia"] == "IBAN de prueba"
+
+
+def test_modo_demo_sin_mercado_pago(entorno, monkeypatch):
+    c, _, _ = entorno
+    monkeypatch.setenv("MP_ACCESS_TOKEN", "")
+    assert c.post("/api/cobros/checkout", json=DATOS).status_code == 503
+    monkeypatch.setenv("COBROS_DEMO", "1")
+    monkeypatch.setenv("AFIPSDK_ACCESS_TOKEN", "")
+    r = c.post("/api/cobros/checkout", json=DATOS).json()
+    assert r["ir_a"].endswith("&demo=1")
+    estado = c.get(f"/api/cobros/estado/{r['suscripcion']}").json()
+    assert estado["estado"] == "activa"
+    f = c.get(f"/api/cobros/facturas/{estado['factura']}").json()
+    assert f["estado"] == "simulada"
+
+
+def test_factura_que_falla_se_reintenta(entorno):
+    c, mp, afip = entorno
+    afip.fallar = True
+    c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    panel = c.get("/api/cobros/panel").json()
+    assert panel["facturas_para_revisar"][0]["estado"] == "error"
+    afip.fallar = False
+    r = c.post("/api/cobros/tareas-diarias").json()
+    assert r["facturas_reintentadas"] == 1
+    assert c.get("/api/cobros/panel").json()["facturas_para_revisar"] == []
+
+
+def test_ajuste_por_inflacion(entorno, monkeypatch):
+    c, mp, _ = entorno
+    c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    monkeypatch.setenv("COBRO_MEDICION_ARS", "50000")
+    assert c.post("/api/cobros/ajustar-precios").json()["cambiadas"] == 1
+    assert mp.suscripciones["pre1"]["auto_recurring"]["transaction_amount"] == 50000
+
+
+def test_validaciones(entorno):
+    c, _, _ = entorno
+    assert c.post("/api/cobros/checkout", json={**DATOS, "email": "no-es-mail"}).status_code == 422
+    assert c.post("/api/cobros/checkout", json={**DATOS, "rubro": "autos"}).status_code == 422
+    assert c.post("/api/cobros/checkout", json={**DATOS, "moneda": "USD"}).status_code == 422  # falta el país
+    assert c.post("/api/cobros/checkout", json={**DATOS, "sitio": "spam"}).status_code == 400
+    assert c.get("/api/cobros/opciones").json()["mercadopago"] is True
+
+
+def test_boton_de_baja_y_arrepentimiento(entorno):
+    c, mp, _ = entorno
+    c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    r = c.post("/api/cobros/baja", json={"email": "ANA@ejemplo.com"})
+    assert r.status_code == 201 and r.json()["codigo"].startswith("BAJA-")
+    assert mp.suscripciones["pre1"]["status"] == "cancelled"
+    assert c.get("/api/cobros/panel").json()["pedidos_para_revisar"] == []
+
+    # Un mail sin plan también recibe código, y el pedido queda para revisar.
+    r = c.post("/api/cobros/baja", json={"email": "nadie@ejemplo.com"})
+    assert r.status_code == 201
+    assert c.get("/api/cobros/panel").json()["pedidos_para_revisar"][0]["email"] == "nadie@ejemplo.com"
+
+    # Arrepentimiento dentro de los 10 días: cancela y pide devolver la plata.
+    c.post("/api/cobros/checkout", json={**DATOS, "email": "beto@ejemplo.com", "negocio": "Beto"})
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre2", 45000))
+    r = c.post("/api/cobros/baja", json={"email": "beto@ejemplo.com", "tipo": "arrepentimiento"}).json()
+    assert r["codigo"].startswith("ARR-") and mp.suscripciones["pre2"]["status"] == "cancelled"
+    revisar = c.get("/api/cobros/panel").json()["pedidos_para_revisar"]
+    assert any("Devolver" in (x["detalle"] or "") for x in revisar)

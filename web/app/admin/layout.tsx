@@ -24,6 +24,9 @@ export default function PanelLayout({ children }: Readonly<{ children: React.Rea
             <Link href="/admin/#historial" className="hover:text-slate-900">
               Historial
             </Link>
+            <Link href="/admin/cobros/" className="hover:text-slate-900">
+              Cobros
+            </Link>
           </nav>
         </div>
       </header>

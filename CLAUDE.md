@@ -11,6 +11,13 @@ Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora
 - Redes de Aparecé: `REDES` en `web/lib/portada.ts` (pie de la portada, JSON-LD y `/llms.txt`). En la bio de cada red va el link con `?r=`: `aparece.com.ar/?r=tiktok` (también `instagram`, `youtube`, `linkedin` o `tt`, `ig`, `yt`, `li`); así el WhatsApp de la portada dice «vengo de TikTok…» y se sabe de dónde llega cada consulta. Sin `?r=` queda el mensaje de siempre.
 - Imagen para compartir: `web/public/compartir.png` (1200×630).
 
+## Cobros
+
+- Todo en `api/app/cobros/` y `docs/cobros.md`. Argentina: suscripción de Mercado Pago (preapproval) con alta automática y Factura C por Afip SDK. Afuera: Payoneer o transferencia con pedido mensual y Factura E a mano. Botón de baja y de arrepentimiento en `/baja/`.
+- Mercado Pago es la fuente de verdad: el webhook y la tarea diaria solo disparan `sincronizar()`, que lee la suscripción y sus cobros de la API de Mercado Pago.
+- Precios que se cobran en `api/app/cobros/planes.py`; los que se muestran en `web/lib/cobros.ts`. Cambian juntos.
+- Los tests nunca llaman a Mercado Pago, ARCA ni Resend: usan `httpx.MockTransport`.
+
 ## Stack
 
 - `api/`: FastAPI + SQLAlchemy 2 (SQLite en local; Postgres con `DATABASE_URL`). Python 3.11+.

@@ -42,6 +42,43 @@ services:
         value: gemini-flash-latest
       - key: CLAUDE_MODELO_CONTENIDOS
         value: claude-sonnet-5-5
+      # Cobros (ver docs/cobros.md). Sin estas claves, el checkout queda apagado y nada se cobra.
+      - key: WEB_URL
+        value: https://aparece.com.ar
+      - key: MP_ACCESS_TOKEN
+        sync: false
+      - key: MP_WEBHOOK_SECRETO
+        sync: false
+      - key: AFIPSDK_ACCESS_TOKEN
+        sync: false
+      - key: AFIP_CUIT
+        sync: false
+      - key: AFIP_ENTORNO
+        value: dev
+      - key: AFIP_PUNTO_VENTA_C
+        sync: false
+      - key: AFIP_PUNTO_VENTA_E
+        sync: false
+      - key: AFIP_CERT
+        sync: false
+      - key: AFIP_KEY
+        sync: false
+      - key: EMISOR_NOMBRE
+        sync: false
+      - key: EMISOR_DOMICILIO
+        sync: false
+      - key: EMISOR_INICIO_ACTIVIDADES
+        sync: false
+      - key: DATOS_TRANSFERENCIA_USD
+        sync: false
+      - key: DATOS_TRANSFERENCIA_EUR
+        sync: false
+      - key: PAYONEER_LINK
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: AVISOS_ADMIN
+        sync: false
 
   - type: web
     name: aparece-web
@@ -54,3 +91,6 @@ services:
         sync: false
       - key: NEXT_PUBLIC_WHATSAPP_NUMERO
         value: "5492216065005"
+      # "1" prende el checkout de /contratar. Hasta entonces muestra «muy pronto» y manda al WhatsApp.
+      - key: NEXT_PUBLIC_COBROS_ACTIVOS
+        value: "0"

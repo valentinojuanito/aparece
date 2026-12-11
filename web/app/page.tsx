@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LinkDiagnostico } from "@/components/LinkDiagnostico";
+import { LinksConsumidor } from "@/components/LinksConsumidor";
 import { LogoAparece, LogoOblicua } from "@/components/Logo";
 import { telefonoLegible } from "@/lib/api";
+import { COBROS_ACTIVOS } from "@/lib/cobros";
 import { planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
@@ -103,9 +105,12 @@ export default function Portada() {
         <Link href="/" aria-label="Aparecé, inicio">
           <LogoAparece alto={30} />
         </Link>
-        <Link href={LINK_EJEMPLO} className="text-sm font-medium text-slate-600 hover:text-marca">
-          Informe de ejemplo
-        </Link>
+        <div className="flex flex-col items-end gap-1">
+          <Link href={LINK_EJEMPLO} className="text-sm font-medium text-slate-600 hover:text-marca">
+            Informe de ejemplo
+          </Link>
+          {COBROS_ACTIVOS && <LinksConsumidor className="text-slate-500" />}
+        </div>
       </header>
 
       <main>

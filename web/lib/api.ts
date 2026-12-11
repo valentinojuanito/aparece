@@ -171,7 +171,7 @@ export class ErrorApi extends Error {
   }
 }
 
-async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
+export async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
   const clave = typeof window === "undefined" ? "" : claveGuardada();
   const r = await fetch(`${API}${ruta}`, {
     ...opciones,

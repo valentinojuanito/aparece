@@ -64,6 +64,10 @@ En `api/.env` cargá las claves que tengas. Cada motor se activa solo si tiene s
 - Copilot no tiene API pública para esto; queda afuera.
 - Cada diagnóstico es una foto del día: las respuestas cambian.
 
+## Cobros
+
+Suscripciones de Mercado Pago, cobros de afuera y facturas: ver [docs/cobros.md](docs/cobros.md).
+
 ## Estructura
 
 ```
