@@ -38,11 +38,25 @@ function Pantalla({
   titulo: string;
   children: React.ReactNode;
 }) {
+  // Cada vez que cambia el estado (esperando → pagado, rechazado…), el foco va al título y se anuncia.
+  const ref = useRef<HTMLHeadingElement>(null);
+  const primera = useRef(true);
+  useEffect(() => {
+    if (primera.current) {
+      primera.current = false;
+      return;
+    }
+    ref.current?.focus();
+  }, [titulo]);
   return (
-    <section className="mx-auto max-w-[600px]">
+    <section className="mx-auto max-w-[600px]" aria-live="polite" aria-atomic="true">
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:p-9">
-        <div className="flex h-16 items-center">{icono}</div>
-        <h1 className="titular mt-4 text-[28px] font-semibold leading-tight sm:text-[32px]">{titulo}</h1>
+        <div className="flex h-16 items-center" aria-hidden>
+          {icono}
+        </div>
+        <h1 ref={ref} tabIndex={-1} className="titular mt-4 text-[28px] font-semibold leading-tight outline-none sm:text-[32px]">
+          {titulo}
+        </h1>
         <div className="mt-3 space-y-3 text-[16px] leading-relaxed text-slate-700 sm:text-[17px]">{children}</div>
       </div>
     </section>
@@ -263,6 +277,22 @@ function Listo() {
             Empezar de nuevo
           </Link>
           <BotonWhatsApp motivo="quise contratar Aparecé y el pago no se completó" />
+        </div>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Vencida: pasaron 7 días sin pagar y el link se canceló ----------
+  if (estado.estado === "vencida") {
+    return (
+      <Pantalla icono={<Icono tipo="info" grande />} titulo="Este link de pago venció">
+        <p>Pasaron más de 7 días sin que se complete el pago, así que lo cancelamos. No se te cobró nada.</p>
+        <p>Si todavía querés contratar, empezá de nuevo: completar el formulario lleva un minuto.</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link href={volverAContratar} className={BOTON_PRINCIPAL}>
+            Empezar de nuevo
+          </Link>
+          <BotonWhatsApp motivo="quise contratar Aparecé y el link de pago venció" />
         </div>
       </Pantalla>
     );

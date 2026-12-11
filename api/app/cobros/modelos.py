@@ -45,7 +45,7 @@ class Suscripcion(Base):
     periodo: Mapped[str] = mapped_column(String(10))  # mensual | anual
     moneda: Mapped[str] = mapped_column(String(3))  # ARS | USD | EUR
     metodo: Mapped[str] = mapped_column(String(20))  # mercadopago | payoneer | transferencia | demo
-    # pendiente (no pagó) | activa | pausada | cancelada
+    # pendiente (no pagó) | activa | pausada | cancelada | vencida (alta abandonada: más de 7 días sin pagar)
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
     monto_lista: Mapped[float] = mapped_column(Float)  # precio del período sin promo
     monto_actual: Mapped[float] = mapped_column(Float)  # lo que se cobra en el próximo cobro
@@ -53,6 +53,8 @@ class Suscripcion(Base):
     mp_preapproval_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
     # Si Mercado Pago no aceptó el mail, el alta va por un plan propio: el preapproval llega cuando el cliente paga.
     mp_plan_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
+    # Último cobro rechazado del que ya se avisó al cliente por mail (para no repetir el aviso).
+    mp_ultimo_rechazo: Mapped[str | None] = mapped_column(String(40), nullable=True)
     mp_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     proximo_cobro: Mapped[date | None] = mapped_column(Date, nullable=True)
     cancelada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

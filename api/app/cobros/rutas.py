@@ -2,7 +2,7 @@
 
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 import httpx
@@ -142,6 +142,8 @@ def checkout(datos: Checkout, tareas: BackgroundTasks) -> dict:
             salida = servicio.crear_checkout(s, datos.model_dump(), ajustes())
         except servicio.NoDisponible as e:
             raise HTTPException(503, str(e))
+        except servicio.YaActiva as e:
+            raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(422, str(e))
         except (mp.ErrorMercadoPago, httpx.HTTPError) as e:
@@ -258,6 +260,24 @@ def panel() -> dict:
                             .order_by(Factura.creado.desc()).limit(20)).all()
         pedidos = s.scalars(select(Pedido).where(Pedido.estado == "revisar").order_by(Pedido.creado.desc())
                             .limit(30)).all()
+        # Solo Mercado Pago: las de afuera ya están en «Cobros de afuera por confirmar».
+        sin_pagar = s.scalars(select(Suscripcion).where(Suscripcion.estado == "pendiente",
+                                                        Suscripcion.metodo == "mercadopago")
+                              .order_by(Suscripcion.creado.desc())).all()
+        hoy = facturacion.hoy_ar()
+        inicio_mes = datetime(hoy.year, hoy.month, 1, 3, tzinfo=timezone.utc)  # 00:00 de Argentina (UTC-3)
+
+        def en_el_mes(d: datetime | None) -> bool:
+            return d is not None and (d if d.tzinfo else d.replace(tzinfo=timezone.utc)) >= inicio_mes
+
+        usadas = servicio.promo_usadas(s)
+        alertas = []
+        if aj.mercadopago_listo and not aj.mp_webhook_secreto:
+            alertas.append("Mercado Pago está activo sin MP_WEBHOOK_SECRETO: cualquiera puede mandar avisos falsos al "
+                           "webhook. Copiá la clave secreta de Webhooks en Mercado Pago y ponela en Render.")
+        if aj.mercadopago_listo and aj.facturacion != "afipsdk":
+            alertas.append("Mercado Pago está activo sin facturación: las facturas salen simuladas. Completá "
+                           "AFIPSDK_ACCESS_TOKEN y AFIP_CUIT en Render antes de cobrar de verdad.")
         mensual: dict[str, float] = {}
         for c in clientes:
             for x in c.suscripciones:
@@ -266,7 +286,16 @@ def panel() -> dict:
         return {
             "configuracion": {"mercadopago": aj.mercadopago_listo, "demo": aj.demo, "facturacion": aj.facturacion,
                               "entorno_arca": aj.afip_entorno, "avisos_por_mail": bool(aj.resend_api_key)},
+            "alertas": alertas,
             "activos": sum(1 for c in clientes if c.estado == "activo"),
+            "mes": {"altas": sum(1 for c in clientes if en_el_mes(c.alta)),
+                    "bajas": sum(1 for c in clientes if c.estado == "baja" and en_el_mes(c.baja))},
+            "promo": {"cupos": aj.promo_cupos, "usados": usadas, "libres": max(aj.promo_cupos - usadas, 0)},
+            "pendientes_de_pago": [{"id": x.id, "negocio": x.cliente.negocio, "email": x.cliente.email,
+                                    "whatsapp": x.cliente.whatsapp, "plan": planes.NOMBRES[x.plan],
+                                    "periodo": x.periodo, "metodo": x.metodo,
+                                    "monto_texto": planes.formato(x.monto_actual, x.moneda),  # type: ignore
+                                    "creado": x.creado.isoformat(), "link": x.mp_link} for x in sin_pagar],
             "ingreso_mensual": {k: planes.formato(round(v, 2), k) for k, v in mensual.items()},  # type: ignore
             "clientes": [{"id": c.id, "negocio": c.negocio, "zona": c.zona, "nombre": c.nombre, "email": c.email,
                           "whatsapp": c.whatsapp, "pais": c.pais, "estado": c.estado, "local_id": c.local_id,

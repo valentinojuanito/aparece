@@ -448,3 +448,160 @@ def test_error_que_no_es_400_no_va_por_plan(entorno, monkeypatch):
     monkeypatch.setattr(mercadopago, "transporte", httpx.MockTransport(caido))
     r = c.post("/api/cobros/checkout", json=DATOS)
     assert r.status_code == 502 and "no respondió" in r.json()["detail"] and not mp.planes
+
+
+# --- Alta repetida, altas abandonadas, avisos de cobro, bienvenida y panel ---
+
+def _mails(para: str) -> list[dict]:
+    from app.cobros import avisos
+    return [m for m in avisos.enviados if m["to"] == [para]]
+
+
+def test_alta_repetida_con_plan_activo_da_409(entorno):
+    c, mp, _ = entorno
+    r = c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    # Mismo mail y negocio (con otras mayúsculas y espacios): no se crea otra suscripción.
+    otra = {**DATOS, "email": "ANA@ejemplo.com", "negocio": " café del  bosque", "plan": "gestion"}
+    r = c.post("/api/cobros/checkout", json=otra)
+    assert r.status_code == 409
+    assert "Ya tenés el plan Medición activo" in r.json()["detail"] and "WhatsApp" in r.json()["detail"]
+    assert len(mp.suscripciones) == 1
+    # Otro negocio del mismo mail sí puede contratar.
+    assert c.post("/api/cobros/checkout", json={**DATOS, "negocio": "Café del Lago"}).status_code == 201
+
+
+def test_alta_pendiente_igual_devuelve_el_mismo_link(entorno):
+    c, mp, _ = entorno
+    primera = c.post("/api/cobros/checkout", json=DATOS).json()
+    segunda = c.post("/api/cobros/checkout", json=DATOS)
+    assert segunda.status_code == 201
+    assert segunda.json()["suscripcion"] == primera["suscripcion"] and segunda.json()["ir_a"] == primera["ir_a"]
+    assert len(mp.suscripciones) == 1
+    # Con plan propio (mail no aceptado) tampoco se crea otro plan.
+    mp.rechazar_mail = True
+    datos = {**DATOS, "email": "beto@ejemplo.com"}
+    a = c.post("/api/cobros/checkout", json=datos).json()
+    b = c.post("/api/cobros/checkout", json=datos).json()
+    assert a["ir_a"] == b["ir_a"] and len(mp.planes) == 1
+    # Otro período es otra alta.
+    anual = c.post("/api/cobros/checkout", json={**DATOS, "periodo": "anual"}).json()
+    assert anual["suscripcion"] != primera["suscripcion"]
+    # Afuera: devuelve las mismas instrucciones, sin otro pedido de pago.
+    afuera = {**DATOS, "email": "carla@ejemplo.com", "moneda": "USD", "metodo": "payoneer", "pais": "México"}
+    x = c.post("/api/cobros/checkout", json=afuera).json()
+    y = c.post("/api/cobros/checkout", json=afuera).json()
+    assert x["suscripcion"] == y["suscripcion"] and y["instrucciones"]["metodo"] == "payoneer"
+    assert len(c.get("/api/cobros/panel").json()["cobros_pendientes"]) == 1
+
+
+def test_alta_pendiente_vieja_se_vence_y_se_cancela_en_mercado_pago(entorno):
+    from datetime import datetime, timezone
+
+    from app import db
+    from app.cobros.modelos import Suscripcion
+    c, mp, _ = entorno
+    vieja = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    mp.rechazar_mail = True
+    vieja_plan = c.post("/api/cobros/checkout", json={**DATOS, "email": "beto@ejemplo.com"}).json()["suscripcion"]
+    mp.rechazar_mail = False
+    nueva = c.post("/api/cobros/checkout", json={**DATOS, "email": "carla@ejemplo.com"}).json()["suscripcion"]
+    with db.sesion() as s:
+        for sid in (vieja, vieja_plan):
+            s.get(Suscripcion, sid).creado = datetime.now(timezone.utc) - timedelta(days=8)
+        s.commit()
+    r = c.post("/api/cobros/tareas-diarias")
+    assert r.status_code == 200 and r.json()["altas_vencidas"] == 2, r.json()
+    assert mp.suscripciones["pre1"]["status"] == "cancelled" and mp.planes["plan1"]["status"] == "cancelled"
+    assert c.get(f"/api/cobros/estado/{vieja}").json()["estado"] == "vencida"
+    assert c.get(f"/api/cobros/estado/{nueva}").json()["estado"] == "pendiente"
+    # Vencida, el mismo pedido crea un alta nueva en vez de devolver el link cancelado.
+    otra = c.post("/api/cobros/checkout", json=DATOS).json()
+    assert otra["suscripcion"] != vieja
+
+
+def test_alta_vieja_que_pago_a_ultimo_momento_no_se_vence(entorno):
+    from datetime import datetime, timezone
+
+    from app import db
+    from app.cobros.modelos import Suscripcion
+    c, mp, _ = entorno
+    sid = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    with db.sesion() as s:
+        s.get(Suscripcion, sid).creado = datetime.now(timezone.utc) - timedelta(days=9)
+        s.commit()
+    mp.cobrar("pre1", 22500)  # el webhook no llegó
+    assert c.post("/api/cobros/tareas-diarias").json()["altas_vencidas"] == 0
+    assert c.get(f"/api/cobros/estado/{sid}").json()["estado"] == "activa"
+
+
+def test_pago_rechazado_pausa_y_reactivacion_avisan_al_cliente(entorno):
+    c, mp, _ = entorno
+    sid = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    # Primer intento rechazado: mail con el motivo, el link para reintentar y el WhatsApp. Una sola vez.
+    cobro = mp.cobrar("pre1", 22500, estado="rejected")
+    mp.cobros[cobro]["payment"]["status_detail"] = "cc_rejected_insufficient_amount"
+    _webhook(c, "subscription_authorized_payment", cobro)
+    c.get(f"/api/cobros/estado/{sid}")
+    mails = _mails("ana@ejemplo.com")
+    assert len(mails) == 1 and mails[0]["subject"] == "No pudimos cobrar tu plan de Aparecé"
+    assert "no tiene saldo o límite suficiente" in mails[0]["text"] and "preapproval_id=pre1" in mails[0]["text"] and "wa.me/" in mails[0]["text"]
+    # Paga: bienvenida con la factura y el botón de baja.
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    bienvenida = _mails("ana@ejemplo.com")[-1]
+    assert bienvenida["subject"] == "¡Bienvenido a Aparecé!"
+    assert "https://aparece.com.ar/baja/" in bienvenida["text"] and "https://aparece.com.ar/factura/?id=" in bienvenida["text"]
+    assert "Qué sigue" in bienvenida["text"] and "escribinos «baja»" not in bienvenida["text"]
+    # Mercado Pago pausa la suscripción: mail de pausa con el motivo.
+    rechazo = mp.cobrar("pre1", 45000, estado="rejected")
+    mp.suscripciones["pre1"]["status"] = "paused"
+    _webhook(c, "subscription_preapproval", "pre1")
+    pausa = _mails("ana@ejemplo.com")[-1]
+    assert pausa["subject"] == "Tu plan de Aparecé está pausado" and "wa.me/" in pausa["text"]
+    assert sum(1 for m in _mails("ana@ejemplo.com") if "No pudimos cobrar" in m["subject"]) == 1
+    # Se reactiva: otro mail.
+    mp.cobros[rechazo]["payment"]["status"] = "approved"
+    mp.suscripciones["pre1"]["status"] = "authorized"
+    _webhook(c, "subscription_preapproval", "pre1")
+    assert _mails("ana@ejemplo.com")[-1]["subject"] == "Tu plan de Aparecé volvió a estar activo"
+    assert c.get(f"/api/cobros/estado/{sid}").json()["estado"] == "activa"
+
+
+def test_sin_resend_no_sale_ningun_mail(entorno, monkeypatch):
+    from app.cobros import avisos
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    mandados = []
+    monkeypatch.setattr(avisos, "transporte", httpx.MockTransport(lambda r: mandados.append(r) or httpx.Response(200)))
+    c, mp, _ = entorno
+    c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500, estado="rejected"))
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    assert mandados == [] and avisos.enviados == []
+
+
+def test_panel_con_numeros_del_mes_promo_y_alertas(entorno, monkeypatch):
+    c, mp, _ = entorno
+    panel = c.get("/api/cobros/panel").json()
+    assert panel["promo"] == {"cupos": 10, "usados": 0, "libres": 10}
+    assert len(panel["alertas"]) == 1 and "MP_WEBHOOK_SECRETO" in panel["alertas"][0]  # el entorno de prueba no lo tiene
+    c.post("/api/cobros/checkout", json=DATOS)
+    _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))
+    sin_pagar = c.post("/api/cobros/checkout", json={**DATOS, "email": "beto@ejemplo.com", "negocio": "Bar Beto"}).json()
+    panel = c.get("/api/cobros/panel").json()
+    assert panel["mes"] == {"altas": 1, "bajas": 0}
+    assert panel["promo"] == {"cupos": 10, "usados": 1, "libres": 9}
+    assert [p["id"] for p in panel["pendientes_de_pago"]] == [sin_pagar["suscripcion"]]
+    assert panel["pendientes_de_pago"][0]["link"] == sin_pagar["ir_a"]
+    afuera = {**DATOS, "email": "carla@ejemplo.com", "moneda": "USD", "metodo": "payoneer", "pais": "México"}
+    c.post("/api/cobros/checkout", json=afuera)
+    assert len(c.get("/api/cobros/panel").json()["pendientes_de_pago"]) == 1  # las de afuera van en su propia lista
+    susc = panel["clientes"][0]["suscripciones"][0]["id"]
+    c.post(f"/api/cobros/suscripciones/{susc}/baja")
+    assert c.get("/api/cobros/panel").json()["mes"] == {"altas": 1, "bajas": 1}
+    # Mercado Pago activo sin secreto del webhook ni facturación: dos avisos.
+    monkeypatch.setenv("AFIPSDK_ACCESS_TOKEN", "")
+    alertas = c.get("/api/cobros/panel").json()["alertas"]
+    assert len(alertas) == 2 and "MP_WEBHOOK_SECRETO" in alertas[0] and "facturación" in alertas[1]
+    monkeypatch.setenv("MP_WEBHOOK_SECRETO", "secreto")
+    monkeypatch.setenv("AFIPSDK_ACCESS_TOKEN", "sdk-token")
+    assert c.get("/api/cobros/panel").json()["alertas"] == []

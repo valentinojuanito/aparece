@@ -15,6 +15,10 @@ Se puede pasar a `main` antes: sin las claves de abajo no se cobra nada y `/cont
 - Botón de baja y botón de arrepentimiento en `/baja/` (Disposición 954/2025: a la vista en la primera pantalla, sin registrarse, con código en el momento). La baja cancela sola la suscripción de Mercado Pago. Los pedidos que no se resuelven solos (mail sin plan o arrepentimiento con devolución) aparecen en el panel para contestar en 24 horas.
 - Panel: `/admin/cobros/` (clientes, cobros de afuera, Facturas E, pedidos de baja, facturas con error).
 - Una vez por día (GitHub Actions, `.github/workflows/cobros-tareas-diarias.yml`) la API concilia con Mercado Pago, arma los pedidos de afuera y reintenta las facturas que fallaron.
+- Las altas de Mercado Pago que no se pagan en 7 días quedan «vencidas»: las tareas del día cancelan su link (el preapproval o el plan) en Mercado Pago.
+- Alta repetida: con el mismo mail y negocio y un plan activo, el formulario dice «Ya tenés el plan X activo» y ofrece WhatsApp. Si hay un alta igual sin pagar de menos de 7 días, devuelve ese mismo link en vez de crear otro.
+- Mails al cliente (solo con `RESEND_API_KEY`; sin la clave no sale nada): bienvenida con los próximos pasos, la factura y el link a `/baja/`; pago rechazado con el motivo y el link para reintentar; suscripción pausada; y reactivada.
+- El panel muestra altas y bajas del mes, las altas sin pagar, los cupos de la promo y avisa si Mercado Pago está activo sin `MP_WEBHOOK_SECRETO` o sin facturación.
 
 ## Facturación: por qué Afip SDK
 

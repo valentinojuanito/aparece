@@ -37,11 +37,59 @@ def referencia(susc: Suscripcion) -> str:
     return f"APA-{susc.id[:6].upper()}"
 
 
+class YaActiva(Exception):
+    """El mismo mail y negocio ya tienen un plan activo (o pausado)."""
+
+
+def _con_zona(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def promo_usadas(s) -> int:
+    """Cupos de la promo usados: suscripciones con promo que ya pagaron."""
+    return s.scalar(select(func.count(func.distinct(Suscripcion.id))).join(Pago)
+                    .where(Suscripcion.promo.is_(True), Pago.estado == "aprobado")) or 0
+
+
 def promo_disponible(s, aj: AjustesCobros) -> bool:
     """Quedan lugares de la promo de los primeros clientes: cuentan los que ya pagaron con promo."""
-    usadas = s.scalar(select(func.count(func.distinct(Suscripcion.id))).join(Pago)
-                      .where(Suscripcion.promo.is_(True), Pago.estado == "aprobado")) or 0
-    return usadas < aj.promo_cupos
+    return promo_usadas(s) < aj.promo_cupos
+
+
+def _whatsapp(aj: AjustesCobros) -> str:
+    return f"https://wa.me/{aj.whatsapp}"
+
+
+def _mismo_negocio(a: str, b: str) -> bool:
+    return " ".join(a.lower().split()) == " ".join(b.lower().split())
+
+
+def _repetida(s, d: dict, metodo: str, aj: AjustesCobros) -> dict | None:
+    """Alta repetida: si ya tiene el plan activo, YaActiva; si hay una igual pendiente de menos de 7 días, su salida."""
+    previas = [x for x in s.scalars(select(Suscripcion).join(Cliente)
+                                    .where(func.lower(Cliente.email) == d["email"].strip().lower())
+                                    .order_by(Suscripcion.creado.desc())).all()
+               if _mismo_negocio(x.cliente.negocio, d["negocio"])]
+    activa = next((x for x in previas if x.estado in ("activa", "pausada")), None)
+    if activa is not None:
+        raise YaActiva(f"Ya tenés el plan {planes.NOMBRES[activa.plan]} activo para {activa.cliente.negocio}. "
+                       "Si querés cambiarlo o sumar otro, escribinos por WhatsApp.")
+    hace_una_semana = _ahora() - timedelta(days=7)
+    igual = next((x for x in previas if x.estado == "pendiente" and x.metodo == metodo and x.plan == d["plan"]
+                  and x.periodo == d["periodo"] and x.moneda == d["moneda"]
+                  and _con_zona(x.creado) > hace_una_semana), None)
+    if igual is None:
+        return None
+    salida = {"suscripcion": igual.id, "monto": igual.monto_actual,
+              "monto_texto": planes.formato(igual.monto_actual, igual.moneda),  # type: ignore[arg-type]
+              "promo": igual.promo, "lista_texto": planes.formato(igual.monto_lista, igual.moneda),  # type: ignore
+              "repetida": True}
+    if igual.mp_link:
+        return {**salida, "ir_a": igual.mp_link}
+    pendiente = next((p for p in igual.pagos if p.estado == "pendiente"), None)
+    if pendiente is not None:
+        return {**salida, "instrucciones": instrucciones_afuera(igual, pendiente.monto, aj)}
+    return None
 
 
 def opciones(s, aj: AjustesCobros) -> dict:
@@ -93,6 +141,9 @@ def crear_checkout(s, d: dict, aj: AjustesCobros) -> dict:
                                                else aj.datos_transferencia_eur):
             raise NoDisponible(f"Todavía no tenemos cuenta para transferencias en {moneda}. Elegí Payoneer.")
 
+    ya = _repetida(s, d, metodo, aj)
+    if ya is not None:
+        return ya
     con_promo = periodo == "mensual" and promo_disponible(s, aj)
     lista = planes.precio(plan, periodo, moneda, aj)
     primero = planes.primer_cobro(plan, periodo, moneda, aj, con_promo)
@@ -184,12 +235,13 @@ def aplicar_pago(s, pago: Pago, aj: AjustesCobros, fecha: date) -> Pago:
     pago.estado, pago.pagado = "aprobado", _ahora()
     susc.estado = "activa"
     susc.proximo_cobro = sumar_meses(pago.desde, meses)
-    if primero:
-        activar(s, susc.cliente, susc, aj)
+    alta = primero and activar(s, susc.cliente, susc, aj)
     if susc.promo and susc.monto_actual < susc.monto_lista:
         sacar_promo(susc, aj)
     s.flush()
     facturacion.facturar(s, pago, aj)
+    if alta:
+        bienvenida(susc, pago, aj)  # después de facturar, para mandar el link a la factura
     return pago
 
 
@@ -250,12 +302,55 @@ def activar(s, cliente: Cliente, susc: Suscripcion, aj: AjustesCobros) -> bool:
     avisos.al_admin(aj, f"Cliente nuevo: {cliente.negocio}",
                     f"{cliente.nombre} ({cliente.email}, WhatsApp {cliente.whatsapp}) contrató {nombre_plan} "
                     f"{susc.periodo} en {susc.moneda}. Zona: {cliente.zona}. Está en el panel, en Cobros.")
-    avisos.enviar(aj, cliente.email, "¡Bienvenido a Aparecé!",
-                  f"Hola {cliente.nombre},\n\nYa estás dado de alta en el plan {nombre_plan} para {cliente.negocio}. "
-                  "En las próximas horas hábiles te escribimos por WhatsApp para arrancar.\n\n"
-                  "Para darte de baja, escribinos «baja» por WhatsApp antes del próximo cobro.\n\n"
-                  "Valentino, de Aparecé")
     return True
+
+
+def bienvenida(susc: Suscripcion, pago: Pago, aj: AjustesCobros) -> bool:
+    """Mail de bienvenida: qué sigue, la factura (si ya salió) y el botón de baja."""
+    c = susc.cliente
+    cobro = ("Mercado Pago te cobra solo cada " + ("año." if susc.periodo == "anual" else "mes.")
+             if susc.metodo == "mercadopago" else "Antes de cada pago te mandamos por mail cómo pagar.")
+    f = pago.factura
+    factura = (f"Tu factura: {aj.web_url}/factura/?id={f.id}\n\n" if f is not None and f.estado in ("emitida", "simulada")
+               else "")
+    texto = (f"Hola {c.nombre},\n\n"
+             f"Ya estás dado de alta en el plan {planes.NOMBRES[susc.plan]} {susc.periodo} para {c.negocio}.\n\n"
+             "Qué sigue:\n"
+             "1. En las próximas horas hábiles te escribimos por WhatsApp para arrancar.\n"
+             "2. Preparamos la primera medición de tu negocio y te mandamos el informe.\n"
+             f"3. {cobro} Te das de baja cuando quieras.\n\n"
+             f"{factura}"
+             f"Para darte de baja: {aj.web_url}/baja/ (sin registrarte; te damos un código en el momento).\n\n"
+             f"Cualquier duda, escribinos por WhatsApp: {_whatsapp(aj)}\n\n"
+             "Valentino, de Aparecé")
+    return avisos.enviar(aj, c.email, "¡Bienvenido a Aparecé!", texto)
+
+
+def _avisar_cobro_mp(susc: Suscripcion, aj: AjustesCobros, tipo: str, motivo: str | None = None) -> bool:
+    """Mails al cliente de Mercado Pago: rechazado, pausada o reactivada. Sin RESEND_API_KEY no sale nada."""
+    c = susc.cliente
+    estado = f"{aj.web_url}/contratar/listo/?s={susc.id}"
+    plan = f"tu plan {planes.NOMBRES[susc.plan]} para {c.negocio}"
+    ayuda = f"Si necesitás ayuda, escribinos por WhatsApp: {_whatsapp(aj)}\n\nValentino, de Aparecé"
+    if tipo == "rechazado":
+        if susc.estado == "pendiente" and susc.mp_link:
+            reintento = f"Podés probar de nuevo, con la misma tarjeta o con otra, acá: {susc.mp_link}"
+        else:
+            reintento = ("Mercado Pago lo vuelve a intentar en los próximos días. Si querés cambiar la tarjeta, entrá a "
+                         "https://www.mercadopago.com.ar/subscriptions")
+        asunto, cuerpo = "No pudimos cobrar tu plan de Aparecé", (
+            f"Mercado Pago rechazó el pago de {plan}.\n\nMotivo: {motivo or 'el banco o Mercado Pago no lo aceptó.'}"
+            f"\n\n{reintento}\n\nNo se te cobró nada por este intento.")
+    elif tipo == "pausada":
+        asunto, cuerpo = "Tu plan de Aparecé está pausado", (
+            f"Mercado Pago pausó {plan} porque no pudo hacer el cobro."
+            + (f"\n\nMotivo: {motivo}" if motivo else "")
+            + "\n\nPara reactivarlo, entrá a https://www.mercadopago.com.ar/subscriptions y cambiá el medio de pago: "
+              f"se reactiva solo. Podés ver el estado acá: {estado}")
+    else:
+        asunto, cuerpo = "Tu plan de Aparecé volvió a estar activo", (
+            f"Mercado Pago reactivó {plan}: el cobro pasó y seguimos trabajando como siempre.\n\nEstado: {estado}")
+    return avisos.enviar(aj, c.email, asunto, f"Hola {c.nombre},\n\n{cuerpo}\n\n{ayuda}")
 
 
 def dar_de_baja(s, susc: Suscripcion, aj: AjustesCobros, *, desde_mercadopago: bool = False) -> Suscripcion:
@@ -302,10 +397,15 @@ def sincronizar(s, susc: Suscripcion, aj: AjustesCobros, rechazos: list[str] | N
         vincular_plan(s, susc, aj)
     if susc.metodo != "mercadopago" or not susc.mp_preapproval_id:
         return susc
+    antes = susc.estado
     p = mp.ver_suscripcion(aj, susc.mp_preapproval_id)
     cobros = sorted(mp.cobros_de(aj, susc.mp_preapproval_id), key=lambda c: str(c.get("date_created", "")))
-    if rechazos is not None and cobros and (motivo := mp.motivo_rechazo(cobros[-1])):
+    motivo = mp.motivo_rechazo(cobros[-1]) if cobros else None
+    if rechazos is not None and motivo:
         rechazos.append(motivo)
+    rechazo_nuevo = bool(motivo) and susc.mp_ultimo_rechazo != str(cobros[-1]["id"])
+    if rechazo_nuevo:
+        susc.mp_ultimo_rechazo = str(cobros[-1]["id"])
     for cobro in cobros:
         if mp.cobro_aprobado(cobro):
             monto = cobro.get("transaction_amount") or (cobro.get("payment") or {}).get("transaction_amount") or \
@@ -319,8 +419,14 @@ def sincronizar(s, susc: Suscripcion, aj: AjustesCobros, rechazos: list[str] | N
         susc.estado = "pausada"
         avisos.al_admin(aj, f"Suscripción pausada: {susc.cliente.negocio}", "Mercado Pago la pausó (pago rechazado o "
                         "pausa del cliente). Mirá el panel de Mercado Pago.")
+        _avisar_cobro_mp(susc, aj, "pausada", motivo)
+        rechazo_nuevo = False  # el mail de pausa ya dice el motivo
     elif estado == "authorized" and susc.estado == "pausada":
         susc.estado = "activa"
+    if antes == "pausada" and susc.estado == "activa":  # por el estado de Mercado Pago o porque entró un cobro
+        _avisar_cobro_mp(susc, aj, "reactivada")
+    if rechazo_nuevo and susc.estado in ("pendiente", "activa"):
+        _avisar_cobro_mp(susc, aj, "rechazado", motivo)
     siguiente = p.get("next_payment_date")
     if siguiente and susc.estado == "activa":
         susc.proximo_cobro = _fecha_mp(siguiente)
@@ -387,6 +493,17 @@ def generar_cobros_afuera(s, aj: AjustesCobros, hoy: date) -> list[Pago]:
     return nuevos
 
 
+def vencer(s, susc: Suscripcion, aj: AjustesCobros) -> Suscripcion:
+    """Alta que no se pagó en 7 días: se cancela su preapproval o su plan en Mercado Pago (que el link ya no sirva)."""
+    if susc.mp_preapproval_id:
+        mp.cancelar(aj, susc.mp_preapproval_id)
+    if susc.mp_plan_id:
+        mp.cancelar_plan(aj, susc.mp_plan_id)
+    susc.estado = "vencida"
+    s.commit()
+    return susc
+
+
 def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
     """La llama un cron una vez por día: concilia Mercado Pago, pide los cobros de afuera y reintenta facturas."""
     hoy = hoy or hoy_ar()
@@ -394,11 +511,18 @@ def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
     hace_una_semana = _ahora() - timedelta(days=7)
     mp_subs = s.scalars(select(Suscripcion).where(Suscripcion.metodo == "mercadopago",
                                                   Suscripcion.estado.in_(("pendiente", "activa", "pausada")))).all()
-    sincronizadas = 0
+    sincronizadas = vencidas = 0
     for susc in mp_subs:
-        creado = susc.creado if susc.creado.tzinfo else susc.creado.replace(tzinfo=timezone.utc)
-        if susc.estado == "pendiente" and creado < hace_una_semana:
-            continue  # nunca completó el pago
+        if susc.estado == "pendiente" and _con_zona(susc.creado) < hace_una_semana:
+            try:  # alta abandonada: si al final no pagó, se cancela en Mercado Pago y queda vencida
+                sincronizar(s, susc, aj)
+                if susc.estado == "pendiente":
+                    vencer(s, susc, aj)
+                    vencidas += 1
+            except Exception as e:
+                s.rollback()
+                errores.append(f"Suscripción {susc.id}: {e}")
+            continue
         try:
             sincronizar(s, susc, aj)
             sincronizadas += 1
@@ -414,7 +538,7 @@ def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
     s.commit()
     vencidos = s.scalars(select(Pago).where(Pago.estado == "pendiente", Pago.moneda != "ARS",
                                             Pago.desde < hoy - timedelta(days=10))).all()
-    return {"sincronizadas": sincronizadas, "cobros_afuera_nuevos": len(nuevos), "facturas_reintentadas": reintentos,
+    return {"sincronizadas": sincronizadas, "altas_vencidas": vencidas, "cobros_afuera_nuevos": len(nuevos), "facturas_reintentadas": reintentos,
             "cobros_afuera_vencidos": len(vencidos), "errores": errores}
 
 

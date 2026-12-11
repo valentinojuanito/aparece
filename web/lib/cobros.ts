@@ -89,7 +89,7 @@ export type RespuestaCheckout = {
 };
 
 export type EstadoSuscripcion = {
-  estado: "pendiente" | "activa" | "pausada" | "cancelada";
+  estado: "pendiente" | "activa" | "pausada" | "cancelada" | "vencida";
   plan: string;
   plan_id: PlanId;
   periodo: Periodo;
@@ -158,7 +158,15 @@ export type FacturaPanel = {
 
 export type PanelCobros = {
   configuracion: { mercadopago: boolean; demo: boolean; facturacion: string; entorno_arca: string; avisos_por_mail: boolean };
+  /** Lo que hay que arreglar en la configuración antes de cobrar de verdad. */
+  alertas: string[];
   activos: number;
+  mes: { altas: number; bajas: number };
+  promo: { cupos: number; usados: number; libres: number };
+  pendientes_de_pago: {
+    id: string; negocio: string; email: string; whatsapp: string; plan: string; periodo: string; metodo: string;
+    monto_texto: string; creado: string; link: string | null;
+  }[];
   ingreso_mensual: Record<string, string>;
   clientes: {
     id: string;
@@ -276,6 +284,7 @@ export function explicarError(e: unknown): ErrorExplicado {
       reintentar: false,
     };
   }
+  if (e.estado === 409) return { titulo: "Ya tenés este negocio dado de alta", texto: e.message, reintentar: false };
   if (e.estado === 502) return { titulo: "Mercado Pago no creó el pago", texto: e.message, reintentar: true };
   if (e.estado === 503) return { titulo: "Todavía no podemos cobrar así", texto: e.message, reintentar: false };
   if (e.estado === 429) {

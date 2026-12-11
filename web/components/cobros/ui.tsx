@@ -6,13 +6,13 @@ import { useEffect, useRef } from "react";
 // Encode Sans, violeta de marca, botones redondeados.
 
 export const BOTON_PRINCIPAL =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-marca px-6 py-3 text-center text-[16px] font-semibold text-white shadow-[0_6px_18px_rgba(91,33,182,0.22)] transition hover:opacity-90 disabled:cursor-wait disabled:opacity-70";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-marca px-6 py-3 text-center text-[16px] font-semibold text-white shadow-[0_6px_18px_rgba(91,33,182,0.22)] transition hover:opacity-90 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 export const BOTON_SECUNDARIO =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-marca/30 bg-white px-6 py-3 text-center text-[16px] font-semibold text-marca transition hover:border-marca hover:bg-marca-claro";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-marca/30 bg-white px-6 py-3 text-center text-[16px] font-semibold text-marca transition hover:border-marca hover:bg-marca-claro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 export const BOTON_CHICO =
-  "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-[14px] font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-[14px] font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 export const BOTON_PELIGRO =
-  "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-red-200 bg-white px-4 py-2 text-[14px] font-semibold text-red-700 transition hover:border-red-400 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-red-200 bg-white px-4 py-2 text-[14px] font-semibold text-red-700 transition hover:border-red-400 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 
 export function Girando({ className = "h-5 w-5" }: { className?: string }) {
   return (
@@ -91,6 +91,7 @@ const CHIPS: Record<string, string> = {
   prueba: "bg-sky-100 text-sky-800",
   error: "bg-red-100 text-red-800",
   cancelada: "bg-slate-200 text-slate-700",
+  vencida: "bg-slate-100 text-slate-500",
   baja: "bg-slate-200 text-slate-700",
   arrepentimiento: "bg-red-100 text-red-800",
 };
@@ -105,6 +106,7 @@ const NOMBRES_CHIP: Record<string, string> = {
   prueba: "Prueba",
   error: "Con error",
   cancelada: "Dada de baja",
+  vencida: "Vencida (no pagó)",
   baja: "De baja",
   arrepentimiento: "Arrepentimiento",
 };
@@ -167,8 +169,8 @@ export function Confirmar({
             disabled={ocupado}
             className={
               peligro
-                ? "inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-red-600 px-5 py-2 text-[14px] font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-70"
-                : "inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-marca px-5 py-2 text-[14px] font-semibold text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+                ? "inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-red-600 px-5 py-2 text-[14px] font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-70"
+                : "inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-marca px-5 py-2 text-[14px] font-semibold text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
             }
           >
             {ocupado && <Girando className="h-4 w-4" />}

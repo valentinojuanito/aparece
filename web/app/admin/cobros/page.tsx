@@ -262,6 +262,16 @@ export default function Pagina() {
         </div>
       </div>
 
+      {p.alertas.length > 0 && (
+        <Aviso tono="atencion" titulo={p.alertas.length === 1 ? "Falta configurar algo antes de cobrar de verdad" : `Faltan configurar ${p.alertas.length} cosas antes de cobrar de verdad`}>
+          <ul className="list-disc space-y-1 pl-5">
+            {p.alertas.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+        </Aviso>
+      )}
+
       {aviso && (
         <Aviso
           tono={aviso.ok ? "ok" : "error"}
@@ -307,6 +317,24 @@ export default function Pagina() {
           detalle="Facturas y pedidos de baja"
           href={paraRevisar ? "#para-revisar" : undefined}
         />
+        <Numero titulo="Altas del mes" valor={p.mes.altas} detalle="Clientes que pagaron por primera vez" />
+        <Numero titulo="Bajas del mes" valor={p.mes.bajas} />
+        <Numero
+          titulo="Sin pagar"
+          valor={p.pendientes_de_pago.length}
+          detalle="Empezaron a contratar y no pagaron (vencen a los 7 días)"
+          href={p.pendientes_de_pago.length ? "#sin-pagar" : undefined}
+        />
+        <Numero
+          titulo="Promo 50%"
+          valor={
+            <>
+              {p.promo.usados} <span className="text-[18px] font-normal text-slate-500">de {p.promo.cupos}</span>
+            </>
+          }
+          tono={p.promo.libres === 0 ? "atencion" : "neutro"}
+          detalle={p.promo.libres === 0 ? "No quedan lugares: se cobra precio de lista" : `Quedan ${p.promo.libres} lugares`}
+        />
       </div>
 
       {p.cobros_pendientes.length > 0 && (
@@ -327,6 +355,41 @@ export default function Pagina() {
                 <button className={BOTON_CHICO} disabled={!!ocupado} onClick={() => setAccion({ tipo: "pago", p: x })}>
                   Llegó el pago
                 </button>
+              </li>
+            ))}
+          </ul>
+        </Tarjeta>
+      )}
+
+      {p.pendientes_de_pago.length > 0 && (
+        <Tarjeta id="sin-pagar" titulo="Empezaron a contratar y no pagaron" contador={p.pendientes_de_pago.length}>
+          <p className="mb-2 text-[14px] text-slate-600">
+            A los 7 días se cancelan solas en Mercado Pago (con las tareas del día). Si alguien se trabó, escribile: el link sigue sirviendo hasta entonces.
+          </p>
+          <ul className="divide-y divide-slate-100">
+            {p.pendientes_de_pago.map((x) => (
+              <li key={x.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 text-[15px]">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <strong>{x.negocio}</strong>
+                    <Chip estado="pendiente" texto={`Desde ${dia(x.creado)}`} />
+                  </p>
+                  <p className="mt-0.5 break-words text-slate-600">
+                    {x.plan} {x.periodo} · <span className="font-semibold tabular-nums text-slate-900">{x.monto_texto}</span> ·{" "}
+                    {METODOS[x.metodo] ?? x.metodo} · {x.email}
+                  </p>
+                </div>
+                <a
+                  className={BOTON_CHICO}
+                  href={linkWhatsApp(
+                    `Hola, soy Valentino de Aparecé. Vi que empezaste a contratar el plan ${x.plan} para ${x.negocio} y no se completó el pago. ¿Te ayudo?${x.link ? ` Este es tu link: ${x.link}` : ""}`,
+                    x.whatsapp,
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Escribirle por WhatsApp
+                </a>
               </li>
             ))}
           </ul>

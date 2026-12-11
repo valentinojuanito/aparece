@@ -113,7 +113,7 @@ function Opcion({
       type="button"
       onClick={onClick}
       aria-pressed={activa}
-      className={`relative rounded-2xl border-2 px-4 py-3.5 text-left text-[15px] transition ${
+      className={`relative min-h-12 rounded-2xl border-2 px-4 py-3.5 text-left text-[15px] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca ${
         activa ? "border-marca bg-marca-claro/70 text-slate-900" : "border-slate-200 bg-white hover:border-slate-300"
       } ${className}`}
     >
@@ -458,6 +458,8 @@ function Contratar() {
                   onChange={cambiar("rubro")}
                   onBlur={tocar("rubro")}
                   aria-invalid={!!ver("rubro")}
+                  aria-required
+                  aria-describedby={ver("rubro") ? "ayuda-rubro" : undefined}
                   className={`${CAMPO} ${ver("rubro") ? CAMPO_MAL : CAMPO_OK} ${d.rubro ? "" : "text-slate-400"}`}
                 >
                   <option value="" disabled>
@@ -472,7 +474,7 @@ function Contratar() {
                     Otro
                   </option>
                 </select>
-                {ver("rubro") && <p className="mt-1.5 text-[14px] font-medium text-red-700">{ver("rubro")}</p>}
+                {ver("rubro") && <p id="ayuda-rubro" className="mt-1.5 text-[14px] font-medium text-red-700">{ver("rubro")}</p>}
               </div>
               {afuera && campo("pais", "País", { autoComplete: "country-name", maxLength: 60 })}
               {campo("nombre", "Tu nombre", { autoComplete: "name", maxLength: 120 })}
