@@ -57,6 +57,8 @@ class Suscripcion(Base):
     mp_ultimo_rechazo: Mapped[str | None] = mapped_column(String(40), nullable=True)
     mp_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     proximo_cobro: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Alta sin pagar: cuándo se le mandó el mail de «¿te quedó algo pendiente?» (una sola vez).
+    recordada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     cliente: Mapped[Cliente] = relationship(back_populates="suscripciones")
@@ -80,6 +82,11 @@ class Pago(Base):
     desde: Mapped[date] = mapped_column(Date)  # período que paga
     hasta: Mapped[date] = mapped_column(Date)
     avisado: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Afuera: el cliente tocó «Ya pagué» (y opcionalmente dejó el número de operación). Falta que lo confirme Valentino.
+    informado: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    comprobante: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Afuera: recordatorios mandados después del vencimiento (0: ninguno; 1: el día que vence; 2: a los 3 días).
+    recordatorios: Mapped[int] = mapped_column(Integer, default=0)
 
     suscripcion: Mapped[Suscripcion] = relationship(back_populates="pagos")
     factura: Mapped["Factura | None"] = relationship(back_populates="pago", uselist=False)

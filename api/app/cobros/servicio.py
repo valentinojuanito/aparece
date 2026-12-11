@@ -14,8 +14,12 @@ from .modelos import Cliente, Factura, Pago, Suscripcion
 
 log = logging.getLogger("aparece.cobros")
 
-METODOS_AFUERA = ("payoneer", "transferencia")
+# tarjeta: link de cobro (Takenos, Payoneer u otro) que el cliente paga en el momento.
+# transferencia: a la cuenta en dólares o euros. payoneer: pedido de pago que manda Valentino por mail.
+METODOS_AFUERA = ("tarjeta", "transferencia", "payoneer")
 DIAS_AVISO_AFUERA = 5  # el pedido de pago de afuera sale 5 días antes del vencimiento
+DIAS_PAUSA_AFUERA = 10  # sin pagar 10 días después del vencimiento, la suscripción de afuera se pausa
+DIAS_VENCE_ALTA_AFUERA = 14  # alta de afuera que no pagó ni avisó en 14 días: queda vencida
 
 
 class NoDisponible(Exception):
@@ -88,7 +92,7 @@ def _repetida(s, d: dict, metodo: str, aj: AjustesCobros) -> dict | None:
         return {**salida, "ir_a": igual.mp_link}
     pendiente = next((p for p in igual.pagos if p.estado == "pendiente"), None)
     if pendiente is not None:
-        return {**salida, "instrucciones": instrucciones_afuera(igual, pendiente.monto, aj)}
+        return {**salida, "instrucciones": instrucciones_afuera(igual, pendiente, aj)}
     return None
 
 
@@ -98,27 +102,69 @@ def opciones(s, aj: AjustesCobros) -> dict:
         "mercadopago": aj.mercadopago_listo or aj.demo,
         "demo": aj.demo and not aj.mercadopago_listo,
         "payoneer": True,  # el pedido de pago lo manda Valentino desde Payoneer
+        "tarjeta_usd": bool(aj.link_tarjeta_usd),
+        "tarjeta_eur": bool(aj.link_tarjeta_eur),
         "transferencia_usd": bool(aj.datos_transferencia_usd),
         "transferencia_eur": bool(aj.datos_transferencia_eur),
         "promo": promo_disponible(s, aj),
     }
 
 
-def instrucciones_afuera(susc: Suscripcion, monto: float, aj: AjustesCobros) -> dict:
+def metodo_afuera_por_defecto(moneda: str, aj: AjustesCobros) -> str:
+    """El más rápido que esté andando: link con tarjeta, después transferencia y, si no, el pedido por Payoneer."""
+    if aj.link_tarjeta(moneda):
+        return "tarjeta"
+    if aj.datos_transferencia(moneda):
+        return "transferencia"
+    return "payoneer"
+
+
+def datos_en_campos(texto: str) -> list[dict]:
+    """«Banco: Wise\nIBAN: ES12…» -> [{"campo": "Banco", "valor": "Wise"}, …], para copiar cada dato con un toque.
+
+    Una línea sin «Campo: valor» va entera, sin nombre.
+    """
+    campos = []
+    for linea in texto.splitlines():
+        linea = linea.strip()
+        if not linea:
+            continue
+        campo, sep, valor = linea.partition(":")
+        if sep and valor.strip() and 0 < len(campo.strip()) <= 40 and "//" not in valor[:3]:
+            campos.append({"campo": campo.strip(), "valor": valor.strip()})
+        else:
+            campos.append({"campo": "", "valor": linea})
+    return campos
+
+
+def instrucciones_afuera(susc: Suscripcion, pago: Pago, aj: AjustesCobros) -> dict:
+    """Cómo pagar un cobro de afuera: lo ve el cliente en la web y le llega igual por mail."""
     cliente = susc.cliente
-    texto_monto = planes.formato(monto, susc.moneda)  # type: ignore[arg-type]
-    if susc.metodo == "payoneer":
-        pasos = [f"Te mandamos un pedido de pago de Payoneer por {texto_monto} a {cliente.email}.",
-                 "Lo podés pagar con tarjeta o transferencia desde el mismo mail."]
-        if aj.payoneer_link:
-            pasos.append(f"Si querés pagar ahora, también podés hacerlo acá: {aj.payoneer_link}")
-        datos = ""
+    monto = planes.formato(pago.monto, susc.moneda)  # type: ignore[arg-type]
+    ref = referencia(susc)
+    link, datos = "", ""
+    if susc.metodo == "tarjeta" and aj.link_tarjeta(susc.moneda):
+        link = aj.link_tarjeta(susc.moneda)
+        pasos = [f"Abrí el link de pago y pagá {monto} con tu tarjeta.",
+                 f"Donde pide concepto o mensaje, poné {ref}: así sabemos que el pago es tuyo.",
+                 "Cuando termines, avisanos con «Ya pagué». Lo confirmamos en el día hábil."]
+    elif susc.metodo == "transferencia" and aj.datos_transferencia(susc.moneda):
+        datos = aj.datos_transferencia(susc.moneda)
+        pasos = [f"Transferí {monto} a la cuenta de abajo.",
+                 f"En el concepto poné {ref}: así sabemos que el pago es tuyo.",
+                 "Avisanos con «Ya pagué». Cuando entra la plata te confirmamos y te mandamos la factura."]
     else:
-        datos = aj.datos_transferencia_usd if susc.moneda == "USD" else aj.datos_transferencia_eur
-        pasos = [f"Transferí {texto_monto} a esta cuenta y poné la referencia {referencia(susc)}.",
-                 "Cuando la recibimos te damos de alta y te mandamos la factura."]
-    return {"metodo": susc.metodo, "monto": monto, "moneda": susc.moneda, "monto_texto": texto_monto,
-            "referencia": referencia(susc), "pasos": pasos, "datos_transferencia": datos}
+        pasos = [f"Te mandamos un pedido de pago de Payoneer por {monto} a {cliente.email}, en el día hábil.",
+                 "Lo pagás desde ese mismo mail, con tarjeta o transferencia. No hace falta tener cuenta.",
+                 "Cuando entra el pago te confirmamos y te mandamos la factura."]
+        if aj.payoneer_link:
+            link = aj.payoneer_link
+            pasos[0] = f"Pagá {monto} desde el link de Payoneer, con tarjeta o transferencia."
+    primero = not any(p.estado == "aprobado" for p in susc.pagos)
+    return {"metodo": susc.metodo, "monto": pago.monto, "moneda": susc.moneda, "monto_texto": monto,
+            "referencia": ref, "pasos": pasos, "datos_transferencia": datos, "datos": datos_en_campos(datos),
+            "link_pago": link, "vence": pago.desde.isoformat(), "primer_pago": primero,
+            "informado": pago.informado is not None}
 
 
 # ---------- Checkout ----------
@@ -134,12 +180,13 @@ def crear_checkout(s, d: dict, aj: AjustesCobros) -> dict:
         else:
             raise NoDisponible("Todavía no estamos cobrando online en pesos. Escribinos por WhatsApp.")
     else:
-        metodo = d.get("metodo") or "payoneer"
+        metodo = d.get("metodo") or metodo_afuera_por_defecto(moneda, aj)
         if metodo not in METODOS_AFUERA:
-            raise ValueError("Elegí Payoneer o transferencia.")
-        if metodo == "transferencia" and not (aj.datos_transferencia_usd if moneda == "USD"
-                                               else aj.datos_transferencia_eur):
-            raise NoDisponible(f"Todavía no tenemos cuenta para transferencias en {moneda}. Elegí Payoneer.")
+            raise ValueError("Elegí cómo vas a pagar: tarjeta, transferencia o Payoneer.")
+        if metodo == "transferencia" and not aj.datos_transferencia(moneda):
+            raise NoDisponible(f"Todavía no tenemos cuenta para transferencias en {moneda}. Elegí otra forma de pago.")
+        if metodo == "tarjeta" and not aj.link_tarjeta(moneda):
+            raise NoDisponible(f"Todavía no tenemos link para pagar con tarjeta en {moneda}. Elegí otra forma de pago.")
 
     ya = _repetida(s, d, metodo, aj)
     if ya is not None:
@@ -186,26 +233,83 @@ def crear_checkout(s, d: dict, aj: AjustesCobros) -> dict:
     # Afuera: el primer cobro queda pendiente hasta que llega la plata.
     hoy = hoy_ar()
     meses = planes.MESES[periodo]
-    s.add(Pago(suscripcion_id=susc.id, origen=metodo, monto=primero, moneda=moneda, desde=hoy,
-               hasta=sumar_meses(hoy, meses) - timedelta(days=1), avisado=_ahora()))
+    pago = Pago(suscripcion_id=susc.id, origen=metodo, monto=primero, moneda=moneda, desde=hoy,
+                hasta=sumar_meses(hoy, meses) - timedelta(days=1), avisado=_ahora(), recordatorios=0)
+    pago.suscripcion = susc
+    s.add(pago)
     s.commit()
-    inst = instrucciones_afuera(susc, primero, aj)
-    _avisar_cobro_afuera(susc, primero, inst, aj, primero_vez=True)
+    inst = instrucciones_afuera(susc, pago, aj)
+    _avisar_cobro_afuera(susc, inst, aj, primero_vez=True)
     return {**salida, "instrucciones": inst}
 
 
-def _avisar_cobro_afuera(susc: Suscripcion, monto: float, inst: dict, aj: AjustesCobros, primero_vez: bool) -> None:
-    c = susc.cliente
-    texto = "\n".join(inst["pasos"])
+def _firma(aj: AjustesCobros) -> str:
+    return f"Cualquier duda, respondé este mail o escribime por WhatsApp: {_whatsapp(aj)}\n\nValentino\nAparecé"
+
+
+def _texto_para_pagar(susc: Suscripcion, inst: dict) -> str:
+    """Los pasos, el link y los datos de la cuenta, para el mail (la web muestra lo mismo con botones)."""
+    pasos = "\n".join(f"{n}. {p}" for n, p in enumerate(inst["pasos"], 1))
+    extra = ""
+    if inst["link_pago"]:
+        extra += f"\n\nLink de pago: {inst['link_pago']}"
     if inst["datos_transferencia"]:
-        texto += "\n\n" + inst["datos_transferencia"]
-    avisos.enviar(aj, c.email, "Tu pago de Aparecé" if primero_vez else "Próximo pago de Aparecé",
-                  f"Hola {c.nombre},\n\n{texto}\n\nCualquier duda, escribinos por WhatsApp: https://wa.me/{aj.whatsapp}\n\n"
-                  "Valentino, de Aparecé")
+        extra += "\n\nDatos de la cuenta:\n" + inst["datos_transferencia"]
+    return pasos + extra
+
+
+def _avisar_cobro_afuera(susc: Suscripcion, inst: dict, aj: AjustesCobros, primero_vez: bool) -> None:
+    c = susc.cliente
+    estado = f"{susc_link(susc, aj)}"
+    if primero_vez:
+        asunto = f"Cómo pagar tu plan de Aparecé ({inst['monto_texto']})"
+        intro = f"Gracias por elegir Aparecé para {c.negocio}. Falta un paso: el pago de {inst['monto_texto']}."
+    else:
+        asunto = f"Tu próximo pago de Aparecé ({inst['monto_texto']})"
+        intro = (f"El plan {planes.NOMBRES[susc.plan]} de {c.negocio} se renueva el "
+                 f"{date.fromisoformat(inst['vence']).strftime('%d/%m')}. Te dejo cómo pagarlo.")
+    avisos.enviar(aj, c.email, asunto,
+                  f"Hola {c.nombre},\n\n{intro}\n\n{_texto_para_pagar(susc, inst)}\n\n"
+                  f"Todo esto también está acá, con botones para copiar: {estado}\n\n{_firma(aj)}")
     if susc.metodo == "payoneer":
         avisos.al_admin(aj, "Mandar pedido de Payoneer",
                         f"{inst['monto_texto']} a {c.email} ({c.negocio}, {c.pais}), plan "
                         f"{planes.NOMBRES[susc.plan]} {susc.periodo}. Referencia {inst['referencia']}.")
+
+
+def susc_link(susc: Suscripcion, aj: AjustesCobros) -> str:
+    """Página del estado del plan (la misma de la vuelta de Mercado Pago): ahí se paga y se avisa el pago."""
+    return f"{aj.web_url}/contratar/listo/?s={susc.id}"
+
+
+def pago_pendiente(susc: Suscripcion) -> Pago | None:
+    return next((p for p in sorted(susc.pagos, key=lambda p: p.desde) if p.estado == "pendiente"), None)
+
+
+def avisar_pago(s, susc: Suscripcion, aj: AjustesCobros, comprobante: str | None) -> Pago:
+    """El cliente de afuera tocó «Ya pagué». Queda marcado en el panel para confirmarlo cuando entra la plata."""
+    if susc.moneda == "ARS" or susc.estado in ("cancelada", "vencida"):
+        raise ValueError("Este plan no tiene pagos para avisar.")
+    pago = pago_pendiente(susc)
+    if pago is None:
+        raise ValueError("No hay ningún pago pendiente: ya está todo pago.")
+    primera = pago.informado is None
+    pago.informado = _ahora()
+    if comprobante:
+        pago.comprobante = comprobante.strip()[:200]
+    s.commit()
+    c = susc.cliente
+    if primera:
+        avisos.al_admin(aj, f"Avisó que pagó: {c.negocio}",
+                        f"{c.nombre} ({c.email}) dice que pagó {planes.formato(pago.monto, pago.moneda)} "  # type: ignore
+                        f"por {susc.metodo}. Referencia {referencia(susc)}."
+                        + (f" Comprobante: {pago.comprobante}." if pago.comprobante else "")
+                        + " Cuando lo veas, tocá «Llegó el pago» en el panel.")
+        avisos.enviar(aj, c.email, "Recibimos tu aviso de pago",
+                      f"Hola {c.nombre},\n\nGracias por avisar. Apenas veamos el pago de "
+                      f"{planes.formato(pago.monto, pago.moneda)} te confirmamos por mail, en general en el día "  # type: ignore
+                      f"hábil.\n\n{_firma(aj)}")
+    return pago
 
 
 # ---------- Pagos, altas y bajas ----------
@@ -229,6 +333,7 @@ def aplicar_pago(s, pago: Pago, aj: AjustesCobros, fecha: date) -> Pago:
     susc = pago.suscripcion
     meses = planes.MESES[susc.periodo]
     primero = not any(p.estado == "aprobado" for p in susc.pagos if p.id != pago.id)
+    reactiva_afuera = susc.estado == "pausada" and susc.metodo in METODOS_AFUERA
     if primero:
         pago.desde = fecha  # el primer período arranca cuando paga
     pago.hasta = sumar_meses(pago.desde, meses) - timedelta(days=1)
@@ -242,6 +347,12 @@ def aplicar_pago(s, pago: Pago, aj: AjustesCobros, fecha: date) -> Pago:
     facturacion.facturar(s, pago, aj)
     if alta:
         bienvenida(susc, pago, aj)  # después de facturar, para mandar el link a la factura
+    elif reactiva_afuera:
+        c = susc.cliente
+        avisos.enviar(aj, c.email, "Tu plan de Aparecé volvió a estar activo",
+                      f"Hola {c.nombre},\n\nEntró el pago y {c.negocio} vuelve a tener el plan "
+                      f"{planes.NOMBRES[susc.plan]} activo. Gracias.\n\n{_firma(aj)}")
+        avisos.al_admin(aj, f"Reactivado: {c.negocio}", "Pagó el cobro atrasado y la suscripción volvió a estar activa.")
     return pago
 
 
@@ -511,15 +622,120 @@ def generar_cobros_afuera(s, aj: AjustesCobros, hoy: date) -> list[Pago]:
         meses = planes.MESES[susc.periodo]
         pago = Pago(suscripcion_id=susc.id, origen=susc.metodo, monto=susc.monto_actual, moneda=susc.moneda,
                     desde=susc.proximo_cobro, hasta=sumar_meses(susc.proximo_cobro, meses) - timedelta(days=1),
-                    avisado=_ahora())
+                    avisado=_ahora(), recordatorios=0)
         pago.suscripcion = susc
         s.add(pago)
-        inst = instrucciones_afuera(susc, pago.monto, aj)
-        inst["pasos"].insert(0, f"Vence el {susc.proximo_cobro.strftime('%d/%m/%Y')}.")
-        _avisar_cobro_afuera(susc, pago.monto, inst, aj, primero_vez=False)
+        _avisar_cobro_afuera(susc, instrucciones_afuera(susc, pago, aj), aj, primero_vez=False)
         nuevos.append(pago)
     s.commit()
     return nuevos
+
+
+def recordar_cobros_afuera(s, aj: AjustesCobros, hoy: date) -> dict:
+    """Cobros de afuera sin pagar: recordatorio el día que vence y a los 3 días; a los 10, se pausa el plan.
+
+    Si el cliente ya avisó que pagó, no se le recuerda nada: falta que Valentino lo confirme en el panel.
+    """
+    recordados = pausadas = 0
+    pendientes = s.scalars(select(Pago).join(Suscripcion).where(
+        Pago.estado == "pendiente", Pago.moneda != "ARS", Suscripcion.estado == "activa")).all()
+    for pago in pendientes:
+        susc = pago.suscripcion
+        if pago.informado is not None:
+            continue
+        atraso = (hoy - pago.desde).days
+        c = susc.cliente
+        inst = instrucciones_afuera(susc, pago, aj)
+        if atraso >= DIAS_PAUSA_AFUERA:
+            susc.estado = "pausada"
+            avisos.enviar(aj, c.email, "Pausamos tu plan de Aparecé",
+                          f"Hola {c.nombre},\n\nNo nos llegó el pago de {inst['monto_texto']} que vencía el "
+                          f"{pago.desde.strftime('%d/%m')}, así que pausamos el plan de {c.negocio}. "
+                          "Se reactiva en cuanto entra el pago, con todo lo que ya hicimos.\n\n"
+                          f"{_texto_para_pagar(susc, inst)}\n\nSi ya pagaste, avisanos acá y lo revisamos: "
+                          f"{susc_link(susc, aj)}\n\n{_firma(aj)}")
+            avisos.al_admin(aj, f"Pausado por falta de pago: {c.negocio}",
+                            f"{inst['monto_texto']} vencido el {pago.desde.strftime('%d/%m/%Y')}, sin aviso de pago.")
+            pausadas += 1
+            continue
+        nivel = 2 if atraso >= 3 else 1 if atraso >= 0 else 0
+        if nivel <= (pago.recordatorios or 0):
+            continue
+        pago.recordatorios = nivel
+        if nivel == 1:
+            asunto, intro = (f"Hoy vence tu pago de Aparecé ({inst['monto_texto']})",
+                             f"Hoy vence el pago del plan de {c.negocio}. Si ya lo hiciste, avisanos con «Ya pagué» "
+                             "así no te volvemos a escribir.")
+        else:
+            asunto, intro = (f"Recordatorio: pago de Aparecé pendiente ({inst['monto_texto']})",
+                             f"Todavía no nos llegó el pago que vencía el {pago.desde.strftime('%d/%m')}. Puede "
+                             "ser que se haya cruzado: si ya pagaste, avisanos con «Ya pagué».")
+        avisos.enviar(aj, c.email, asunto,
+                      f"Hola {c.nombre},\n\n{intro}\n\n{_texto_para_pagar(susc, inst)}\n\n"
+                      f"Para pagar o avisar: {susc_link(susc, aj)}\n\n{_firma(aj)}")
+        recordados += 1
+    s.commit()
+    return {"recordatorios_afuera": recordados, "pausadas_afuera": pausadas}
+
+
+def recordar_altas_sin_pagar(s, aj: AjustesCobros) -> int:
+    """Una vez, entre 1 y 6 días después: «¿te quedó algo pendiente?», con el link para terminar.
+
+    Muchas altas se cortan por una tarjeta rechazada o porque se fueron a hacer otra cosa: un mail corto recupera
+    varias. No sale si ya pagó, si avisó que pagó o si el link venció.
+    """
+    ahora = _ahora()
+    altas = s.scalars(select(Suscripcion).where(Suscripcion.estado == "pendiente",
+                                                Suscripcion.recordada.is_(None))).all()
+    mandados = 0
+    for susc in altas:
+        edad = ahora - _con_zona(susc.creado)
+        if not (timedelta(days=1) <= edad < timedelta(days=6)) or any(p.informado for p in susc.pagos):
+            continue
+        c = susc.cliente
+        if susc.metodo == "mercadopago":
+            if not susc.mp_link:
+                continue
+            como = f"Si querés terminarlo, el link de Mercado Pago sigue andando unos días más:\n{susc.mp_link}"
+        else:
+            como = f"Si querés terminarlo, acá están los datos para pagar:\n{susc_link(susc, aj)}"
+        avisos.enviar(aj, c.email, "¿Te quedó algo pendiente con Aparecé?",
+                      f"Hola {c.nombre},\n\nVi que empezaste a contratar el plan {planes.NOMBRES[susc.plan]} para "
+                      f"{c.negocio} y el pago no se completó. A veces es la tarjeta, a veces se corta la conexión.\n\n"
+                      f"{como}\n\nSi algo no te cerró del plan o del precio, contame y lo vemos.\n\n{_firma(aj)}")
+        susc.recordada = ahora
+        mandados += 1
+    s.commit()
+    return mandados
+
+
+def proximos_cobros(s, hoy: date, dias: int = 31) -> dict[str, float]:
+    """Lo que se espera cobrar en el próximo mes (31 días), por moneda: renovaciones activas con fecha de cobro."""
+    total: dict[str, float] = {}
+    activas = s.scalars(select(Suscripcion).where(Suscripcion.estado == "activa",
+                                                  Suscripcion.proximo_cobro.is_not(None),
+                                                  Suscripcion.proximo_cobro <= hoy + timedelta(days=dias))).all()
+    for susc in activas:
+        total[susc.moneda] = total.get(susc.moneda, 0) + susc.monto_actual
+    return total
+
+
+def vencer_altas_afuera(s, hoy: date) -> int:
+    """Altas de afuera que en 14 días no pagaron ni avisaron: quedan vencidas (como las de Mercado Pago)."""
+    limite = datetime(hoy.year, hoy.month, hoy.day, tzinfo=timezone.utc) - timedelta(days=DIAS_VENCE_ALTA_AFUERA)
+    viejas = s.scalars(select(Suscripcion).where(Suscripcion.metodo.in_(METODOS_AFUERA),
+                                                 Suscripcion.estado == "pendiente")).all()
+    vencidas = 0
+    for susc in viejas:
+        if _con_zona(susc.creado) >= limite or any(p.informado for p in susc.pagos):
+            continue
+        susc.estado = "vencida"
+        for p in susc.pagos:
+            if p.estado == "pendiente":
+                p.estado = "rechazado"
+        vencidas += 1
+    s.commit()
+    return vencidas
 
 
 def vencer(s, susc: Suscripcion, aj: AjustesCobros) -> Suscripcion:
@@ -560,6 +776,9 @@ def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
             s.rollback()
             errores.append(f"Suscripción {susc.id}: {e}")
     nuevos = generar_cobros_afuera(s, aj, hoy)
+    afuera = recordar_cobros_afuera(s, aj, hoy)
+    afuera["altas_recordadas"] = recordar_altas_sin_pagar(s, aj)
+    vencidas += vencer_altas_afuera(s, hoy)
     reintentos = 0
     for f in s.scalars(select(Factura).where(Factura.tipo == "C", Factura.estado == "error",
                                              Factura.intentos < 6)).all():
@@ -569,7 +788,7 @@ def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
     vencidos = s.scalars(select(Pago).where(Pago.estado == "pendiente", Pago.moneda != "ARS",
                                             Pago.desde < hoy - timedelta(days=10))).all()
     return {"sincronizadas": sincronizadas, "altas_vencidas": vencidas, "cobros_afuera_nuevos": len(nuevos), "facturas_reintentadas": reintentos,
-            "cobros_afuera_vencidos": len(vencidos), "errores": errores}
+            "cobros_afuera_vencidos": len(vencidos), **afuera, "errores": errores}
 
 
 def ajustar_precios_ars(s, aj: AjustesCobros) -> dict:

@@ -152,10 +152,18 @@ def _migrar(motor) -> None:
             con.execute(text("ALTER TABLE diagnosticos ADD COLUMN local_id VARCHAR(32)"))
     if inspect(motor).has_table("suscripciones"):  # columnas de cobros agregadas después de crear la tabla
         hay = {c["name"] for c in inspect(motor).get_columns("suscripciones")}
-        for columna, tipo in (("mp_plan_id", "VARCHAR(60)"), ("mp_ultimo_rechazo", "VARCHAR(40)")):
+        for columna, tipo in (("mp_plan_id", "VARCHAR(60)"), ("mp_ultimo_rechazo", "VARCHAR(40)"),
+                               ("recordada", "TIMESTAMP")):
             if columna not in hay:
                 with motor.begin() as con:
                     con.execute(text(f"ALTER TABLE suscripciones ADD COLUMN {columna} {tipo}"))
+    if inspect(motor).has_table("pagos"):
+        hay = {c["name"] for c in inspect(motor).get_columns("pagos")}
+        for columna, tipo in (("informado", "TIMESTAMP"), ("comprobante", "VARCHAR(200)"),
+                              ("recordatorios", "INTEGER DEFAULT 0")):
+            if columna not in hay:
+                with motor.begin() as con:
+                    con.execute(text(f"ALTER TABLE pagos ADD COLUMN {columna} {tipo}"))
     with _Session() as s:
         sueltos = s.scalars(select(Diagnostico).where(Diagnostico.local_id.is_(None))).all()
         for d in sueltos:

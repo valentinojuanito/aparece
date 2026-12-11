@@ -19,6 +19,12 @@ def _entero(nombre: str, defecto: int) -> int:
         return defecto
 
 
+def _link(valor: str) -> str:
+    """Solo links https: un valor mal cargado no tiene que terminar como botón en la página de pago."""
+    v = valor.strip()
+    return v if v.startswith("https://") else ""
+
+
 @dataclass(frozen=True)
 class AjustesCobros:
     web_url: str
@@ -43,6 +49,10 @@ class AjustesCobros:
     datos_transferencia_usd: str
     datos_transferencia_eur: str
     payoneer_link: str
+    # Link de cobro con tarjeta para clientes de afuera (el de Takenos, Payoneer u otro), uno por moneda.
+    # Con link, el cliente paga en el momento sin esperar el pedido por mail. Vacío = esa opción no aparece.
+    link_tarjeta_usd: str
+    link_tarjeta_eur: str
     # Avisos por mail con Resend (https://resend.com). Sin clave, los avisos quedan solo en el panel.
     resend_api_key: str
     avisos_desde: str
@@ -62,6 +72,12 @@ class AjustesCobros:
     def facturacion(self) -> str:
         """afipsdk si hay token y CUIT; si no, demo (comprobantes simulados, marcados como tales)."""
         return "afipsdk" if self.afipsdk_token and self.afip_cuit else "demo"
+
+    def link_tarjeta(self, moneda: str) -> str:
+        return {"USD": self.link_tarjeta_usd, "EUR": self.link_tarjeta_eur}.get(moneda, "")
+
+    def datos_transferencia(self, moneda: str) -> str:
+        return {"USD": self.datos_transferencia_usd, "EUR": self.datos_transferencia_eur}.get(moneda, "")
 
 
 def ajustes() -> AjustesCobros:
@@ -83,6 +99,8 @@ def ajustes() -> AjustesCobros:
         datos_transferencia_usd=os.getenv("DATOS_TRANSFERENCIA_USD", "").replace("\\n", "\n"),
         datos_transferencia_eur=os.getenv("DATOS_TRANSFERENCIA_EUR", "").replace("\\n", "\n"),
         payoneer_link=os.getenv("PAYONEER_LINK", "").strip(),
+        link_tarjeta_usd=_link(os.getenv("LINK_TARJETA_USD", "")),
+        link_tarjeta_eur=_link(os.getenv("LINK_TARJETA_EUR", "")),
         resend_api_key=os.getenv("RESEND_API_KEY", "").strip(),
         avisos_desde=os.getenv("AVISOS_DESDE", "Aparecé <hola@aparece.com.ar>"),
         avisos_admin=os.getenv("AVISOS_ADMIN", "").strip(),

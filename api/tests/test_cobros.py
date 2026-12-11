@@ -671,3 +671,156 @@ def test_autorizada_esperando_el_primer_cobro_no_se_vence(entorno):
     assert c.post("/api/cobros/tareas-diarias").json()["altas_vencidas"] == 0
     assert mp.suscripciones["pre1"]["status"] == "authorized"
     assert c.get(f"/api/cobros/estado/{sid}").json()["estado"] == "pendiente"
+
+
+# ---------- Afuera: link con tarjeta, «Ya pagué», recordatorios y pausa ----------
+
+AFUERA = {**DATOS, "moneda": "USD", "pais": "México", "zona": "Polanco, CDMX"}
+
+
+def _tareas(hoy):
+    from app import db
+    from app.cobros import ajustes, servicio
+    with db.sesion() as s:
+        return servicio.tareas_diarias(s, ajustes.ajustes(), hoy)
+
+
+def test_afuera_elige_solo_el_medio_mas_rapido(entorno, monkeypatch):
+    c, _, _ = entorno
+    opciones = c.get("/api/cobros/opciones").json()
+    assert opciones["tarjeta_usd"] is False
+    r = c.post("/api/cobros/checkout", json=AFUERA).json()
+    assert r["instrucciones"]["metodo"] == "payoneer"
+    assert c.post("/api/cobros/checkout", json={**AFUERA, "metodo": "tarjeta", "email": "b@ejemplo.com"}).status_code == 503
+
+    monkeypatch.setenv("LINK_TARJETA_USD", "https://pagos.ejemplo.com/aparece")
+    monkeypatch.setenv("LINK_TARJETA_EUR", "javascript:alert(1)")  # no es https: no se usa
+    opciones = c.get("/api/cobros/opciones").json()
+    assert opciones["tarjeta_usd"] is True and opciones["tarjeta_eur"] is False
+    r = c.post("/api/cobros/checkout", json={**AFUERA, "email": "c@ejemplo.com"}).json()
+    i = r["instrucciones"]
+    assert i["metodo"] == "tarjeta" and i["link_pago"] == "https://pagos.ejemplo.com/aparece"
+    assert i["primer_pago"] is True and i["informado"] is False and i["referencia"] in i["pasos"][1]
+    from app.cobros import avisos
+    mail = [m for m in avisos.enviados if m["to"] == ["c@ejemplo.com"]][-1]
+    assert "https://pagos.ejemplo.com/aparece" in mail["text"] and "/contratar/listo/?s=" in mail["text"]
+
+
+def test_datos_de_transferencia_en_campos_para_copiar(entorno, monkeypatch):
+    c, _, _ = entorno
+    monkeypatch.setenv("DATOS_TRANSFERENCIA_EUR", "Titular: Valentino Prueba\\nIBAN: ES00 0000 0000\\nCuenta en euros")
+    r = c.post("/api/cobros/checkout", json={**AFUERA, "moneda": "EUR", "pais": "España"}).json()
+    i = r["instrucciones"]
+    assert i["metodo"] == "transferencia"
+    assert i["datos"] == [{"campo": "Titular", "valor": "Valentino Prueba"}, {"campo": "IBAN", "valor": "ES00 0000 0000"},
+                          {"campo": "", "valor": "Cuenta en euros"}]
+
+
+def test_ya_pague_avisa_y_queda_primero_en_el_panel(entorno):
+    c, _, _ = entorno
+    otro = c.post("/api/cobros/checkout", json={**AFUERA, "email": "otro@ejemplo.com", "negocio": "Otro"}).json()
+    r = c.post("/api/cobros/checkout", json=AFUERA).json()
+    from app.cobros import avisos
+    avisos.enviados.clear()
+    a = c.post(f"/api/cobros/aviso-de-pago/{r['suscripcion']}", json={"comprobante": "OP-123"})
+    assert a.status_code == 200 and a.json()["instrucciones"]["informado"] is True
+    asuntos = [m["subject"] for m in avisos.enviados]
+    assert "Recibimos tu aviso de pago" in asuntos and any("Avisó que pagó" in x for x in asuntos)
+    # Avisar dos veces no manda dos mails
+    c.post(f"/api/cobros/aviso-de-pago/{r['suscripcion']}", json={})
+    assert len(avisos.enviados) == 2
+    pendientes = c.get("/api/cobros/panel").json()["cobros_pendientes"]
+    assert pendientes[0]["negocio"] == AFUERA["negocio"] and pendientes[0]["comprobante"] == "OP-123"
+    assert pendientes[0]["primer_pago"] is True and pendientes[1]["negocio"] == "Otro"
+    estado = c.get(f"/api/cobros/estado/{r['suscripcion']}").json()
+    assert estado["instrucciones"]["informado"] is True
+    # En pesos no hay nada que avisar
+    pesos = c.post("/api/cobros/checkout", json={**DATOS, "email": "p@ejemplo.com"}).json()
+    assert c.post(f"/api/cobros/aviso-de-pago/{pesos['suscripcion']}", json={}).status_code == 409
+    assert c.post("/api/cobros/aviso-de-pago/nada", json={}).status_code == 404
+    assert otro["suscripcion"]
+
+
+def test_recordatorios_y_pausa_de_afuera_y_reactivacion(entorno):
+    c, _, _ = entorno
+    r = c.post("/api/cobros/checkout", json=AFUERA).json()
+    pago = c.get("/api/cobros/panel").json()["cobros_pendientes"][0]["id"]
+    hoy = date.today()
+    c.post(f"/api/cobros/pagos/{pago}/confirmar", json={"fecha": hoy.isoformat()})
+    vence = servicio_sumar_meses(hoy, 1)
+    from app.cobros import avisos
+    assert _tareas(vence - timedelta(days=4))["cobros_afuera_nuevos"] == 1
+    avisos.enviados.clear()
+    assert _tareas(vence)["recordatorios_afuera"] == 1
+    assert _tareas(vence)["recordatorios_afuera"] == 0  # una sola vez por nivel
+    assert _tareas(vence + timedelta(days=3))["recordatorios_afuera"] == 1
+    assert [m["subject"] for m in avisos.enviados] == ["Hoy vence tu pago de Aparecé (US$29)",
+                                                       "Recordatorio: pago de Aparecé pendiente (US$29)"]
+    assert _tareas(vence + timedelta(days=10))["pausadas_afuera"] == 1
+    estado = c.get(f"/api/cobros/estado/{r['suscripcion']}").json()
+    assert estado["estado"] == "pausada" and estado["instrucciones"]["monto_texto"] == "US$29"
+    panel = c.get("/api/cobros/panel").json()
+    nuevo = panel["cobros_pendientes"][0]
+    assert nuevo["pausada"] is True and nuevo["atraso"] >= 0
+    avisos.enviados.clear()
+    c.post(f"/api/cobros/pagos/{nuevo['id']}/confirmar", json={"fecha": (vence + timedelta(days=11)).isoformat()})
+    assert c.get(f"/api/cobros/estado/{r['suscripcion']}").json()["estado"] == "activa"
+    assert "Tu plan de Aparecé volvió a estar activo" in [m["subject"] for m in avisos.enviados]
+
+
+def test_si_avisó_que_pagó_no_se_le_recuerda_ni_se_pausa(entorno):
+    c, _, _ = entorno
+    r = c.post("/api/cobros/checkout", json=AFUERA).json()
+    pago = c.get("/api/cobros/panel").json()["cobros_pendientes"][0]["id"]
+    hoy = date.today()
+    c.post(f"/api/cobros/pagos/{pago}/confirmar", json={"fecha": hoy.isoformat()})
+    vence = servicio_sumar_meses(hoy, 1)
+    _tareas(vence - timedelta(days=4))
+    c.post(f"/api/cobros/aviso-de-pago/{r['suscripcion']}", json={})
+    resumen = _tareas(vence + timedelta(days=12))
+    assert resumen["recordatorios_afuera"] == 0 and resumen["pausadas_afuera"] == 0
+
+
+def test_alta_de_afuera_abandonada_vence_a_los_14_dias(entorno):
+    c, _, _ = entorno
+    r = c.post("/api/cobros/checkout", json=AFUERA).json()
+    avisada = c.post("/api/cobros/checkout", json={**AFUERA, "email": "z@ejemplo.com", "negocio": "Avisó"}).json()
+    c.post(f"/api/cobros/aviso-de-pago/{avisada['suscripcion']}", json={})
+    assert _tareas(date.today() + timedelta(days=15))["altas_vencidas"] == 1
+    assert c.get(f"/api/cobros/estado/{r['suscripcion']}").json()["estado"] == "vencida"
+    assert c.get(f"/api/cobros/estado/{avisada['suscripcion']}").json()["estado"] == "pendiente"
+    negocios = [p["negocio"] for p in c.get("/api/cobros/panel").json()["cobros_pendientes"]]
+    assert negocios == ["Avisó"]
+
+
+def servicio_sumar_meses(d, meses):
+    from app.cobros.servicio import sumar_meses
+    return sumar_meses(d, meses)
+
+
+def test_alta_sin_pagar_recibe_un_solo_recordatorio(entorno):
+    c, _, _ = entorno
+    r = c.post("/api/cobros/checkout", json=DATOS).json()
+    afuera = c.post("/api/cobros/checkout", json={**AFUERA, "email": "f@ejemplo.com"}).json()
+    from app import db
+    from app.cobros.modelos import Suscripcion
+    from app.cobros import avisos
+    with db.sesion() as s:
+        for x in s.query(Suscripcion).all():
+            x.creado = x.creado - timedelta(days=2)
+        s.commit()
+    avisos.enviados.clear()
+    assert _tareas(date.today())["altas_recordadas"] == 2
+    assert _tareas(date.today())["altas_recordadas"] == 0
+    textos = {m["to"][0]: m["text"] for m in avisos.enviados if "pendiente" in m["subject"]}
+    assert "mercadopago.com.ar" in textos[DATOS["email"]] and f"?s={afuera['suscripcion']}" in textos["f@ejemplo.com"]
+    assert r["suscripcion"]
+
+
+def test_panel_muestra_lo_que_se_cobra_el_proximo_mes(entorno):
+    c, mp, _ = entorno
+    r = c.post("/api/cobros/checkout", json={**AFUERA}).json()
+    pago = c.get("/api/cobros/panel").json()["cobros_pendientes"][0]["id"]
+    c.post(f"/api/cobros/pagos/{pago}/confirmar", json={"fecha": date.today().isoformat()})
+    assert c.get("/api/cobros/panel").json()["proximo_mes"] == {"USD": "US$29"}
+    assert r["suscripcion"]

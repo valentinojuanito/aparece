@@ -51,7 +51,7 @@ class Checkout(BaseModel):
     plan: Literal["medicion", "gestion"]
     periodo: Literal["mensual", "anual"] = "mensual"
     moneda: Literal["ARS", "USD", "EUR"] = "ARS"
-    metodo: Literal["payoneer", "transferencia"] | None = None  # solo afuera
+    metodo: Literal["tarjeta", "transferencia", "payoneer"] | None = None  # solo afuera
     negocio: str = Field(min_length=2, max_length=120)
     zona: str = Field(min_length=2, max_length=120)
     rubro: str = Field(min_length=2, max_length=40)
@@ -70,6 +70,11 @@ class PedidoBaja(BaseModel):
     tipo: Literal["baja", "arrepentimiento"] = "baja"
     email: str = Field(max_length=200, pattern=EMAIL)
     negocio: str | None = Field(default=None, max_length=120)
+    sitio: str | None = None
+
+
+class AvisoDePago(BaseModel):
+    comprobante: str | None = Field(default=None, max_length=200)
     sitio: str | None = None
 
 
@@ -171,10 +176,27 @@ def estado(susc_id: str, tareas: BackgroundTasks, preapproval_id: str | None = N
             except (mp.ErrorMercadoPago, httpx.HTTPError) as e:
                 log.warning("Sincronizar %s: %s", susc_id, e)
         salida = _estado_publico(susc, rechazos[-1] if rechazos else None)
-        pendiente = next((p for p in susc.pagos if p.estado == "pendiente"), None)
+        pendiente = servicio.pago_pendiente(susc)
         if susc.moneda != "ARS" and pendiente is not None:
-            salida["instrucciones"] = servicio.instrucciones_afuera(susc, pendiente.monto, aj)
+            salida["instrucciones"] = servicio.instrucciones_afuera(susc, pendiente, aj)
         return salida
+
+
+@router.post("/aviso-de-pago/{susc_id}")
+def aviso_de_pago(susc_id: str, a: AvisoDePago) -> dict:
+    """Botón «Ya pagué» de los clientes de afuera: avisa a Valentino para que confirme el pago en el panel."""
+    if a.sitio:
+        raise HTTPException(400, "No se pudo procesar el pedido.")
+    aj = ajustes()
+    with sesion() as s:
+        susc = s.get(Suscripcion, susc_id)
+        if susc is None:
+            raise HTTPException(404, "No existe esa suscripción")
+        try:
+            pago = servicio.avisar_pago(s, susc, aj, a.comprobante)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True, "instrucciones": servicio.instrucciones_afuera(susc, pago, aj)}
 
 
 @router.post("/mercadopago/webhook")
@@ -297,15 +319,27 @@ def panel() -> dict:
                                     "monto_texto": planes.formato(x.monto_actual, x.moneda),  # type: ignore
                                     "creado": x.creado.isoformat(), "link": x.mp_link} for x in sin_pagar],
             "ingreso_mensual": {k: planes.formato(round(v, 2), k) for k, v in mensual.items()},  # type: ignore
+            "proximo_mes": {k: planes.formato(round(v, 2), k)  # type: ignore[arg-type]
+                                 for k, v in servicio.proximos_cobros(s, hoy).items()},
             "clientes": [{"id": c.id, "negocio": c.negocio, "zona": c.zona, "nombre": c.nombre, "email": c.email,
                           "whatsapp": c.whatsapp, "pais": c.pais, "estado": c.estado, "local_id": c.local_id,
                           "alta": c.alta.isoformat() if c.alta else None,
                           "suscripciones": [_susc_panel(x) for x in c.suscripciones]} for c in clientes],
+            # Primero los que avisaron que pagaron: son los que hay que mirar en la cuenta.
             "cobros_pendientes": [{"id": p.id, "negocio": p.suscripcion.cliente.negocio,
-                                   "email": p.suscripcion.cliente.email, "metodo": p.origen,
+                                   "nombre": p.suscripcion.cliente.nombre,
+                                   "email": p.suscripcion.cliente.email, "whatsapp": p.suscripcion.cliente.whatsapp,
+                                   "pais": p.suscripcion.cliente.pais, "metodo": p.origen,
                                    "monto_texto": planes.formato(p.monto, p.moneda),  # type: ignore[arg-type]
-                                   "vence": p.desde.isoformat(), "referencia": servicio.referencia(p.suscripcion)}
-                                  for p in pendientes],
+                                   "vence": p.desde.isoformat(), "referencia": servicio.referencia(p.suscripcion),
+                                   "primer_pago": p.suscripcion.estado == "pendiente",
+                                   "pausada": p.suscripcion.estado == "pausada",
+                                   "atraso": max((hoy - p.desde).days, 0),
+                                   "informado": p.informado.isoformat() if p.informado else None,
+                                   "comprobante": p.comprobante,
+                                   "link": servicio.susc_link(p.suscripcion, aj)}
+                                  for p in sorted(pendientes, key=lambda p: (p.informado is None, p.desde))
+                                  if p.suscripcion.estado in ("pendiente", "activa", "pausada")],
             "facturas_para_revisar": [_factura_panel(f) for f in facturas],
             "facturas_recientes": [_factura_panel(f) for f in ultimas],
             "pedidos_para_revisar": [{"id": x.id, "tipo": x.tipo, "codigo": x.codigo, "email": x.email,
