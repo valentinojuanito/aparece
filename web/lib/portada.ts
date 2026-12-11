@@ -58,7 +58,7 @@ export const PRECIOS_AFUERA: Record<string, { mes: string; primerMes: string; an
 export const RANGO_PRECIOS = "USD 29 a 99";
 
 export const NOTA_PRECIOS =
-  "Todos los planes son mes a mes, sin mínimo: te das de baja avisando antes del próximo cobro. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. En Argentina, el plan mensual en pesos se ajusta por inflación cada 3 meses. Fuera de Argentina, en dólares o euros. La garantía de devolución es solo para el plan Medición: para pedirla, escribinos por el mismo WhatsApp.";
+  "Todos los planes son mes a mes, sin mínimo: te das de baja avisando antes del próximo cobro. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. En Argentina, precios en pesos. Fuera de Argentina, en dólares o euros. La garantía de devolución es solo para el plan Medición: para pedirla, escribinos por el mismo WhatsApp.";
 
 const AFUERA_MEDICION = PRECIOS_AFUERA["Medición"];
 const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"];
