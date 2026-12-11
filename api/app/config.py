@@ -33,9 +33,8 @@ class Config:
     contacto_whatsapp: str = ""
     precio_medicion: str = "$45.000"
     precio_gestion: str = "$150.000"
-    promo: str = "50% de descuento el primer mes para los primeros 10 clientes"
-    # Meses mínimos del plan Gestión (el trabajo fuerte se hace el primer mes). 0 = sin permanencia.
-    permanencia_gestion: int = 3
+    # Los planes son mes a mes, sin mínimo; pagando el año, 12 meses por el precio de 10 (lo calcula la web).
+    promo: str = "50% de descuento el primer mes para los primeros 10 clientes, en el plan mensual"
 
     @property
     def ia_disponible(self) -> bool:
@@ -61,6 +60,5 @@ def config() -> Config:
         contacto_whatsapp=os.getenv("CONTACTO_WHATSAPP", ""),
         precio_medicion=os.getenv("PRECIO_MEDICION", "$45.000"),
         precio_gestion=os.getenv("PRECIO_GESTION", "$150.000"),
-        promo=os.getenv("PROMO", "50% de descuento el primer mes para los primeros 10 clientes"),
-        permanencia_gestion=int(os.getenv("PERMANENCIA_GESTION", "3") or 0),
+        promo=os.getenv("PROMO", "50% de descuento el primer mes para los primeros 10 clientes, en el plan mensual"),
     )

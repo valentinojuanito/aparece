@@ -6,11 +6,11 @@ import { telefonoLegible } from "@/lib/api";
 import { planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
-  NOTA_GARANTIA,
   NOTA_PRECIOS,
   OFERTA_PUBLICA,
   PRECIOS_AFUERA,
   PREGUNTAS_FRECUENTES,
+  RANGO_PRECIOS,
   REDES,
   WHATSAPP_PORTADA,
 } from "@/lib/portada";
@@ -66,6 +66,7 @@ const DATOS_ESTRUCTURADOS = [
     url: URL_SITIO,
     description: DESCRIPCION,
     telephone: `+${WHATSAPP_PORTADA}`,
+    priceRange: RANGO_PRECIOS,
     areaServed: "Negocios de habla hispana de cualquier país",
     parentOrganization: { "@type": "Organization", name: "Oblicua Labs" },
     sameAs: REDES.map((r) => r.url),
@@ -186,6 +187,11 @@ export default function Portada() {
                     {p.precio}
                     <span className="ml-1 text-sm font-medium text-white/75">por mes</span>
                   </p>
+                  {p.anual && (
+                    <p className="text-sm text-white/85">
+                      o <span className="whitespace-nowrap tabular-nums">{p.anual}</span> pagando el año
+                    </p>
+                  )}
                   {precioPrimerMes(p.precio) && (
                     <p className="text-sm text-white/85">
                       Primer mes: <strong className="tabular-nums">{precioPrimerMes(p.precio)}</strong> con el 50% de
@@ -217,7 +223,7 @@ export default function Portada() {
               ))}
             </div>
             <p className="mt-5 max-w-[70ch] text-sm leading-relaxed text-white/75">
-              {NOTA_PRECIOS} {NOTA_GARANTIA}
+              {NOTA_PRECIOS}
             </p>
           </div>
         </section>

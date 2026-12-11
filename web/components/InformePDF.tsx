@@ -19,7 +19,7 @@ import {
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
-import { ID_EJEMPLO, NOTA_GARANTIA, NOTA_PRECIOS, PRECIOS_AFUERA } from "@/lib/portada";
+import { ID_EJEMPLO, NOTA_PRECIOS, PRECIOS_AFUERA } from "@/lib/portada";
 
 const MARCA = "#5b21b6";
 const TINTA = "#0f172a";
@@ -348,6 +348,9 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                   <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 11, color: "#ffffff" }}>Plan {p.nombre}</Text>
                   <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 13, color: "#ffffff", marginTop: 3 }}>{p.precio}</Text>
                   <Text style={{ fontSize: 8, color: "#ddd6fe" }}>por mes</Text>
+                  {p.anual ? (
+                    <Text style={{ fontSize: 8.5, color: "#ffffff", marginTop: 2 }}>o {p.anual} pagando el año</Text>
+                  ) : null}
                   {oferta.promo && precioPrimerMes(p.precio) ? (
                     <Text style={{ fontSize: 8.5, color: "#ffffff", marginTop: 2 }}>
                       Primer mes: {precioPrimerMes(p.precio)} con la promo
@@ -385,7 +388,7 @@ export function InformePDF({ d }: { d: Diagnostico }) {
             </View>
             {esEjemplo ? (
               <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 8, lineHeight: 1.35 }}>
-                {NOTA_PRECIOS} {NOTA_GARANTIA}
+                {NOTA_PRECIOS}
               </Text>
             ) : null}
             <Text style={{ fontSize: 9, color: "#ede9fe", marginTop: 9 }}>

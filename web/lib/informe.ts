@@ -149,16 +149,26 @@ export function precioPrimerMes(precio: string): string | null {
   return `$${Math.round(valor / 2).toLocaleString("es-AR")}`;
 }
 
-/** `condicion`: lo que hay que saber antes de contratar («Mínimo 3 meses»). `nota`: lo que el plan no incluye.
+/** Precio del año (12 meses por el precio de 10, precio fijo): «$45.000» -> «$450.000». Si el precio no es un número
+ * cerrado, nada. */
+export function precioAnual(precio: string): string | null {
+  if (!/^\$?\s*[\d.]+$/.test(precio.trim())) return null;
+  const valor = Number(precio.replace(/\D/g, ""));
+  if (!valor) return null;
+  return `$${(valor * 10).toLocaleString("es-AR")}`;
+}
+
+/** `condicion`: lo que hay que saber antes de contratar («Mes a mes, sin mínimo»). `anual`: el precio pagando el año.
+ * `nota`: lo que el plan no incluye.
  * Los usan el informe, el PDF y la portada: las condiciones son las del kit de venta. */
-export type Plan = { nombre: string; precio: string; puntos: string[]; condicion?: string; nota?: string };
+export type Plan = { nombre: string; precio: string; anual: string | null; puntos: string[]; condicion?: string; nota?: string };
 
 export function planes(o: Oferta): Plan[] {
-  const meses = o.permanencia_gestion ?? 0;
   return [
     {
       nombre: "Medición",
       precio: o.precio_medicion,
+      anual: precioAnual(o.precio_medicion),
       condicion: "Garantía: si el primer informe no te sirve, te devolvemos el primer mes",
       puntos: [
         "Diagnóstico todos los meses en ChatGPT, Gemini y Claude.",
@@ -169,7 +179,8 @@ export function planes(o: Oferta): Plan[] {
     {
       nombre: "Gestión",
       precio: o.precio_gestion,
-      condicion: meses > 0 ? `Mínimo ${meses} ${meses === 1 ? "mes" : "meses"}` : undefined,
+      anual: precioAnual(o.precio_gestion),
+      condicion: "Mes a mes, sin mínimo",
       puntos: [
         "Todo lo del plan Medición.",
         "Optimizamos tu ficha de Google y respondemos tus reseñas.",

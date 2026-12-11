@@ -130,9 +130,10 @@ def test_rubros_de_salud_y_estetica(cliente):
         assert singular in c["descripcion"]
 
 
-def test_permanencia_de_gestion(cliente, monkeypatch):
+def test_planes_sin_permanencia(cliente, monkeypatch):
+    # Los planes son mes a mes: aunque quede cargada la variable vieja, la oferta no trae permanencia.
+    monkeypatch.setenv("PERMANENCIA_GESTION", "3")
     diag = cliente.post("/api/diagnosticos", json={"local": "Verde Bistró", "zona": "Palermo", "rubro": "gastronomia"})
     d = cliente.get(f"/api/diagnosticos/{diag.json()['id']}").json()
-    assert d["oferta"]["permanencia_gestion"] == 3
-    monkeypatch.setenv("PERMANENCIA_GESTION", "0")
-    assert cliente.get(f"/api/diagnosticos/{d['id']}").json()["oferta"]["permanencia_gestion"] == 0
+    assert "permanencia_gestion" not in d["oferta"]
+    assert "plan mensual" in d["oferta"]["promo"]

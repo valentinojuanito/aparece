@@ -1,7 +1,8 @@
 import { WHATSAPP_NUMERO, type Oferta } from "./api";
+import { precioAnual } from "./informe";
 
 // Lo que se muestra en la portada (/) y en el informe de ejemplo, sin llamar a la API.
-// Si cambian los precios o las condiciones, cambian juntos acá, en la API (PRECIO_*, PROMO, PERMANENCIA_GESTION)
+// Si cambian los precios o las condiciones, cambian juntos acá, en la API (PRECIO_*, PROMO)
 // y en el kit de venta.
 
 /** WhatsApp de Aparecé: NEXT_PUBLIC_WHATSAPP_NUMERO o, si todavía no está cargado o no es un número, el de siempre. */
@@ -38,8 +39,7 @@ export function mensajeDiagnostico(red?: string): string {
 export const OFERTA_PUBLICA: Oferta = {
   precio_medicion: "$45.000",
   precio_gestion: "$150.000",
-  promo: "50% de descuento el primer mes para los primeros 10 clientes",
-  permanencia_gestion: 3,
+  promo: "50% de descuento el primer mes para los primeros 10 clientes, en el plan mensual",
   contacto_whatsapp: WHATSAPP_PORTADA,
   firma: "Valentino, de Aparecé",
 };
@@ -47,20 +47,23 @@ export const OFERTA_PUBLICA: Oferta = {
 /** /informe/?id=ejemplo abre un informe hecho con los motores simulados (public/informe-ejemplo.json): no gasta API. */
 export const ID_EJEMPLO = "ejemplo";
 
-/** Precios fuera de Argentina, por plan. Se muestran debajo del precio en pesos en la portada y en el informe de ejemplo. */
-export const PRECIOS_AFUERA: Record<string, { mes: string; primerMes: string }> = {
-  Medición: { mes: "US$49 o €45", primerMes: "US$24,50 o €22,50" },
-  Gestión: { mes: "US$149 o €139", primerMes: "US$74,50 o €69,50" },
+/** Precios fuera de Argentina, por plan: por mes, primer mes con la promo y el año (12 meses por el precio de 10).
+ * Se muestran debajo del precio en pesos en la portada y en el informe de ejemplo. */
+export const PRECIOS_AFUERA: Record<string, { mes: string; primerMes: string; anio: string }> = {
+  Medición: { mes: "US$29 o €27", primerMes: "US$14,50 o €13,50", anio: "US$290 o €270" },
+  Gestión: { mes: "US$99 o €92", primerMes: "US$49,50 o €46", anio: "US$990 o €920" },
 };
 
+/** Rango de precios para el JSON-LD de la portada (mensual, en dólares). */
+export const RANGO_PRECIOS = "USD 29 a 99";
+
 export const NOTA_PRECIOS =
-  "En Argentina, precios en pesos con ajuste por inflación cada 3 meses. Fuera de Argentina, en dólares o euros.";
+  "Todos los planes son mes a mes, sin mínimo: te das de baja avisando antes del próximo cobro. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. En Argentina, el plan mensual en pesos se ajusta por inflación cada 3 meses. Fuera de Argentina, en dólares o euros. La garantía de devolución es solo para el plan Medición: para pedirla, escribinos por el mismo WhatsApp.";
 
-export const NOTA_GARANTIA =
-  "La garantía de devolución es solo para el plan Medición: para pedirla, escribinos por el mismo WhatsApp.";
-
-const AFUERA_MEDICION = PRECIOS_AFUERA["Medición"].mes;
-const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"].mes;
+const AFUERA_MEDICION = PRECIOS_AFUERA["Medición"];
+const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"];
+const ANUAL_MEDICION = precioAnual(OFERTA_PUBLICA.precio_medicion);
+const ANUAL_GESTION = precioAnual(OFERTA_PUBLICA.precio_gestion);
 
 /** Preguntas frecuentes de la portada. Las mismas van en el JSON-LD FAQPage: si cambian, cambian juntas. */
 export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
@@ -92,6 +95,10 @@ export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
   {
     // Se arma con los precios de arriba: si cambian, esta respuesta cambia sola.
     pregunta: "¿Cuánto cuesta y cómo funciona la garantía?",
-    respuesta: `El diagnóstico es gratis. En Argentina, el plan Medición sale ${OFERTA_PUBLICA.precio_medicion} por mes y el plan Gestión ${OFERTA_PUBLICA.precio_gestion} por mes, con un mínimo de ${OFERTA_PUBLICA.permanencia_gestion} meses; fuera de Argentina, ${AFUERA_MEDICION} y ${AFUERA_GESTION}. Si el primer informe del plan Medición no te sirve, nos escribís por WhatsApp y te devolvemos el primer mes.`,
+    respuesta: `El diagnóstico es gratis. En Argentina, el plan Medición sale ${OFERTA_PUBLICA.precio_medicion} por mes y el plan Gestión ${OFERTA_PUBLICA.precio_gestion} por mes; fuera de Argentina, ${AFUERA_MEDICION.mes} y ${AFUERA_GESTION.mes}. Los dos son mes a mes, sin mínimo. Si el primer informe del plan Medición no te sirve, nos escribís por WhatsApp y te devolvemos el primer mes.`,
+  },
+  {
+    pregunta: "¿Puedo darme de baja cuando quiera? ¿Hay plan anual?",
+    respuesta: `Sí. Los planes son mes a mes: nos escribís «baja» por WhatsApp antes del próximo cobro y no se cobra más. Si preferís pagar el año, son 12 meses por el precio de 10, con el precio fijo: ${ANUAL_MEDICION} Medición y ${ANUAL_GESTION} Gestión (afuera, ${AFUERA_MEDICION.anio} y ${AFUERA_GESTION.anio}). Si te vas antes, te devolvemos lo que no usaste.`,
   },
 ];
