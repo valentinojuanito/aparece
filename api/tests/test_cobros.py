@@ -63,6 +63,12 @@ class MercadoPagoFalso:
                                                          if x.get("preapproval_plan_id") == plid]})
         if req.method == "POST" and ruta == "/preapproval":
             cuerpo = json.loads(req.content)
+            if cuerpo.get("card_token_id"):  # con tarjeta tokenizada: queda autorizada, sin init_point
+                assert cuerpo["status"] == "authorized"
+                pid = f"pre{len(self.suscripciones) + 1}"
+                self.suscripciones[pid] = {**{k: v for k, v in cuerpo.items() if k != "card_token_id"}, "id": pid,
+                                           "date_created": "2027-01-10T12:00:00.000-03:00"}
+                return httpx.Response(201, json=self.suscripciones[pid])
             if self.rechazar_mail:
                 return httpx.Response(400, json={"message": "User bad request", "status": 400})
             pid = f"pre{len(self.suscripciones) + 1}"
@@ -605,3 +611,63 @@ def test_panel_con_numeros_del_mes_promo_y_alertas(entorno, monkeypatch):
     monkeypatch.setenv("MP_WEBHOOK_SECRETO", "secreto")
     monkeypatch.setenv("AFIPSDK_ACCESS_TOKEN", "sdk-token")
     assert c.get("/api/cobros/panel").json()["alertas"] == []
+
+
+# --- Flujo autorizado: suscripción creada con card_token_id (POST /preapproval, status authorized) ---
+
+def _autorizar_con_tarjeta(sid: str) -> str:
+    from app.cobros import mercadopago
+    from app.cobros.ajustes import ajustes
+    p = mercadopago.crear_suscripcion(ajustes(), referencia=sid, email="test_user_1@testuser.com", motivo="Aparecé",
+                                      monto=22500, cada_meses=1, volver_a="https://aparece.com.ar/contratar/listo/",
+                                      card_token="tok-prueba")
+    assert p["status"] == "authorized" and "card_token_id" not in p
+    return p["id"]
+
+
+def test_autorizada_con_tarjeta_entra_por_estado_con_preapproval_id(entorno):
+    c, mp, _ = entorno
+    sid = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]  # pre1, pendiente (el del init_point)
+    pre = _autorizar_con_tarjeta(sid)
+    mp.cobrar(pre, 22500)
+    e = c.get(f"/api/cobros/estado/{sid}?preapproval_id={pre}").json()
+    assert e["estado"] == "activa" and e["pagado"] is True and e["factura"]
+    assert c.get(f"/api/cobros/facturas/{e['factura']}").json()["estado"] in ("emitida", "simulada")
+    assert mp.suscripciones[pre]["auto_recurring"]["transaction_amount"] == 45000  # después del primer pago
+    assert mp.suscripciones["pre1"]["status"] == "cancelled"  # el link pendiente ya no sirve para otra suscripción
+
+
+def test_autorizada_con_tarjeta_entra_por_webhook(entorno):
+    c, mp, _ = entorno
+    sid = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    pre = _autorizar_con_tarjeta(sid)
+    r = _webhook(c, "subscription_authorized_payment", mp.cobrar(pre, 22500))
+    assert r.json()["resultado"] == "activa"
+    assert c.get(f"/api/cobros/estado/{sid}").json()["estado"] == "activa"
+    assert mp.suscripciones[pre]["auto_recurring"]["transaction_amount"] == 45000
+
+
+def test_preapproval_de_otra_alta_no_se_adopta(entorno):
+    c, mp, _ = entorno
+    mia = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    otra = c.post("/api/cobros/checkout", json={**DATOS, "email": "beto@ejemplo.com"}).json()["suscripcion"]
+    pre = _autorizar_con_tarjeta(otra)
+    mp.cobrar(pre, 22500)
+    assert c.get(f"/api/cobros/estado/{mia}?preapproval_id={pre}").json()["estado"] == "pendiente"
+    assert mp.suscripciones["pre1"]["status"] == "pending"
+
+
+def test_autorizada_esperando_el_primer_cobro_no_se_vence(entorno):
+    from datetime import datetime, timezone
+
+    from app import db
+    from app.cobros.modelos import Suscripcion
+    c, mp, _ = entorno
+    sid = c.post("/api/cobros/checkout", json=DATOS).json()["suscripcion"]
+    mp.suscripciones["pre1"]["status"] = "authorized"  # autorizó; Mercado Pago todavía no cobró
+    with db.sesion() as s:
+        s.get(Suscripcion, sid).creado = datetime.now(timezone.utc) - timedelta(days=8)
+        s.commit()
+    assert c.post("/api/cobros/tareas-diarias").json()["altas_vencidas"] == 0
+    assert mp.suscripciones["pre1"]["status"] == "authorized"
+    assert c.get(f"/api/cobros/estado/{sid}").json()["estado"] == "pendiente"

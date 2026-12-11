@@ -40,8 +40,9 @@ def _pedir(aj: AjustesCobros, metodo: str, ruta: str, **kwargs) -> dict:
 
 
 def crear_suscripcion(aj: AjustesCobros, *, referencia: str, email: str, motivo: str, monto: float,
-                      cada_meses: int, volver_a: str) -> dict:
-    """Devuelve la suscripción creada; el cliente paga en su init_point."""
+                      cada_meses: int, volver_a: str, card_token: str | None = None) -> dict:
+    """Devuelve la suscripción creada; el cliente paga en su init_point. Con card_token (de /v1/card_tokens, hecho con
+    la Public Key) se crea ya autorizada y Mercado Pago cobra solo, sin pasar por el init_point."""
     cuerpo = {
         "reason": motivo[:255],
         "external_reference": referencia,  # el id de nuestra suscripción: sin datos personales
@@ -53,8 +54,10 @@ def crear_suscripcion(aj: AjustesCobros, *, referencia: str, email: str, motivo:
             "currency_id": "ARS",
         },
         "back_url": volver_a,
-        "status": "pending",
+        "status": "authorized" if card_token else "pending",
     }
+    if card_token:
+        cuerpo["card_token_id"] = card_token
     return _pedir(aj, "POST", "/preapproval", json=cuerpo)
 
 

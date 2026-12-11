@@ -164,8 +164,8 @@ def estado(susc_id: str, tareas: BackgroundTasks, preapproval_id: str | None = N
         rechazos: list[str] = []
         if susc.metodo == "mercadopago" and susc.estado == "pendiente":
             try:
-                if preapproval_id and susc.mp_plan_id and not susc.mp_preapproval_id:
-                    servicio.vincular_plan(s, susc, aj, preapproval_id)  # vuelve de Mercado Pago con el id
+                if preapproval_id:  # vuelve de Mercado Pago con el id: se verifica que sea de esta alta
+                    servicio.vincular_plan(s, susc, aj, preapproval_id)
                 servicio.sincronizar(s, susc, aj, rechazos)
                 _arrancar_diagnosticos(s, tareas)
             except (mp.ErrorMercadoPago, httpx.HTTPError) as e:

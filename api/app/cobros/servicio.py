@@ -260,15 +260,45 @@ def cambiar_monto_mp(aj: AjustesCobros, susc: Suscripcion, monto: float) -> None
         mp.cambiar_monto_plan(aj, susc.mp_plan_id, monto)
 
 
+def _es_de(p: dict, susc: Suscripcion) -> bool:
+    """El preapproval es de esta alta: trae su external_reference o es de su plan."""
+    return p.get("external_reference") == susc.id or (
+        bool(susc.mp_plan_id) and str(p.get("preapproval_plan_id") or "") == susc.mp_plan_id)
+
+
+def adoptar(s, susc: Suscripcion, aj: AjustesCobros, p: dict) -> bool:
+    """Pasa la suscripción al preapproval `p` si es de esta alta y corresponde: no tenía ninguno, o `p` está autorizado
+    y el guardado no (por ejemplo, el del checkout quedó pendiente y el cliente autorizó otro, o se creó con tarjeta).
+    El viejo pendiente se cancela, para que ese link no cree una segunda suscripción. True si cambió."""
+    nuevo = str(p.get("id") or "")
+    if not nuevo or nuevo == susc.mp_preapproval_id or not _es_de(p, susc):
+        return False
+    viejo = susc.mp_preapproval_id
+    if viejo and p.get("status") not in ("authorized", "paused"):
+        return False
+    if viejo:
+        try:
+            if mp.ver_suscripcion(aj, viejo).get("status") in ("authorized", "paused"):
+                return False  # el que ya teníamos sigue vivo: no se cambia
+            mp.cancelar(aj, viejo)
+        except Exception as e:  # cancelar el viejo es prolijidad: no frena el alta
+            log.warning("No se pudo revisar o cancelar el preapproval viejo %s: %s", viejo, e)
+    susc.mp_preapproval_id = nuevo
+    s.commit()
+    return True
+
+
 def vincular_plan(s, susc: Suscripcion, aj: AjustesCobros, preapproval_id: str | None = None) -> bool:
-    """Alta por plan: busca el preapproval que creó el cliente al pagar y lo guarda. True si lo encontró."""
-    if susc.mp_preapproval_id or not susc.mp_plan_id:
-        return bool(susc.mp_preapproval_id)
+    """Encuentra el preapproval que autorizó el cliente y lo guarda. Con `preapproval_id` (vuelta de Mercado Pago) lo
+    verifica y lo adopta; sin él, en las altas por plan, busca entre las suscripciones del plan. True si hay uno."""
     if preapproval_id:
         p = mp.ver_suscripcion(aj, preapproval_id)
-        if str(p.get("preapproval_plan_id") or "") != susc.mp_plan_id and p.get("external_reference") != susc.id:
-            return False  # no es de esta alta
-        candidatos = [p]
+        if not _es_de(p, susc):
+            return bool(susc.mp_preapproval_id)  # no es de esta alta
+        adoptar(s, susc, aj, p)
+        return bool(susc.mp_preapproval_id)
+    if susc.mp_preapproval_id or not susc.mp_plan_id:
+        return bool(susc.mp_preapproval_id)
     else:
         candidatos = mp.suscripciones_del_plan(aj, susc.mp_plan_id)
     if not candidatos:
@@ -450,9 +480,8 @@ def procesar_webhook(s, tipo: str, data_id: str, aj: AjustesCobros) -> str:
         susc = s.get(Suscripcion, str(p.get("external_reference") or ""))
         if susc is None and p.get("preapproval_plan_id"):  # alta por plan sin external_reference
             susc = s.scalar(select(Suscripcion).where(Suscripcion.mp_plan_id == str(p["preapproval_plan_id"])))
-        if susc is not None and not susc.mp_preapproval_id:
-            susc.mp_preapproval_id = preapproval_id
-            s.commit()
+        if susc is not None:
+            adoptar(s, susc, aj, {**p, "id": preapproval_id})
     if susc is None:
         return "desconocida"
     sincronizar(s, susc, aj)
@@ -516,8 +545,9 @@ def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
         if susc.estado == "pendiente" and _con_zona(susc.creado) < hace_una_semana:
             try:  # alta abandonada: si al final no pagó, se cancela en Mercado Pago y queda vencida
                 sincronizar(s, susc, aj)
-                if susc.estado == "pendiente":
-                    vencer(s, susc, aj)
+                if susc.estado == "pendiente" and not (
+                        susc.mp_preapproval_id and mp.ver_suscripcion(aj, susc.mp_preapproval_id).get("status") == "authorized"):
+                    vencer(s, susc, aj)  # autorizada esperando el primer cobro: no se toca
                     vencidas += 1
             except Exception as e:
                 s.rollback()
