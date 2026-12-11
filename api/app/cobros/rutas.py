@@ -102,11 +102,18 @@ def _arrancar_diagnosticos(s, tareas: BackgroundTasks) -> None:
             log.warning("No arrancó el diagnóstico del alta %s: %s", local_id, e)
 
 
-def _estado_publico(susc: Suscripcion) -> dict:
+def _estado_publico(susc: Suscripcion, rechazo: str | None = None) -> dict:
     aprobado = next((p for p in reversed(susc.pagos) if p.estado == "aprobado"), None)
     factura = aprobado.factura if aprobado else None
-    return {"estado": susc.estado, "plan": planes.NOMBRES[susc.plan], "periodo": susc.periodo,
+    pendiente_mp = susc.estado == "pendiente" and susc.metodo == "mercadopago"
+    return {"estado": susc.estado, "plan": planes.NOMBRES[susc.plan], "plan_id": susc.plan, "periodo": susc.periodo,
             "moneda": susc.moneda, "metodo": susc.metodo, "negocio": susc.cliente.negocio,
+            "pagado": aprobado is not None,
+            "monto_texto": planes.formato(aprobado.monto if aprobado else susc.monto_actual, susc.moneda),  # type: ignore
+            "proximo_cobro": susc.proximo_cobro.isoformat() if susc.proximo_cobro else None,
+            # Para reintentar: el mismo link de Mercado Pago, mientras la suscripción siga sin pagar.
+            "ir_a": susc.mp_link if pendiente_mp else None,
+            "rechazo": rechazo if susc.estado == "pendiente" else None,
             "factura": factura.id if factura and factura.estado in ("emitida", "simulada") else None}
 
 
@@ -149,13 +156,14 @@ def estado(susc_id: str, tareas: BackgroundTasks) -> dict:
         susc = s.get(Suscripcion, susc_id)
         if susc is None:
             raise HTTPException(404, "No existe esa suscripción")
+        rechazos: list[str] = []
         if susc.metodo == "mercadopago" and susc.estado == "pendiente":
             try:
-                servicio.sincronizar(s, susc, aj)
+                servicio.sincronizar(s, susc, aj, rechazos)
                 _arrancar_diagnosticos(s, tareas)
-            except mp.ErrorMercadoPago as e:
+            except (mp.ErrorMercadoPago, httpx.HTTPError) as e:
                 log.warning("Sincronizar %s: %s", susc_id, e)
-        salida = _estado_publico(susc)
+        salida = _estado_publico(susc, rechazos[-1] if rechazos else None)
         pendiente = next((p for p in susc.pagos if p.estado == "pendiente"), None)
         if susc.moneda != "ARS" and pendiente is not None:
             salida["instrucciones"] = servicio.instrucciones_afuera(susc, pendiente.monto, aj)

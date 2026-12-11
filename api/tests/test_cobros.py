@@ -326,3 +326,23 @@ def test_mensaje_de_error_de_mercado_pago():
     assert mensaje_error_mp(err(503, "Service Unavailable")) == NO_RESPONDIO
     assert mensaje_error_mp(_httpx.ReadTimeout("timed out")) == NO_RESPONDIO
     assert mensaje_error_mp(err(400, '{"message":"Cannot pay an amount lower than 15"}')).startswith("Mercado Pago rechazó el pago")
+
+
+def test_estado_publico_con_pago_rechazado_y_reintento(entorno):
+    c, mp, _ = entorno
+    salida = c.post("/api/cobros/checkout", json=DATOS).json()
+    estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
+    assert estado["estado"] == "pendiente" and estado["pagado"] is False and estado["rechazo"] is None
+    assert estado["ir_a"] == salida["ir_a"] and estado["plan_id"] == "medicion"
+
+    cobro = mp.cobrar("pre1", 22500, estado="rejected")
+    mp.cobros[cobro]["payment"]["status_detail"] = "cc_rejected_insufficient_amount"
+    estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
+    assert estado["estado"] == "pendiente" and estado["pagado"] is False
+    assert estado["rechazo"] == "La tarjeta no tiene saldo o límite suficiente."
+    assert estado["ir_a"] == salida["ir_a"]  # puede reintentar con el mismo link
+
+    mp.cobrar("pre1", 22500)
+    estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
+    assert estado["estado"] == "activa" and estado["pagado"] is True
+    assert estado["rechazo"] is None and estado["ir_a"] is None and estado["factura"]

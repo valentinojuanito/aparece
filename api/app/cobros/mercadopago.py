@@ -86,6 +86,30 @@ def cobro_aprobado(cobro: dict) -> bool:
     return pago.get("status") == "approved" or cobro.get("status") == "approved"
 
 
+MOTIVOS_RECHAZO = {
+    "cc_rejected_insufficient_amount": "La tarjeta no tiene saldo o límite suficiente.",
+    "cc_rejected_bad_filled_security_code": "El código de seguridad de la tarjeta no es correcto.",
+    "cc_rejected_bad_filled_date": "La fecha de vencimiento de la tarjeta no es correcta.",
+    "cc_rejected_bad_filled_card_number": "El número de tarjeta no es correcto.",
+    "cc_rejected_bad_filled_other": "Algún dato de la tarjeta no es correcto.",
+    "cc_rejected_call_for_authorize": "Tu banco pide que autorices el pago: llamalo y probá de nuevo.",
+    "cc_rejected_card_disabled": "La tarjeta está deshabilitada: activala con tu banco o usá otra.",
+    "cc_rejected_duplicated_payment": "Ya hiciste un pago igual hace un momento.",
+    "cc_rejected_high_risk": "Mercado Pago no aceptó el pago por seguridad. Probá con otra tarjeta.",
+    "cc_rejected_max_attempts": "Llegaste al máximo de intentos con esa tarjeta. Usá otra.",
+    "cc_rejected_blacklist": "Mercado Pago no aceptó esa tarjeta. Usá otra.",
+}
+
+
+def motivo_rechazo(cobro: dict) -> str | None:
+    """Si el cobro fue rechazado, por qué (en palabras para el cliente). Si no, None."""
+    pago = cobro.get("payment") or {}
+    if pago.get("status") != "rejected" and cobro.get("status") != "rejected":
+        return None
+    detalle = str(pago.get("status_detail") or cobro.get("status_detail") or "")
+    return MOTIVOS_RECHAZO.get(detalle, "El banco o Mercado Pago rechazó el pago.")
+
+
 def firma_valida(secreto: str, x_signature: str | None, x_request_id: str | None, data_id: str | None) -> bool:
     """Valida el header x-signature de un webhook: «ts=…,v1=…», HMAC-SHA256 del manifiesto con la clave secreta."""
     if not (secreto and x_signature):

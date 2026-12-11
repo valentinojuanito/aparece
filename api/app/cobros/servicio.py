@@ -246,12 +246,16 @@ def _fecha_mp(texto: str | None) -> date:
         return hoy_ar()
 
 
-def sincronizar(s, susc: Suscripcion, aj: AjustesCobros) -> Suscripcion:
-    """Trae de Mercado Pago el estado de la suscripción y sus cobros. Es la fuente de verdad: no el webhook."""
+def sincronizar(s, susc: Suscripcion, aj: AjustesCobros, rechazos: list[str] | None = None) -> Suscripcion:
+    """Trae de Mercado Pago el estado de la suscripción y sus cobros. Es la fuente de verdad: no el webhook.
+    Si se pasa `rechazos`, le agrega el motivo del último cobro si fue rechazado (para mostrárselo al cliente)."""
     if susc.metodo != "mercadopago" or not susc.mp_preapproval_id:
         return susc
     p = mp.ver_suscripcion(aj, susc.mp_preapproval_id)
-    for cobro in sorted(mp.cobros_de(aj, susc.mp_preapproval_id), key=lambda c: str(c.get("date_created", ""))):
+    cobros = sorted(mp.cobros_de(aj, susc.mp_preapproval_id), key=lambda c: str(c.get("date_created", "")))
+    if rechazos is not None and cobros and (motivo := mp.motivo_rechazo(cobros[-1])):
+        rechazos.append(motivo)
+    for cobro in cobros:
         if mp.cobro_aprobado(cobro):
             monto = cobro.get("transaction_amount") or (cobro.get("payment") or {}).get("transaction_amount") or \
                 susc.monto_actual
