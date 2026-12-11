@@ -2,7 +2,7 @@
 
 - Anual: 12 meses por el precio de 10, en un pago y con el precio fijo todo el año.
 - Primeros clientes (PROMO_CUPOS, 10): 50% del primer mes, solo en el plan mensual.
-- En pesos, el mensual se ajusta por inflación cada 3 meses (COBRO_MEDICION_ARS y COBRO_GESTION_ARS).
+- Los precios en pesos se cambian con COBRO_MEDICION_ARS y COBRO_GESTION_ARS.
 - Afuera, dólares o euros con precio fijo.
 Si cambian, cambian juntos acá, en web/lib/cobros.ts, en web/lib/portada.ts y en el kit.
 """

@@ -27,7 +27,7 @@ class AjustesCobros:
     mp_webhook_secreto: str
     # Sin token de Mercado Pago y con COBROS_DEMO=1, el pago se simula entero (para probar el recorrido).
     demo: bool
-    # Precios mensuales en pesos (se actualizan por inflación cada 3 meses). El anual es 10 veces el mensual.
+    # Precios mensuales en pesos: se cambian con COBRO_MEDICION_ARS y COBRO_GESTION_ARS. El anual es 10 veces el mensual.
     medicion_ars: int
     gestion_ars: int
     promo_cupos: int

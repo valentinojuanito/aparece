@@ -310,7 +310,7 @@ def test_factura_que_falla_se_reintenta(entorno):
     assert c.get("/api/cobros/panel").json()["facturas_para_revisar"] == []
 
 
-def test_ajuste_por_inflacion(entorno, monkeypatch):
+def test_cambio_de_precios_en_pesos(entorno, monkeypatch):
     c, mp, _ = entorno
     c.post("/api/cobros/checkout", json=DATOS)
     _webhook(c, "subscription_authorized_payment", mp.cobrar("pre1", 22500))

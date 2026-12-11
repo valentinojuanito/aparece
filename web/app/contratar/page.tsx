@@ -557,7 +557,6 @@ function Contratar() {
               {!afuera ? (
                 <>
                   <li>Pagás con Mercado Pago (tarjeta o dinero en cuenta) y se cobra solo cada {periodo === "anual" ? "año" : "mes"}.</li>
-                  {periodo === "mensual" && <li>El precio en pesos se ajusta por inflación cada 3 meses.</li>}
                 </>
               ) : (
                 <li>{metodo === "payoneer" ? "Te mandamos un pedido de pago de Payoneer por mail." : "Te pasamos los datos de la cuenta para transferir."}</li>

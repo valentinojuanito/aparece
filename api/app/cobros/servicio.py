@@ -419,7 +419,7 @@ def tareas_diarias(s, aj: AjustesCobros, hoy: date | None = None) -> dict:
 
 
 def ajustar_precios_ars(s, aj: AjustesCobros) -> dict:
-    """Después de cambiar COBRO_*_ARS (ajuste por inflación), pasa las suscripciones mensuales en pesos al precio nuevo.
+    """Después de cambiar COBRO_*_ARS (cambio de precio), pasa las suscripciones mensuales en pesos al precio nuevo.
 
     El anual tiene precio fijo: no se toca. Los que todavía están en su mes de promo pasan al precio nuevo después.
     """

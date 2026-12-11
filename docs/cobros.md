@@ -7,7 +7,7 @@ Se puede pasar a `main` antes: sin las claves de abajo no se cobra nada y `/cont
 
 | Dónde | Cómo paga | Qué pasa solo | Qué hacés vos |
 | --- | --- | --- | --- |
-| Argentina | Suscripción de Mercado Pago desde `/contratar` (tarjeta o dinero en cuenta). Se cobra sola cada mes, o cada 12 meses en el anual. | Alta del cliente y su local, primer diagnóstico, Factura C con CAE, mail de bienvenida, baja si cancela en Mercado Pago, precio lleno después del mes de promo. | Nada. Cada 3 meses, el ajuste por inflación (abajo). |
+| Argentina | Suscripción de Mercado Pago desde `/contratar` (tarjeta o dinero en cuenta). Se cobra sola cada mes, o cada 12 meses en el anual. | Alta del cliente y su local, primer diagnóstico, Factura C con CAE, mail de bienvenida, baja si cancela en Mercado Pago, precio lleno después del mes de promo. | Nada. Si cambiás los precios en pesos, ver abajo. |
 | Afuera (USD o EUR) | Pedido de pago de Payoneer (tarjeta) o transferencia a Takenos/Wise. | Pedido de pago 5 días antes de cada vencimiento, con mail al cliente y aviso a vos. Alta y primer diagnóstico cuando confirmás el pago. Borrador de la Factura E. | Mandar el pedido desde Payoneer (si eligió Payoneer), tocar «Llegó el pago» en `/admin/cobros/` y hacer la Factura E en Comprobantes en línea con los datos que muestra el panel. |
 | Plan a medida | WhatsApp | | Cotizar y cobrar por fuera |
 
@@ -76,7 +76,7 @@ La factura se ve en `/factura/?id=…` con el QR de ARCA, y se imprime o se guar
 1. Publicar la grilla nueva de precios en la portada (otra tarea la tiene lista) y poner en cada tarjeta `<BotonContratar plan="medicion" />` o `"gestion"` (en `components/BotonesCobro.tsx`). En la tarjeta del Plan a medida, `<BotonPlanAMedida />`.
 2. Hacer una compra real chica con tu propia tarjeta y darte de baja desde `/baja/`.
 
-## Cada 3 meses: ajuste por inflación
+## Si cambiás los precios en pesos
 
 1. Cambiar `COBRO_MEDICION_ARS` y `COBRO_GESTION_ARS` en Render (y los textos de la portada).
 2. En `/admin/cobros/`, «Aplicar precios nuevos en pesos»: pasa las suscripciones mensuales al precio nuevo. El anual no se toca.
@@ -99,6 +99,6 @@ Los tests (`cd api && pytest`) prueban todo el recorrido con Mercado Pago, Afip 
 
 - Que el cliente pueda completar la suscripción con una cuenta de Mercado Pago de otro mail que el que puso en el formulario. Si no, dejar el aviso del formulario («el de tu cuenta de Mercado Pago») bien a la vista.
 - Que Mercado Pago acepte el anual como `frequency: 12` meses.
-- Que acepte cambiar el monto de una suscripción ya autorizada (lo usan la promo y el ajuste por inflación).
+- Que acepte cambiar el monto de una suscripción ya autorizada (lo usan la promo y los cambios de precio).
 - Que el webhook de suscripciones llegue con la firma válida.
 - Que ARCA homologación devuelva el CAE de la Factura C con `CondicionIVAReceptorId`.

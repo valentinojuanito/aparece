@@ -95,7 +95,7 @@ def ver_suscripcion(aj: AjustesCobros, preapproval_id: str) -> dict:
 
 
 def cambiar_monto(aj: AjustesCobros, preapproval_id: str, monto: float) -> dict:
-    """Pasa la suscripción a un monto nuevo: después de la promo o con el ajuste por inflación."""
+    """Pasa la suscripción a un monto nuevo: después de la promo o con un cambio de precio."""
     return _pedir(aj, "PUT", f"/preapproval/{preapproval_id}",
                   json={"auto_recurring": {"transaction_amount": round(monto, 2), "currency_id": "ARS"}})
 
