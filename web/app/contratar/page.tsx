@@ -486,7 +486,7 @@ function Contratar() {
                 placeholder: "nombre@gmail.com",
                 ayuda: afuera
                   ? "Te mandamos ahí el pedido de pago y la factura."
-                  : "Usá el mail con el que entrás a Mercado Pago: si no coincide, el pago puede no pasar.",
+                  : "Te mandamos ahí la factura. Mejor si es el de tu cuenta de Mercado Pago.",
               })}
               {campo("whatsapp", "WhatsApp", {
                 type: "tel",

@@ -150,6 +150,10 @@ def _migrar(motor) -> None:
     if "local_id" not in columnas:
         with motor.begin() as con:
             con.execute(text("ALTER TABLE diagnosticos ADD COLUMN local_id VARCHAR(32)"))
+    if inspect(motor).has_table("suscripciones"):
+        if "mp_plan_id" not in {c["name"] for c in inspect(motor).get_columns("suscripciones")}:
+            with motor.begin() as con:
+                con.execute(text("ALTER TABLE suscripciones ADD COLUMN mp_plan_id VARCHAR(60)"))
     with _Session() as s:
         sueltos = s.scalars(select(Diagnostico).where(Diagnostico.local_id.is_(None))).all()
         for d in sueltos:

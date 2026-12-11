@@ -182,7 +182,11 @@ export type PanelCobros = {
 export const cobros = {
   opciones: () => pedir<Opciones>("/api/cobros/opciones"),
   checkout: (p: PedidoCheckout) => pedir<RespuestaCheckout>("/api/cobros/checkout", { method: "POST", body: JSON.stringify(p) }),
-  estado: (id: string) => pedir<EstadoSuscripcion>(`/api/cobros/estado/${id}`),
+  /** preapprovalId: el que agrega Mercado Pago a la vuelta, cuando el alta fue por plan (ayuda a encontrar el pago). */
+  estado: (id: string, preapprovalId?: string | null) =>
+    pedir<EstadoSuscripcion>(
+      `/api/cobros/estado/${id}${preapprovalId ? `?preapproval_id=${encodeURIComponent(preapprovalId)}` : ""}`,
+    ),
   factura: (id: string) => pedir<FacturaPublica>(`/api/cobros/facturas/${id}`),
   panel: () => pedir<PanelCobros>("/api/cobros/panel"),
   confirmarPago: (id: string, fecha?: string) =>

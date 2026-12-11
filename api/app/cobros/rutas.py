@@ -152,7 +152,7 @@ def checkout(datos: Checkout, tareas: BackgroundTasks) -> dict:
 
 
 @router.get("/estado/{susc_id}")
-def estado(susc_id: str, tareas: BackgroundTasks) -> dict:
+def estado(susc_id: str, tareas: BackgroundTasks, preapproval_id: str | None = None) -> dict:
     """La página /contratar/listo pregunta acá hasta que el pago entra. No muestra datos personales."""
     aj = ajustes()
     with sesion() as s:
@@ -162,6 +162,8 @@ def estado(susc_id: str, tareas: BackgroundTasks) -> dict:
         rechazos: list[str] = []
         if susc.metodo == "mercadopago" and susc.estado == "pendiente":
             try:
+                if preapproval_id and susc.mp_plan_id and not susc.mp_preapproval_id:
+                    servicio.vincular_plan(s, susc, aj, preapproval_id)  # vuelve de Mercado Pago con el id
                 servicio.sincronizar(s, susc, aj, rechazos)
                 _arrancar_diagnosticos(s, tareas)
             except (mp.ErrorMercadoPago, httpx.HTTPError) as e:

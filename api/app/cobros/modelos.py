@@ -51,6 +51,8 @@ class Suscripcion(Base):
     monto_actual: Mapped[float] = mapped_column(Float)  # lo que se cobra en el próximo cobro
     promo: Mapped[bool] = mapped_column(Boolean, default=False)  # 50% del primer mes
     mp_preapproval_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
+    # Si Mercado Pago no aceptó el mail, el alta va por un plan propio: el preapproval llega cuando el cliente paga.
+    mp_plan_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
     mp_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     proximo_cobro: Mapped[date | None] = mapped_column(Date, nullable=True)
     cancelada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

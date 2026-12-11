@@ -15,6 +15,19 @@ class MercadoPagoFalso:
         self.suscripciones: dict[str, dict] = {}
         self.cobros: dict[str, dict] = {}
         self.cambios: list[tuple[str, dict]] = []
+        self.planes: dict[str, dict] = {}
+        self.rechazar_mail = False  # como el real con un mail que no es de una cuenta de Mercado Pago
+        self.plan_no_deja_cambiar_suscripcion = False  # si la suscripción de un plan no acepta cambiar el monto
+
+    def suscribirse_al_plan(self, plan_id: str, con_referencia: bool = True) -> str:
+        """El cliente entra al init_point del plan con su cuenta y autoriza: Mercado Pago crea el preapproval."""
+        pid = f"pre{len(self.suscripciones) + 1}"
+        plan = self.planes[plan_id]
+        self.suscripciones[pid] = {"id": pid, "status": "authorized", "preapproval_plan_id": plan_id,
+                                   "auto_recurring": dict(plan["auto_recurring"]),
+                                   "date_created": "2027-01-10T12:00:00.000-03:00",
+                                   **({"external_reference": plan.get("external_reference")} if con_referencia else {})}
+        return pid
 
     def cobrar(self, pre_id: str, monto: float, estado: str = "approved") -> str:
         cid = str(7000 + len(self.cobros))
@@ -27,8 +40,31 @@ class MercadoPagoFalso:
     def __call__(self, req: httpx.Request) -> httpx.Response:
         ruta = req.url.path
         assert req.headers["authorization"] == "Bearer TEST-token"
+        if req.method == "POST" and ruta == "/preapproval_plan":
+            cuerpo = json.loads(req.content)
+            assert "payer_email" not in cuerpo and len(cuerpo["reason"]) <= 60
+            plid = f"plan{len(self.planes) + 1}"
+            self.planes[plid] = {**cuerpo, "id": plid, "status": "active",
+                                 "init_point": f"https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_plan_id={plid}"}
+            return httpx.Response(201, json=self.planes[plid])
+        if ruta.startswith("/preapproval_plan/"):
+            plid = ruta.rsplit("/", 1)[1]
+            if req.method == "PUT":
+                cambio = json.loads(req.content)
+                self.cambios.append((plid, cambio))
+                if "auto_recurring" in cambio:
+                    self.planes[plid]["auto_recurring"].update(cambio["auto_recurring"])
+                if "status" in cambio:
+                    self.planes[plid]["status"] = cambio["status"]
+            return httpx.Response(200, json=self.planes[plid])
+        if ruta == "/preapproval/search":
+            plid = req.url.params["preapproval_plan_id"]
+            return httpx.Response(200, json={"results": [x for x in self.suscripciones.values()
+                                                         if x.get("preapproval_plan_id") == plid]})
         if req.method == "POST" and ruta == "/preapproval":
             cuerpo = json.loads(req.content)
+            if self.rechazar_mail:
+                return httpx.Response(400, json={"message": "User bad request", "status": 400})
             pid = f"pre{len(self.suscripciones) + 1}"
             self.suscripciones[pid] = {**cuerpo, "id": pid, "status": "pending",
                                        "init_point": f"https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_id={pid}"}
@@ -37,6 +73,9 @@ class MercadoPagoFalso:
             pid = ruta.rsplit("/", 1)[1]
             if req.method == "PUT":
                 cambio = json.loads(req.content)
+                if ("auto_recurring" in cambio and self.plan_no_deja_cambiar_suscripcion
+                        and self.suscripciones[pid].get("preapproval_plan_id")):
+                    return httpx.Response(400, json={"message": "Cannot modify a subscription of a plan", "status": 400})
                 self.cambios.append((pid, cambio))
                 if "auto_recurring" in cambio:
                     self.suscripciones[pid]["auto_recurring"].update(cambio["auto_recurring"])
@@ -347,3 +386,65 @@ def test_estado_publico_con_pago_rechazado_y_reintento(entorno):
     estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
     assert estado["estado"] == "activa" and estado["pagado"] is True
     assert estado["rechazo"] is None and estado["ir_a"] is None and estado["factura"]
+
+
+def test_mail_no_aceptado_va_por_plan_y_entra_por_webhook(entorno):
+    c, mp, _ = entorno
+    mp.rechazar_mail = True
+    mp.plan_no_deja_cambiar_suscripcion = True
+    r = c.post("/api/cobros/checkout", json=DATOS)
+    assert r.status_code == 201, r.text  # sin error a la vista: va por plan
+    salida = r.json()
+    assert salida["ir_a"] == "https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_plan_id=plan1"
+    plan = mp.planes["plan1"]
+    assert plan["back_url"] == f"https://aparece.com.ar/contratar/listo/?s={salida['suscripcion']}"
+    assert plan["auto_recurring"]["transaction_amount"] == 22500 and plan["external_reference"] == salida["suscripcion"]
+    estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
+    assert estado["estado"] == "pendiente" and estado["ir_a"] == salida["ir_a"]
+
+    # El cliente paga con su cuenta; el preapproval llega sin external_reference: se encuentra por el plan.
+    pid = mp.suscribirse_al_plan("plan1", con_referencia=False)
+    mp.cobrar(pid, 22500)
+    r = _webhook(c, "subscription_preapproval", pid)
+    assert r.status_code == 200 and r.json()["resultado"] == "activa"
+    estado = c.get(f"/api/cobros/estado/{salida['suscripcion']}").json()
+    assert estado["estado"] == "activa" and estado["pagado"] is True and estado["factura"]
+    # Promo: la suscripción del plan no deja cambiar el monto, así que sube el plan al precio de lista.
+    assert mp.planes["plan1"]["auto_recurring"]["transaction_amount"] == 45000
+
+    # La baja cancela la suscripción y el plan (que nadie más se suscriba con ese link).
+    panel = c.get("/api/cobros/panel").json()
+    sid = panel["clientes"][0]["suscripciones"][0]["id"]
+    assert c.post(f"/api/cobros/suscripciones/{sid}/baja").status_code == 200
+    assert mp.suscripciones[pid]["status"] == "cancelled" and mp.planes["plan1"]["status"] == "cancelled"
+
+
+def test_plan_vuelve_con_preapproval_id_o_se_busca_solo(entorno):
+    c, mp, _ = entorno
+    mp.rechazar_mail = True
+    a = c.post("/api/cobros/checkout", json=DATOS).json()
+    b = c.post("/api/cobros/checkout", json={**DATOS, "negocio": "Otro Café"}).json()
+
+    # a: vuelve de Mercado Pago con ?preapproval_id=… (el de otro plan no se acepta).
+    pb = mp.suscribirse_al_plan("plan2")
+    mp.cobrar(pb, 22500)
+    # Un preapproval de otro plan (ya pagado) no da de alta a esta suscripción.
+    assert c.get(f"/api/cobros/estado/{a['suscripcion']}?preapproval_id={pb}").json()["estado"] == "pendiente"
+    pa = mp.suscribirse_al_plan("plan1")
+    mp.cobrar(pa, 22500)
+    assert c.get(f"/api/cobros/estado/{a['suscripcion']}?preapproval_id={pa}").json()["estado"] == "activa"
+
+    # b: sin preapproval_id ni webhook, la página que pregunta lo encuentra buscando por el plan.
+    assert c.get(f"/api/cobros/estado/{b['suscripcion']}").json()["estado"] == "activa"
+
+
+def test_error_que_no_es_400_no_va_por_plan(entorno, monkeypatch):
+    c, mp, _ = entorno
+    from app.cobros import mercadopago
+
+    def caido(req):
+        return httpx.Response(503, json={"message": "unavailable"})
+
+    monkeypatch.setattr(mercadopago, "transporte", httpx.MockTransport(caido))
+    r = c.post("/api/cobros/checkout", json=DATOS)
+    assert r.status_code == 502 and "no respondió" in r.json()["detail"] and not mp.planes

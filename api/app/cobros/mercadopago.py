@@ -19,7 +19,9 @@ transporte: httpx.BaseTransport | None = None
 
 
 class ErrorMercadoPago(Exception):
-    pass
+    def __init__(self, mensaje: str, estado: int | None = None):
+        super().__init__(mensaje)
+        self.estado = estado  # código HTTP de Mercado Pago, si respondió
 
 
 def _cliente(aj: AjustesCobros) -> httpx.Client:
@@ -33,7 +35,7 @@ def _pedir(aj: AjustesCobros, metodo: str, ruta: str, **kwargs) -> dict:
     with _cliente(aj) as c:
         r = c.request(metodo, ruta, **kwargs)
     if r.status_code >= 400:
-        raise ErrorMercadoPago(f"Mercado Pago respondió {r.status_code}: {r.text[:300]}")
+        raise ErrorMercadoPago(f"Mercado Pago respondió {r.status_code}: {r.text[:300]}", r.status_code)
     return r.json() if r.content else {}
 
 
@@ -54,6 +56,38 @@ def crear_suscripcion(aj: AjustesCobros, *, referencia: str, email: str, motivo:
         "status": "pending",
     }
     return _pedir(aj, "POST", "/preapproval", json=cuerpo)
+
+
+def crear_plan(aj: AjustesCobros, *, referencia: str, motivo: str, monto: float, cada_meses: int,
+               volver_a: str) -> dict:
+    """Plan propio de esta alta (sin payer_email): el cliente entra a Mercado Pago con su cuenta desde el init_point.
+    Sirve cuando Mercado Pago no acepta el mail (400 «User bad request»): pasa si el mail no es el de su cuenta."""
+    cuerpo = {
+        "reason": motivo[:60],
+        "external_reference": referencia,
+        "auto_recurring": {
+            "frequency": cada_meses,
+            "frequency_type": "months",
+            "transaction_amount": round(monto, 2),
+            "currency_id": "ARS",
+        },
+        "back_url": volver_a,
+    }
+    return _pedir(aj, "POST", "/preapproval_plan", json=cuerpo)
+
+
+def cambiar_monto_plan(aj: AjustesCobros, plan_id: str, monto: float) -> dict:
+    return _pedir(aj, "PUT", f"/preapproval_plan/{plan_id}",
+                  json={"auto_recurring": {"transaction_amount": round(monto, 2), "currency_id": "ARS"}})
+
+
+def cancelar_plan(aj: AjustesCobros, plan_id: str) -> dict:
+    return _pedir(aj, "PUT", f"/preapproval_plan/{plan_id}", json={"status": "cancelled"})
+
+
+def suscripciones_del_plan(aj: AjustesCobros, plan_id: str) -> list[dict]:
+    datos = _pedir(aj, "GET", "/preapproval/search", params={"preapproval_plan_id": plan_id})
+    return list(datos.get("results") or [])
 
 
 def ver_suscripcion(aj: AjustesCobros, preapproval_id: str) -> dict:

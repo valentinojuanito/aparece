@@ -113,10 +113,18 @@ def crear_checkout(s, d: dict, aj: AjustesCobros) -> dict:
     volver = f"{aj.web_url}/contratar/listo/?s={susc.id}"
 
     if metodo == "mercadopago":
-        r = mp.crear_suscripcion(aj, referencia=susc.id, email=cliente.email,
-                                 motivo=planes.detalle(plan, periodo), monto=primero,
-                                 cada_meses=planes.MESES[periodo], volver_a=volver)
-        susc.mp_preapproval_id, susc.mp_link = str(r["id"]), r.get("init_point")
+        datos_mp = dict(referencia=susc.id, motivo=planes.detalle(plan, periodo), monto=primero,
+                        cada_meses=planes.MESES[periodo], volver_a=volver)
+        try:
+            r = mp.crear_suscripcion(aj, email=cliente.email, **datos_mp)
+            susc.mp_preapproval_id, susc.mp_link = str(r["id"]), r.get("init_point")
+        except mp.ErrorMercadoPago as e:
+            if e.estado != 400:
+                raise
+            # Mercado Pago no aceptó el mail: plan propio, sin mail. El cliente entra con su cuenta. Sin error a la vista.
+            log.info("Suscripción %s con mail no aceptado (%s): va por plan", susc.id, e)
+            r = mp.crear_plan(aj, **datos_mp)
+            susc.mp_plan_id, susc.mp_link = str(r["id"]), r.get("init_point")
         s.commit()
         return {**salida, "ir_a": susc.mp_link}
     if metodo == "demo":  # simula el pago entero: no se cobra nada y la factura sale marcada como simulada
@@ -185,11 +193,46 @@ def aplicar_pago(s, pago: Pago, aj: AjustesCobros, fecha: date) -> Pago:
     return pago
 
 
+def cambiar_monto_mp(aj: AjustesCobros, susc: Suscripcion, monto: float) -> None:
+    """Cambia lo que cobra Mercado Pago. Si el alta fue por plan y la suscripción no acepta el cambio, cambia el plan."""
+    if susc.metodo != "mercadopago":
+        return
+    if susc.mp_preapproval_id:
+        try:
+            mp.cambiar_monto(aj, susc.mp_preapproval_id, monto)
+            return
+        except mp.ErrorMercadoPago:
+            if not susc.mp_plan_id:
+                raise
+    if susc.mp_plan_id:
+        mp.cambiar_monto_plan(aj, susc.mp_plan_id, monto)
+
+
+def vincular_plan(s, susc: Suscripcion, aj: AjustesCobros, preapproval_id: str | None = None) -> bool:
+    """Alta por plan: busca el preapproval que creó el cliente al pagar y lo guarda. True si lo encontró."""
+    if susc.mp_preapproval_id or not susc.mp_plan_id:
+        return bool(susc.mp_preapproval_id)
+    if preapproval_id:
+        p = mp.ver_suscripcion(aj, preapproval_id)
+        if str(p.get("preapproval_plan_id") or "") != susc.mp_plan_id and p.get("external_reference") != susc.id:
+            return False  # no es de esta alta
+        candidatos = [p]
+    else:
+        candidatos = mp.suscripciones_del_plan(aj, susc.mp_plan_id)
+    if not candidatos:
+        return False
+    vivos = [c for c in candidatos if c.get("status") != "cancelled"] or candidatos
+    elegido = sorted(vivos, key=lambda c: str(c.get("date_created", "")))[-1]
+    susc.mp_preapproval_id = str(elegido["id"])
+    s.commit()
+    return True
+
+
 def sacar_promo(susc: Suscripcion, aj: AjustesCobros) -> None:
     """Después del primer pago con 50%, el resto de los meses va a precio de lista."""
-    if susc.metodo == "mercadopago" and susc.mp_preapproval_id:
+    if susc.metodo == "mercadopago" and (susc.mp_preapproval_id or susc.mp_plan_id):
         try:
-            mp.cambiar_monto(aj, susc.mp_preapproval_id, susc.monto_lista)
+            cambiar_monto_mp(aj, susc, susc.monto_lista)
         except Exception as e:  # se reintenta en las tareas diarias
             log.warning("No se pudo pasar a precio de lista la suscripción %s: %s", susc.id, e)
             return
@@ -219,8 +262,14 @@ def dar_de_baja(s, susc: Suscripcion, aj: AjustesCobros, *, desde_mercadopago: b
     """Baja: no se cobra más. El servicio sigue hasta el final del período que ya pagó (proximo_cobro)."""
     if susc.estado == "cancelada":
         return susc
-    if susc.metodo == "mercadopago" and susc.mp_preapproval_id and not desde_mercadopago:
-        mp.cancelar(aj, susc.mp_preapproval_id)
+    if susc.metodo == "mercadopago" and not desde_mercadopago:
+        if susc.mp_preapproval_id:
+            mp.cancelar(aj, susc.mp_preapproval_id)
+        if susc.mp_plan_id:  # el plan es solo de esta alta: que nadie más pueda suscribirse con ese link
+            try:
+                mp.cancelar_plan(aj, susc.mp_plan_id)
+            except mp.ErrorMercadoPago as e:
+                log.warning("No se pudo cancelar el plan %s: %s", susc.mp_plan_id, e)
     susc.estado, susc.cancelada = "cancelada", _ahora()
     for p in susc.pagos:  # los cobros de afuera que no se pagaron ya no corren
         if p.estado == "pendiente":
@@ -249,6 +298,8 @@ def _fecha_mp(texto: str | None) -> date:
 def sincronizar(s, susc: Suscripcion, aj: AjustesCobros, rechazos: list[str] | None = None) -> Suscripcion:
     """Trae de Mercado Pago el estado de la suscripción y sus cobros. Es la fuente de verdad: no el webhook.
     Si se pasa `rechazos`, le agrega el motivo del último cobro si fue rechazado (para mostrárselo al cliente)."""
+    if susc.metodo == "mercadopago" and not susc.mp_preapproval_id and susc.mp_plan_id:
+        vincular_plan(s, susc, aj)
     if susc.metodo != "mercadopago" or not susc.mp_preapproval_id:
         return susc
     p = mp.ver_suscripcion(aj, susc.mp_preapproval_id)
@@ -291,6 +342,11 @@ def procesar_webhook(s, tipo: str, data_id: str, aj: AjustesCobros) -> str:
     if susc is None:
         p = mp.ver_suscripcion(aj, preapproval_id) if preapproval_id else {}
         susc = s.get(Suscripcion, str(p.get("external_reference") or ""))
+        if susc is None and p.get("preapproval_plan_id"):  # alta por plan sin external_reference
+            susc = s.scalar(select(Suscripcion).where(Suscripcion.mp_plan_id == str(p["preapproval_plan_id"])))
+        if susc is not None and not susc.mp_preapproval_id:
+            susc.mp_preapproval_id = preapproval_id
+            s.commit()
     if susc is None:
         return "desconocida"
     sincronizar(s, susc, aj)
@@ -379,8 +435,7 @@ def ajustar_precios_ars(s, aj: AjustesCobros) -> dict:
         if en_promo:
             continue
         try:
-            if susc.metodo == "mercadopago" and susc.mp_preapproval_id:
-                mp.cambiar_monto(aj, susc.mp_preapproval_id, nuevo)
+            cambiar_monto_mp(aj, susc, nuevo)
             susc.monto_actual = nuevo
             cambiadas += 1
         except Exception as e:

@@ -52,6 +52,7 @@ function Pantalla({
 function Listo() {
   const q = useSearchParams();
   const id = q.get("s") ?? "";
+  const preapprovalId = q.get("preapproval_id");
   const [estado, setEstado] = useState<EstadoSuscripcion | null>(null);
   const [error, setError] = useState<"no_existe" | "conexion" | null>(null);
   const [desde, setDesde] = useState(() => Date.now());
@@ -61,7 +62,7 @@ function Listo() {
 
   const consultar = useCallback(async () => {
     try {
-      const e = await cobros.estado(id);
+      const e = await cobros.estado(id, preapprovalId);
       if (!vivo.current) return null;
       setEstado(e);
       setError(null);
@@ -72,7 +73,7 @@ function Listo() {
       setError(err instanceof ErrorApi && err.estado === 404 ? "no_existe" : "conexion");
       return null;
     }
-  }, [id]);
+  }, [id, preapprovalId]);
 
   useEffect(() => {
     vivo.current = true;
