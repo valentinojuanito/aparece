@@ -37,6 +37,9 @@ def mensaje_error_mp(error: Exception | str) -> str:
     if "back_url" in t:
         return ("Falta configurar la dirección de vuelta de Mercado Pago: WEB_URL tiene que ser una dirección "
                 "pública con https. Escribinos por WhatsApp.")
+    if "user bad request" in t:  # Mercado Pago no acepta la combinación de cuentas (vendedor y comprador)
+        return ("Mercado Pago no pudo crear el pago con esa cuenta. Probá con otro mail de Mercado Pago o escribinos "
+                "por WhatsApp y lo resolvemos.")
     if "payer" in t or "email" in t or "test user" in t:
         return "Mercado Pago no aceptó ese mail. Usá el mail de tu cuenta de Mercado Pago y probá de nuevo."
     if isinstance(error, httpx.HTTPError) and not codigo:

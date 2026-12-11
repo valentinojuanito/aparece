@@ -323,6 +323,7 @@ def test_mensaje_de_error_de_mercado_pago():
     assert "WEB_URL" in mensaje_error_mp(err(400, '{"message":"Invalid value for back_url, must be a valid URL"}'))
     assert "no aceptó ese mail" in mensaje_error_mp(err(400, '{"message":"Invalid users involved","cause":"payer_email"}'))
     assert "no aceptó ese mail" in mensaje_error_mp(err(400, '{"message":"Both payer and collector must be real or test users"}'))
+    assert "no pudo crear el pago con esa cuenta" in mensaje_error_mp(err(400, '{"message":"User bad request","status":400}'))
     assert mensaje_error_mp(err(503, "Service Unavailable")) == NO_RESPONDIO
     assert mensaje_error_mp(_httpx.ReadTimeout("timed out")) == NO_RESPONDIO
     assert mensaje_error_mp(err(400, '{"message":"Cannot pay an amount lower than 15"}')).startswith("Mercado Pago rechazó el pago")
