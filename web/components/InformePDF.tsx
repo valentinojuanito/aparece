@@ -19,6 +19,7 @@ import {
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
+import { ID_EJEMPLO, NOTA_PRECIOS, PRECIOS_AFUERA } from "@/lib/portada";
 
 const MARCA = "#5b21b6";
 const TINTA = "#0f172a";
@@ -131,6 +132,8 @@ export function InformePDF({ d }: { d: Diagnostico }) {
   const motores = d.motores.map((m) => nombreMotor(m.nombre));
   const listaMotores = motores.length > 1 ? `${motores.slice(0, -1).join(", ")} y ${motores[motores.length - 1]}` : motores[0];
   const anchoMotor = 62;
+  // Los precios de afuera van solo en el informe de ejemplo, igual que en la página: los reales no cambian.
+  const esEjemplo = d.id === ID_EJEMPLO;
 
   return (
     <Document title={`Diagnóstico de ${d.local}`} author="Aparecé" language="es-AR">
@@ -350,6 +353,12 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                       Primer mes: {precioPrimerMes(p.precio)} con la promo
                     </Text>
                   ) : null}
+                  {esEjemplo && PRECIOS_AFUERA[p.nombre] ? (
+                    <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 3, lineHeight: 1.35 }}>
+                      Fuera de Argentina: {PRECIOS_AFUERA[p.nombre].mes} por mes. Primer mes:{" "}
+                      {PRECIOS_AFUERA[p.nombre].primerMes} con el 50% de descuento
+                    </Text>
+                  ) : null}
                   {p.condicion ? (
                     <Text style={{ fontSize: 8.5, color: "#ffffff", fontFamily: "Helvetica-Bold", marginTop: 2 }}>
                       {p.condicion}
@@ -374,6 +383,9 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                 </View>
               ))}
             </View>
+            {esEjemplo ? (
+              <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 8, lineHeight: 1.35 }}>{NOTA_PRECIOS}</Text>
+            ) : null}
             <Text style={{ fontSize: 9, color: "#ede9fe", marginTop: 9 }}>
               {contacto
                 ? `Escribinos por WhatsApp al ${telefonoLegible(contacto)} para arrancar.`
