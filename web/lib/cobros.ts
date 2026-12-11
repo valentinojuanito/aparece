@@ -10,7 +10,7 @@ export const COBROS_ACTIVOS = process.env.NEXT_PUBLIC_COBROS_ACTIVOS === "1";
 export type PlanId = "medicion" | "gestion";
 export type Periodo = "mensual" | "anual";
 export type Moneda = "ARS" | "USD" | "EUR";
-export type MetodoAfuera = "payoneer" | "transferencia";
+export type MetodoAfuera = "tarjeta" | "transferencia" | "payoneer";
 
 export const PLANES: Record<PlanId, { nombre: string; resumen: string; mensual: Record<Moneda, number> }> = {
   medicion: {
@@ -44,6 +44,8 @@ export type Opciones = {
   mercadopago: boolean;
   demo: boolean;
   payoneer: boolean;
+  tarjeta_usd: boolean;
+  tarjeta_eur: boolean;
   transferencia_usd: boolean;
   transferencia_eur: boolean;
   promo: boolean;
@@ -58,6 +60,15 @@ export type Instrucciones = {
   referencia: string;
   pasos: string[];
   datos_transferencia: string;
+  /** Los datos de la cuenta, uno por renglón, para copiar cada uno con un toque. */
+  datos: { campo: string; valor: string }[];
+  /** Link de cobro con tarjeta (o el de Payoneer), si hay. */
+  link_pago: string;
+  /** Desde cuándo corre el período que se paga (AAAA-MM-DD). */
+  vence: string;
+  primer_pago: boolean;
+  /** El cliente ya tocó «Ya pagué»: falta que lo confirmemos. */
+  informado: boolean;
 };
 
 export type PedidoCheckout = {
@@ -168,6 +179,8 @@ export type PanelCobros = {
     monto_texto: string; creado: string; link: string | null;
   }[];
   ingreso_mensual: Record<string, string>;
+  /** Lo que se cobra en los próximos 31 días, por moneda. */
+  proximo_mes: Record<string, string>;
   clientes: {
     id: string;
     negocio: string;
@@ -181,7 +194,12 @@ export type PanelCobros = {
     alta: string | null;
     suscripciones: SuscripcionPanel[];
   }[];
-  cobros_pendientes: { id: string; negocio: string; email: string; metodo: string; monto_texto: string; vence: string; referencia: string }[];
+  cobros_pendientes: {
+    id: string; negocio: string; nombre: string; email: string; whatsapp: string; pais: string; metodo: string;
+    monto_texto: string; vence: string; referencia: string; primer_pago: boolean; pausada: boolean; atraso: number;
+    /** Cuándo avisó el cliente que pagó, si avisó. */
+    informado: string | null; comprobante: string | null; link: string;
+  }[];
   facturas_para_revisar: FacturaPanel[];
   facturas_recientes: FacturaPanel[];
   pedidos_para_revisar: { id: string; tipo: "baja" | "arrepentimiento"; codigo: string; email: string; negocio: string | null; creado: string; detalle: string | null }[];
@@ -195,6 +213,11 @@ export const cobros = {
     pedir<EstadoSuscripcion>(
       `/api/cobros/estado/${id}${preapprovalId ? `?preapproval_id=${encodeURIComponent(preapprovalId)}` : ""}`,
     ),
+  avisarPago: (id: string, comprobante?: string, sitio?: string) =>
+    pedir<{ ok: boolean; instrucciones: Instrucciones }>(`/api/cobros/aviso-de-pago/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ comprobante: comprobante || null, sitio: sitio || null }),
+    }),
   factura: (id: string) => pedir<FacturaPublica>(`/api/cobros/facturas/${id}`),
   panel: () => pedir<PanelCobros>("/api/cobros/panel"),
   confirmarPago: (id: string, fecha?: string) =>
@@ -305,3 +328,54 @@ export function dia(iso: string): string {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
   return d.toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" });
 }
+
+// ---------- Países: de dónde es el negocio define la moneda ----------
+
+/** Países que más aparecen (habla hispana primero). España en euros; el resto de afuera, en dólares. */
+export const PAISES: { nombre: string; moneda: Moneda }[] = [
+  { nombre: "Argentina", moneda: "ARS" },
+  { nombre: "Uruguay", moneda: "USD" },
+  { nombre: "Chile", moneda: "USD" },
+  { nombre: "Paraguay", moneda: "USD" },
+  { nombre: "Bolivia", moneda: "USD" },
+  { nombre: "Perú", moneda: "USD" },
+  { nombre: "Colombia", moneda: "USD" },
+  { nombre: "Ecuador", moneda: "USD" },
+  { nombre: "Venezuela", moneda: "USD" },
+  { nombre: "México", moneda: "USD" },
+  { nombre: "Guatemala", moneda: "USD" },
+  { nombre: "Honduras", moneda: "USD" },
+  { nombre: "El Salvador", moneda: "USD" },
+  { nombre: "Nicaragua", moneda: "USD" },
+  { nombre: "Costa Rica", moneda: "USD" },
+  { nombre: "Panamá", moneda: "USD" },
+  { nombre: "Cuba", moneda: "USD" },
+  { nombre: "República Dominicana", moneda: "USD" },
+  { nombre: "Puerto Rico", moneda: "USD" },
+  { nombre: "Estados Unidos", moneda: "USD" },
+  { nombre: "España", moneda: "EUR" },
+];
+
+export const OTRO_PAIS = "Otro país";
+
+export function monedaDelPais(pais: string): Moneda {
+  return PAISES.find((p) => p.nombre === pais)?.moneda ?? "USD";
+}
+
+/** Link a /contratar con el plan y los datos del cliente ya cargados (para mandarlo por WhatsApp). */
+export function linkContratar(
+  base: string,
+  p: Partial<{ plan: PlanId; periodo: Periodo; moneda: Moneda; pais: string; negocio: string; zona: string; rubro: string; nombre: string; email: string; whatsapp: string }>,
+): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(p)) if (v && String(v).trim()) q.set(k, String(v).trim());
+  return `${base.replace(/\/$/, "")}/contratar/?${q.toString()}`;
+}
+
+export const NOMBRES_METODO: Record<string, string> = {
+  tarjeta: "tarjeta (link de pago)",
+  transferencia: "transferencia",
+  payoneer: "Payoneer",
+  mercadopago: "Mercado Pago",
+  demo: "prueba",
+};

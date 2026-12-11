@@ -1,18 +1,61 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Piezas de interfaz de los cobros (/contratar, /contratar/listo y /admin/cobros), con el estilo de la portada:
-// Encode Sans, violeta de marca, botones redondeados.
+// Encode Sans, violeta de marca y tinta oscura. Pocas cajas, sin sombras de más: que se lea como algo hecho a mano.
 
 export const BOTON_PRINCIPAL =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-marca px-6 py-3 text-center text-[16px] font-semibold text-white shadow-[0_6px_18px_rgba(91,33,182,0.22)] transition hover:opacity-90 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-marca px-6 py-3 text-center text-[16px] font-semibold text-white transition hover:bg-[#4c1d95] active:translate-y-px disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 export const BOTON_SECUNDARIO =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-marca/30 bg-white px-6 py-3 text-center text-[16px] font-semibold text-marca transition hover:border-marca hover:bg-marca-claro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-6 py-3 text-center text-[16px] font-semibold text-slate-900 transition hover:border-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 export const BOTON_CHICO =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-[14px] font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-[14px] font-semibold text-slate-800 transition hover:border-slate-500 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 export const BOTON_PELIGRO =
   "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-red-200 bg-white px-4 py-2 text-[14px] font-semibold text-red-700 transition hover:border-red-400 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
+export const LINK = "font-semibold text-marca underline decoration-marca/30 underline-offset-4 hover:decoration-marca";
+
+/** Botón para copiar un dato (CBU, IBAN, referencia, link). Dice «Copiado» un momento y lo anuncia. */
+export function Copiar({ texto, etiqueta = "Copiar", que, className = "" }: { texto: string; etiqueta?: string; que?: string; className?: string }) {
+  const [hecho, setHecho] = useState<"si" | "no" | null>(null);
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setHecho("si");
+    } catch {
+      setHecho("no");
+    }
+    setTimeout(() => setHecho(null), 1800);
+  }
+  return (
+    <button
+      type="button"
+      onClick={copiar}
+      aria-label={que ? `${etiqueta} ${que}` : etiqueta}
+      className={`inline-flex min-h-9 shrink-0 items-center rounded-full border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-700 transition hover:border-slate-500 ${className}`}
+    >
+      <span aria-live="polite">{hecho === "si" ? "Copiado" : hecho === "no" ? "Copialo a mano" : etiqueta}</span>
+    </button>
+  );
+}
+
+/** Nota corta firmada por Valentino: la parte de la página que habla una persona. */
+export function NotaPersonal({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={`flex gap-3 ${className}`}>
+      <span
+        className="titular inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[17px] font-semibold text-white"
+        aria-hidden
+      >
+        V
+      </span>
+      <div className="min-w-0 text-[15px] leading-relaxed text-slate-700">
+        {children}
+        <p className="mt-1 text-[13px] text-slate-500">Valentino, de Aparecé</p>
+      </div>
+    </div>
+  );
+}
 
 export function Girando({ className = "h-5 w-5" }: { className?: string }) {
   return (

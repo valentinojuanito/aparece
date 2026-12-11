@@ -92,6 +92,7 @@ function Baja() {
       <h1 className="titular text-[28px] font-semibold leading-tight">
         {tipo === "baja" ? "Botón de baja" : "Botón de arrepentimiento"}
       </h1>
+      <p className="-mt-3 text-[16px] text-slate-600">Sin vueltas: con el mail con el que contrataste alcanza, y te damos un código en el momento.</p>
 
       <fieldset>
         <legend className="mb-2 text-[15px] font-medium text-slate-800">¿Qué querés hacer?</legend>
@@ -103,7 +104,7 @@ function Baja() {
               aria-pressed={tipo === t}
               onClick={() => setTipo(t)}
               className={`min-h-14 rounded-2xl border-2 px-4 py-3 text-left text-[16px] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca ${
-                tipo === t ? "border-marca bg-marca-claro/70 font-semibold text-marca" : "border-slate-200 bg-white hover:border-slate-300"
+                tipo === t ? "border-slate-900 bg-white font-semibold text-slate-900" : "border-slate-200 bg-white hover:border-slate-400"
               }`}
             >
               {t === "baja" ? "Dar de baja mi plan" : "Me arrepiento de la compra"}

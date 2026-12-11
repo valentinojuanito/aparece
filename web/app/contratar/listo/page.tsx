@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Aviso, BOTON_CHICO, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Girando, Icono } from "@/components/cobros/ui";
+import { PagoAfuera } from "@/components/cobros/PagoAfuera";
+import { Aviso, BOTON_CHICO, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Girando, NotaPersonal } from "@/components/cobros/ui";
 import { ErrorApi, linkWhatsApp } from "@/lib/api";
 import { cobros, dia, type EstadoSuscripcion } from "@/lib/cobros";
 import { WHATSAPP_PORTADA } from "@/lib/portada";
@@ -23,18 +24,29 @@ const MAXIMO_MS = 3 * 60 * 1000; // después de 3 minutos deja de preguntar sola
 
 function Buscando() {
   return (
-    <Pantalla icono={<Girando className="h-8 w-8 text-marca" />} titulo="Buscando tu pago…">
-      <p>Un segundo.</p>
+    <Pantalla tono="espera" etiqueta="Buscando tu pago" titulo="Un segundo…">
+      <p className="flex items-center gap-2">
+        <Girando className="h-4 w-4 text-marca" /> Estamos mirando si ya entró.
+      </p>
     </Pantalla>
   );
 }
 
+const PUNTOS = {
+  ok: "bg-emerald-500",
+  error: "bg-red-500",
+  espera: "bg-amber-500",
+  info: "bg-slate-400",
+} as const;
+
 function Pantalla({
-  icono,
+  tono,
+  etiqueta,
   titulo,
   children,
 }: {
-  icono: React.ReactNode;
+  tono: keyof typeof PUNTOS;
+  etiqueta: string;
   titulo: string;
   children: React.ReactNode;
 }) {
@@ -49,16 +61,15 @@ function Pantalla({
     ref.current?.focus();
   }, [titulo]);
   return (
-    <section className="mx-auto max-w-[600px]" aria-live="polite" aria-atomic="true">
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:p-9">
-        <div className="flex h-16 items-center" aria-hidden>
-          {icono}
-        </div>
-        <h1 ref={ref} tabIndex={-1} className="titular mt-4 text-[28px] font-semibold leading-tight outline-none sm:text-[32px]">
-          {titulo}
-        </h1>
-        <div className="mt-3 space-y-3 text-[16px] leading-relaxed text-slate-700 sm:text-[17px]">{children}</div>
-      </div>
+    <section className="max-w-[640px]" aria-live="polite" aria-atomic="true">
+      <p className="flex items-center gap-2 text-[14px] font-medium text-slate-600">
+        <span className={`h-2 w-2 rounded-full ${PUNTOS[tono]}`} aria-hidden />
+        {etiqueta}
+      </p>
+      <h1 ref={ref} tabIndex={-1} className="titular mt-2 text-[30px] font-semibold leading-[1.1] outline-none sm:text-[38px]">
+        {titulo}
+      </h1>
+      <div className="mt-4 space-y-4 text-[17px] leading-relaxed text-slate-700">{children}</div>
     </section>
   );
 }
@@ -131,7 +142,7 @@ function Listo() {
 
   if (!id) {
     return (
-      <Pantalla icono={<Icono tipo="info" grande />} titulo="Falta el código de tu pago">
+      <Pantalla tono="info" etiqueta="Sin código" titulo="Falta el código de tu pago">
         <p>Esta página se abre sola cuando volvés de Mercado Pago. Si llegaste desde un link, puede estar incompleto.</p>
         <div className="flex flex-wrap gap-3 pt-2">
           <Link href="/contratar/" className={BOTON_PRINCIPAL}>
@@ -145,7 +156,7 @@ function Listo() {
 
   if (error === "no_existe") {
     return (
-      <Pantalla icono={<Icono tipo="error" grande />} titulo="No encontramos ese pago">
+      <Pantalla tono="error" etiqueta="No lo encontramos" titulo="No encontramos ese pago">
         <p>
           El código <strong className="break-all">{id}</strong> no corresponde a ninguna suscripción. Si pagaste, escribinos y lo
           revisamos.
@@ -163,7 +174,7 @@ function Listo() {
   if (!estado) {
     if (error === "conexion") {
       return (
-        <Pantalla icono={<Icono tipo="error" grande />} titulo="No pudimos revisar tu pago">
+        <Pantalla tono="error" etiqueta="Sin conexión" titulo="No pudimos revisar tu pago">
           <p>Parece un problema de conexión. Si ya pagaste, quedate tranquilo: el pago está en Mercado Pago y lo vamos a ver igual.</p>
           <div className="flex flex-wrap gap-3 pt-2">
             <button type="button" className={BOTON_PRINCIPAL} onClick={revisarDeNuevo}>
@@ -180,44 +191,44 @@ function Listo() {
   const volverAContratar = `/contratar/?plan=${estado.plan_id}&periodo=${estado.periodo}&moneda=${estado.moneda}`;
   const prueba = estado.metodo === "demo";
 
+  const afuera = estado.moneda !== "ARS";
+
   // ---------- Aprobado ----------
   if (estado.estado === "activa") {
     return (
-      <Pantalla icono={<Icono tipo="ok" grande />} titulo="¡Listo, ya estás adentro!">
+      <Pantalla tono="ok" etiqueta={prueba ? "Pago de prueba" : "Pago confirmado"} titulo={`Listo, ${estado.negocio} ya está adentro`}>
         <p>
-          <strong>{estado.negocio}</strong> quedó dado de alta en el plan {estado.plan} {estado.periodo}.
+          Quedó dado de alta en el plan {estado.plan} {estado.periodo}. Gracias por la confianza.
         </p>
-        {prueba && <p className="rounded-xl bg-sky-50 px-3 py-2 text-[15px] font-semibold text-sky-800">Modo de prueba: no se cobró nada.</p>}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-2xl bg-papel px-4 py-3 text-[15px]">
+        {prueba && <p className="rounded-lg bg-sky-50 px-3 py-2 text-[15px] font-semibold text-sky-800">Modo de prueba: no se cobró nada.</p>}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 border-y border-slate-200 py-3 text-[15px]">
           <dt className="text-slate-500">Pagaste</dt>
           <dd className="font-semibold tabular-nums">{estado.monto_texto}</dd>
           {estado.proximo_cobro && (
             <>
-              <dt className="text-slate-500">Próximo cobro</dt>
+              <dt className="text-slate-500">{afuera ? "Próximo pago" : "Próximo cobro"}</dt>
               <dd>{dia(estado.proximo_cobro)}</dd>
             </>
           )}
           <dt className="text-slate-500">Código</dt>
           <dd className="break-all text-slate-600">{id}</dd>
         </dl>
-        <h2 className="pt-2 text-[17px] font-semibold text-slate-900">Qué sigue</h2>
-        <ol className="space-y-2.5">
+        <h2 className="pt-2 text-[18px] font-semibold text-slate-900">Lo que viene</h2>
+        <ol className="space-y-2">
           {[
-            "En las próximas horas hábiles te escribimos por WhatsApp para arrancar.",
-            "Preparamos la primera medición de tu negocio y te mandamos el informe.",
-            estado.periodo === "anual"
-              ? "Mercado Pago te cobra solo una vez por año. Te das de baja cuando quieras."
-              : "Mercado Pago te cobra solo cada mes. Te das de baja cuando quieras.",
+            "En las próximas horas hábiles te escribo por WhatsApp para arrancar.",
+            "Hacemos la primera medición de tu negocio y te mandamos el informe.",
+            afuera
+              ? "Unos días antes de cada vencimiento te llega un mail con cómo pagar. Te das de baja cuando quieras."
+              : `Mercado Pago lo cobra solo cada ${estado.periodo === "anual" ? "año" : "mes"}. Te das de baja cuando quieras.`,
           ].map((t, n) => (
-            <li key={t} className="flex gap-3">
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-marca-claro text-[14px] font-semibold text-marca">
-                {n + 1}
-              </span>
+            <li key={t} className="grid grid-cols-[1.5rem_1fr]">
+              <span className="tabular-nums text-slate-400">{n + 1}.</span>
               <span>{t}</span>
             </li>
           ))}
         </ol>
-        <div className="flex flex-wrap gap-3 pt-3">
+        <div className="flex flex-wrap items-center gap-3 pt-2">
           {estado.factura ? (
             <Link href={`/factura/?id=${estado.factura}`} className={BOTON_PRINCIPAL}>
               Ver la factura
@@ -225,10 +236,35 @@ function Listo() {
           ) : (
             <p className="flex items-center gap-2 text-[15px] text-slate-600">
               {agotado ? null : <Girando className="h-4 w-4" />}
-              {agotado ? "La factura te llega por mail en cuanto esté lista." : "Estamos haciendo tu factura…"}
+              {agotado ? "La factura te llega por mail en cuanto esté." : "Estamos haciendo tu factura…"}
             </p>
           )}
-          <BotonWhatsApp motivo="acabo de contratar Aparecé" texto="Escribirnos ahora" />
+          <BotonWhatsApp motivo="acabo de contratar Aparecé" texto="Escribirme ahora" />
+        </div>
+        {estado.instrucciones && (
+          <div className="border-t border-slate-200 pt-8">
+            <h2 className="text-[20px] font-semibold text-slate-900">Tu próximo pago</h2>
+            <div className="mt-4">
+              <PagoAfuera suscripcion={id} i={estado.instrucciones} />
+            </div>
+          </div>
+        )}
+        <NotaPersonal className="pt-4">
+          <p>Cualquier cosa que necesites, me escribís por WhatsApp. Lo atiendo yo.</p>
+        </NotaPersonal>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Pausada afuera: falta el pago del período ----------
+  if (estado.estado === "pausada" && estado.instrucciones) {
+    return (
+      <Pantalla tono="espera" etiqueta="En pausa" titulo="Tu plan está en pausa">
+        <p>
+          No nos llegó el último pago de {estado.negocio}. En cuanto entra, el plan sigue como siempre: no se pierde nada de lo que ya hicimos.
+        </p>
+        <div className="pt-4">
+          <PagoAfuera suscripcion={id} i={estado.instrucciones} />
         </div>
       </Pantalla>
     );
@@ -237,7 +273,7 @@ function Listo() {
   // ---------- Pausada: el cobro de este período no pasó ----------
   if (estado.estado === "pausada") {
     return (
-      <Pantalla icono={<Icono tipo="espera" grande />} titulo="Tu suscripción está pausada">
+      <Pantalla tono="espera" etiqueta="En pausa" titulo="Tu suscripción está en pausa">
         <p>Mercado Pago no pudo hacer el último cobro (por ejemplo, la tarjeta venció o no tenía saldo).</p>
         <p>Entrá a Mercado Pago → Suscripciones, actualizá el medio de pago y se reactiva sola. Si querés, te ayudamos.</p>
         <div className="flex flex-wrap gap-3 pt-2">
@@ -254,7 +290,7 @@ function Listo() {
   if (estado.estado === "cancelada") {
     if (estado.pagado) {
       return (
-        <Pantalla icono={<Icono tipo="info" grande />} titulo="Esta suscripción está dada de baja">
+        <Pantalla tono="info" etiqueta="De baja" titulo="Esta suscripción está dada de baja">
           <p>
             {estado.negocio} ya no tiene cobros automáticos.
             {estado.proximo_cobro ? ` El servicio sigue hasta el ${dia(estado.proximo_cobro)}.` : ""}
@@ -269,7 +305,7 @@ function Listo() {
       );
     }
     return (
-      <Pantalla icono={<Icono tipo="error" grande />} titulo="El pago no se completó">
+      <Pantalla tono="info" etiqueta="Sin pagar" titulo="El pago no se completó">
         <p>La suscripción se canceló antes de pagar, así que no se te cobró nada.</p>
         <p>Si fue sin querer, podés empezar de nuevo: completar el formulario lleva un minuto.</p>
         <div className="flex flex-wrap gap-3 pt-2">
@@ -285,7 +321,7 @@ function Listo() {
   // ---------- Vencida: pasaron 7 días sin pagar y el link se canceló ----------
   if (estado.estado === "vencida") {
     return (
-      <Pantalla icono={<Icono tipo="info" grande />} titulo="Este link de pago venció">
+      <Pantalla tono="info" etiqueta="Link vencido" titulo="Este link de pago venció">
         <p>Pasaron más de 7 días sin que se complete el pago, así que lo cancelamos. No se te cobró nada.</p>
         <p>Si todavía querés contratar, empezá de nuevo: completar el formulario lleva un minuto.</p>
         <div className="flex flex-wrap gap-3 pt-2">
@@ -298,28 +334,20 @@ function Listo() {
     );
   }
 
-  // ---------- Pendiente: afuera (Payoneer o transferencia) ----------
+  // ---------- Pendiente: afuera (tarjeta por link, transferencia o Payoneer) ----------
   if (estado.instrucciones) {
-    const i = estado.instrucciones;
     return (
-      <Pantalla icono={<Icono tipo="espera" grande />} titulo="Falta el pago">
+      <Pantalla
+        tono="espera"
+        etiqueta={estado.instrucciones.informado ? "Avisaste que pagaste" : "Esperando el pago"}
+        titulo={estado.instrucciones.informado ? "Estamos buscando tu pago" : "Falta solo el pago"}
+      >
         <p>
-          Total: <strong className="tabular-nums">{i.monto_texto}</strong>
+          Plan {estado.plan} {estado.periodo} para {estado.negocio}.
         </p>
-        <ol className="space-y-2.5">
-          {i.pasos.map((p, n) => (
-            <li key={p} className="flex gap-3">
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-marca-claro text-[14px] font-semibold text-marca">
-                {n + 1}
-              </span>
-              <span>{p}</span>
-            </li>
-          ))}
-        </ol>
-        {i.datos_transferencia && <pre className="whitespace-pre-wrap rounded-2xl bg-papel p-4 font-sans text-[15px]">{i.datos_transferencia}</pre>}
-        <p className="text-[15px] text-slate-600">
-          Referencia: <strong className="text-slate-900">{i.referencia}</strong>. Cuando llegue el pago te damos el alta y te avisamos.
-        </p>
+        <div className="pt-4">
+          <PagoAfuera suscripcion={id} i={estado.instrucciones} alAvisar={() => void consultar()} />
+        </div>
       </Pantalla>
     );
   }
@@ -327,7 +355,7 @@ function Listo() {
   // ---------- Rechazado ----------
   if (estado.rechazo) {
     return (
-      <Pantalla icono={<Icono tipo="error" grande />} titulo="El pago fue rechazado">
+      <Pantalla tono="error" etiqueta="Pago rechazado" titulo="El pago no pasó">
         <p className="rounded-2xl bg-red-50 px-4 py-3 font-medium text-red-900">{estado.rechazo}</p>
         <p>No se te cobró nada. Podés probar de nuevo con la misma tarjeta (si corregís el dato) o con otra.</p>
         <div className="flex flex-wrap gap-3 pt-2">
@@ -349,7 +377,7 @@ function Listo() {
   // ---------- Pendiente: Mercado Pago todavía no confirmó ----------
   if (agotado) {
     return (
-      <Pantalla icono={<Icono tipo="espera" grande />} titulo="Todavía no vemos tu pago">
+      <Pantalla tono="espera" etiqueta="Esperando a Mercado Pago" titulo="Todavía no vemos tu pago">
         <p>Si pagaste, a veces Mercado Pago tarda unos minutos más en avisar. No hace falta que pagues de nuevo.</p>
         <p>Si saliste de Mercado Pago sin terminar, podés volver y completar el pago.</p>
         <div className="flex flex-wrap gap-3 pt-2">
@@ -374,7 +402,7 @@ function Listo() {
   }
 
   return (
-    <Pantalla icono={<Girando className="h-12 w-12 text-marca" />} titulo="Estamos confirmando tu pago…">
+    <Pantalla tono="espera" etiqueta="Confirmando" titulo="Estamos confirmando tu pago">
       <p>Suele tardar menos de un minuto. Esta página se actualiza sola: no hace falta que la recargues ni que pagues de nuevo.</p>
       <p className="flex items-center gap-2 text-[14px] text-slate-500" aria-live="polite">
         <span className="relative flex h-2.5 w-2.5">

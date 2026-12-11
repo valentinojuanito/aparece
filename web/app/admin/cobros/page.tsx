@@ -2,9 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Aviso, BOTON_CHICO, BOTON_PELIGRO, Chip, Confirmar, Girando } from "@/components/cobros/ui";
+import { Aviso, BOTON_CHICO, BOTON_PELIGRO, Chip, Confirmar, Copiar, Girando } from "@/components/cobros/ui";
 import { linkWhatsApp } from "@/lib/api";
-import { cobros, dia, type FacturaPanel, type PanelCobros, type SuscripcionPanel } from "@/lib/cobros";
+import {
+  cobros,
+  dia,
+  type FacturaPanel,
+  linkContratar,
+  type Moneda,
+  monedaDelPais,
+  PAISES,
+  type PanelCobros,
+  type Periodo,
+  type PlanId,
+  PLANES,
+  type SuscripcionPanel,
+} from "@/lib/cobros";
 
 // Cobros: clientes, cobros de afuera para confirmar, Facturas E para hacer, pedidos de baja y facturas con error.
 // Cada acción que cambia algo pide confirmación y dice qué pasó.
@@ -19,9 +32,10 @@ type Filtro = "todos" | "activos" | "pausados" | "bajas";
 
 const METODOS: Record<string, string> = {
   mercadopago: "Mercado Pago",
+  tarjeta: "tarjeta (link)",
   payoneer: "Payoneer",
-  transferencia: "Transferencia",
-  demo: "Prueba",
+  transferencia: "transferencia",
+  demo: "prueba",
 };
 
 function Tarjeta({ titulo, contador, children, id }: { titulo: string; contador?: number; children: React.ReactNode; id?: string }) {
@@ -136,6 +150,89 @@ function FacturaE({ f, alGuardar, avisar }: { f: FacturaPanel; alGuardar: () => 
         </button>
       </form>
     </div>
+  );
+}
+
+/** Arma el link a /contratar con el plan y los datos del cliente, para mandárselo por WhatsApp después del diagnóstico. */
+function ArmarLink() {
+  const [plan, setPlan] = useState<PlanId>("gestion");
+  const [periodo, setPeriodo] = useState<Periodo>("mensual");
+  const [pais, setPais] = useState("Argentina");
+  const [moneda, setMoneda] = useState<Moneda>("ARS");
+  const [d, setD] = useState({ negocio: "", zona: "", nombre: "", email: "", whatsapp: "" });
+  const [base, setBase] = useState("https://aparece.com.ar");
+  useEffect(() => setBase(window.location.origin), []);
+  const link = linkContratar(base, { plan, periodo, moneda, pais, ...d });
+  const mensaje = `Hola${d.nombre ? ` ${d.nombre.split(" ")[0]}` : ""}, te dejo el link para contratar el plan ${PLANES[plan].nombre} de Aparecé${
+    d.negocio ? ` para ${d.negocio}` : ""
+  }. Ya tiene tus datos cargados, solo revisalos y pagás: ${link}`;
+  const campo = "mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-[15px] outline-none focus:border-slate-900";
+  return (
+    <Tarjeta id="armar-link" titulo="Armar el link de pago para un cliente">
+      <p className="text-[14px] text-slate-600">
+        Después del diagnóstico, completá lo que sepas y mandale el link: le llega el formulario con el plan y sus datos ya cargados.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <label className="text-[14px] font-medium">
+          Plan
+          <select className={campo} value={plan} onChange={(e) => setPlan(e.target.value as PlanId)}>
+            {(Object.keys(PLANES) as PlanId[]).map((p) => (
+              <option key={p} value={p}>
+                {PLANES[p].nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-[14px] font-medium">
+          Período
+          <select className={campo} value={periodo} onChange={(e) => setPeriodo(e.target.value as Periodo)}>
+            <option value="mensual">Mensual</option>
+            <option value="anual">Anual</option>
+          </select>
+        </label>
+        <label className="text-[14px] font-medium">
+          País
+          <select
+            className={campo}
+            value={pais}
+            onChange={(e) => {
+              setPais(e.target.value);
+              setMoneda(e.target.value === "Argentina" ? "ARS" : monedaDelPais(e.target.value));
+            }}
+          >
+            {PAISES.map((p) => (
+              <option key={p.nombre} value={p.nombre}>
+                {p.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(
+          [
+            ["negocio", "Negocio"],
+            ["zona", "Barrio y ciudad"],
+            ["nombre", "Nombre"],
+            ["email", "Mail"],
+            ["whatsapp", "WhatsApp"],
+          ] as const
+        ).map(([k, t]) => (
+          <label key={k} className="text-[14px] font-medium">
+            {t}
+            <input className={campo} value={d[k]} onChange={(e) => setD((x) => ({ ...x, [k]: e.target.value }))} maxLength={120} />
+          </label>
+        ))}
+      </div>
+      <p className="mt-4 break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-[13px] text-slate-700">{link}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Copiar texto={link} etiqueta="Copiar link" />
+        <Copiar texto={mensaje} etiqueta="Copiar mensaje" />
+        {d.whatsapp && (
+          <a className={BOTON_CHICO} href={linkWhatsApp(mensaje, d.whatsapp.replace(/\D/g, ""))} target="_blank" rel="noreferrer">
+            Mandárselo por WhatsApp
+          </a>
+        )}
+      </div>
+    </Tarjeta>
   );
 }
 
@@ -304,10 +401,28 @@ export default function Pagina() {
           detalle="Suscripciones activas, sin promo"
         />
         <Numero
+          titulo="Se cobra el próximo mes"
+          valor={
+            Object.keys(p.proximo_mes).length === 0 ? (
+              <span className="text-slate-400">—</span>
+            ) : (
+              Object.values(p.proximo_mes).map((v) => (
+                <span key={v} className="block">
+                  {v}
+                </span>
+              ))
+            )
+          }
+          detalle="Renovaciones de los próximos 31 días"
+        />
+        <Numero
           titulo="Cobros por confirmar"
           valor={p.cobros_pendientes.length}
           tono={p.cobros_pendientes.length ? "atencion" : "neutro"}
-          detalle="Payoneer y transferencias"
+          detalle={(() => {
+            const avisaron = p.cobros_pendientes.filter((x) => x.informado).length;
+            return avisaron ? `${avisaron} ${avisaron === 1 ? "avisó" : "avisaron"} que ya pagó` : "Tarjeta, transferencias y Payoneer";
+          })()}
           href={p.cobros_pendientes.length ? "#por-confirmar" : undefined}
         />
         <Numero
@@ -345,16 +460,41 @@ export default function Pagina() {
                 <div className="min-w-0 text-[15px]">
                   <p className="flex flex-wrap items-center gap-2">
                     <strong>{x.negocio}</strong>
-                    <Chip estado="pendiente" texto={`Vence ${dia(x.vence)}`} />
+                    {x.informado ? (
+                      <Chip estado="activa" texto={`Avisó que pagó · ${dia(x.informado)}`} />
+                    ) : x.pausada ? (
+                      <Chip estado="pausada" texto={`Pausado · ${x.atraso} días de atraso`} />
+                    ) : x.atraso > 0 ? (
+                      <Chip estado="error" texto={`Venció hace ${x.atraso} ${x.atraso === 1 ? "día" : "días"}`} />
+                    ) : (
+                      <Chip estado="pendiente" texto={x.primer_pago ? "Primer pago" : `Vence ${dia(x.vence)}`} />
+                    )}
                   </p>
                   <p className="mt-0.5 text-slate-600">
-                    <span className="font-semibold tabular-nums text-slate-900">{x.monto_texto}</span> por {METODOS[x.metodo] ?? x.metodo} · ref. {x.referencia}
+                    <span className="font-semibold tabular-nums text-slate-900">{x.monto_texto}</span> por {METODOS[x.metodo] ?? x.metodo} · ref.{" "}
+                    <span className="font-mono">{x.referencia}</span> · {x.pais}
                   </p>
-                  {x.metodo === "payoneer" && <p className="text-[14px] text-slate-500">Pedido de pago a {x.email}</p>}
+                  {x.comprobante && <p className="text-[14px] text-slate-700">Comprobante: {x.comprobante}</p>}
+                  {x.metodo === "payoneer" && !x.informado && <p className="text-[14px] text-slate-500">Pedido de pago a {x.email}</p>}
                 </div>
-                <button className={BOTON_CHICO} disabled={!!ocupado} onClick={() => setAccion({ tipo: "pago", p: x })}>
-                  Llegó el pago
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {!x.informado && (
+                    <a
+                      className={BOTON_CHICO}
+                      href={linkWhatsApp(
+                        `Hola ${x.nombre.split(" ")[0]}, soy Valentino de Aparecé. Te escribo por el pago de ${x.monto_texto} de ${x.negocio}. Acá tenés los datos para pagar y el botón para avisarme: ${x.link}`,
+                        x.whatsapp.replace(/\D/g, ""),
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Escribirle
+                    </a>
+                  )}
+                  <button className={BOTON_CHICO} disabled={!!ocupado} onClick={() => setAccion({ tipo: "pago", p: x })}>
+                    Llegó el pago
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -395,6 +535,8 @@ export default function Pagina() {
           </ul>
         </Tarjeta>
       )}
+
+      <ArmarLink />
 
       {paraRevisar > 0 && (
         <div id="para-revisar" className="scroll-mt-4 space-y-5">

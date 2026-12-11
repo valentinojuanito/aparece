@@ -2,8 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { BotonPlanAMedida } from "@/components/BotonesCobro";
-import { Aviso, BOTON_CHICO, BOTON_PRINCIPAL, Girando } from "@/components/cobros/ui";
+import { PagoAfuera } from "@/components/cobros/PagoAfuera";
+import { Aviso, BOTON_CHICO, BOTON_PRINCIPAL, Girando, LINK, NotaPersonal } from "@/components/cobros/ui";
 import { linkWhatsApp } from "@/lib/api";
 import {
   cobros,
@@ -13,10 +13,13 @@ import {
   errorWhatsApp,
   explicarError,
   formatoMonto,
-  type Instrucciones,
+  MENSAJE_A_MEDIDA,
   type MetodoAfuera,
   type Moneda,
+  monedaDelPais,
   type Opciones,
+  OTRO_PAIS,
+  PAISES,
   type Periodo,
   type PlanId,
   PLANES,
@@ -26,8 +29,9 @@ import {
 } from "@/lib/cobros";
 import { mensajeDiagnostico, WHATSAPP_PORTADA } from "@/lib/portada";
 
-// Checkout: el cliente elige plan, período y moneda, completa sus datos y paga.
-// En pesos va a Mercado Pago (suscripción que se cobra sola). Afuera, Payoneer o transferencia.
+// Checkout: el cliente elige plan, país (que define la moneda) y período, completa sus datos y paga.
+// En pesos va a Mercado Pago (suscripción que se cobra sola). Afuera: link con tarjeta, transferencia o Payoneer.
+// Los datos pueden venir en el link (?plan=…&negocio=…&email=…): así se lo mandamos armado por WhatsApp.
 // El resumen del precio está siempre a la vista: al costado en la compu y abajo, fijo, en el celular.
 export default function Pagina() {
   return (
@@ -94,49 +98,47 @@ const CAMPO =
 const CAMPO_OK = "border-slate-300 focus:border-marca focus:ring-marca/15";
 const CAMPO_MAL = "border-red-400 focus:border-red-500 focus:ring-red-500/15";
 
-function Opcion({
+function Eleccion({
   activa,
   onClick,
   children,
   className = "",
-  marca = true,
 }: {
   activa: boolean;
   onClick: () => void;
   children: React.ReactNode;
   className?: string;
-  /** El tilde de la esquina: en las opciones angostas (país) no entra y alcanza con el borde violeta. */
-  marca?: boolean;
 }) {
+  // Una opción como renglón con su círculo, igual que un formulario en papel: se ve cuál está marcada sin adornos.
   return (
     <button
       type="button"
+      role="radio"
       onClick={onClick}
-      aria-pressed={activa}
-      className={`relative min-h-12 rounded-2xl border-2 px-4 py-3.5 text-left text-[15px] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca ${
-        activa ? "border-marca bg-marca-claro/70 text-slate-900" : "border-slate-200 bg-white hover:border-slate-300"
+      aria-checked={activa}
+      className={`flex w-full min-h-12 items-start gap-3 rounded-2xl border bg-white px-4 py-3.5 text-left text-[15px] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca ${
+        activa ? "border-slate-900 ring-1 ring-slate-900" : "border-slate-200 hover:border-slate-400"
       } ${className}`}
     >
-      {activa && marca && (
-        <span className="absolute right-3 top-3 inline-flex h-5 w-5 items-center justify-center rounded-full bg-marca text-white" aria-hidden>
-          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 12.5l4.5 4.5L19 7.5" />
-          </svg>
-        </span>
-      )}
-      {children}
+      <span
+        className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${activa ? "border-marca" : "border-slate-300"}`}
+        aria-hidden
+      >
+        {activa && <span className="h-2.5 w-2.5 rounded-full bg-marca" />}
+      </span>
+      <span className="min-w-0 flex-1">{children}</span>
     </button>
   );
 }
 
-function Paso({ n, titulo, children }: { n: number; titulo: string; children: React.ReactNode }) {
+function Bloque({ titulo, ayuda, radios = true, children }: { titulo: string; ayuda?: string; radios?: boolean; children: React.ReactNode }) {
   return (
-    <fieldset className="min-w-0">
-      <legend className="flex items-center gap-2.5 text-[17px] font-semibold">
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-marca text-[14px] text-white">{n}</span>
-        {titulo}
-      </legend>
-      <div className="mt-3">{children}</div>
+    <fieldset className="min-w-0 border-t border-slate-300 pt-5">
+      <legend className="float-left w-full text-[18px] font-semibold">{titulo}</legend>
+      {ayuda && <p className="clear-left pt-1 text-[15px] text-slate-600">{ayuda}</p>}
+      <div className="clear-left pt-3" role={radios ? "radiogroup" : undefined} aria-label={radios ? titulo : undefined}>
+        {children}
+      </div>
     </fieldset>
   );
 }
@@ -145,11 +147,22 @@ function Contratar() {
   const q = useSearchParams();
   const [plan, setPlan] = useState<PlanId>(q.get("plan") === "gestion" ? "gestion" : "medicion");
   const [periodo, setPeriodo] = useState<Periodo>(q.get("periodo") === "anual" ? "anual" : "mensual");
-  const [moneda, setMoneda] = useState<Moneda>(q.get("moneda") === "USD" ? "USD" : q.get("moneda") === "EUR" ? "EUR" : "ARS");
-  const [metodo, setMetodo] = useState<MetodoAfuera>("payoneer");
+  // País y moneda: Argentina paga en pesos; afuera, en dólares o euros (España en euros por defecto).
+  const paisInicial = q.get("pais") || (q.get("moneda") === "EUR" ? "España" : q.get("moneda") === "USD" ? "" : "Argentina");
+  const [moneda, setMoneda] = useState<Moneda>(
+    q.get("moneda") === "USD" || q.get("moneda") === "EUR" ? (q.get("moneda") as Moneda) : paisInicial && paisInicial !== "Argentina" ? monedaDelPais(paisInicial) : "ARS",
+  );
+  const [metodo, setMetodo] = useState<MetodoAfuera | null>(null);
+  const [otroPais, setOtroPais] = useState(!!paisInicial && !PAISES.some((p) => p.nombre === paisInicial));
   const [opciones, setOpciones] = useState<Opciones | null>(null);
   const [opcionesFallaron, setOpcionesFallaron] = useState(false);
-  const [d, setD] = useState<Datos>(VACIO);
+  const [d, setD] = useState<Datos>(() => ({
+    ...VACIO,
+    pais: paisInicial,
+    ...Object.fromEntries(
+      (["negocio", "zona", "rubro", "nombre", "email", "whatsapp"] as const).map((c) => [c, (q.get(c) ?? "").slice(0, 200)]),
+    ),
+  }));
   const [tocados, setTocados] = useState<Partial<Record<Campo, boolean>>>({});
   const [intento, setIntento] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -194,9 +207,11 @@ function Contratar() {
 
   if (!COBROS_ACTIVOS) {
     return (
-      <section className="mx-auto max-w-[640px]">
-        <h1 className="titular text-[30px] font-semibold leading-tight">Muy pronto vas a poder pagar online</h1>
-        <p className="mt-3 text-[17px] leading-relaxed text-slate-600">Mientras tanto, escribinos por WhatsApp y te damos de alta en el día.</p>
+      <section className="max-w-[620px]">
+        <h1 className="titular text-[32px] font-semibold leading-tight">Todavía no cobramos online</h1>
+        <p className="mt-3 text-[17px] leading-relaxed text-slate-700">
+          Mientras lo dejamos andando, el alta la hacemos por WhatsApp y en el día. Escribinos y arrancamos.
+        </p>
         <a href={linkWhatsApp(mensajeDiagnostico(), WHATSAPP_PORTADA)} target="_blank" rel="noreferrer" className={`mt-6 ${BOTON_PRINCIPAL}`}>
           Escribir por WhatsApp
         </a>
@@ -204,13 +219,30 @@ function Contratar() {
     );
   }
 
-  if (resultado?.instrucciones) return <InstruccionesAfuera r={resultado} i={resultado.instrucciones} />;
+  if (resultado?.instrucciones) {
+    return (
+      <section className="max-w-[640px]">
+        <p className="text-[15px] font-medium text-marca">Plan {PLANES[plan].nombre} {periodo === "anual" ? "anual" : "mensual"} · {d.negocio}</p>
+        <h1 className="titular mt-1 text-[32px] font-semibold leading-tight">Falta solo el pago</h1>
+        <p className="mt-2 text-[17px] text-slate-700">
+          Te mandamos esto mismo a <strong className="font-semibold">{d.email}</strong>, así lo tenés a mano.
+          {resultado.promo && " El primer mes va con el 50% menos."}
+        </p>
+        <div className="mt-8">
+          <PagoAfuera suscripcion={resultado.suscripcion} i={resultado.instrucciones} />
+        </div>
+      </section>
+    );
+  }
 
   const afuera = moneda !== "ARS";
   const lista = precioLista(plan, periodo, moneda);
   const conPromo = periodo === "mensual" && !!opciones?.promo;
   const hoy = conPromo ? lista / 2 : lista;
-  const transferenciaLista = moneda === "USD" ? opciones?.transferencia_usd : opciones?.transferencia_eur;
+  const tarjetaLista = moneda === "USD" ? !!opciones?.tarjeta_usd : moneda === "EUR" ? !!opciones?.tarjeta_eur : false;
+  const transferenciaLista = moneda === "USD" ? !!opciones?.transferencia_usd : moneda === "EUR" ? !!opciones?.transferencia_eur : false;
+  const metodosAfuera: MetodoAfuera[] = [...(tarjetaLista ? ["tarjeta" as const] : []), ...(transferenciaLista ? ["transferencia" as const] : []), "payoneer"];
+  const metodoElegido: MetodoAfuera = metodo && metodosAfuera.includes(metodo) ? metodo : metodosAfuera[0];
   const sinCobroEnPesos = !afuera && !!opciones && !opciones.mercadopago && !opciones.demo;
   const errores = validar(d, afuera);
   const cantidadErrores = Object.keys(errores).length;
@@ -220,12 +252,23 @@ function Contratar() {
   const sugerencia = !errores.email ? sugerenciaEmail(d.email) : null;
   const cargandoOpciones = !opciones && !opcionesFallaron;
   const ocupado = enviando || yendo;
+  const nombreMoneda = moneda === "USD" ? "dólares" : moneda === "EUR" ? "euros" : "pesos";
 
   const cambiar = (c: Campo) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setD((x) => ({ ...x, [c]: e.target.value }));
     if (error) setError(null);
   };
   const tocar = (c: Campo) => () => setTocados((t) => (t[c] ? t : { ...t, [c]: true }));
+
+  function elegirPais(valor: string) {
+    const otro = valor === OTRO_PAIS;
+    const pais = otro ? "" : valor;
+    setOtroPais(otro);
+    setD((x) => ({ ...x, pais }));
+    if (pais === "Argentina") setMoneda("ARS");
+    else setMoneda(otro ? (moneda === "ARS" ? "USD" : moneda) : monedaDelPais(pais));
+    if (error) setError(null);
+  }
 
   async function enviar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -245,7 +288,7 @@ function Contratar() {
         plan,
         periodo,
         moneda,
-        metodo: afuera ? metodo : undefined,
+        metodo: afuera ? metodoElegido : undefined,
         negocio: d.negocio.trim(),
         zona: d.zona.trim(),
         rubro: d.rubro,
@@ -273,19 +316,17 @@ function Contratar() {
   }
 
   const textoBoton = cargandoOpciones
-    ? "Cargando medios de pago…"
+    ? "Cargando…"
     : yendo
       ? "Abriendo Mercado Pago…"
       : enviando
-        ? afuera
-          ? "Preparando tu pedido…"
-          : "Creando tu pago…"
+        ? "Un segundo…"
         : afuera
-          ? "Seguir: ver cómo pagar"
+          ? "Seguir y ver cómo pagar"
           : `Pagar ${formatoMonto(hoy, moneda)} con Mercado Pago`;
 
   const ayuda = linkWhatsApp(
-    `Hola, quiero contratar el Plan ${PLANES[plan].nombre} de Aparecé${error ? ` y me apareció este error: «${error.titulo}»` : ""}.`,
+    `Hola, quiero contratar el plan ${PLANES[plan].nombre} de Aparecé${error ? ` y me apareció este error: «${error.titulo}»` : ""}.`,
     WHATSAPP_PORTADA,
   );
 
@@ -307,37 +348,27 @@ function Contratar() {
   ) {
     const { ayuda: textoAyuda, ...resto } = props;
     const mal = ver(c);
-    const bien = (c === "email" || c === "whatsapp") && tocados[c] && !mal;
     return (
       <div>
         <label htmlFor={`campo-${c}`} className="text-[15px] font-medium text-slate-800">
           {etiqueta}
         </label>
-        <div className="relative">
-          <input
-            id={`campo-${c}`}
-            name={c}
-            value={d[c]}
-            onChange={cambiar(c)}
-            onBlur={tocar(c)}
-            aria-invalid={!!mal}
-            aria-describedby={`ayuda-${c}`}
-            className={`${CAMPO} ${mal ? CAMPO_MAL : CAMPO_OK} ${bien ? "pr-10" : ""}`}
-            {...resto}
-          />
-          {bien && (
-            <span className="pointer-events-none absolute right-3 top-1/2 mt-[3px] -translate-y-1/2 text-emerald-600" aria-hidden>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
-              </svg>
-            </span>
-          )}
-        </div>
+        <input
+          id={`campo-${c}`}
+          name={c}
+          value={d[c]}
+          onChange={cambiar(c)}
+          onBlur={tocar(c)}
+          aria-invalid={!!mal}
+          aria-describedby={`ayuda-${c}`}
+          className={`${CAMPO} ${mal ? CAMPO_MAL : CAMPO_OK}`}
+          {...resto}
+        />
         <div id={`ayuda-${c}`} className="mt-1.5 text-[14px] leading-snug">
           {mal ? <p className="font-medium text-red-700">{mal}</p> : textoAyuda ? <div className="text-slate-500">{textoAyuda}</div> : null}
           {c === "email" && sugerencia && (
             <p className="mt-1 text-slate-700">
-              ¿Quisiste decir{" "}
+              ¿No será{" "}
               <button type="button" className="font-semibold text-marca underline" onClick={() => setD((x) => ({ ...x, email: sugerencia }))}>
                 {sugerencia}
               </button>
@@ -349,24 +380,31 @@ function Contratar() {
     );
   }
 
+  const descripcionMetodo: Record<MetodoAfuera, [string, string]> = {
+    tarjeta: ["Con tarjeta, ahora", "Te damos un link de pago. Es lo más rápido."],
+    transferencia: [`Transferencia en ${nombreMoneda}`, "Te pasamos los datos de la cuenta para copiar."],
+    payoneer: ["Pedido de pago por Payoneer", "Te llega por mail y lo pagás con tarjeta o transferencia."],
+  };
+
   return (
     <div className="pb-28 lg:pb-0">
-      <section>
-        <h1 className="titular text-[30px] font-semibold leading-tight sm:text-[36px]">Contratá Aparecé</h1>
-        <p className="mt-2 text-[16px] leading-relaxed text-slate-600 sm:text-[17px]">
-          Mes a mes, sin mínimo: te das de baja cuando quieras. Pagando el año, 12 meses por el precio de 10.
+      <section className="max-w-[640px]">
+        <h1 className="titular text-[32px] font-semibold leading-[1.1] sm:text-[40px]">Contratar Aparecé</h1>
+        <p className="mt-3 text-[17px] leading-relaxed text-slate-700">
+          Se paga mes a mes y no hay permanencia: si un mes no te sirve, te das de baja desde la web. Si pagás el año, son 12 meses por el
+          precio de 10.
         </p>
       </section>
 
       {opcionesFallaron && (
-        <div className="mt-6">
+        <div className="mt-6 max-w-[640px]">
           <Aviso
             tono="atencion"
-            titulo="No pudimos cargar los medios de pago"
+            titulo="No pudimos cargar las formas de pago"
             acciones={
               <>
                 <button type="button" className={BOTON_CHICO} onClick={cargarOpciones}>
-                  Reintentar
+                  Probar de nuevo
                 </button>
                 <a className={BOTON_CHICO} href={ayuda} target="_blank" rel="noreferrer">
                   Escribir por WhatsApp
@@ -374,80 +412,116 @@ function Contratar() {
               </>
             }
           >
-            Puede ser tu conexión o un problema nuestro. Probá de nuevo en un momento.
+            Puede ser la conexión o algo nuestro. Probá en un momento; si sigue, escribinos.
           </Aviso>
         </div>
       )}
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-10">
-        <form id="contratar" onSubmit={enviar} noValidate className="space-y-9">
-          <Paso n={1} titulo="Elegí tu plan">
+      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-14">
+        <form id="contratar" onSubmit={enviar} noValidate className="space-y-10">
+          <Bloque titulo="El plan">
             <div className="grid gap-3 sm:grid-cols-2">
               {(Object.keys(PLANES) as PlanId[]).map((p) => (
-                <Opcion key={p} activa={plan === p} onClick={() => setPlan(p)}>
-                  <span className="block pr-7 text-[17px] font-semibold">Plan {PLANES[p].nombre}</span>
-                  <span className="mt-0.5 block text-[15px] font-semibold text-marca tabular-nums">
-                    {formatoMonto(precioLista(p, "mensual", moneda), moneda)} por mes
+                <Eleccion key={p} activa={plan === p} onClick={() => setPlan(p)}>
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="text-[17px] font-semibold">{PLANES[p].nombre}</span>
+                    <span className="tabular-nums text-slate-700">{formatoMonto(precioLista(p, "mensual", moneda), moneda)}/mes</span>
                   </span>
-                  <span className="mt-1.5 block text-[14px] leading-snug text-slate-600">{PLANES[p].resumen}</span>
-                </Opcion>
+                  <span className="mt-1 block text-[14px] leading-snug text-slate-600">{PLANES[p].resumen}</span>
+                </Eleccion>
               ))}
             </div>
-          </Paso>
+          </Bloque>
 
-          <Paso n={2} titulo="¿Dónde está tu negocio?">
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              {(
-                [
-                  ["ARS", "Argentina", "en pesos"],
-                  ["USD", "Afuera", "en dólares"],
-                  ["EUR", "Afuera", "en euros"],
-                ] as const
-              ).map(([m, t, s]) => (
-                <Opcion key={m} activa={moneda === m} onClick={() => setMoneda(m)} className="px-3 sm:px-4" marca={false}>
-                  <span className="block font-semibold">{t}</span>
-                  <span className="block text-[14px] text-slate-600">{s}</span>
-                </Opcion>
-              ))}
-            </div>
-          </Paso>
-
-          <Paso n={3} titulo="¿Cada cuánto pagás?">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Opcion activa={periodo === "mensual"} onClick={() => setPeriodo("mensual")}>
-                <span className="block font-semibold">Por mes</span>
-                <span className="block tabular-nums">{formatoMonto(precioLista(plan, "mensual", moneda), moneda)} por mes</span>
-                {opciones?.promo && <span className="mt-1 block text-[14px] font-medium text-marca">El primer mes, 50% menos</span>}
-              </Opcion>
-              <Opcion activa={periodo === "anual"} onClick={() => setPeriodo("anual")}>
-                <span className="block font-semibold">Por año</span>
-                <span className="block tabular-nums">{formatoMonto(precioLista(plan, "anual", moneda), moneda)} por año</span>
-                <span className="mt-1 block text-[14px] text-slate-600">2 meses gratis y el precio fijo todo el año</span>
-              </Opcion>
-            </div>
-            {afuera && (
-              <div className="mt-4">
-                <p className="text-[15px] font-medium text-slate-800">Cómo pagás desde afuera</p>
-                <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                  <Opcion activa={metodo === "payoneer"} onClick={() => setMetodo("payoneer")}>
-                    <span className="block pr-7 font-semibold">Tarjeta o transferencia por Payoneer</span>
-                    <span className="block text-[14px] text-slate-600">Te llega un pedido de pago por mail</span>
-                  </Opcion>
-                  {transferenciaLista ? (
-                    <Opcion activa={metodo === "transferencia"} onClick={() => setMetodo("transferencia")}>
-                      <span className="block pr-7 font-semibold">Transferencia bancaria en {moneda === "USD" ? "dólares" : "euros"}</span>
-                      <span className="block text-[14px] text-slate-600">Te pasamos los datos de la cuenta</span>
-                    </Opcion>
-                  ) : null}
-                </div>
+          <Bloque titulo="Dónde está tu negocio" radios={false}>
+            <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor={otroPais ? "campo-pais-lista" : "campo-pais"} className="text-[15px] font-medium text-slate-800">
+                  País
+                </label>
+                <select
+                  id={otroPais ? "campo-pais-lista" : "campo-pais"}
+                  value={otroPais ? OTRO_PAIS : d.pais}
+                  onChange={(e) => elegirPais(e.target.value)}
+                  onBlur={tocar("pais")}
+                  aria-invalid={!otroPais && !!ver("pais")}
+                  aria-describedby={!otroPais && ver("pais") ? "ayuda-pais-lista" : undefined}
+                  className={`${CAMPO} ${!otroPais && ver("pais") ? CAMPO_MAL : CAMPO_OK} ${d.pais || otroPais ? "" : "text-slate-400"}`}
+                >
+                  <option value="" disabled>
+                    Elegí el país
+                  </option>
+                  {PAISES.map((p) => (
+                    <option key={p.nombre} value={p.nombre}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                  <option value={OTRO_PAIS}>{OTRO_PAIS}</option>
+                </select>
+                {!otroPais && ver("pais") && (
+                  <p id="ayuda-pais-lista" className="mt-1.5 text-[14px] font-medium text-red-700">
+                    Elegí el país de tu negocio.
+                  </p>
+                )}
               </div>
-            )}
-          </Paso>
+              {otroPais && (
+                campo("pais", "¿Cuál?", { autoComplete: "country-name", maxLength: 60, placeholder: "Por ejemplo, Italia" })
+              )}
+              {afuera && (
+                <div className="sm:col-span-2">
+                  <p className="text-[15px] font-medium text-slate-800">Pagás en</p>
+                  <div className="mt-1.5 inline-flex rounded-full border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Moneda">
+                    {(["USD", "EUR"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={moneda === m}
+                        onClick={() => setMoneda(m)}
+                        className={`min-h-10 rounded-full px-4 text-[15px] font-semibold transition ${moneda === m ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"}`}
+                      >
+                        {m === "USD" ? "Dólares" : "Euros"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            {!afuera && <p className="mt-3 text-[14px] text-slate-500">En Argentina se paga en pesos con Mercado Pago. Precio fijo, sin ajustes sorpresa.</p>}
+          </Bloque>
 
-          <Paso n={4} titulo="Tus datos">
+          <Bloque titulo="Cada cuánto pagás">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Eleccion activa={periodo === "mensual"} onClick={() => setPeriodo("mensual")}>
+                <span className="block font-semibold">Todos los meses</span>
+                <span className="block tabular-nums text-slate-700">{formatoMonto(precioLista(plan, "mensual", moneda), moneda)} por mes</span>
+                {opciones?.promo && <span className="mt-1 block text-[14px] text-marca">El primero, a mitad de precio</span>}
+              </Eleccion>
+              <Eleccion activa={periodo === "anual"} onClick={() => setPeriodo("anual")}>
+                <span className="block font-semibold">Una vez por año</span>
+                <span className="block tabular-nums text-slate-700">{formatoMonto(precioLista(plan, "anual", moneda), moneda)} por año</span>
+                <span className="mt-1 block text-[14px] text-slate-600">Dos meses de regalo</span>
+              </Eleccion>
+            </div>
+          </Bloque>
+
+          {afuera && (
+            <Bloque titulo="Cómo pagás desde afuera">
+              <div className="grid gap-3">
+                {metodosAfuera.map((m) => (
+                  <Eleccion key={m} activa={metodoElegido === m} onClick={() => setMetodo(m)}>
+                    <span className="block font-semibold">{descripcionMetodo[m][0]}</span>
+                    <span className="block text-[14px] text-slate-600">{descripcionMetodo[m][1]}</span>
+                  </Eleccion>
+                ))}
+              </div>
+            </Bloque>
+          )}
+
+          <Bloque titulo="Tus datos" ayuda="Para el alta, la factura y para escribirte cuando esté el primer informe." radios={false}>
             <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
               {campo("negocio", "Nombre del negocio", { autoComplete: "organization", maxLength: 120 })}
-              {campo("zona", "Zona (barrio y ciudad)", { placeholder: "Por ejemplo, Palermo, CABA", maxLength: 120 })}
+              {campo("zona", "Barrio y ciudad", { placeholder: afuera ? "Por ejemplo, Polanco, CDMX" : "Por ejemplo, Palermo, CABA", maxLength: 120 })}
               <div>
                 <label htmlFor="campo-rubro" className="text-[15px] font-medium text-slate-800">
                   Rubro
@@ -476,7 +550,6 @@ function Contratar() {
                 </select>
                 {ver("rubro") && <p id="ayuda-rubro" className="mt-1.5 text-[14px] font-medium text-red-700">{ver("rubro")}</p>}
               </div>
-              {afuera && campo("pais", "País", { autoComplete: "country-name", maxLength: 60 })}
               {campo("nombre", "Tu nombre", { autoComplete: "name", maxLength: 120 })}
               {campo("email", "Mail", {
                 type: "email",
@@ -486,9 +559,7 @@ function Contratar() {
                 spellCheck: false,
                 maxLength: 200,
                 placeholder: "nombre@gmail.com",
-                ayuda: afuera
-                  ? "Te mandamos ahí el pedido de pago y la factura."
-                  : "Te mandamos ahí la factura. Mejor si es el de tu cuenta de Mercado Pago.",
+                ayuda: afuera ? "Ahí te llegan los datos para pagar y la factura." : "Ahí te llega la factura. Si es el de tu Mercado Pago, mejor.",
               })}
               {campo("whatsapp", "WhatsApp", {
                 type: "tel",
@@ -499,9 +570,10 @@ function Contratar() {
                 ayuda: afuera ? "Con el código de país." : "Con código de área, sin 0 ni 15.",
               })}
             </div>
-            <details className="group mt-5 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <details className="group mt-6 border-t border-slate-200 pt-4">
               <summary className="cursor-pointer list-none text-[15px] font-medium text-slate-700 marker:hidden">
-                <span className="mr-1 inline-block transition group-open:rotate-90">›</span> ¿Necesitás la factura a nombre de una empresa? (opcional)
+                <span className="mr-1.5 inline-block text-slate-400 transition group-open:rotate-90">›</span>
+                ¿La factura va a nombre de una empresa? (opcional)
               </summary>
               <div className="mt-4 grid gap-x-4 gap-y-5 sm:grid-cols-2">
                 {campo("documento", afuera ? "Número fiscal" : "CUIT o DNI", { inputMode: "numeric", maxLength: 20 })}
@@ -511,12 +583,7 @@ function Contratar() {
                     <label htmlFor="campo-condicion_iva" className="text-[15px] font-medium text-slate-800">
                       Condición frente al IVA
                     </label>
-                    <select
-                      id="campo-condicion_iva"
-                      value={d.condicion_iva}
-                      onChange={cambiar("condicion_iva")}
-                      className={`${CAMPO} ${CAMPO_OK}`}
-                    >
+                    <select id="campo-condicion_iva" value={d.condicion_iva} onChange={cambiar("condicion_iva")} className={`${CAMPO} ${CAMPO_OK}`}>
                       <option value="consumidor_final">Consumidor final</option>
                       <option value="monotributo">Monotributo</option>
                       <option value="responsable_inscripto">Responsable inscripto</option>
@@ -527,14 +594,14 @@ function Contratar() {
               </div>
             </details>
             <input id="campo-sitio" name="sitio" tabIndex={-1} autoComplete="off" aria-hidden className="hidden" />
-          </Paso>
+          </Bloque>
         </form>
 
         <aside ref={resumenRef} className="scroll-mt-6 lg:sticky lg:top-6" aria-label="Resumen del pago">
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:p-6">
-            <p className="text-[13px] font-semibold uppercase tracking-wide text-slate-500">Tu plan</p>
-            <p className="titular mt-1 text-[22px] font-semibold leading-tight">
-              Plan {PLANES[plan].nombre} {periodo === "anual" ? "anual" : "mensual"}
+          <div className="rounded-2xl border border-slate-300 bg-white p-5 sm:p-6">
+            <p className="text-[14px] text-slate-500">Resumen</p>
+            <p className="titular mt-0.5 text-[21px] font-semibold leading-tight">
+              Plan {PLANES[plan].nombre}, {periodo === "anual" ? "anual" : "mensual"}
             </p>
             <dl className="mt-4 space-y-2 text-[15px]">
               <div className="flex items-baseline justify-between gap-3">
@@ -544,30 +611,23 @@ function Contratar() {
                 </dd>
               </div>
               {conPromo && (
-                <div className="flex items-baseline justify-between gap-3 text-marca">
-                  <dt>Promo de lanzamiento</dt>
-                  <dd className="tabular-nums">−{formatoMonto(lista - hoy, moneda)}</dd>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-600">Primer mes a mitad de precio</dt>
+                  <dd className="tabular-nums text-marca">−{formatoMonto(lista - hoy, moneda)}</dd>
                 </div>
               )}
-              <div className="flex items-baseline justify-between gap-3 border-t border-slate-200 pt-3">
+              <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-slate-300 pt-3">
                 <dt className="font-semibold">{afuera ? "Primer pago" : "Hoy pagás"}</dt>
-                <dd className="titular text-[26px] font-semibold tabular-nums">{formatoMonto(hoy, moneda)}</dd>
+                <dd className="titular text-[28px] font-semibold tabular-nums">{formatoMonto(hoy, moneda)}</dd>
               </div>
             </dl>
-            <ul className="mt-4 space-y-1.5 text-[14px] leading-snug text-slate-600">
-              {conPromo && <li>Desde el segundo mes, {formatoMonto(lista, moneda)} por mes.</li>}
-              {!afuera ? (
-                <>
-                  <li>Pagás con Mercado Pago (tarjeta o dinero en cuenta) y se cobra solo cada {periodo === "anual" ? "año" : "mes"}.</li>
-                </>
-              ) : (
-                <li>{metodo === "payoneer" ? "Te mandamos un pedido de pago de Payoneer por mail." : "Te pasamos los datos de la cuenta para transferir."}</li>
-              )}
-              <li>Sin mínimo: te das de baja cuando quieras.</li>
-            </ul>
-            {opciones?.demo && (
-              <p className="mt-3 rounded-xl bg-sky-50 px-3 py-2 text-[14px] font-semibold text-sky-800">Modo de prueba: no se cobra nada.</p>
-            )}
+            <p className="mt-3 text-[14px] leading-snug text-slate-600">
+              {conPromo && `Después, ${formatoMonto(lista, moneda)} por mes. `}
+              {afuera
+                ? `Antes de cada vencimiento te avisamos por mail cómo pagar.`
+                : `Mercado Pago lo cobra solo cada ${periodo === "anual" ? "año" : "mes"}, con tarjeta o dinero en cuenta.`}
+            </p>
+            {opciones?.demo && <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-[14px] font-semibold text-sky-800">Modo de prueba: no se cobra nada.</p>}
 
             <div className="mt-5 space-y-3">
               {error && (
@@ -580,13 +640,11 @@ function Contratar() {
                   }
                 >
                   <p>{error.texto}</p>
-                  {error.reintentar && <p className="mt-1">Cuando quieras, tocá el botón de pagar de nuevo.</p>}
+                  {error.reintentar && <p className="mt-1">Cuando quieras, probá de nuevo con el mismo botón.</p>}
                 </Aviso>
               )}
               {intento && cantidadErrores > 0 && !error && (
-                <Aviso titulo={cantidadErrores === 1 ? "Falta corregir un dato" : `Faltan corregir ${cantidadErrores} datos`}>
-                  Están marcados en rojo en «Tus datos».
-                </Aviso>
+                <Aviso titulo={cantidadErrores === 1 ? "Falta un dato" : `Faltan ${cantidadErrores} datos`}>Están marcados en rojo, más arriba.</Aviso>
               )}
               {sinCobroEnPesos && (
                 <Aviso tono="atencion" titulo="Todavía no cobramos online en pesos">
@@ -595,27 +653,32 @@ function Contratar() {
               )}
               {boton}
               {!afuera && !sinCobroEnPesos && (
-                <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-slate-500">
-                  <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                    <rect x="5" y="11" width="14" height="9" rx="2" />
-                    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-                  </svg>
-                  Pagás en Mercado Pago: nunca vemos los datos de tu tarjeta.
-                </p>
+                <p className="text-center text-[13px] text-slate-500">El pago lo hacés en Mercado Pago: nunca vemos tu tarjeta.</p>
               )}
             </div>
           </div>
-          <p className="mt-5 text-center text-[14px] text-slate-600">
-            ¿Necesitás algo más, como otra sede o una página web?
-            <br />
-            <BotonPlanAMedida className="mt-2 text-marca" />
-          </p>
+          <NotaPersonal className="mt-6 px-1">
+            <p>
+              ¿Preferís hablarlo antes de pagar?{" "}
+              <a href={ayuda} target="_blank" rel="noreferrer" className={LINK}>
+                Escribime por WhatsApp
+              </a>
+              . Contesto yo.
+            </p>
+            <p className="mt-2">
+              Si necesitás algo distinto, como otra sede o una página web,{" "}
+              <a href={linkWhatsApp(MENSAJE_A_MEDIDA, WHATSAPP_PORTADA)} target="_blank" rel="noreferrer" className={LINK}>
+                armamos un plan a medida
+              </a>
+              .
+            </p>
+          </NotaPersonal>
         </aside>
       </div>
 
       {/* Celular: el total y el botón siempre a mano, hasta que se ve el resumen completo. */}
       <div
-        className={`fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur transition lg:hidden ${
+        className={`fixed inset-x-0 bottom-0 z-20 border-t border-slate-300 bg-papel/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur transition lg:hidden ${
           resumenVisible ? "pointer-events-none translate-y-full opacity-0" : ""
         }`}
         aria-hidden={resumenVisible}
@@ -623,8 +686,8 @@ function Contratar() {
         <div className="mx-auto flex max-w-[640px] items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] text-slate-600">
-              Plan {PLANES[plan].nombre} {periodo}
-              {conPromo ? " · primer mes 50% menos" : ""}
+              {PLANES[plan].nombre}, {periodo === "anual" ? "anual" : "mensual"}
+              {conPromo ? " · primer mes a mitad de precio" : ""}
             </p>
             <p className="titular text-[20px] font-semibold leading-tight tabular-nums">
               {formatoMonto(hoy, moneda)}
@@ -635,40 +698,12 @@ function Contratar() {
             type="button"
             tabIndex={resumenVisible ? -1 : 0}
             onClick={() => resumenRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-            className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-full bg-marca px-5 text-[15px] font-semibold text-white shadow-[0_6px_18px_rgba(91,33,182,0.22)]"
+            className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-full bg-marca px-5 text-[15px] font-semibold text-white"
           >
             {afuera ? "Seguir" : "Ir a pagar"}
           </button>
         </div>
       </div>
     </div>
-  );
-}
-
-function InstruccionesAfuera({ r, i }: { r: RespuestaCheckout; i: Instrucciones }) {
-  return (
-    <section className="mx-auto max-w-[640px]">
-      <h1 className="titular text-[30px] font-semibold leading-tight">¡Listo! Falta el pago</h1>
-      <p className="mt-3 text-[17px]">
-        Total: <strong className="tabular-nums">{r.monto_texto}</strong>
-        {r.promo && " (primer mes con el 50% menos)"}
-      </p>
-      <ol className="mt-6 space-y-3">
-        {i.pasos.map((p, n) => (
-          <li key={p} className="flex gap-3 text-[16px] leading-relaxed">
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-marca-claro text-[14px] font-semibold text-marca">
-              {n + 1}
-            </span>
-            <span>{p}</span>
-          </li>
-        ))}
-      </ol>
-      {i.datos_transferencia && (
-        <pre className="mt-5 whitespace-pre-wrap rounded-2xl bg-papel p-4 font-sans text-[15px]">{i.datos_transferencia}</pre>
-      )}
-      <p className="mt-6 text-[15px] text-slate-600">
-        Referencia: <strong className="text-slate-900">{i.referencia}</strong>. Te mandamos estos datos también por mail.
-      </p>
-    </section>
   );
 }

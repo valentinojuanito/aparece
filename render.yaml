@@ -75,6 +75,10 @@ services:
         sync: false
       - key: PAYONEER_LINK
         sync: false
+      - key: LINK_TARJETA_USD
+        sync: false
+      - key: LINK_TARJETA_EUR
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: AVISOS_ADMIN

@@ -8,7 +8,7 @@ Se puede pasar a `main` antes: sin las claves de abajo no se cobra nada y `/cont
 | Dónde | Cómo paga | Qué pasa solo | Qué hacés vos |
 | --- | --- | --- | --- |
 | Argentina | Suscripción de Mercado Pago desde `/contratar` (tarjeta o dinero en cuenta). Se cobra sola cada mes, o cada 12 meses en el anual. | Alta del cliente y su local, primer diagnóstico, Factura C con CAE, mail de bienvenida, baja si cancela en Mercado Pago, precio lleno después del mes de promo. | Nada. Si cambiás los precios en pesos, ver abajo. |
-| Afuera (USD o EUR) | Pedido de pago de Payoneer (tarjeta) o transferencia a Takenos/Wise. | Pedido de pago 5 días antes de cada vencimiento, con mail al cliente y aviso a vos. Alta y primer diagnóstico cuando confirmás el pago. Borrador de la Factura E. | Mandar el pedido desde Payoneer (si eligió Payoneer), tocar «Llegó el pago» en `/admin/cobros/` y hacer la Factura E en Comprobantes en línea con los datos que muestra el panel. |
+| Afuera (USD o EUR) | Link con tarjeta (Takenos, Payoneer u otro), transferencia a Takenos/Wise o pedido de pago de Payoneer. La moneda sale del país (España en euros, el resto en dólares; se puede cambiar). | Mail con cómo pagar 5 días antes de cada vencimiento, recordatorio el día que vence y a los 3 días, pausa a los 10 días sin pagar y reactivación al pagar. Botón «Ya pagué» para que el cliente avise (te llega un mail y queda primero en el panel). Alta y primer diagnóstico cuando confirmás. Borrador de la Factura E. | Mirar la cuenta cuando alguien avisa que pagó, tocar «Llegó el pago» en `/admin/cobros/` y hacer la Factura E en Comprobantes en línea. Si eligió Payoneer sin link, mandarle el pedido. |
 | Plan a medida | WhatsApp | | Cotizar y cobrar por fuera |
 
 - Precios en `api/app/cobros/planes.py` (los que se cobran) y `web/lib/cobros.ts` (los que se muestran): mes a mes sin mínimo, anual = 12 por 10 con precio fijo, primeros 10 con 50% del primer mes (solo mensual).
@@ -19,6 +19,9 @@ Se puede pasar a `main` antes: sin las claves de abajo no se cobra nada y `/cont
 - Alta repetida: con el mismo mail y negocio y un plan activo, el formulario dice «Ya tenés el plan X activo» y ofrece WhatsApp. Si hay un alta igual sin pagar de menos de 7 días, devuelve ese mismo link en vez de crear otro.
 - Mails al cliente (solo con `RESEND_API_KEY`; sin la clave no sale nada): bienvenida con los próximos pasos, la factura y el link a `/baja/`; pago rechazado con el motivo y el link para reintentar; suscripción pausada; y reactivada.
 - El panel muestra altas y bajas del mes, las altas sin pagar, los cupos de la promo y avisa si Mercado Pago está activo sin `MP_WEBHOOK_SECRETO` o sin facturación.
+- Altas sin pagar (en pesos o afuera): entre 1 y 6 días después les llega un solo mail de «¿te quedó algo pendiente?» con el link para terminar. Las de afuera que en 14 días no pagaron ni avisaron quedan vencidas.
+- El panel muestra lo que se cobra el próximo mes y tiene «Armar el link de pago para un cliente»: elegís plan, país y sus datos, y te da el link a `/contratar` con todo cargado y el mensaje para mandarlo por WhatsApp.
+- `/contratar` también acepta esos datos en el link: `?plan=gestion&periodo=mensual&pais=Uruguay&negocio=…&email=…`.
 
 ## Facturación: por qué Afip SDK
 
@@ -67,8 +70,9 @@ La factura se ve en `/factura/?id=…` con el QR de ARCA, y se imprime o se guar
 ### 5. Afuera
 
 1. Cuenta de Payoneer verificada (para mandar pedidos de pago que se pagan con tarjeta).
-2. Cuentas para recibir USD y EUR (Takenos o Wise). Sus datos van en `DATOS_TRANSFERENCIA_USD` y `DATOS_TRANSFERENCIA_EUR`; vacías, esa opción no aparece.
-3. Caja de ahorro en dólares en un banco argentino: la plata cobrada afuera tiene que entrar dentro de los 20 días hábiles.
+2. Cuentas para recibir USD y EUR (Takenos o Wise). Sus datos van en `DATOS_TRANSFERENCIA_USD` y `DATOS_TRANSFERENCIA_EUR`, un dato por renglón como `Banco: …` o `IBAN: …`; vacías, esa opción no aparece.
+3. Link de cobro con tarjeta: si Takenos o Payoneer te dan un link reutilizable para cobrar con tarjeta, ponelo en `LINK_TARJETA_USD` y `LINK_TARJETA_EUR` (con https). Es la opción más rápida para el cliente y la que aparece primero. Antes de cargarlo, probá vos que se pueda poner el monto y un concepto.
+4. Caja de ahorro en dólares en un banco argentino: la plata cobrada afuera tiene que entrar dentro de los 20 días hábiles.
 
 ### 6. Avisos y tarea diaria
 
