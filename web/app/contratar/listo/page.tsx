@@ -2,88 +2,374 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { linkWhatsApp } from "@/lib/api";
-import { cobros, type EstadoSuscripcion } from "@/lib/cobros";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Aviso, BOTON_CHICO, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Girando, Icono } from "@/components/cobros/ui";
+import { ErrorApi, linkWhatsApp } from "@/lib/api";
+import { cobros, dia, type EstadoSuscripcion } from "@/lib/cobros";
 import { WHATSAPP_PORTADA } from "@/lib/portada";
 
-// Vuelta de Mercado Pago (back_url). Pregunta a la API hasta que el pago entra: el alta es automática.
+// Vuelta de Mercado Pago (back_url). Pregunta a la API cada pocos segundos hasta que el pago entra: el alta es
+// automática. Pantallas: confirmando (se actualiza sola), aprobado, rechazado, no se completó, pausada y errores.
 export default function Pagina() {
   return (
-    <Suspense fallback={<p className="text-slate-500">Cargando…</p>}>
+    <Suspense fallback={<Buscando />}>
       <Listo />
     </Suspense>
   );
 }
 
+const CADA_MS = 4000;
+const MAXIMO_MS = 3 * 60 * 1000; // después de 3 minutos deja de preguntar sola y ofrece revisar de nuevo
+
+function Buscando() {
+  return (
+    <Pantalla icono={<Girando className="h-8 w-8 text-marca" />} titulo="Buscando tu pago…">
+      <p>Un segundo.</p>
+    </Pantalla>
+  );
+}
+
+function Pantalla({
+  icono,
+  titulo,
+  children,
+}: {
+  icono: React.ReactNode;
+  titulo: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="mx-auto max-w-[600px]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:p-9">
+        <div className="flex h-16 items-center">{icono}</div>
+        <h1 className="titular mt-4 text-[28px] font-semibold leading-tight sm:text-[32px]">{titulo}</h1>
+        <div className="mt-3 space-y-3 text-[16px] leading-relaxed text-slate-700 sm:text-[17px]">{children}</div>
+      </div>
+    </section>
+  );
+}
+
 function Listo() {
-  const id = useSearchParams().get("s") ?? "";
+  const q = useSearchParams();
+  const id = q.get("s") ?? "";
   const [estado, setEstado] = useState<EstadoSuscripcion | null>(null);
-  const [vueltas, setVueltas] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"no_existe" | "conexion" | null>(null);
+  const [desde, setDesde] = useState(() => Date.now());
+  const [ultima, setUltima] = useState<Date | null>(null);
+  const [agotado, setAgotado] = useState(false);
+  const vivo = useRef(true);
+
+  const consultar = useCallback(async () => {
+    try {
+      const e = await cobros.estado(id);
+      if (!vivo.current) return null;
+      setEstado(e);
+      setError(null);
+      setUltima(new Date());
+      return e;
+    } catch (err) {
+      if (!vivo.current) return null;
+      setError(err instanceof ErrorApi && err.estado === 404 ? "no_existe" : "conexion");
+      return null;
+    }
+  }, [id]);
 
   useEffect(() => {
-    if (!id) return setError("Falta el código de tu suscripción en la dirección.");
-    if (estado && estado.estado !== "pendiente") return;
-    if (vueltas > 40) return; // unos 4 minutos
-    const t = setTimeout(
-      async () => {
-        try {
-          setEstado(await cobros.estado(id));
-        } catch (e) {
-          setError(e instanceof Error ? e.message : "No pudimos ver tu pago.");
-        }
-        setVueltas((v) => v + 1);
-      },
-      vueltas === 0 ? 0 : 6000,
-    );
-    return () => clearTimeout(t);
-  }, [id, estado, vueltas]);
+    vivo.current = true;
+    return () => {
+      vivo.current = false;
+    };
+  }, []);
 
-  const ayuda = linkWhatsApp(`Hola, acabo de pagar Aparecé (código ${id}) y quiero confirmar el alta.`, WHATSAPP_PORTADA);
+  // Pregunta mientras siga pendiente (o activa sin factura todavía), hasta MAXIMO_MS.
+  useEffect(() => {
+    if (!id) return;
+    let t: ReturnType<typeof setTimeout>;
+    let cortado = false;
+    const vuelta = async () => {
+      const e = await consultar();
+      if (cortado) return;
+      const sigue = !e || (e.estado === "pendiente" && !e.rechazo && !e.instrucciones) || (e.estado === "activa" && !e.factura);
+      if (!sigue) return;
+      if (Date.now() - desde > MAXIMO_MS) return setAgotado(true);
+      t = setTimeout(vuelta, CADA_MS);
+    };
+    vuelta();
+    return () => {
+      cortado = true;
+      clearTimeout(t);
+    };
+  }, [id, desde, consultar]);
 
-  if (error) return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>;
-  if (!estado || estado.estado === "pendiente") {
+  const revisarDeNuevo = () => {
+    setAgotado(false);
+    setDesde(Date.now());
+  };
+
+  const ayuda = (motivo: string) =>
+    linkWhatsApp(`Hola, ${motivo} (código ${id || "sin código"}).`, WHATSAPP_PORTADA);
+  const BotonWhatsApp = ({ motivo, texto = "Escribir por WhatsApp" }: { motivo: string; texto?: string }) => (
+    <a href={ayuda(motivo)} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO}>
+      {texto}
+    </a>
+  );
+
+  if (!id) {
     return (
-      <section>
-        <h1 className="titular text-[26px] font-semibold">Estamos confirmando tu pago…</h1>
-        <p className="mt-3 text-slate-600">
-          Suele tardar menos de un minuto. Si ya pagaste y no se actualiza, escribinos{" "}
-          <a href={ayuda} className="font-semibold text-marca underline">
-            por WhatsApp
-          </a>
-          .
-        </p>
-      </section>
+      <Pantalla icono={<Icono tipo="info" grande />} titulo="Falta el código de tu pago">
+        <p>Esta página se abre sola cuando volvés de Mercado Pago. Si llegaste desde un link, puede estar incompleto.</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link href="/contratar/" className={BOTON_PRINCIPAL}>
+            Ir a contratar
+          </Link>
+          <BotonWhatsApp motivo="volví de pagar Aparecé y no veo la confirmación" />
+        </div>
+      </Pantalla>
     );
   }
+
+  if (error === "no_existe") {
+    return (
+      <Pantalla icono={<Icono tipo="error" grande />} titulo="No encontramos ese pago">
+        <p>
+          El código <strong className="break-all">{id}</strong> no corresponde a ninguna suscripción. Si pagaste, escribinos y lo
+          revisamos.
+        </p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <BotonWhatsApp motivo="pagué Aparecé pero la página no encuentra mi pago" />
+          <Link href="/contratar/" className={BOTON_SECUNDARIO}>
+            Volver a contratar
+          </Link>
+        </div>
+      </Pantalla>
+    );
+  }
+
+  if (!estado) {
+    if (error === "conexion") {
+      return (
+        <Pantalla icono={<Icono tipo="error" grande />} titulo="No pudimos revisar tu pago">
+          <p>Parece un problema de conexión. Si ya pagaste, quedate tranquilo: el pago está en Mercado Pago y lo vamos a ver igual.</p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <button type="button" className={BOTON_PRINCIPAL} onClick={revisarDeNuevo}>
+              Probar de nuevo
+            </button>
+            <BotonWhatsApp motivo="volví de pagar Aparecé y la página no carga" />
+          </div>
+        </Pantalla>
+      );
+    }
+    return <Buscando />;
+  }
+
+  const volverAContratar = `/contratar/?plan=${estado.plan_id}&periodo=${estado.periodo}&moneda=${estado.moneda}`;
+  const prueba = estado.metodo === "demo";
+
+  // ---------- Aprobado ----------
+  if (estado.estado === "activa") {
+    return (
+      <Pantalla icono={<Icono tipo="ok" grande />} titulo="¡Listo, ya estás adentro!">
+        <p>
+          <strong>{estado.negocio}</strong> quedó dado de alta en el plan {estado.plan} {estado.periodo}.
+        </p>
+        {prueba && <p className="rounded-xl bg-sky-50 px-3 py-2 text-[15px] font-semibold text-sky-800">Modo de prueba: no se cobró nada.</p>}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-2xl bg-papel px-4 py-3 text-[15px]">
+          <dt className="text-slate-500">Pagaste</dt>
+          <dd className="font-semibold tabular-nums">{estado.monto_texto}</dd>
+          {estado.proximo_cobro && (
+            <>
+              <dt className="text-slate-500">Próximo cobro</dt>
+              <dd>{dia(estado.proximo_cobro)}</dd>
+            </>
+          )}
+          <dt className="text-slate-500">Código</dt>
+          <dd className="break-all text-slate-600">{id}</dd>
+        </dl>
+        <h2 className="pt-2 text-[17px] font-semibold text-slate-900">Qué sigue</h2>
+        <ol className="space-y-2.5">
+          {[
+            "En las próximas horas hábiles te escribimos por WhatsApp para arrancar.",
+            "Preparamos la primera medición de tu negocio y te mandamos el informe.",
+            estado.periodo === "anual"
+              ? "Mercado Pago te cobra solo una vez por año. Te das de baja cuando quieras."
+              : "Mercado Pago te cobra solo cada mes. Te das de baja cuando quieras.",
+          ].map((t, n) => (
+            <li key={t} className="flex gap-3">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-marca-claro text-[14px] font-semibold text-marca">
+                {n + 1}
+              </span>
+              <span>{t}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-wrap gap-3 pt-3">
+          {estado.factura ? (
+            <Link href={`/factura/?id=${estado.factura}`} className={BOTON_PRINCIPAL}>
+              Ver la factura
+            </Link>
+          ) : (
+            <p className="flex items-center gap-2 text-[15px] text-slate-600">
+              {agotado ? null : <Girando className="h-4 w-4" />}
+              {agotado ? "La factura te llega por mail en cuanto esté lista." : "Estamos haciendo tu factura…"}
+            </p>
+          )}
+          <BotonWhatsApp motivo="acabo de contratar Aparecé" texto="Escribirnos ahora" />
+        </div>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Pausada: el cobro de este período no pasó ----------
+  if (estado.estado === "pausada") {
+    return (
+      <Pantalla icono={<Icono tipo="espera" grande />} titulo="Tu suscripción está pausada">
+        <p>Mercado Pago no pudo hacer el último cobro (por ejemplo, la tarjeta venció o no tenía saldo).</p>
+        <p>Entrá a Mercado Pago → Suscripciones, actualizá el medio de pago y se reactiva sola. Si querés, te ayudamos.</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <a href="https://www.mercadopago.com.ar/subscriptions" target="_blank" rel="noreferrer" className={BOTON_PRINCIPAL}>
+            Ir a Mercado Pago
+          </a>
+          <BotonWhatsApp motivo="mi suscripción de Aparecé está pausada" />
+        </div>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Cancelada ----------
   if (estado.estado === "cancelada") {
+    if (estado.pagado) {
+      return (
+        <Pantalla icono={<Icono tipo="info" grande />} titulo="Esta suscripción está dada de baja">
+          <p>
+            {estado.negocio} ya no tiene cobros automáticos.
+            {estado.proximo_cobro ? ` El servicio sigue hasta el ${dia(estado.proximo_cobro)}.` : ""}
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link href={volverAContratar} className={BOTON_PRINCIPAL}>
+              Volver a contratar
+            </Link>
+            <BotonWhatsApp motivo="tengo una consulta sobre mi baja de Aparecé" />
+          </div>
+        </Pantalla>
+      );
+    }
     return (
-      <section>
-        <h1 className="titular text-[26px] font-semibold">Esta suscripción está cancelada</h1>
-        <p className="mt-3 text-slate-600">
-          Si fue un error, escribinos{" "}
-          <a href={ayuda} className="font-semibold text-marca underline">
-            por WhatsApp
+      <Pantalla icono={<Icono tipo="error" grande />} titulo="El pago no se completó">
+        <p>La suscripción se canceló antes de pagar, así que no se te cobró nada.</p>
+        <p>Si fue sin querer, podés empezar de nuevo: completar el formulario lleva un minuto.</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link href={volverAContratar} className={BOTON_PRINCIPAL}>
+            Empezar de nuevo
+          </Link>
+          <BotonWhatsApp motivo="quise contratar Aparecé y el pago no se completó" />
+        </div>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Pendiente: afuera (Payoneer o transferencia) ----------
+  if (estado.instrucciones) {
+    const i = estado.instrucciones;
+    return (
+      <Pantalla icono={<Icono tipo="espera" grande />} titulo="Falta el pago">
+        <p>
+          Total: <strong className="tabular-nums">{i.monto_texto}</strong>
+        </p>
+        <ol className="space-y-2.5">
+          {i.pasos.map((p, n) => (
+            <li key={p} className="flex gap-3">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-marca-claro text-[14px] font-semibold text-marca">
+                {n + 1}
+              </span>
+              <span>{p}</span>
+            </li>
+          ))}
+        </ol>
+        {i.datos_transferencia && <pre className="whitespace-pre-wrap rounded-2xl bg-papel p-4 font-sans text-[15px]">{i.datos_transferencia}</pre>}
+        <p className="text-[15px] text-slate-600">
+          Referencia: <strong className="text-slate-900">{i.referencia}</strong>. Cuando llegue el pago te damos el alta y te avisamos.
+        </p>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Rechazado ----------
+  if (estado.rechazo) {
+    return (
+      <Pantalla icono={<Icono tipo="error" grande />} titulo="El pago fue rechazado">
+        <p className="rounded-2xl bg-red-50 px-4 py-3 font-medium text-red-900">{estado.rechazo}</p>
+        <p>No se te cobró nada. Podés probar de nuevo con la misma tarjeta (si corregís el dato) o con otra.</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          {estado.ir_a ? (
+            <a href={estado.ir_a} className={BOTON_PRINCIPAL}>
+              Probar de nuevo en Mercado Pago
+            </a>
+          ) : (
+            <Link href={volverAContratar} className={BOTON_PRINCIPAL}>
+              Empezar de nuevo
+            </Link>
+          )}
+          <BotonWhatsApp motivo="Mercado Pago me rechazó el pago de Aparecé" />
+        </div>
+      </Pantalla>
+    );
+  }
+
+  // ---------- Pendiente: Mercado Pago todavía no confirmó ----------
+  if (agotado) {
+    return (
+      <Pantalla icono={<Icono tipo="espera" grande />} titulo="Todavía no vemos tu pago">
+        <p>Si pagaste, a veces Mercado Pago tarda unos minutos más en avisar. No hace falta que pagues de nuevo.</p>
+        <p>Si saliste de Mercado Pago sin terminar, podés volver y completar el pago.</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <button type="button" className={BOTON_PRINCIPAL} onClick={revisarDeNuevo}>
+            Revisar de nuevo
+          </button>
+          {estado.ir_a && (
+            <a href={estado.ir_a} className={BOTON_SECUNDARIO}>
+              Terminar el pago
+            </a>
+          )}
+        </div>
+        <p className="pt-1 text-[15px]">
+          ¿Ya pagaste y sigue igual?{" "}
+          <a href={ayuda("pagué Aparecé y la página no confirma el pago")} target="_blank" rel="noreferrer" className="font-semibold text-marca underline">
+            Escribinos por WhatsApp
           </a>
           .
         </p>
-      </section>
+      </Pantalla>
     );
   }
+
   return (
-    <section>
-      <h1 className="titular text-[28px] font-semibold">¡Listo, ya estás adentro!</h1>
-      <p className="mt-3 text-[17px] leading-relaxed">
-        {estado.negocio} quedó dado de alta en el plan {estado.plan} {estado.periodo}. En las próximas horas hábiles te
-        escribimos por WhatsApp para arrancar.
+    <Pantalla icono={<Girando className="h-12 w-12 text-marca" />} titulo="Estamos confirmando tu pago…">
+      <p>Suele tardar menos de un minuto. Esta página se actualiza sola: no hace falta que la recargues ni que pagues de nuevo.</p>
+      <p className="flex items-center gap-2 text-[14px] text-slate-500" aria-live="polite">
+        <span className="relative flex h-2.5 w-2.5">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-marca opacity-60" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-marca" />
+        </span>
+        {ultima ? `Última revisión: ${ultima.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "Revisando…"}
       </p>
-      {estado.metodo === "demo" && <p className="mt-2 font-semibold text-amber-700">Modo de prueba: no se cobró nada.</p>}
-      {estado.factura && (
-        <Link href={`/factura/?id=${estado.factura}`} className="mt-5 inline-flex rounded-xl bg-marca px-5 py-3 font-semibold text-white">
-          Ver la factura
-        </Link>
+      {error === "conexion" && (
+        <Aviso tono="atencion" titulo="Se cortó la conexión">
+          Seguimos intentando. Si ya pagaste, el pago está en Mercado Pago igual.
+        </Aviso>
       )}
-    </section>
+      {estado.ir_a && (
+        <p className="pt-2 text-[15px]">
+          ¿Saliste de Mercado Pago sin terminar?{" "}
+          <a href={estado.ir_a} className="font-semibold text-marca underline">
+            Volver a Mercado Pago
+          </a>
+        </p>
+      )}
+      <div className="pt-1">
+        <a href={ayuda("volví de pagar Aparecé y quiero confirmar el alta")} target="_blank" rel="noreferrer" className={BOTON_CHICO}>
+          ¿Dudas? Escribinos
+        </a>
+      </div>
+    </Pantalla>
   );
 }

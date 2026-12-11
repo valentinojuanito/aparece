@@ -1,4 +1,4 @@
-import { pedir } from "./api";
+import { ErrorApi, pedir } from "./api";
 
 // Cobros: /contratar (checkout), /contratar/listo, /factura y /admin/cobros.
 // Los precios que se cobran los calcula la API (api/app/cobros/planes.py). Acá solo se muestran:
@@ -91,10 +91,19 @@ export type RespuestaCheckout = {
 export type EstadoSuscripcion = {
   estado: "pendiente" | "activa" | "pausada" | "cancelada";
   plan: string;
+  plan_id: PlanId;
   periodo: Periodo;
   moneda: Moneda;
   metodo: string;
   negocio: string;
+  /** Si ya entró al menos un pago aprobado. */
+  pagado: boolean;
+  monto_texto: string;
+  proximo_cobro: string | null;
+  /** Link de Mercado Pago para pagar o reintentar, mientras siga sin pagar. */
+  ir_a: string | null;
+  /** Por qué se rechazó el último cobro, si se rechazó. */
+  rechazo: string | null;
   factura: string | null;
   instrucciones?: Instrucciones;
 };
@@ -187,3 +196,99 @@ export const cobros = {
   ajustarPrecios: () => pedir<{ cambiadas: number; errores: string[] }>("/api/cobros/ajustar-precios", { method: "POST" }),
   tareasDiarias: () => pedir<Record<string, unknown>>("/api/cobros/tareas-diarias", { method: "POST" }),
 };
+
+// ---------- Validación de los datos del checkout (la API valida lo mismo) ----------
+
+const DOMINIOS_CON_ERRORES: Record<string, string> = {
+  "gmial.com": "gmail.com", "gmai.com": "gmail.com", "gamil.com": "gmail.com", "gmal.com": "gmail.com",
+  "gmail.co": "gmail.com", "gmail.con": "gmail.com", "gnail.com": "gmail.com", "gmaill.com": "gmail.com",
+  "hotmial.com": "hotmail.com", "hotmal.com": "hotmail.com", "hotmail.con": "hotmail.com", "hotmai.com": "hotmail.com",
+  "outlok.com": "outlook.com", "outlook.con": "outlook.com", "yaho.com": "yahoo.com", "yahoo.con": "yahoo.com",
+  "yahoo.com.ar.": "yahoo.com.ar", "icloud.con": "icloud.com",
+};
+
+/** null si el mail está bien; si no, qué corregir. */
+export function errorEmail(email: string): string | null {
+  const e = email.trim();
+  if (!e) return "Escribí tu mail.";
+  if (/\s/.test(e)) return "El mail no puede tener espacios.";
+  if (!e.includes("@")) return "Al mail le falta la @.";
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e)) return "Revisá el mail: tiene que ser como nombre@gmail.com.";
+  return null;
+}
+
+/** Si el dominio parece mal escrito (gmial.com), el mail corregido. */
+export function sugerenciaEmail(email: string): string | null {
+  const [usuario, dominio] = email.trim().toLowerCase().split("@");
+  if (!usuario || !dominio) return null;
+  const bien = DOMINIOS_CON_ERRORES[dominio];
+  return bien ? `${usuario}@${bien}` : null;
+}
+
+/** null si el WhatsApp está bien; si no, qué corregir. En Argentina, con código de área (10 a 13 cifras). */
+export function errorWhatsApp(numero: string, enArgentina: boolean): string | null {
+  const t = numero.trim();
+  if (!t) return "Escribí tu WhatsApp.";
+  if (/[^\d\s()+.-]/.test(t)) return "Usá solo números (podés poner +, espacios o guiones).";
+  const cifras = t.replace(/\D/g, "");
+  if (enArgentina) {
+    if (cifras.length < 10) return "Faltan números: poné el código de área, sin 0 ni 15. Por ejemplo, 221 555 1234.";
+    if (cifras.length > 13) return "Sobran números: revisá que esté bien escrito.";
+    return null;
+  }
+  if (cifras.length < 8) return "Faltan números: poné el código de país. Por ejemplo, +34 612 345 678.";
+  if (cifras.length > 15) return "Sobran números: revisá que esté bien escrito.";
+  return null;
+}
+
+// ---------- Errores: la causa real y qué hacer ----------
+
+export type ErrorExplicado = { titulo: string; texto: string; reintentar: boolean };
+
+const CAMPOS: Record<string, string> = {
+  negocio: "Nombre del negocio", zona: "Zona", rubro: "Rubro", nombre: "Tu nombre", email: "Mail",
+  whatsapp: "WhatsApp", pais: "País", documento: "CUIT o DNI", razon_social: "Razón social",
+};
+
+export function explicarError(e: unknown): ErrorExplicado {
+  if (!(e instanceof ErrorApi)) {
+    return {
+      titulo: "No pudimos conectarnos",
+      texto: "Revisá tu conexión a internet y probá de nuevo. No se te cobró nada.",
+      reintentar: true,
+    };
+  }
+  if (e.estado === 422) {
+    let campos: string[] = [];
+    try {
+      const detalle = JSON.parse(e.message) as { loc?: (string | number)[] }[];
+      campos = detalle.map((d) => CAMPOS[String(d.loc?.at(-1))] ?? "").filter(Boolean);
+    } catch {
+      // vino un texto, no una lista: es el mensaje para mostrar
+    }
+    return {
+      titulo: "Revisá tus datos",
+      texto: campos.length ? `Corregí: ${[...new Set(campos)].join(", ")}.` : e.message,
+      reintentar: false,
+    };
+  }
+  if (e.estado === 502) return { titulo: "Mercado Pago no creó el pago", texto: e.message, reintentar: true };
+  if (e.estado === 503) return { titulo: "Todavía no podemos cobrar así", texto: e.message, reintentar: false };
+  if (e.estado === 429) {
+    return { titulo: "Demasiados intentos seguidos", texto: "Esperá un minuto y probá de nuevo.", reintentar: true };
+  }
+  if (e.estado === 400) {
+    return { titulo: "No pudimos procesar el pedido", texto: "Recargá la página y probá de nuevo.", reintentar: true };
+  }
+  return {
+    titulo: "Algo falló de nuestro lado",
+    texto: "No se te cobró nada. Probá de nuevo en un rato o escribinos por WhatsApp y lo resolvemos.",
+    reintentar: true,
+  };
+}
+
+/** Fecha para mostrar. Las fechas sin hora (2027-01-11) se leen como día local: si no, en Argentina se ven un día antes. */
+export function dia(iso: string): string {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
+  return d.toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" });
+}

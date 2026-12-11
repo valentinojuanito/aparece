@@ -13,11 +13,11 @@ export default function PanelLayout({ children }: Readonly<{ children: React.Rea
   return (
     <>
       <header className="no-imprimir border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
           <Link href="/admin/" aria-label="Aparecé, panel">
             <LogoAparece alto={30} />
           </Link>
-          <nav className="flex gap-4 text-sm text-slate-600">
+          <nav className="flex gap-4 whitespace-nowrap text-sm text-slate-600">
             <Link href="/admin/" className="hover:text-slate-900">
               Nuevo diagnóstico
             </Link>
