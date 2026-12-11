@@ -383,7 +383,7 @@ export default function Pagina() {
         </Aviso>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Numero titulo="Clientes activos" valor={p.activos} />
         <Numero
           titulo="Ingreso por mes"
@@ -599,7 +599,7 @@ export default function Pagina() {
         ) : (
           <>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Filtrar clientes">
+              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar clientes">
                 {(
                   [
                     ["todos", "Todos"],

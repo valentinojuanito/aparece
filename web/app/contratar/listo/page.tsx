@@ -66,7 +66,7 @@ function Pantalla({
         <span className={`h-2 w-2 rounded-full ${PUNTOS[tono]}`} aria-hidden />
         {etiqueta}
       </p>
-      <h1 ref={ref} tabIndex={-1} className="titular mt-2 text-[30px] font-semibold leading-[1.1] outline-none sm:text-[38px]">
+      <h1 ref={ref} tabIndex={-1} className="titular mt-2 text-[30px] font-semibold leading-[1.1] !outline-none sm:text-[38px]">
         {titulo}
       </h1>
       <div className="mt-4 space-y-4 text-[17px] leading-relaxed text-slate-700">{children}</div>

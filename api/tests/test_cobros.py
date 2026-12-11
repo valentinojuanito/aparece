@@ -824,3 +824,14 @@ def test_panel_muestra_lo_que_se_cobra_el_proximo_mes(entorno):
     c.post(f"/api/cobros/pagos/{pago}/confirmar", json={"fecha": date.today().isoformat()})
     assert c.get("/api/cobros/panel").json()["proximo_mes"] == {"USD": "US$29"}
     assert r["suscripcion"]
+
+
+def test_pasos_de_transferencia_no_dicen_donde_estan_los_datos(entorno, monkeypatch):
+    # En la web los datos de la cuenta van antes de los pasos y en el mail después: «de abajo» queda mal en uno.
+    monkeypatch.setenv("DATOS_TRANSFERENCIA_EUR", "Titular: Cuenta de ejemplo\\nIBAN: ES00 0000 0000 0000")
+    c, _, _ = entorno
+    r = c.post("/api/cobros/checkout", json={**DATOS, "moneda": "EUR", "metodo": "transferencia", "pais": "España"})
+    assert r.status_code == 201, r.text
+    pasos = " ".join(r.json()["instrucciones"]["pasos"])
+    assert "Transferí €13,50 a la cuenta de Aparecé que te pasamos acá." in pasos
+    assert "abajo" not in pasos and "arriba" not in pasos

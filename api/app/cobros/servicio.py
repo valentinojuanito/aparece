@@ -150,7 +150,8 @@ def instrucciones_afuera(susc: Suscripcion, pago: Pago, aj: AjustesCobros) -> di
                  "Cuando termines, avisanos con «Ya pagué». Lo confirmamos en el día hábil."]
     elif susc.metodo == "transferencia" and aj.datos_transferencia(susc.moneda):
         datos = aj.datos_transferencia(susc.moneda)
-        pasos = [f"Transferí {monto} a la cuenta de abajo.",
+        # Sin «arriba» ni «abajo»: en la web los datos van antes de los pasos y en el mail, después.
+        pasos = [f"Transferí {monto} a la cuenta de Aparecé que te pasamos acá.",
                  f"En el concepto poné {ref}: así sabemos que el pago es tuyo.",
                  "Avisanos con «Ya pagué». Cuando entra la plata te confirmamos y te mandamos la factura."]
     else:

@@ -261,7 +261,26 @@ export function sugerenciaEmail(email: string): string | null {
 }
 
 /** null si el WhatsApp está bien; si no, qué corregir. En Argentina, con código de área (10 a 13 cifras). */
-export function errorWhatsApp(numero: string, enArgentina: boolean): string | null {
+/** Ejemplos de barrio y de WhatsApp según el país: que alguien de Uruguay no vea un barrio de México ni un número de España. */
+const EJEMPLOS_PAIS: Record<string, { zona: string; whatsapp: string }> = {
+  Argentina: { zona: "Palermo, CABA", whatsapp: "221 555 1234" },
+  Uruguay: { zona: "Pocitos, Montevideo", whatsapp: "+598 99 123 456" },
+  Chile: { zona: "Providencia, Santiago", whatsapp: "+56 9 1234 5678" },
+  Paraguay: { zona: "Villa Morra, Asunción", whatsapp: "+595 981 123 456" },
+  Bolivia: { zona: "Sopocachi, La Paz", whatsapp: "+591 712 34567" },
+  Perú: { zona: "Miraflores, Lima", whatsapp: "+51 912 345 678" },
+  Colombia: { zona: "Chapinero, Bogotá", whatsapp: "+57 301 234 5678" },
+  Ecuador: { zona: "La Mariscal, Quito", whatsapp: "+593 99 123 4567" },
+  México: { zona: "Polanco, CDMX", whatsapp: "+52 55 1234 5678" },
+  "Estados Unidos": { zona: "Brickell, Miami", whatsapp: "+1 305 555 0123" },
+  España: { zona: "Malasaña, Madrid", whatsapp: "+34 612 345 678" },
+};
+
+export function ejemplosDelPais(pais: string): { zona: string; whatsapp: string } {
+  return EJEMPLOS_PAIS[pais] ?? { zona: "el barrio y la ciudad", whatsapp: "+ código de país y número" };
+}
+
+export function errorWhatsApp(numero: string, enArgentina: boolean, pais = ""): string | null {
   const t = numero.trim();
   if (!t) return "Escribí tu WhatsApp.";
   if (/[^\d\s()+.-]/.test(t)) return "Usá solo números (podés poner +, espacios o guiones).";
@@ -271,7 +290,10 @@ export function errorWhatsApp(numero: string, enArgentina: boolean): string | nu
     if (cifras.length > 13) return "Sobran números: revisá que esté bien escrito.";
     return null;
   }
-  if (cifras.length < 8) return "Faltan números: poné el código de país. Por ejemplo, +34 612 345 678.";
+  if (cifras.length < 8) {
+    const ej = EJEMPLOS_PAIS[pais]?.whatsapp;
+    return `Faltan números: poné el código de país${ej ? `. Por ejemplo, ${ej}` : ", con el signo +"}.`;
+  }
   if (cifras.length > 15) return "Sobran números: revisá que esté bien escrito.";
   return null;
 }

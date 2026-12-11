@@ -10,6 +10,7 @@ import {
   COBROS_ACTIVOS,
   errorEmail,
   type ErrorExplicado,
+  ejemplosDelPais,
   errorWhatsApp,
   explicarError,
   formatoMonto,
@@ -87,7 +88,7 @@ function validar(d: Datos, afuera: boolean): Partial<Record<Campo, string>> {
   if (d.nombre.trim().length < 2) e.nombre = "Escribí tu nombre.";
   const mail = errorEmail(d.email);
   if (mail) e.email = mail;
-  const wa = errorWhatsApp(d.whatsapp, !afuera);
+  const wa = errorWhatsApp(d.whatsapp, !afuera, d.pais.trim());
   if (wa) e.whatsapp = wa;
   if (d.documento && !/^[0-9.\- ]*$/.test(d.documento)) e.documento = "Usá solo números, puntos o guiones.";
   return e;
@@ -236,6 +237,7 @@ function Contratar() {
   }
 
   const afuera = moneda !== "ARS";
+  const ejemplos = ejemplosDelPais(afuera ? d.pais.trim() : "Argentina");
   const lista = precioLista(plan, periodo, moneda);
   const conPromo = periodo === "mensual" && !!opciones?.promo;
   const hoy = conPromo ? lista / 2 : lista;
@@ -521,7 +523,7 @@ function Contratar() {
           <Bloque titulo="Tus datos" ayuda="Para el alta, la factura y para escribirte cuando esté el primer informe." radios={false}>
             <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
               {campo("negocio", "Nombre del negocio", { autoComplete: "organization", maxLength: 120 })}
-              {campo("zona", "Barrio y ciudad", { placeholder: afuera ? "Por ejemplo, Polanco, CDMX" : "Por ejemplo, Palermo, CABA", maxLength: 120 })}
+              {campo("zona", "Barrio y ciudad", { placeholder: `Por ejemplo, ${ejemplos.zona}`, maxLength: 120 })}
               <div>
                 <label htmlFor="campo-rubro" className="text-[15px] font-medium text-slate-800">
                   Rubro
@@ -566,7 +568,7 @@ function Contratar() {
                 inputMode: "tel",
                 autoComplete: "tel",
                 maxLength: 40,
-                placeholder: afuera ? "+34 612 345 678" : "221 555 1234",
+                placeholder: ejemplos.whatsapp,
                 ayuda: afuera ? "Con el código de país." : "Con código de área, sin 0 ni 15.",
               })}
             </div>

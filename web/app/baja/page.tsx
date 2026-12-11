@@ -42,7 +42,7 @@ function Baja() {
     return (
       <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:p-9">
         <Icono tipo="ok" grande />
-        <h1 ref={listoRef} tabIndex={-1} className="titular mt-4 text-[28px] font-semibold leading-tight outline-none">
+        <h1 ref={listoRef} tabIndex={-1} className="titular mt-4 text-[28px] font-semibold leading-tight !outline-none">
           Recibimos tu pedido
         </h1>
         <div role="status" className="mt-3 space-y-3 text-[17px] leading-relaxed text-slate-700">
