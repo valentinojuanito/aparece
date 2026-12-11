@@ -54,7 +54,7 @@ La factura se ve en `/factura/?id=…` con el QR de ARCA, y se imprime o se guar
 ### 3. Mercado Pago
 
 1. En «Tus integraciones», crear una aplicación (producto: Suscripciones).
-2. Credenciales de prueba → `MP_ACCESS_TOKEN` (empieza con `TEST-`). Crear dos usuarios de prueba (vendedor y comprador) para probar una suscripción completa con tarjetas de prueba.
+2. Para probar: dos cuentas de prueba y las credenciales de producción del vendedor de prueba (`APP_USR-`) en `MP_ACCESS_TOKEN` y `MP_PUBLIC_KEY`. En diciembre Mercado Pago rechazó las suscripciones de esas cuentas (ver abajo).
 3. Webhooks: URL `https://<tu-api>/api/cobros/mercadopago/webhook`, eventos de «Planes y suscripciones». Copiar la clave secreta → `MP_WEBHOOK_SECRETO`. Si el panel no deja configurar webhooks para suscripciones, no pasa nada: la vuelta del cliente a `/contratar/listo` y la tarea diaria traen igual el estado de Mercado Pago.
 4. Cuando la prueba ande, pasar a las credenciales de producción (`APP_USR-…`).
 
@@ -99,10 +99,12 @@ Con `COBROS_DEMO=1` y sin `MP_ACCESS_TOKEN`, el pago en pesos se simula entero: 
 
 Los tests (`cd api && pytest`) prueban todo el recorrido con Mercado Pago, Afip SDK y Resend simulados, sin llamar a nada real.
 
-## Lo que hay que confirmar en la primera prueba con credenciales de prueba
+## Qué quedó probado y qué se confirma en enero
 
-- Que el cliente pueda completar la suscripción con una cuenta de Mercado Pago de otro mail que el que puso en el formulario. Si no, dejar el aviso del formulario («el de tu cuenta de Mercado Pago») bien a la vista.
-- Que Mercado Pago acepte el anual como `frequency: 12` meses.
-- Que acepte cambiar el monto de una suscripción ya autorizada (lo usan la promo y los cambios de precio).
-- Que el webhook de suscripciones llegue con la firma válida.
-- Que ARCA homologación devuelva el CAE de la Factura C con `CondicionIVAReceptorId`.
+- Probado el 11/12 con cuentas de prueba: el checkout lleva a Mercado Pago y, si no acepta el mail (400 «User bad request»), el alta va por un plan propio; el anual se crea cada 12 meses ($450.000, sin promo); PUT de monto al plan funciona; afuera, Payoneer y transferencia muestran instrucciones y quedan pendientes en el panel.
+- No se pudo probar: Mercado Pago rechaza toda suscripción del Vendedor de prueba (400, también con tarjeta tokenizada y mail inventado) y el botón «Pagar suscripción» queda gris. Los tests lo cubren simulado. Se confirma con la compra chica real de enero:
+  1. El pago entra y el cliente queda activo con factura.
+  2. Después del primer pago pasa a precio de lista.
+  3. El webhook llega con firma válida.
+  4. ARCA devuelve el CAE de la Factura C (antes en homologación).
+  5. La baja desde `/baja/` cancela en Mercado Pago.
