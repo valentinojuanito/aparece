@@ -10,6 +10,31 @@ export const WHATSAPP_PORTADA = /^\d{10,15}$/.test(WHATSAPP_NUMERO) ? WHATSAPP_N
 
 export const MENSAJE_DIAGNOSTICO = "Hola Valentino, quiero pedir el diagnóstico gratis de Aparecé para mi negocio";
 
+/** Redes de Aparecé: van en el pie de la portada, en el JSON-LD (sameAs) y en /llms.txt. */
+export const REDES: { nombre: string; url: string }[] = [
+  { nombre: "TikTok", url: "https://www.tiktok.com/@valenntinodiaz" },
+  { nombre: "YouTube", url: "https://www.youtube.com/channel/UCh5IhiC05iFUbjcihDZCuJA" },
+];
+
+/** ?r= en el link de la bio de cada red (aparece.com.ar/?r=tiktok): el WhatsApp dice de dónde viene la consulta. */
+export const ORIGENES: Record<string, string> = {
+  tiktok: "TikTok",
+  tt: "TikTok",
+  instagram: "Instagram",
+  ig: "Instagram",
+  youtube: "YouTube",
+  yt: "YouTube",
+  linkedin: "LinkedIn",
+  li: "LinkedIn",
+};
+
+/** Mensaje para pedir el diagnóstico; con la red de origen si se conoce. */
+export function mensajeDiagnostico(red?: string): string {
+  return red
+    ? `Hola Valentino, vengo de ${red} y quiero pedir el diagnóstico gratis de Aparecé para mi negocio`
+    : MENSAJE_DIAGNOSTICO;
+}
+
 export const OFERTA_PUBLICA: Oferta = {
   precio_medicion: "$45.000",
   precio_gestion: "$150.000",
@@ -30,6 +55,12 @@ export const PRECIOS_AFUERA: Record<string, { mes: string; primerMes: string }> 
 
 export const NOTA_PRECIOS =
   "En Argentina, precios en pesos con ajuste por inflación cada 3 meses. Fuera de Argentina, en dólares o euros.";
+
+export const NOTA_GARANTIA =
+  "La garantía de devolución es solo para el plan Medición: para pedirla, escribinos por el mismo WhatsApp.";
+
+const AFUERA_MEDICION = PRECIOS_AFUERA["Medición"].mes;
+const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"].mes;
 
 /** Preguntas frecuentes de la portada. Las mismas van en el JSON-LD FAQPage: si cambian, cambian juntas. */
 export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
@@ -59,8 +90,8 @@ export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
       "Para negocios locales que la gente busca cerca: restaurantes, consultorios, centros de estética, talleres y más. Trabajamos con negocios de habla hispana de cualquier país.",
   },
   {
-    pregunta: "¿Cambian los precios?",
-    respuesta:
-      "En Argentina los precios son en pesos y se ajustan por inflación cada 3 meses. Fuera de Argentina se cobran en dólares o euros. El 50% de descuento del primer mes es para los primeros 10 clientes.",
+    // Se arma con los precios de arriba: si cambian, esta respuesta cambia sola.
+    pregunta: "¿Cuánto cuesta y cómo funciona la garantía?",
+    respuesta: `El diagnóstico es gratis. En Argentina, el plan Medición sale ${OFERTA_PUBLICA.precio_medicion} por mes y el plan Gestión ${OFERTA_PUBLICA.precio_gestion} por mes, con un mínimo de ${OFERTA_PUBLICA.permanencia_gestion} meses; fuera de Argentina, ${AFUERA_MEDICION} y ${AFUERA_GESTION}. Si el primer informe del plan Medición no te sirve, nos escribís por WhatsApp y te devolvemos el primer mes.`,
   },
 ];

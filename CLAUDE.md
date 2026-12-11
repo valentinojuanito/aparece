@@ -7,7 +7,9 @@ Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora
 - `/`: portada pública para clientes (se vende 100% online). Estática, sin llamadas a la API. Precios y condiciones en `web/lib/portada.ts`.
 - `/admin`: panel interno con la clave (`ADMIN_CLAVE`).
 - `/informe/?id=…`: informe público del dueño; esos links no se rompen nunca. `?id=ejemplo` lee `web/public/informe-ejemplo.json`.
-- Si cambian precios o condiciones, cambian juntos `web/lib/portada.ts`, `planes()` en `web/lib/informe.ts`, la API (`PRECIO_*`, `PROMO`, `PERMANENCIA_GESTION`) y el kit. La garantía de devolución es solo para Medición.
+- Si cambian precios o condiciones, cambian juntos `web/lib/portada.ts` (incluye `PRECIOS_AFUERA`, en dólares y euros), `planes()` en `web/lib/informe.ts`, la API (`PRECIO_*`, `PROMO`, `PERMANENCIA_GESTION`) y el kit. `/llms.txt` (`web/app/llms.txt/route.ts`) y la pregunta frecuente de precios se arman solos con `portada.ts`. La garantía de devolución es solo para Medición.
+- Redes de Aparecé: `REDES` en `web/lib/portada.ts` (pie de la portada, JSON-LD y `/llms.txt`). En la bio de cada red va el link con `?r=`: `aparece.com.ar/?r=tiktok` (también `instagram`, `youtube`, `linkedin` o `tt`, `ig`, `yt`, `li`); así el WhatsApp de la portada dice «vengo de TikTok…» y se sabe de dónde llega cada consulta. Sin `?r=` queda el mensaje de siempre.
+- Imagen para compartir: `web/public/compartir.png` (1200×630).
 
 ## Stack
 

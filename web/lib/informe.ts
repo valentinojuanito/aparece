@@ -120,6 +120,8 @@ export function textoDatos(d: Diagnostico): string {
   const detalle = d.datos_detalle ?? "";
   const repetido = d.datos === "no_lo_conoce" && d.datos_origen !== "ia";
   if (!detalle || detalle === "Marcado a mano." || repetido) return etiqueta;
+  // «La IA tiene un error en tus datos. La IA da mal el horario.» → «La IA tiene un error en tus datos: da mal el horario.»
+  if (detalle.startsWith("La IA ") && etiqueta.endsWith(".")) return `${etiqueta.slice(0, -1)}: ${detalle.slice(6)}`;
   return `${etiqueta} ${detalle}`;
 }
 

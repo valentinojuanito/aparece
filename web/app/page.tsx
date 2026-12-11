@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LinkDiagnostico } from "@/components/LinkDiagnostico";
 import { LogoAparece, LogoOblicua } from "@/components/Logo";
-import { linkWhatsApp, telefonoLegible } from "@/lib/api";
+import { telefonoLegible } from "@/lib/api";
 import { planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
-  MENSAJE_DIAGNOSTICO,
+  NOTA_GARANTIA,
   NOTA_PRECIOS,
   OFERTA_PUBLICA,
   PRECIOS_AFUERA,
   PREGUNTAS_FRECUENTES,
+  REDES,
   WHATSAPP_PORTADA,
 } from "@/lib/portada";
 
@@ -28,10 +30,12 @@ export const metadata: Metadata = {
     siteName: "Aparecé",
     locale: "es_AR",
     type: "website",
+    images: [{ url: "/compartir.png", width: 1200, height: 630, alt: "Aparecé: ¿la IA recomienda tu negocio?" }],
   },
+  twitter: { card: "summary_large_image", images: ["/compartir.png"] },
+  alternates: { canonical: "/" },
 };
 
-const LINK_DIAGNOSTICO = linkWhatsApp(MENSAJE_DIAGNOSTICO, WHATSAPP_PORTADA);
 const LINK_EJEMPLO = `/informe/?id=${ID_EJEMPLO}`;
 
 const PASOS = [
@@ -64,6 +68,7 @@ const DATOS_ESTRUCTURADOS = [
     telephone: `+${WHATSAPP_PORTADA}`,
     areaServed: "Negocios de habla hispana de cualquier país",
     parentOrganization: { "@type": "Organization", name: "Oblicua Labs" },
+    sameAs: REDES.map((r) => r.url),
   },
   {
     "@context": "https://schema.org",
@@ -113,9 +118,9 @@ export default function Portada() {
               en tu lugar.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <a href={LINK_DIAGNOSTICO} target="_blank" rel="noreferrer" className={BOTON_PRINCIPAL}>
+              <LinkDiagnostico className={BOTON_PRINCIPAL}>
                 Pedí tu diagnóstico gratis por WhatsApp
-              </a>
+              </LinkDiagnostico>
               <Link
                 href={LINK_EJEMPLO}
                 className="inline-flex items-center justify-center rounded-full border border-marca/30 bg-white px-6 py-3.5 text-center text-[16px] font-semibold text-marca hover:bg-marca-claro sm:whitespace-nowrap"
@@ -212,7 +217,7 @@ export default function Portada() {
               ))}
             </div>
             <p className="mt-5 max-w-[70ch] text-sm leading-relaxed text-white/75">
-              {NOTA_PRECIOS} La garantía de devolución es solo para el plan Medición.
+              {NOTA_PRECIOS} {NOTA_GARANTIA}
             </p>
           </div>
         </section>
@@ -249,9 +254,9 @@ export default function Portada() {
             Escribinos por WhatsApp con el nombre de tu negocio y tu zona. Te mandamos el informe por el mismo chat.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
-            <a href={LINK_DIAGNOSTICO} target="_blank" rel="noreferrer" className={BOTON_PRINCIPAL}>
+            <LinkDiagnostico className={BOTON_PRINCIPAL}>
               Pedí tu diagnóstico gratis por WhatsApp
-            </a>
+            </LinkDiagnostico>
             <p className="text-sm text-slate-500">
               O escribinos al <span className="tabular-nums">{telefonoLegible(WHATSAPP_PORTADA)}</span>
             </p>
@@ -263,9 +268,22 @@ export default function Portada() {
         </section>
       </main>
 
-      <footer className="mx-auto flex max-w-[1040px] items-center gap-2 px-4 pb-10 text-[13px] text-slate-500 sm:px-6">
-        <span>Aparecé es un producto de</span>
-        <LogoOblicua alto={13} />
+      <footer className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pb-10 text-[13px] text-slate-500 sm:px-6">
+        <div className="flex items-center gap-2">
+          <span>Aparecé es un producto de</span>
+          <LogoOblicua alto={13} />
+        </div>
+        {REDES.length > 0 && (
+          <ul className="flex items-center gap-4" aria-label="Redes de Aparecé">
+            {REDES.map((r) => (
+              <li key={r.url}>
+                <a href={r.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-marca hover:underline">
+                  {r.nombre}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </footer>
     </div>
   );

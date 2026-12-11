@@ -24,7 +24,7 @@ import {
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
-import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA } from "@/lib/portada";
+import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, NOTA_GARANTIA, NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA } from "@/lib/portada";
 
 // Informe público para el dueño del local. Se abre desde el link que le llega por WhatsApp,
 // se descarga como PDF desde el celular y se imprime en A4.
@@ -446,7 +446,7 @@ function Informe() {
                 </div>
               ))}
             </div>
-            {esEjemplo && <p className="mt-4 max-w-[70ch] text-sm leading-relaxed text-white/75">{NOTA_PRECIOS}</p>}
+            {esEjemplo && <p className="mt-4 max-w-[70ch] text-sm leading-relaxed text-white/75">{NOTA_PRECIOS} {NOTA_GARANTIA}</p>}
             {esEjemplo && contacto && (
               <a
                 href={linkWhatsApp(MENSAJE_DIAGNOSTICO, contacto)}

@@ -19,7 +19,7 @@ import {
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
-import { ID_EJEMPLO, NOTA_PRECIOS, PRECIOS_AFUERA } from "@/lib/portada";
+import { ID_EJEMPLO, NOTA_GARANTIA, NOTA_PRECIOS, PRECIOS_AFUERA } from "@/lib/portada";
 
 const MARCA = "#5b21b6";
 const TINTA = "#0f172a";
@@ -384,7 +384,9 @@ export function InformePDF({ d }: { d: Diagnostico }) {
               ))}
             </View>
             {esEjemplo ? (
-              <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 8, lineHeight: 1.35 }}>{NOTA_PRECIOS}</Text>
+              <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 8, lineHeight: 1.35 }}>
+                {NOTA_PRECIOS} {NOTA_GARANTIA}
+              </Text>
             ) : null}
             <Text style={{ fontSize: 9, color: "#ede9fe", marginTop: 9 }}>
               {contacto

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LinkDiagnostico } from "@/components/LinkDiagnostico";
 import { LogoAparece, LogoOblicua } from "@/components/Logo";
-import { linkWhatsApp } from "@/lib/api";
-import { MENSAJE_DIAGNOSTICO, WHATSAPP_PORTADA } from "@/lib/portada";
 
 // 404 del sitio estático (out/404.html). Lleva a la portada o al mismo WhatsApp de la portada.
 export const metadata: Metadata = {
@@ -31,14 +30,9 @@ export default function NoEncontrada() {
           >
             Ir al inicio
           </Link>
-          <a
-            href={linkWhatsApp(MENSAJE_DIAGNOSTICO, WHATSAPP_PORTADA)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center rounded-full border border-marca/30 bg-white px-6 py-3.5 text-[16px] font-semibold text-marca hover:bg-marca-claro"
-          >
+          <LinkDiagnostico className="inline-flex items-center justify-center rounded-full border border-marca/30 bg-white px-6 py-3.5 text-[16px] font-semibold text-marca hover:bg-marca-claro">
             Escribinos por WhatsApp
-          </a>
+          </LinkDiagnostico>
         </div>
       </main>
       <footer className="mx-auto flex w-full max-w-[1040px] items-center gap-2 px-4 pb-10 text-[13px] text-slate-500 sm:px-6">

@@ -2,7 +2,7 @@
 // (precios, promo, preguntas, WhatsApp), así nunca queda desfasado: si cambian en lib/portada.ts, cambia acá solo.
 import { telefonoLegible } from "@/lib/api";
 import { planes, precioPrimerMes } from "@/lib/informe";
-import { NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA, WHATSAPP_PORTADA } from "@/lib/portada";
+import { NOTA_GARANTIA, NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA, REDES, WHATSAPP_PORTADA } from "@/lib/portada";
 
 export const dynamic = "force-static";
 
@@ -26,6 +26,8 @@ function texto(): string {
     .filter(Boolean)
     .join(", ");
 
+  const redes = REDES.length ? `\n## Redes\n\n${REDES.map((r) => `- ${r.nombre}: ${r.url}`).join("\n")}\n` : "";
+
   return `# Aparecé
 
 > Aparecé mide si ChatGPT, Gemini y Claude recomiendan a un negocio local cuando la gente busca su rubro en su zona, y quién aparece en su lugar. Es un producto de Oblicua Labs. Se contrata 100% online, por WhatsApp.
@@ -47,6 +49,7 @@ ${lineaPlan(medicion)}
 ${lineaPlan(gestion)}
 - ${OFERTA_PUBLICA.promo}${primerMes ? `: ${primerMes}` : ""}.
 - ${NOTA_PRECIOS}
+- ${NOTA_GARANTIA}
 
 ## Lo que no prometemos
 
@@ -57,7 +60,7 @@ Aparecé no manipula a la IA ni promete que la IA va a nombrar al negocio. Medim
 - Web: ${WEB}
 - WhatsApp: ${telefonoLegible(WHATSAPP_PORTADA)} (https://wa.me/${WHATSAPP_PORTADA})
 - Informe de ejemplo: ${WEB}informe/?id=ejemplo
-`;
+${redes}`;
 }
 
 export function GET() {
