@@ -24,7 +24,7 @@ import {
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
-import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, OFERTA_PUBLICA } from "@/lib/portada";
+import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA } from "@/lib/portada";
 
 // Informe público para el dueño del local. Se abre desde el link que le llega por WhatsApp,
 // se descarga como PDF desde el celular y se imprime en A4.
@@ -412,6 +412,17 @@ function Informe() {
                       Primer mes: <strong className="tabular-nums">{precioPrimerMes(p.precio)}</strong> con la promo
                     </p>
                   )}
+                  {esEjemplo && PRECIOS_AFUERA[p.nombre] && (
+                    <p className="mt-1 text-sm text-white/85">
+                      Fuera de Argentina: <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].mes}</span> por
+                      mes
+                      <span className="block">
+                        Primer mes:{" "}
+                        <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].primerMes}</span> con
+                        el 50% de descuento
+                      </span>
+                    </p>
+                  )}
                   {p.condicion && <p className="text-sm font-semibold text-white">{p.condicion}</p>}
                   <ul className="mt-4 flex-1 space-y-2 text-[15px] leading-snug text-white/90">
                     {p.puntos.map((x) => (
@@ -435,6 +446,7 @@ function Informe() {
                 </div>
               ))}
             </div>
+            {esEjemplo && <p className="mt-4 max-w-[70ch] text-sm leading-relaxed text-white/75">{NOTA_PRECIOS}</p>}
             {esEjemplo && contacto && (
               <a
                 href={linkWhatsApp(MENSAJE_DIAGNOSTICO, contacto)}

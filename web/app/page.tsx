@@ -3,7 +3,15 @@ import Link from "next/link";
 import { LogoAparece, LogoOblicua } from "@/components/Logo";
 import { linkWhatsApp, telefonoLegible } from "@/lib/api";
 import { planes, precioPrimerMes } from "@/lib/informe";
-import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, OFERTA_PUBLICA, WHATSAPP_PORTADA } from "@/lib/portada";
+import {
+  ID_EJEMPLO,
+  MENSAJE_DIAGNOSTICO,
+  NOTA_PRECIOS,
+  OFERTA_PUBLICA,
+  PRECIOS_AFUERA,
+  PREGUNTAS_FRECUENTES,
+  WHATSAPP_PORTADA,
+} from "@/lib/portada";
 
 // Portada pública de Aparecé (aparece.com.ar). Se vende 100% online: todo lleva a pedir el diagnóstico por WhatsApp.
 // Página estática, sin llamadas a la API: carga al instante aunque la API esté dormida.
@@ -44,6 +52,33 @@ const PASOS = [
 // Respuesta de muestra, con los negocios inventados del informe de ejemplo.
 const MUESTRA = ["Bodegón Don Ramón", "Pizzería La Esquina", "Café del Bosque", "Verde Bistró"];
 
+// Datos estructurados para buscadores y asistentes: quién es Aparecé y sus preguntas frecuentes.
+const URL_SITIO = "https://aparece.com.ar/";
+const DATOS_ESTRUCTURADOS = [
+  {
+    "@context": "https://schema.org",
+    "@type": "ProfessionalService",
+    name: "Aparecé",
+    url: URL_SITIO,
+    description: DESCRIPCION,
+    telephone: `+${WHATSAPP_PORTADA}`,
+    areaServed: "Negocios de habla hispana de cualquier país",
+    parentOrganization: { "@type": "Organization", name: "Oblicua Labs" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: PREGUNTAS_FRECUENTES.map((p) => ({
+      "@type": "Question",
+      name: p.pregunta,
+      acceptedAnswer: { "@type": "Answer", text: p.respuesta },
+    })),
+  },
+];
+
+/** JSON dentro de <script>: se escapa «<» para que ningún texto pueda cerrar la etiqueta. */
+const jsonLd = (datos: unknown) => JSON.stringify(datos).replace(/</g, "\\u003c");
+
 const BOTON_PRINCIPAL =
   "inline-flex items-center justify-center rounded-full bg-marca px-6 py-3.5 text-center text-[16px] font-semibold text-white shadow-[0_6px_18px_rgba(91,33,182,0.22)] hover:opacity-90 sm:whitespace-nowrap";
 
@@ -51,6 +86,13 @@ export default function Portada() {
   const planesPublicos = planes(OFERTA_PUBLICA);
   return (
     <div className="min-h-screen bg-papel text-slate-900">
+      {DATOS_ESTRUCTURADOS.map((datos) => (
+        <script
+          key={datos["@type"]}
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLd(datos) }}
+        />
+      ))}
       <header className="mx-auto flex max-w-[1040px] items-center justify-between px-4 pt-5 sm:px-6">
         <Link href="/" aria-label="Aparecé, inicio">
           <LogoAparece alto={30} />
@@ -145,6 +187,17 @@ export default function Portada() {
                       descuento
                     </p>
                   )}
+                  {PRECIOS_AFUERA[p.nombre] && (
+                    <p className="mt-1 text-sm text-white/85">
+                      Fuera de Argentina: <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].mes}</span> por
+                      mes
+                      <span className="block">
+                        Primer mes:{" "}
+                        <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].primerMes}</span> con
+                        el 50% de descuento
+                      </span>
+                    </p>
+                  )}
                   {p.condicion && <p className="mt-1 text-sm font-semibold text-white">{p.condicion}</p>}
                   <ul className="mt-4 flex-1 space-y-2 text-[15px] leading-snug text-white/90">
                     {p.puntos.map((x) => (
@@ -159,9 +212,32 @@ export default function Portada() {
               ))}
             </div>
             <p className="mt-5 max-w-[70ch] text-sm leading-relaxed text-white/75">
-              Precios en pesos, con ajuste por inflación cada 3 meses. La garantía de devolución es solo para el plan
-              Medición.
+              {NOTA_PRECIOS} La garantía de devolución es solo para el plan Medición.
             </p>
+          </div>
+        </section>
+
+        <section aria-labelledby="preguntas" className="bg-white">
+          <div className="mx-auto max-w-[1040px] px-4 py-14 sm:px-6 sm:py-16">
+            <h2 id="preguntas" className="titular text-[28px] font-semibold leading-tight sm:text-[32px]">
+              Preguntas frecuentes
+            </h2>
+            <div className="mt-6 max-w-[760px] divide-y divide-slate-200 border-y border-slate-200">
+              {PREGUNTAS_FRECUENTES.map((p) => (
+                <details key={p.pregunta} className="group py-4">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[18px] font-semibold leading-snug [&::-webkit-details-marker]:hidden">
+                    {p.pregunta}
+                    <span
+                      aria-hidden
+                      className="shrink-0 text-2xl font-normal leading-none text-marca transition-transform group-open:rotate-45"
+                    >
+                      +
+                    </span>
+                  </summary>
+                  <p className="mt-3 max-w-[65ch] text-[16px] leading-relaxed text-slate-600">{p.respuesta}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </section>
 
