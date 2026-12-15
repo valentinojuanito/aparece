@@ -162,6 +162,8 @@ class Reserva(Base):
     __tablename__ = "res_reservas"
     __table_args__ = (
         Index("ix_res_reservas_agenda", "negocio_id", "inicio"),
+        # Para el tope de retenidas por teléfono y para encontrar la misma reserva repetida (idempotencia).
+        Index("ix_res_reservas_telefono", "cliente_telefono", "estado"),
         CheckConstraint("inicio < fin", name="ck_res_reservas_rango"),
         CheckConstraint(f"buffer_minutos >= 0 AND {_multiplo('buffer_minutos')}", name="ck_res_reservas_buffer"),
         CheckConstraint("sena >= 0 AND (precio IS NULL OR precio >= 0)", name="ck_res_reservas_plata"),
@@ -182,7 +184,7 @@ class Reserva(Base):
     estado: Mapped[str] = mapped_column(String(20), default="retenida", index=True)
     # Hasta cuándo se guarda el lugar de una retenida.
     vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
-    origen: Mapped[str] = mapped_column(String(40), default="")  # mcp | web | panel
+    origen: Mapped[str] = mapped_column(String(40), default="")  # canal: claude, chatgpt, gemini, web, whatsapp u otro
     cliente_nombre: Mapped[str] = mapped_column(String(120))
     cliente_telefono: Mapped[str] = mapped_column(String(40))
     cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)

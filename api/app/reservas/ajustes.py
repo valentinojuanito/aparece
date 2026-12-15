@@ -31,6 +31,10 @@ class AjustesReservas:
     dias_adelante: int
     # Hosts permitidos para el servidor MCP (protección contra DNS rebinding). En producción, el dominio de la API.
     mcp_hosts: list[str]
+    # Cuántos minutos se guarda el lugar de una reserva que espera el pago de la seña.
+    minutos_retencion: int
+    # Cuántos pedidos por minuto acepta /mcp de una misma IP.
+    mcp_llamadas_por_minuto: int
 
 
 def ajustes() -> AjustesReservas:
@@ -38,4 +42,6 @@ def ajustes() -> AjustesReservas:
         anticipacion_minutos=_entero("RESERVAS_ANTICIPACION_MINUTOS", 60, 0, 60 * 24 * 30),
         dias_adelante=_entero("RESERVAS_DIAS_ADELANTE", 30, 0, 365),
         mcp_hosts=_lista(os.getenv("RESERVAS_MCP_HOSTS", "") or HOSTS_LOCALES),
+        minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, 1, 24 * 60),
+        mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
     )
