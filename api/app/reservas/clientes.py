@@ -1,0 +1,168 @@
+"""Los datos del cliente final y el canal por el que llegó la reserva.
+
+Regla 3: del cliente se guarda nombre, teléfono y, si hace falta, email. Nada más: ni motivo de consulta ni datos de salud.
+El nombre es el único texto libre que escribe el cliente, así que es donde se filtra eso.
+"""
+
+import re
+import unicodedata
+
+import phonenumbers
+
+from .disponibilidad import DatoInvalido
+
+# --- Canal de origen ---
+
+# La lista del día 2. Por MCP solo pueden salir claude, chatgpt, gemini u otro: web y whatsapp los pone el código del canal.
+CANALES = ("claude", "chatgpt", "gemini", "web", "whatsapp", "otro")
+# Pedazos del nombre que manda el cliente MCP (clientInfo.name), en minúscula, y el canal que les toca.
+_CANAL_POR_NOMBRE = (
+    (("claude", "anthropic"), "claude"),
+    (("chatgpt", "openai"), "chatgpt"),
+    (("gemini",), "gemini"),
+)
+
+
+def canal_de_cliente_mcp(nombre: object) -> str:
+    """Lleva el nombre que dice tener el cliente MCP a uno de los canales. Lo que no se reconoce es «otro».
+
+    El texto del cliente no se guarda ni se loguea nunca: solo el canal que sale de acá.
+    """
+    if not isinstance(nombre, str):
+        return "otro"
+    nombre = nombre.lower()
+    for pedazos, canal in _CANAL_POR_NOMBRE:
+        if any(pedazo in nombre for pedazo in pedazos):
+            return canal
+    return "otro"
+
+
+def validar_canal(canal: str) -> str:
+    """El canal lo pone el código, nunca el cliente: uno que no está en la lista es un error de programación."""
+    if canal not in CANALES:
+        raise ValueError(f"canal desconocido: {canal!r}")
+    return canal
+
+
+# --- Teléfono ---
+
+LARGO_TELEFONO = 40
+# Lo que se puede escribir en un teléfono además de los números. Cualquier otra cosa (letras, «int», «llamame al…») se
+# rechaza antes de dárselo a phonenumbers, que sacaría el número de adentro de un texto.
+_SIGNOS_TELEFONO = set(" -.()/+")
+_FALTA_CARACTERISTICA = ("Ese teléfono no parece un celular de Argentina con su característica. Escribilo con la "
+                         "característica, por ejemplo 11 1234-5678 o 351 512-3456.")
+
+
+def normalizar_telefono(texto: object) -> str:
+    """Devuelve el teléfono como +549 + característica + número (10 dígitos), el formato con que llega por WhatsApp.
+
+    Acepta las formas de siempre: con o sin +54, con o sin 9, con 0 y 15 o sin ellos. Un número escrito como fijo
+    también se pasa a +549, porque no hay forma de distinguirlo de un celular escrito sin el 15. Solo Argentina.
+    """
+    if not isinstance(texto, str):
+        raise DatoInvalido("Falta el teléfono: tiene que ser un texto, por ejemplo «11 1234-5678».")
+    texto = texto.strip()
+    if not texto:
+        raise DatoInvalido("Falta el teléfono.")
+    if len(texto) > LARGO_TELEFONO:
+        raise DatoInvalido(f"El teléfono es demasiado largo: puede tener hasta {LARGO_TELEFONO} caracteres.")
+    if any(not (letra.isascii() and letra.isdigit()) and letra not in _SIGNOS_TELEFONO for letra in texto) \
+            or "+" in texto[1:]:
+        raise DatoInvalido("Escribí el teléfono con solo números (se pueden usar espacios, guiones, paréntesis y un + "
+                           "al principio).")
+    try:
+        numero = phonenumbers.parse(texto, "AR")
+    except phonenumbers.NumberParseException:
+        raise DatoInvalido(_FALTA_CARACTERISTICA) from None
+    if numero.country_code != 54:
+        raise DatoInvalido("Por ahora solo se puede reservar con un teléfono de Argentina.")
+    nacional = phonenumbers.national_significant_number(numero)
+    if len(nacional) == 11 and nacional.startswith("9"):
+        nacional = nacional[1:]
+    if len(nacional) != 10:
+        raise DatoInvalido(_FALTA_CARACTERISTICA)
+    normalizado = "+549" + nacional
+    celular = phonenumbers.parse(normalizado, None)
+    if not phonenumbers.is_valid_number(celular) or phonenumbers.number_type(celular) not in (
+            phonenumbers.PhoneNumberType.MOBILE, phonenumbers.PhoneNumberType.FIXED_LINE_OR_MOBILE):
+        raise DatoInvalido(_FALTA_CARACTERISTICA)
+    return normalizado
+
+
+def enmascarar_telefono(telefono: str) -> str:
+    """«+5491112345678» → «+549******5678»: alcanza para que el cliente reconozca su número y no sirve para llamarlo."""
+    return telefono[:4] + "*" * max(len(telefono) - 8, 0) + telefono[-4:]
+
+
+# --- Nombre ---
+
+LARGO_NOMBRE = 80
+_SIGNOS_NOMBRE = set(" '’ʼ-.")
+# Palabras enteras (sin tildes, en minúscula) que en un nombre solo pueden ser un motivo de consulta o un dato de salud.
+# No es un filtro perfecto: es el freno para el caso común (un agente que pega «dolor de muela» en el nombre).
+_PALABRAS_DE_SALUD = frozenset("""
+    dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon
+    hinchado hinchada inflamacion inflamado inflamada sangrado sangra encia encias muela muelas diente dientes caries
+    implante implantes conducto endodoncia extraccion ortodoncia brackets protesis fractura
+    embarazo embarazada embarazadas alergia alergias alergico alergica urgencia urgente emergencia diagnostico
+    tratamiento medicacion medicamento medicamentos antibiotico antibioticos diabetes diabetico diabetica hipertension
+    presion cancer hiv vih cirugia operacion operado operada internado internada enfermo enferma enfermedad
+    consulta motivo acne
+""".split())
+
+
+def _sin_tildes(texto: str) -> str:
+    return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
+
+
+def validar_nombre(texto: object) -> str:
+    """Devuelve el nombre en una línea y sin espacios de más. Solo letras, espacios, apóstrofo, guion y punto."""
+    if not isinstance(texto, str):
+        raise DatoInvalido("Falta el nombre: tiene que ser un texto.")
+    nombre = " ".join(unicodedata.normalize("NFC", texto).split())
+    if not nombre:
+        raise DatoInvalido("Falta el nombre de quien va al turno.")
+    if len(nombre) > LARGO_NOMBRE:
+        raise DatoInvalido(f"El nombre puede tener hasta {LARGO_NOMBRE} caracteres.")
+    palabras = re.findall(r"[^\W\d_]+", _sin_tildes(nombre).lower())
+    if any(palabra in _PALABRAS_DE_SALUD for palabra in palabras):
+        raise DatoInvalido("En el nombre va solo el nombre de quien va al turno: no escribas el motivo de la consulta "
+                           "ni datos de salud, que no se guardan.")
+    if any(letra.isdigit() for letra in nombre):
+        raise DatoInvalido("El nombre no puede tener números.")
+    for letra in nombre:
+        if letra not in _SIGNOS_NOMBRE and unicodedata.category(letra)[0] not in "LM":
+            raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")
+    if sum(1 for letra in nombre if unicodedata.category(letra)[0] == "L") < 2:
+        raise DatoInvalido("El nombre tiene que tener al menos 2 letras.")
+    return nombre
+
+
+# --- Email ---
+
+LARGO_EMAIL = 200
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
+
+
+def validar_email(texto: object) -> str | None:
+    """El email es opcional: vacío es None. Si viene, tiene que tener forma de email; el dominio queda en minúscula."""
+    if texto is None:
+        return None
+    if not isinstance(texto, str):
+        raise DatoInvalido("El email tiene que ser un texto, por ejemplo «ana@ejemplo.com».")
+    email = texto.strip()
+    if not email:
+        return None
+    if len(email) > LARGO_EMAIL or not _EMAIL.fullmatch(email) or ".." in email or email.startswith("."):
+        raise DatoInvalido("Ese email no parece válido. Escribilo como «ana@ejemplo.com», o dejalo vacío.")
+    usuario, dominio = email.rsplit("@", 1)
+    return f"{usuario}@{dominio.lower()}"
+
+
+def enmascarar_email(email: str | None) -> str | None:
+    """«ana.perez@ejemplo.com» → «a***@ejemplo.com»."""
+    if not email:
+        return None
+    usuario, dominio = email.rsplit("@", 1)
+    return f"{usuario[:1]}***@{dominio}"
