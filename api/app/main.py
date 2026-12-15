@@ -14,6 +14,7 @@ from sqlalchemy import select
 from . import db
 from . import gestion as G
 from . import motores as M
+from . import reservas
 from .config import config
 from .consultas import RUBROS, consultas_para
 from .db import ChecklistMes, Contenido, Diagnostico, Local, buscar_o_crear_local, sesion
@@ -23,10 +24,12 @@ from .servicio import cerrar, ejecutar
 @asynccontextmanager
 async def ciclo(app: FastAPI):
     db.iniciar()
-    yield
+    async with reservas.ciclo():  # servidor MCP del puente de reservas (session_manager.run())
+        yield
 
 
 app = FastAPI(title="Aparecé API", version="0.2.0", lifespan=ciclo)
+reservas.registrar(app)  # puente de reservas: /api/reservas/... y /mcp
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config().cors_origins,

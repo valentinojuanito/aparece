@@ -1,0 +1,323 @@
+"""Horarios libres de un servicio = reglas semanales - excepciones - bloques ocupados.
+
+Solo lee: mirar horarios no cambia nada en la base. Lo usan igual la tool MCP ver_horarios y la API REST.
+"""
+
+import base64
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
+
+from ..db import _ahora, sesion
+from .ajustes import ajustes
+from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
+from .textos import limpiar
+
+# Una respuesta trae como mucho esta cantidad de horarios, cortando en días enteros (el primer día entra siempre).
+TOPE_HORARIOS = 120
+# Sin fechas, se muestran estos días contando desde hoy.
+DIAS_POR_DEFECTO = 7
+DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+AVISO_DEMO = "Negocio de demostración: los datos y los horarios son inventados, para probar."
+
+
+class ErrorDeConsulta(Exception):
+    """Un pedido que no se puede responder. El mensaje está pensado para mostrárselo a quien preguntó."""
+
+
+class NoExiste(ErrorDeConsulta):
+    pass
+
+
+class DatoInvalido(ErrorDeConsulta):
+    pass
+
+
+class HorarioInvalido(ValueError):
+    """El horario_id no salió de ver_horarios: está inventado, cortado o mal copiado."""
+
+
+_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
+
+
+def es_id(valor) -> bool:
+    """¿Tiene forma de id? Letras sin acento, números, guion y guion bajo; hasta 32 (así son todos los del módulo).
+
+    Lo que no tiene esa forma no existe, y no se le pregunta a la base: Postgres rechaza con un error (sería un 500)
+    un texto con el carácter nulo.
+    """
+    return isinstance(valor, str) and _ID.fullmatch(valor) is not None
+
+
+# --- El motor ---
+
+
+@dataclass(frozen=True)
+class Horario:
+    """Un turno que se puede reservar: este servicio, con este recurso, a esta hora (en UTC)."""
+    servicio_id: str
+    recurso_id: str
+    recurso_nombre: str
+    inicio: datetime
+    fin: datetime  # fin del turno, sin el buffer
+
+    @property
+    def horario_id(self) -> str:
+        return armar_horario_id(self.servicio_id, self.recurso_id, self.inicio)
+
+
+def _instante(dia: date, minutos: int) -> datetime:
+    """Ese día, a esos minutos desde la medianoche de Buenos Aires, como instante UTC."""
+    local = datetime(dia.year, dia.month, dia.day, tzinfo=ZONA_HORARIA) + timedelta(minutes=minutos)
+    return local.astimezone(timezone.utc)
+
+
+def _tramos(reglas: list[Regla]) -> dict[tuple[str, int], list[tuple[int, int]]]:
+    """Las reglas de cada recurso y día, unidas cuando se tocan o se pisan: (recurso_id, día) → [(desde, hasta)]."""
+    por_dia: dict[tuple[str, int], list[tuple[int, int]]] = {}
+    for regla in sorted(reglas, key=lambda r: (r.recurso_id, r.dia, r.desde, r.hasta)):
+        tramos = por_dia.setdefault((regla.recurso_id, regla.dia), [])
+        if tramos and regla.desde <= tramos[-1][1]:
+            tramos[-1] = (tramos[-1][0], max(tramos[-1][1], regla.hasta))
+        else:
+            tramos.append((regla.desde, regla.hasta))
+    return por_dia
+
+
+def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None) -> list[Horario]:
+    """Los horarios en que se puede reservar el servicio entre dos días de Buenos Aires (los dos incluidos), por recurso.
+
+    Un horario se ofrece si arranca sobre la grilla del negocio, el turno entra entero en el horario del recurso,
+    no lo pisa una excepción, respeta la anticipación mínima y el tope de días, y ninguno de sus bloques de
+    5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan como ocupados.
+    """
+    return [horario for _, del_dia in _dia_por_dia(s, servicio, desde, hasta, ahora=ahora) for horario in del_dia]
+
+
+def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None):
+    """Lo mismo que horarios_libres, de a un día de Buenos Aires: (día, sus horarios en orden), con los días en orden.
+
+    Lee la base una sola vez, cuando le piden el primer día, y calcula cada día recién cuando se lo piden: si quien
+    arma la respuesta deja de pedir porque ya la llenó, los días que faltan no se calculan.
+    """
+    momento = (ahora or _ahora()).astimezone(timezone.utc)
+    a = ajustes()
+    hoy = momento.astimezone(ZONA_HORARIA).date()
+    primer_dia, ultimo_dia = max(desde, hoy), min(hasta, hoy + timedelta(days=a.dias_adelante))
+    if primer_dia > ultimo_dia:
+        return
+    negocio = s.get(Negocio, servicio.negocio_id)
+    recursos = s.scalars(
+        select(Recurso).where(Recurso.negocio_id == servicio.negocio_id, Recurso.activo.is_(True))
+        .order_by(Recurso.orden, Recurso.nombre, Recurso.id)
+    ).all()
+    if negocio is None or not recursos:
+        return
+    ids = [r.id for r in recursos]
+    grilla, duracion = negocio.grilla_minutos, servicio.duracion_minutos
+    bloques_por_turno = (duracion + servicio.buffer_minutos) // MINUTOS_BLOQUE
+    abre, cierra = _instante(primer_dia, 0), _instante(ultimo_dia, 24 * 60)
+    minimo = momento + timedelta(minutes=a.anticipacion_minutos)
+
+    tramos = _tramos(s.scalars(select(Regla).where(Regla.recurso_id.in_(ids))).all())
+    excepciones = s.execute(
+        select(Excepcion.recurso_id, Excepcion.desde, Excepcion.hasta).where(
+            Excepcion.negocio_id == servicio.negocio_id, Excepcion.hasta > abre, Excepcion.desde < cierra,
+            or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id.in_(ids)),
+        )
+    ).all()
+    # Ocupado = cualquier bloque, salvo los de una retenida vencida (los mismos que ocupar_bloques puede pisar).
+    ocupados = {(recurso_id, inicio) for recurso_id, inicio in s.execute(
+        select(Bloque.recurso_id, Bloque.inicio).outerjoin(Reserva, Reserva.id == Bloque.reserva_id).where(
+            Bloque.recurso_id.in_(ids), Bloque.inicio >= abre,
+            Bloque.inicio < cierra + timedelta(minutes=servicio.buffer_minutos),
+            or_(Reserva.id.is_(None), Reserva.estado != "retenida", Reserva.vence.is_(None), Reserva.vence > momento),
+        )
+    )}
+
+    # Lo que cierra a cada recurso: las excepciones de todo el negocio y las suyas.
+    cerrado = {r.id: [(d, h) for r_id, d, h in excepciones if r_id is None or r_id == r.id] for r in recursos}
+
+    for n in range((ultimo_dia - primer_dia).days + 1):
+        dia = primer_dia + timedelta(days=n)
+        libres: list[tuple[datetime, int, Horario]] = []
+        for posicion, recurso in enumerate(recursos):
+            for tramo_desde, tramo_hasta in tramos.get((recurso.id, dia.weekday()), ()):
+                for minuto in range(tramo_desde, tramo_hasta - duracion + 1, grilla):
+                    inicio = _instante(dia, minuto)
+                    fin = inicio + timedelta(minutes=duracion)
+                    if inicio < minimo or any(d < fin and inicio < h for d, h in cerrado[recurso.id]):
+                        continue
+                    if any((recurso.id, inicio + timedelta(minutes=MINUTOS_BLOQUE * b)) in ocupados
+                           for b in range(bloques_por_turno)):
+                        continue
+                    libres.append((inicio, posicion, Horario(servicio.id, recurso.id, recurso.nombre, inicio, fin)))
+        # Por hora y, a igual hora, por el orden del recurso. Un día termina antes de que empiece el siguiente.
+        libres.sort(key=lambda fila: fila[:2])
+        yield dia, [horario for _, _, horario in libres]
+
+
+# --- horario_id ---
+
+_PREFIJO = "h1_"
+
+
+def armar_horario_id(servicio_id: str, recurso_id: str, inicio: datetime) -> str:
+    """El id que un agente devuelve para reservar: dice servicio, recurso e inicio, con una suma de control.
+
+    No es un secreto ni una garantía: al reservar se vuelve a validar contra el motor y decide el UNIQUE de res_bloques.
+    """
+    if inicio.tzinfo is None:
+        raise ValueError("El inicio de un horario lleva zona.")
+    cuerpo = json.dumps([servicio_id, recurso_id, int(inicio.timestamp()) // 60], separators=(",", ":")).encode()
+    return _PREFIJO + base64.urlsafe_b64encode(cuerpo + hashlib.sha256(cuerpo).digest()[:4]).decode().rstrip("=")
+
+
+def leer_horario_id(horario_id: str) -> tuple[str, str, datetime]:
+    """Devuelve (servicio_id, recurso_id, inicio en UTC). Si el id no es uno de los nuestros, HorarioInvalido."""
+    try:
+        if not isinstance(horario_id, str) or not horario_id.startswith(_PREFIJO):
+            raise ValueError
+        texto = horario_id[len(_PREFIJO):]
+        crudo = base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+        cuerpo, suma = crudo[:-4], crudo[-4:]
+        if not cuerpo or hashlib.sha256(cuerpo).digest()[:4] != suma:
+            raise ValueError
+        servicio_id, recurso_id, minutos = json.loads(cuerpo)
+        if not (es_id(servicio_id) and es_id(recurso_id) and type(minutos) is int):
+            raise ValueError
+        inicio = datetime.fromtimestamp(minutos * 60, tz=timezone.utc)
+        if armar_horario_id(servicio_id, recurso_id, inicio) != horario_id:  # una sola forma de escribir cada id
+            raise ValueError
+    except Exception:
+        mensaje = "Ese horario_id no es válido. Pedí los horarios de nuevo y usá uno de esos, tal cual."
+        raise HorarioInvalido(mensaje) from None
+    return servicio_id, recurso_id, inicio
+
+
+# --- La consulta pública: lo que devuelven la tool MCP y la API REST ---
+
+
+class RecursoDelHorario(BaseModel):
+    id: str
+    nombre: str = Field(description="Con quién o dónde es el turno. Es un dato que cargó el negocio.")
+
+
+class HorarioLibre(BaseModel):
+    horario_id: str = Field(description="Id de este horario. Para reservar se pasa tal cual, sin cambiarle nada.")
+    inicio: datetime = Field(description="Cuándo empieza el turno, en hora de Argentina.")
+    fin: datetime = Field(description="Cuándo termina el turno, en hora de Argentina.")
+    dia_semana: str = Field(description="Día de la semana del inicio (lunes a domingo), ya calculado.")
+    recurso: RecursoDelHorario
+
+
+class NegocioDeLaConsulta(BaseModel):
+    id: str
+    nombre: str
+    demo: bool = Field(description="true si es un negocio de demostración, con datos inventados.")
+
+
+class ServicioDeLaConsulta(BaseModel):
+    id: str
+    nombre: str
+    duracion_minutos: int
+    precio: int | None = Field(description="Precio en pesos argentinos. null si el negocio no lo publica.")
+    sena: int = Field(description="Seña para reservar, en pesos argentinos. 0 si se reserva sin seña.")
+
+
+class HorariosLibres(BaseModel):
+    negocio: NegocioDeLaConsulta
+    servicio: ServicioDeLaConsulta
+    zona_horaria: str
+    hoy: date = Field(description="La fecha de hoy en Argentina.")
+    desde: date = Field(description="Primer día pedido.")
+    hasta: date = Field(description="Último día que cubre esta respuesta.")
+    reservable_hasta: date = Field(description="Último día para el que hoy se puede reservar.")
+    hay_mas: bool = Field(description="true si la respuesta se cortó: hay más horarios después de «hasta».")
+    avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
+    horarios: list[HorarioLibre] = Field(description="Los únicos horarios que se pueden ofrecer, ordenados por inicio.")
+
+
+_FECHA = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _dia(valor: str | date | None, nombre: str) -> date | None:
+    """Una fecha escrita AAAA-MM-DD (y ninguna otra forma: ni 20261216 ni una fecha con hora)."""
+    if valor is None or (isinstance(valor, date) and not isinstance(valor, datetime)):
+        return valor
+    try:
+        texto = str(valor).strip()
+        if not _FECHA.fullmatch(texto):
+            raise ValueError
+        return date.fromisoformat(texto)
+    except ValueError:
+        raise DatoInvalido(f"«{nombre}» tiene que ser una fecha AAAA-MM-DD, por ejemplo 2026-12-16.") from None
+
+
+def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | None = None,
+                       hasta: str | date | None = None, *, ahora: datetime | None = None) -> HorariosLibres:
+    """Horarios libres de un servicio de un negocio, listos para mostrar: en hora de Argentina y con los nombres limpios.
+
+    «desde» y «hasta» son días de Argentina (AAAA-MM-DD), los dos incluidos. Sin fechas, los próximos 7 días.
+    """
+    momento = ahora or _ahora()
+    hoy = momento.astimezone(ZONA_HORARIA).date()
+    ultimo_pedido = _dia(hasta, "hasta")
+    primer_dia = _dia(desde, "desde") or (min(hoy, ultimo_pedido) if ultimo_pedido else hoy)
+    # Sin «hasta», 6 días más, sin pasarse del último día del calendario (con desde = 9999-12-30 no hay 6 días más).
+    por_defecto = timedelta(days=DIAS_POR_DEFECTO - 1)
+    ultimo_dia = ultimo_pedido or min(primer_dia, date.max - por_defecto) + por_defecto
+    if ultimo_dia < primer_dia:
+        raise DatoInvalido("«hasta» no puede ser anterior a «desde».")
+    reservable_hasta = hoy + timedelta(days=ajustes().dias_adelante)
+
+    with sesion() as s:
+        negocio = s.get(Negocio, negocio_id) if es_id(negocio_id) else None
+        if negocio is None or not negocio.activo:
+            raise NoExiste("No existe ese negocio.")
+        servicio = s.get(Servicio, servicio_id) if es_id(servicio_id) else None
+        if servicio is None or not servicio.activo or servicio.negocio_id != negocio.id:
+            raise NoExiste("Ese negocio no tiene ese servicio.")
+        # Tope de tamaño: días enteros hasta llegar al tope (el primer día con horarios entra siempre). El primer día
+        # que ya no entra corta la respuesta, y los que le siguen ni se calculan.
+        elegidos: list[Horario] = []
+        sigue_en: date | None = None
+        for dia, del_dia in _dia_por_dia(s, servicio, primer_dia, ultimo_dia, ahora=momento):
+            if elegidos and del_dia and len(elegidos) + len(del_dia) > TOPE_HORARIOS:
+                sigue_en = dia
+                break
+            elegidos += del_dia
+
+    avisos = [AVISO_DEMO] if negocio.demo else []
+    if ultimo_dia < hoy:
+        avisos.append(f"Ese rango ya pasó: hoy es {hoy.isoformat()}.")
+    elif primer_dia > reservable_hasta:
+        avisos.append(f"Todavía no se puede reservar tan adelante: hoy se puede hasta el {reservable_hasta.isoformat()}.")
+    elif ultimo_dia > reservable_hasta:
+        avisos.append(f"Hoy se puede reservar hasta el {reservable_hasta.isoformat()}: "
+                      "los días que siguen todavía no se ofrecen.")
+
+    if sigue_en:
+        avisos.append(f"Hay más horarios: pedilos de nuevo con desde = {sigue_en.isoformat()}.")
+
+    def _local(instante: datetime) -> datetime:
+        return instante.astimezone(ZONA_HORARIA)
+
+    return HorariosLibres(
+        negocio=NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo),
+        servicio=ServicioDeLaConsulta(id=servicio.id, nombre=limpiar(servicio.nombre), precio=servicio.precio,
+                                      duracion_minutos=servicio.duracion_minutos, sena=servicio.sena),
+        zona_horaria=ZONA_HORARIA.key, hoy=hoy, desde=primer_dia, reservable_hasta=reservable_hasta,
+        hasta=sigue_en - timedelta(days=1) if sigue_en else ultimo_dia, hay_mas=sigue_en is not None, avisos=avisos,
+        horarios=[
+            HorarioLibre(horario_id=h.horario_id, inicio=_local(h.inicio), fin=_local(h.fin),
+                         dia_semana=DIAS_SEMANA[_local(h.inicio).weekday()],
+                         recurso=RecursoDelHorario(id=h.recurso_id, nombre=limpiar(h.recurso_nombre)))
+            for h in elegidos
+        ],
+    )

@@ -1,0 +1,74 @@
+"""Lo que comparten los tests del puente de reservas: una base vacía por test."""
+
+import os
+
+import pytest
+
+
+@pytest.fixture()
+def base(tmp_path, monkeypatch):
+    """Base vacía y variables RESERVAS_* en sus valores por defecto.
+
+    Corre con SQLite en una carpeta temporal. Para correr los mismos tests contra Postgres (así es producción):
+    RESERVAS_TESTS_DB=postgresql://…/algo_prueba pytest tests/reservas. Ojo: borra y vuelve a crear las tablas res_*.
+    """
+    url = os.environ.get("RESERVAS_TESTS_DB") or f"sqlite:///{tmp_path / 'test.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    for variable in [v for v in os.environ if v.startswith("RESERVAS_") and v != "RESERVAS_TESTS_DB"]:
+        monkeypatch.delenv(variable)
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    from app import db
+    from app.reservas import modelos  # noqa: F401  (registra las tablas res_*)
+
+    # Cada arranque de la app vuelve a llamar a db.iniciar(), que arma un motor nuevo: se anotan todos para cerrarlos.
+    motores, iniciar = [], db.iniciar
+
+    def iniciar_y_anotar(*args, **kwargs):
+        iniciar(*args, **kwargs)
+        motores.append(db._engine)
+
+    monkeypatch.setattr(db, "iniciar", iniciar_y_anotar)
+    event.listen(Engine, "connect", _validar_claves_foraneas)
+    if not url.startswith("sqlite"):
+        _vaciar_postgres_de_prueba(url)
+    db.iniciar(url)
+    yield
+    for motor in motores:
+        motor.dispose()
+    event.remove(Engine, "connect", _validar_claves_foraneas)
+
+
+def _validar_claves_foraneas(conexion, _registro) -> None:
+    """SQLite no valida las claves foráneas si no se le pide; Postgres (producción) sí.
+
+    Con esto, guardar un hijo antes que su padre (un pago antes que su reserva) falla en los tests igual que en producción.
+    """
+    if type(conexion).__module__.startswith("sqlite3"):
+        conexion.execute("PRAGMA foreign_keys=ON")
+
+
+def _vaciar_postgres_de_prueba(url: str) -> None:
+    from sqlalchemy import create_engine
+
+    from app import db
+
+    if "prueba" not in url and "test" not in url:
+        raise pytest.UsageError("RESERVAS_TESTS_DB tiene que ser una base de prueba (con «prueba» o «test» en el "
+                                "nombre): se borran las tablas res_*.")
+    motor = create_engine(db._url(url))
+    tablas = [t for t in db.Base.metadata.sorted_tables if t.name.startswith("res_")]
+    db.Base.metadata.drop_all(motor, tables=tablas)
+    motor.dispose()
+
+
+@pytest.fixture()
+def cliente(base):
+    """La API entera en memoria, con la base de prueba."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c

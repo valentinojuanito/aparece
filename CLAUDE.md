@@ -37,6 +37,10 @@ Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora
 - Nombres de variables y funciones en castellano, como el código que ya existe.
 - Cambios chicos, con tests. Nada de secretos en el repositorio: `.env` está en `.gitignore`.
 
+## Puente de reservas
+
+El módulo de turnos y señas («te encuentran y te reservan») vive en `api/app/reservas/`. Antes de tocarlo, leé `api/app/reservas/CLAUDE.md`: ahí están las reglas que no se rompen y cómo se trabaja en sus ramas.
+
 ## Qué sigue
 
 Ver `docs/proximos-pasos.md`.

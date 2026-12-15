@@ -1,0 +1,258 @@
+"""Tablas del puente de reservas. Todas empiezan con res_ y se crean solas con db.iniciar() (create_all), como las demás."""
+
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
+
+from ..db import Base as BaseDeApareceEntera
+from ..db import _ahora, _id
+
+# Regla 10: en la base, UTC con zona; para mostrar y para las reglas del negocio, la hora de Buenos Aires.
+ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")
+# Regla 2: toda reserva ocupa bloques de este tamaño. Duraciones, buffers, grillas y reglas son múltiplos.
+MINUTOS_BLOQUE = 5
+
+
+class FechaUTC(TypeDecorator):
+    """Un instante. Se guarda en UTC y siempre vuelve con zona UTC.
+
+    Hace falta porque SQLite no guarda la zona: sin esto, las 9:00 de Buenos Aires volverían como «9:00» a secas.
+    """
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("Las horas de las reservas llevan zona: una hora sin zona no dice qué instante es.")
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _multiplo(columna: str) -> str:
+    return f"{columna} % {MINUTOS_BLOQUE} = 0"
+
+
+class Base(DeclarativeBase):
+    """La base de las tablas del módulo.
+
+    Comparte las tablas con el resto de Aparecé (por eso db.iniciar() las crea como a las demás), pero lleva su propia
+    lista de clases. Así un «Pago» o un «Negocio» de acá no se confunde con una clase del mismo nombre de otro módulo:
+    cobros ya tiene su «Pago», y con una sola lista sus relaciones dejarían de saber a cuál se refieren.
+    """
+    metadata = BaseDeApareceEntera.metadata
+
+
+class Negocio(Base):
+    """El negocio que da turnos. La seña la cobra con SU Mercado Pago (regla 1): acá van sus tokens, cifrados (regla 8)."""
+    __tablename__ = "res_negocios"
+    __table_args__ = (
+        CheckConstraint(f"grilla_minutos > 0 AND {_multiplo('grilla_minutos')}", name="ck_res_negocios_grilla"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    nombre: Mapped[str] = mapped_column(String(120))
+    rubro: Mapped[str] = mapped_column(String(40), default="")
+    zona: Mapped[str] = mapped_column(String(120), default="")  # barrio o ciudad, como en el resto de Aparecé
+    # Datos comerciales que el negocio publica (para avisarle y para decirle al cliente dónde es).
+    direccion: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    telefono: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Cada cuántos minutos puede empezar un turno.
+    grilla_minutos: Mapped[int] = mapped_column(Integer, default=30)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Negocio inventado para probar: se avisa en cada respuesta («lo simulado se dice»).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Mercado Pago del negocio, conectado por OAuth.
+    mp_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    mp_access_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mp_refresh_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mp_token_vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+
+
+class Recurso(Base):
+    """Lo que se reserva: un profesional, un sillón, una cancha. Cada uno tiene su propia agenda."""
+    __tablename__ = "res_recursos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    # profesional | sillon | cancha. Hoy es solo una etiqueta: todo recurso activo se ofrece para todos los servicios
+    # del negocio, así que se carga como recurso solo lo que tiene agenda propia.
+    tipo: Mapped[str] = mapped_column(String(20), default="profesional")
+    nombre: Mapped[str] = mapped_column(String(120))
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    orden: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Servicio(Base):
+    """Lo que se puede reservar: cuánto dura, cuánto se deja libre después y cuánto se paga."""
+    __tablename__ = "res_servicios"
+    __table_args__ = (
+        CheckConstraint(f"duracion_minutos > 0 AND {_multiplo('duracion_minutos')}", name="ck_res_servicios_duracion"),
+        CheckConstraint(f"buffer_minutos >= 0 AND {_multiplo('buffer_minutos')}", name="ck_res_servicios_buffer"),
+        CheckConstraint("sena >= 0 AND (precio IS NULL OR precio >= 0)", name="ck_res_servicios_plata"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    descripcion: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    duracion_minutos: Mapped[int] = mapped_column(Integer)
+    # Tiempo que queda libre después de cada turno (limpiar, preparar). No se le muestra al cliente.
+    buffer_minutos: Mapped[int] = mapped_column(Integer, default=0)
+    # En pesos, sin centavos. Precio vacío = el negocio no lo publica. Seña 0 = se reserva sin pagar.
+    precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sena: Mapped[int] = mapped_column(Integer, default=0)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    orden: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Regla(Base):
+    """Horario semanal de un recurso: ese día atiende de «desde» a «hasta». Varias el mismo día = horario cortado."""
+    __tablename__ = "res_reglas"
+    __table_args__ = (
+        CheckConstraint("dia >= 0 AND dia <= 6", name="ck_res_reglas_dia"),
+        CheckConstraint(f"desde >= 0 AND desde < hasta AND hasta <= 1440 AND {_multiplo('desde')} AND {_multiplo('hasta')}",
+                        name="ck_res_reglas_horas"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    recurso_id: Mapped[str] = mapped_column(ForeignKey("res_recursos.id"), index=True)
+    dia: Mapped[int] = mapped_column(Integer)  # 0 = lunes … 6 = domingo
+    # Minutos desde la medianoche de Buenos Aires: 540 = 9:00, 1080 = 18:00, 1440 = fin del día.
+    desde: Mapped[int] = mapped_column(Integer)
+    hasta: Mapped[int] = mapped_column(Integer)
+
+
+class Excepcion(Base):
+    """Un rato en que no se atiende: feriado o cierre (todo el negocio) o vacaciones (un recurso).
+
+    Es un intervalo [desde, hasta): un día entero va de medianoche a medianoche de Buenos Aires.
+    """
+    __tablename__ = "res_excepciones"
+    # Una excepción al revés no bloquearía nada y nadie se enteraría.
+    __table_args__ = (CheckConstraint("desde < hasta", name="ck_res_excepciones_rango"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    # Vacío = todo el negocio.
+    recurso_id: Mapped[str | None] = mapped_column(ForeignKey("res_recursos.id"), nullable=True)
+    tipo: Mapped[str] = mapped_column(String(20), default="feriado")  # feriado | vacaciones | cierre
+    desde: Mapped[datetime] = mapped_column(FechaUTC)
+    hasta: Mapped[datetime] = mapped_column(FechaUTC)
+
+
+class Reserva(Base):
+    """Un turno. Del cliente, solo nombre, teléfono y, si hace falta, email: nunca datos de salud ni texto libre."""
+    __tablename__ = "res_reservas"
+    __table_args__ = (
+        Index("ix_res_reservas_agenda", "negocio_id", "inicio"),
+        CheckConstraint("inicio < fin", name="ck_res_reservas_rango"),
+        CheckConstraint(f"buffer_minutos >= 0 AND {_multiplo('buffer_minutos')}", name="ck_res_reservas_buffer"),
+        CheckConstraint("sena >= 0 AND (precio IS NULL OR precio >= 0)", name="ck_res_reservas_plata"),
+        # Una retenida sin vencimiento ocuparía el horario para siempre: nadie la podría vencer.
+        CheckConstraint("estado <> 'retenida' OR vence IS NOT NULL", name="ck_res_reservas_retenida_vence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    actualizado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora, onupdate=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
+    servicio_id: Mapped[str] = mapped_column(ForeignKey("res_servicios.id"))
+    recurso_id: Mapped[str] = mapped_column(ForeignKey("res_recursos.id"))
+    inicio: Mapped[datetime] = mapped_column(FechaUTC)
+    fin: Mapped[datetime] = mapped_column(FechaUTC)  # fin del turno, sin el buffer
+    buffer_minutos: Mapped[int] = mapped_column(Integer, default=0)  # copia del servicio al reservar
+    # retenida → confirmada | vencida | cancelada; confirmada → cancelada | asistio | ausente
+    estado: Mapped[str] = mapped_column(String(20), default="retenida", index=True)
+    # Hasta cuándo se guarda el lugar de una retenida.
+    vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    origen: Mapped[str] = mapped_column(String(40), default="")  # mcp | web | panel
+    cliente_nombre: Mapped[str] = mapped_column(String(120))
+    cliente_telefono: Mapped[str] = mapped_column(String(40))
+    cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Copias del servicio al reservar, en pesos: lo que se le dijo al cliente no cambia si después cambia el precio.
+    precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sena: Mapped[int] = mapped_column(Integer, default=0)
+    reprograma_de: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
+
+
+class Bloque(Base):
+    """Cinco minutos de un recurso tomados por una reserva. El UNIQUE impide dos reservas en el mismo horario (regla 2).
+
+    El UNIQUE solo sirve si «inicio» cae justo en un múltiplo de 5 minutos (9:00:00 y 9:00:01 serían dos filas):
+    por eso la base rechaza cualquier otra hora. No hay una forma de escribirlo que valga para los dos motores, así que
+    va una validación para Postgres y otra para SQLite, con el mismo nombre.
+    """
+    __tablename__ = "res_bloques"
+    __table_args__ = (
+        UniqueConstraint("recurso_id", "inicio", name="uq_res_bloques_recurso_inicio"),
+        CheckConstraint(f"MOD(CAST(EXTRACT(EPOCH FROM inicio) * 1000000 AS BIGINT), {MINUTOS_BLOQUE * 60 * 1000000}) = 0",
+                        name="ck_res_bloques_alineado").ddl_if(dialect="postgresql"),
+        # SQLite guarda la hora como texto «AAAA-MM-DD HH:MM:SS.ffffff» (así la escribe SQLAlchemy).
+        CheckConstraint("substr(inicio, 18) = '00.000000' AND "
+                        f"CAST(substr(inicio, 15, 2) AS INTEGER) % {MINUTOS_BLOQUE} = 0",
+                        name="ck_res_bloques_alineado").ddl_if(dialect="sqlite"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    reserva_id: Mapped[str] = mapped_column(ForeignKey("res_reservas.id"), index=True)
+    recurso_id: Mapped[str] = mapped_column(ForeignKey("res_recursos.id"))
+    inicio: Mapped[datetime] = mapped_column(FechaUTC)
+
+
+class Pago(Base):
+    """La seña de una reserva, cobrada con el Mercado Pago del negocio. La plata nunca pasa por Aparecé (regla 1)."""
+    __tablename__ = "res_pagos"
+    __table_args__ = (
+        CheckConstraint("monto > 0", name="ck_res_pagos_monto"),
+        # Con nombre, para poder distinguir «este pago ya estaba registrado» de cualquier otro error.
+        UniqueConstraint("mp_payment_id", name="uq_res_pagos_mp_payment"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    actualizado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora, onupdate=_ahora)
+    reserva_id: Mapped[str] = mapped_column(ForeignKey("res_reservas.id"), index=True)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    monto: Mapped[int] = mapped_column(Integer)  # en pesos
+    # pendiente | aprobado | rechazado | devuelto | pago_sin_turno (llegó tarde y el horario ya no estaba)
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")
+    mp_preference_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    # Id del pago en Mercado Pago: evita registrar dos veces el mismo pago.
+    mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # El link para pagar la seña (el de la preferencia): se guarda para volver a mostrarlo mientras dura la retención.
+    link_pago: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pagado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+
+
+class EventoMP(Base):
+    """Un aviso (webhook) de Mercado Pago. El id único hace que procesarlo dos veces no cambie nada."""
+    __tablename__ = "res_eventos_mp"
+    # Con nombre, para poder distinguir «este aviso ya había llegado» de cualquier otro error.
+    __table_args__ = (UniqueConstraint("evento_id", name="uq_res_eventos_mp_evento"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    recibido: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    evento_id: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(40), default="")
+    accion: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    recurso_mp_id: Mapped[str | None] = mapped_column(String(60), nullable=True)  # el «data.id» del aviso (el pago)
+    mp_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    procesado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    resultado: Mapped[str | None] = mapped_column(String(40), nullable=True)
