@@ -1,6 +1,10 @@
 """GET /api/reservas/negocios/{id}/horarios: el mismo motor y la misma respuesta que la tool MCP."""
 
+from urllib.parse import quote
+
 import pytest
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from app.db import sesion
 from app.reservas import disponibilidad, semilla
@@ -53,6 +57,42 @@ def test_sin_fechas_muestra_desde_hoy(demo):
 def test_errores(demo, url, parametros, estado, detalle):
     respuesta = demo.get(url, params=parametros)
     assert respuesta.status_code == estado and respuesta.json()["detail"] == detalle
+
+
+@pytest.mark.parametrize("desde", ["9999-12-25", "9999-12-26", "9999-12-31"])
+def test_una_fecha_al_borde_del_calendario_no_rompe(demo, desde):
+    # Sin «hasta» se suman 6 días a «desde»: pegado al 31/12/9999 esa suma no existe y salía un 500.
+    respuesta = demo.get(URL, params={"servicio_id": "demo-consulta", "desde": desde})
+
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert datos["desde"] == desde and datos["hasta"] == "9999-12-31" and datos["horarios"] == []
+    assert "Todavía no se puede reservar tan adelante: hoy se puede hasta el 2027-01-14." in datos["avisos"]
+
+
+@pytest.mark.parametrize("malo", ["a\x00b", "con espacio", "ñandú", "x" * 33])
+def test_un_id_que_no_puede_existir_no_llega_a_la_base(demo, malo):
+    """Lo que no tiene forma de id da «no existe» sin consultar la base.
+
+    Postgres rechaza con un error un texto con el carácter nulo, y eso salía como un 500 (en SQLite no pasa).
+    """
+    vistos = []
+
+    def anotar(_conexion, _cursor, _sentencia, parametros, *_):
+        valores = parametros.values() if isinstance(parametros, dict) else parametros
+        vistos.extend(v for v in valores if isinstance(v, str))
+
+    event.listen(Engine, "before_cursor_execute", anotar)
+    try:
+        como_negocio = demo.get(f"/api/reservas/negocios/{quote(malo, safe='')}/horarios",
+                                params={"servicio_id": "demo-consulta"})
+        como_servicio = demo.get(URL, params={"servicio_id": malo})
+    finally:
+        event.remove(Engine, "before_cursor_execute", anotar)
+
+    assert (como_negocio.status_code, como_negocio.json()["detail"]) == (404, "No existe ese negocio.")
+    assert (como_servicio.status_code, como_servicio.json()["detail"]) == (404, "Ese negocio no tiene ese servicio.")
+    assert "consultorio-demo" in vistos and malo not in vistos  # se consultó, pero nunca con ese id
 
 
 def test_falta_el_servicio(demo):

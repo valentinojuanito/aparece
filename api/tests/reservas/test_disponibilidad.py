@@ -333,6 +333,26 @@ def test_horario_id_inventado_o_roto_se_rechaza(roto):
         disponibilidad.leer_horario_id(roto)
 
 
+@pytest.mark.parametrize("servicio_id, recurso_id", [
+    ("a\x00b", "recurso1"), ("servicio1", "con espacio"), ("x" * 33, "recurso1"), ("", "recurso1"), ("servicio1", "ñandú"),
+])
+def test_horario_id_con_ids_que_no_pueden_existir_se_rechaza(servicio_id, recurso_id):
+    # Bien armado y con la suma de control correcta (no es un secreto), pero con ids que ninguna tabla puede tener.
+    armado = disponibilidad.armar_horario_id(servicio_id, recurso_id, bsas(LUNES, "9:30"))
+    with pytest.raises(disponibilidad.HorarioInvalido):
+        disponibilidad.leer_horario_id(armado)
+
+
+def test_la_forma_de_un_id():
+    from app.db import _id
+    from app.reservas import semilla
+
+    assert all(disponibilidad.es_id(_id()) for _ in range(50))
+    del_demo = [semilla.NEGOCIO_ID, *(p[0] for p in semilla.PROFESIONALES), *(sv[0] for sv in semilla.SERVICIOS)]
+    assert all(disponibilidad.es_id(i) for i in del_demo)
+    assert not any(disponibilidad.es_id(malo) for malo in ["", "a b", "a\x00b", "ñandú", "a/b", "a.b", "x" * 33, None, 5])
+
+
 def test_horario_id_mal_copiado_se_rechaza():
     bueno = disponibilidad.armar_horario_id("servicio1", "recurso1", bsas(LUNES, "9:30"))
     assert disponibilidad.leer_horario_id(bueno) == ("servicio1", "recurso1", bsas(LUNES, "9:30"))

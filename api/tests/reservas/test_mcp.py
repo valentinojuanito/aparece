@@ -119,14 +119,20 @@ def test_una_reserva_saca_el_horario_de_la_tool(demo):
     ({"negocio_id": "no-existe", "servicio_id": "demo-consulta"}, "No existe ese negocio."),
     ({"negocio_id": "consultorio-demo", "servicio_id": "no-existe"}, "Ese negocio no tiene ese servicio."),
     ({"negocio_id": "consultorio-demo", "servicio_id": "demo-consulta", "desde": "el jueves"},
-     "«desde» tiene que ser una fecha AAAA-MM-DD"),
+     "«desde» tiene que ser una fecha AAAA-MM-DD, por ejemplo 2026-12-16."),
     ({"negocio_id": "consultorio-demo", "servicio_id": "demo-consulta", "desde": "2026-12-20", "hasta": "2026-12-16"},
      "«hasta» no puede ser anterior a «desde»."),
 ])
 def test_los_errores_le_llegan_claros_al_agente(demo, argumentos, mensaje):
     resultado = ver_horarios(**argumentos)
     assert resultado.is_error is True
-    assert mensaje in resultado.content[0].text
+    assert resultado.content[0].text == mensaje  # tal cual: sin el «Error executing tool…» que antepone el SDK
+
+
+def test_un_argumento_de_otro_tipo_lo_rechaza_el_sdk(demo):
+    # No llega a la tool: lo frena el SDK, que arma el texto (en inglés). Tiene que salir como error, no como caída.
+    resultado = ver_horarios(negocio_id=123, servicio_id="demo-consulta")
+    assert resultado.is_error is True and "negocio_id" in resultado.content[0].text
 
 
 def test_un_error_inesperado_no_cuenta_nada_de_adentro(demo, monkeypatch):
@@ -164,6 +170,33 @@ def test_mcp_es_solo_post_y_responde_json(cliente):
 
     assert cliente.get("/mcp", headers={**CABECERAS, "accept": "text/event-stream"}).status_code == 405
     assert cliente.delete("/mcp", headers=CABECERAS).status_code == 405
+
+
+def test_mcp_no_abre_streams_de_avisos(base):
+    """subscriptions/listen (protocolo 2026-07-28) se responde siempre con SSE y queda abierto: no se atiende."""
+    from app.main import app
+
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
+    cabeceras = {**CABECERAS, "mcp-protocol-version": "2026-07-28"}
+
+    def pedido(metodo, **parametros):
+        return {"json": {"jsonrpc": "2.0", "id": 1, "method": metodo, "params": {**parametros, "_meta": meta}},
+                "headers": {**cabeceras, "mcp-method": metodo}}
+
+    async def correr():
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://localhost:8000") as http:
+                return (await http.post("/mcp", **pedido("subscriptions/listen", notifications={"toolsListChanged": True})),
+                        await http.post("/mcp", **pedido("server/discover")))
+
+    # Con tiempo límite: si el stream se abriera, el pedido no terminaría nunca y el test quedaría colgado.
+    escuchar, descubrir = asyncio.run(asyncio.wait_for(correr(), timeout=5))
+
+    assert escuchar.status_code == 404
+    assert escuchar.headers["content-type"].startswith("application/json")
+    assert escuchar.json()["error"]["message"] == "Method not found"
+    # Y no se promete lo que no se da: nadie va a avisar que cambió la lista de tools.
+    assert descubrir.json()["result"]["capabilities"]["tools"] == {"listChanged": False}
 
 
 def test_mcp_rechaza_hosts_que_no_estan_en_la_lista(cliente):

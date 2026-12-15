@@ -16,7 +16,7 @@ res_eventos_mp (avisos de Mercado Pago)
 - Un instante (cuándo empieza un turno, cuándo vence una retención) se guarda en UTC y vuelve siempre con zona UTC. Lo hace el tipo `FechaUTC`, que además rechaza horas sin zona. Hace falta porque SQLite solo no guarda la zona.
 - Lo que es del negocio (su horario semanal) y lo que ve una persona o un agente va en hora de `America/Argentina/Buenos_Aires`.
 - La plata va en pesos enteros, sin centavos.
-- Los ids son textos cortos, como en el resto de Aparecé. El Consultorio Demo usa ids fijos y legibles (`consultorio-demo`, `demo-consulta`).
+- Los ids son textos cortos, como en el resto de Aparecé: letras sin acento, números, guion y guion bajo, hasta 32 caracteres. Los arma el sistema, no el negocio. El Consultorio Demo usa ids fijos y legibles (`consultorio-demo`, `demo-consulta`).
 
 ## Tablas
 

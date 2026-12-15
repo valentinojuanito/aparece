@@ -4,6 +4,8 @@ Si una falla, leé la regla antes de tocar el test.
 """
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 from sqlalchemy import String, Text, UniqueConstraint
@@ -52,6 +54,17 @@ def test_regla_6_el_modulo_no_importa_al_resto_de_aparece():
                     assert permitido, f"{archivo.name} importa {'.' * nodo.level}{nodo.module}"
             elif isinstance(nodo, ast.Import):
                 assert not any(n.name == "app" or n.name.startswith("app.") for n in nodo.names), archivo.name
+
+
+def test_regla_6_el_servidor_mcp_no_le_cambia_el_logging_al_resto():
+    """El SDK de MCP configura el logging de todo el proceso al crear el servidor: lo tiene que dejar en WARNING.
+
+    Con INFO, httpx escribe la dirección entera de cada llamada saliente de la API. Se mira en un proceso aparte
+    porque pytest arma su propio logging y taparía el cambio.
+    """
+    codigo = "import logging, app.reservas.mcp_server; print(logging.getLevelName(logging.getLogger().level))"
+    salida = subprocess.run([sys.executable, "-c", codigo], cwd=CARPETA.parents[1], capture_output=True, text=True)
+    assert salida.stdout.strip() == "WARNING", salida.stderr
 
 
 def test_regla_2_los_bloques_tienen_el_unique():

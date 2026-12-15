@@ -42,6 +42,18 @@ class HorarioInvalido(ValueError):
     """El horario_id no salió de ver_horarios: está inventado, cortado o mal copiado."""
 
 
+_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
+
+
+def es_id(valor) -> bool:
+    """¿Tiene forma de id? Letras sin acento, números, guion y guion bajo; hasta 32 (así son todos los del módulo).
+
+    Lo que no tiene esa forma no existe, y no se le pregunta a la base: Postgres rechaza con un error (sería un 500)
+    un texto con el carácter nulo.
+    """
+    return isinstance(valor, str) and _ID.fullmatch(valor) is not None
+
+
 # --- El motor ---
 
 
@@ -167,7 +179,7 @@ def leer_horario_id(horario_id: str) -> tuple[str, str, datetime]:
         if not cuerpo or hashlib.sha256(cuerpo).digest()[:4] != suma:
             raise ValueError
         servicio_id, recurso_id, minutos = json.loads(cuerpo)
-        if not (isinstance(servicio_id, str) and isinstance(recurso_id, str) and type(minutos) is int):
+        if not (es_id(servicio_id) and es_id(recurso_id) and type(minutos) is int):
             raise ValueError
         inicio = datetime.fromtimestamp(minutos * 60, tz=timezone.utc)
         if armar_horario_id(servicio_id, recurso_id, inicio) != horario_id:  # una sola forma de escribir cada id
@@ -247,16 +259,18 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
     hoy = momento.astimezone(ZONA_HORARIA).date()
     ultimo_pedido = _dia(hasta, "hasta")
     primer_dia = _dia(desde, "desde") or (min(hoy, ultimo_pedido) if ultimo_pedido else hoy)
-    ultimo_dia = ultimo_pedido or primer_dia + timedelta(days=DIAS_POR_DEFECTO - 1)
+    # Sin «hasta», 6 días más, sin pasarse del último día del calendario (con desde = 9999-12-30 no hay 6 días más).
+    por_defecto = timedelta(days=DIAS_POR_DEFECTO - 1)
+    ultimo_dia = ultimo_pedido or min(primer_dia, date.max - por_defecto) + por_defecto
     if ultimo_dia < primer_dia:
         raise DatoInvalido("«hasta» no puede ser anterior a «desde».")
     reservable_hasta = hoy + timedelta(days=ajustes().dias_adelante)
 
     with sesion() as s:
-        negocio = s.get(Negocio, negocio_id)
+        negocio = s.get(Negocio, negocio_id) if es_id(negocio_id) else None
         if negocio is None or not negocio.activo:
             raise NoExiste("No existe ese negocio.")
-        servicio = s.get(Servicio, servicio_id)
+        servicio = s.get(Servicio, servicio_id) if es_id(servicio_id) else None
         if servicio is None or not servicio.activo or servicio.negocio_id != negocio.id:
             raise NoExiste("Ese negocio no tiene ese servicio.")
         libres = horarios_libres(s, servicio, primer_dia, ultimo_dia, ahora=momento)

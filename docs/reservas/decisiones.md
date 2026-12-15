@@ -40,14 +40,17 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 
 ## Agentes y API (día 1)
 
-- **El MCP se monta en `/mcp`, solo POST, sin estado y respondiendo JSON.** Nada de SSE: GET y DELETE dan 405. No hay sesiones que guardar, así que anda igual con varias copias de la API.
+- **El MCP se monta en `/mcp`, solo POST, sin estado y respondiendo JSON.** Nada de SSE: GET y DELETE dan 405, y el servidor se crea sin `subscriptions/listen`, el único pedido que el SDK contesta con un stream abierto aunque se le pida JSON. No hay sesiones que guardar, así que anda igual con varias copias de la API.
 - **Hosts permitidos por variable de entorno** (`RESERVAS_MCP_HOSTS`). Sin configurar, solo atiende a localhost: en producción hay que poner el dominio de la API o responde 421.
 - **Si el pedido viene de un navegador, el origen tiene que ser uno de esos mismos hosts.**
+- **El SDK de MCP no decide el logging de la API:** el servidor se crea con `log_level="WARNING"`. Solo, el SDK deja todo el proceso en INFO, y ahí `httpx` escribe la dirección entera de cada llamada saliente. Por las dudas: nunca una clave ni un token en una URL.
 - **`ver_horarios` es pública y solo lee:** muestra lo mismo que va a mostrar la web para reservar.
+- **Un id tiene una forma fija:** letras sin acento, números, guion y guion bajo, hasta 32 caracteres. Lo que no la tiene da «no existe» sin consultar la base (Postgres rechaza con un error un texto con el carácter nulo), y un `horario_id` que traiga ids así no vale.
+- **Los errores de la tool llegan con su texto tal cual, en castellano:** la tool los devuelve marcados como error. Si los levantara, el SDK les antepone «Error executing tool…» en inglés.
 - **El `horario_id` dice servicio, recurso e inicio, con una suma de control.** No es un secreto ni una garantía: al reservar se vuelve a validar contra el motor y decide el UNIQUE. La suma de control frena los ids inventados o mal copiados.
 - **La tool y la API REST devuelven exactamente lo mismo** (`consultar_horarios`), con `inicio` y `fin` en hora argentina y el día de la semana ya calculado, para que el agente no lo calcule mal.
 - **La respuesta trae como mucho 120 horarios, cortando en días enteros,** y avisa desde qué día seguir. Sin fechas, muestra 7 días desde hoy.
-- **Los nombres que carga el negocio se limpian al devolverlos** (una línea, sin caracteres invisibles ni `<>`, 120 caracteres) y viajan siempre como campos.
+- **Los nombres que carga el negocio se limpian al devolverlos** (una línea, sin caracteres invisibles ni `<>`, 120 caracteres) y viajan siempre como campos. No es un filtro de intenciones: un nombre puede seguir diciendo cualquier cosa, y por eso las descripciones avisan que son datos.
 - **Lo simulado se dice:** un negocio de demostración lleva `demo: true` y un aviso en cada respuesta.
 - **El texto de la respuesta de la tool va en JSON compacto:** es lo que lee el modelo y pesa casi la mitad que con sangría.
 - **El Consultorio Demo no tiene precios:** el pedido solo daba la seña de la consulta ($5.000) y los precios no se inventan.
@@ -71,4 +74,6 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - Un turno no puede cruzar la medianoche: el horario de un día termina a las 24:00.
 - El id de una reserva tiene 12 caracteres, como los demás de Aparecé. Antes de usarlo en un link que muestre los datos del turno o deje cancelarlo, hay que alargarlo (la columna admite 32) o firmarlo.
 - El largo máximo de los textos solo lo hace cumplir Postgres. Cuando entren datos de afuera (nombre y teléfono del cliente, avisos de Mercado Pago) hay que validar el largo en la entrada, y `res_eventos_mp.resultado` guarda códigos fijos, nunca el texto de un error.
+- `ver_horarios` y su ruta REST son públicas y no tienen límite de pedidos por minuto (las rutas públicas que ya tenía la API tampoco).
+- El servidor MCP admite un solo arranque de la app vivo por proceso, que es lo que hay en producción. En los tests, si conviven dos (dos `TestClient(app)` abiertos a la vez, o el fixture `cliente` junto con `con_cliente`), al cerrarse el segundo el primero responde 503 en `/mcp`; uno después del otro no hay problema.
 - Las tablas se crean con `create_all`, que no cambia tablas que ya existen. Si una tabla `res_*` necesita una columna nueva, hay que sumar una migración en `db._migrar` (decisión de Valentino) o, en una base sin datos reales, borrar esas tablas.

@@ -19,7 +19,7 @@ Las claves y la conexión a la base se pegan en los paneles de Neon y Render. Nu
 1. **Neon.** Creá la cuenta, tocá *New Project* y elegí la región *AWS US East 1 (N. Virginia)*, la misma de la API. Copiá la *connection string* (empieza con `postgresql://`). Esa es la `DATABASE_URL`.
 2. **Render.** Creá la cuenta con tu GitHub. Tocá *New > Blueprint* y elegí el repositorio `aparece`. Render lee `render.yaml` y arma dos servicios: `aparece-api` y `aparece-web`. Te pide los valores marcados (ver la tabla de abajo).
 3. **Primer deploy.** Cuando termine, abrí `https://aparece-api.onrender.com/api/salud` (o la dirección que te dé Render). Tiene que decir `"modo": "real"` y `"pide_clave": true`.
-4. **Ajustá las direcciones.** Si Render les puso otro nombre a los servicios, corregí `CORS_ORIGINS` en la API y `NEXT_PUBLIC_API_URL` en la web, y redeployá la web (*Manual Deploy*): esa variable se graba al compilar.
+4. **Ajustá las direcciones.** Si Render les puso otro nombre a los servicios, corregí `CORS_ORIGINS` y `RESERVAS_MCP_HOSTS` en la API y `NEXT_PUBLIC_API_URL` en la web, y redeployá la web (*Manual Deploy*): esa variable se graba al compilar. `RESERVAS_MCP_HOSTS` es el dominio de la API solo, en minúsculas, sin `https://` y sin barra al final (al revés que `CORS_ORIGINS`): si no coincide, la web y el panel andan igual pero `/mcp` les responde 421 a todos los agentes.
 5. **Entrá al panel.** Abrí la web en `/admin` (la raíz es la portada para clientes), poné la `ADMIN_CLAVE` y hacé un diagnóstico de prueba. Con claves reales, cada diagnóstico completo con los tres motores cuesta hasta USD 1.
 
 Después de esto, cada push a `main` redeploya solo.
