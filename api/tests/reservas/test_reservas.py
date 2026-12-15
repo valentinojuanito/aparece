@@ -426,3 +426,20 @@ def test_un_pago_tardio_y_otra_persona_a_la_vez_no_se_traban():
         s.expire_all()
         assert s.get(Reserva, vieja.id).estado == "confirmada"
         assert len(_bloques(s)) == 6 and _bloques(s) == _bloques(s, vieja.id)
+
+
+def test_volver_a_ocupar_no_frena_a_quien_guarda_algo_de_esa_reserva():
+    """Mientras una reserva vuelve a tomar sus bloques, otra transacción puede apuntarle (guardar su pago) sin esperar.
+
+    En Postgres, guardar una fila que apunta a una reserva pide sobre ella el bloqueo más liviano que hay (KEY SHARE).
+    El que toma ocupar_bloques() es el de cualquier UPDATE y lo deja pasar; con uno más fuerte, acá saltaría un error
+    en vez de quedarse esperando (NOWAIT). SQLite no bloquea por fila: pasa siempre.
+    """
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+        ocupar_bloques(s, vieja, ahora=AHORA + timedelta(hours=1))  # el pago tardío, todavía sin guardar
+        with sesion() as otra:
+            como_un_pago = select(Reserva.id).where(Reserva.id == vieja.id).with_for_update(
+                read=True, key_share=True, nowait=True)
+            assert otra.scalar(como_un_pago) == vieja.id

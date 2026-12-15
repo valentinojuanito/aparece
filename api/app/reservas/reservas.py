@@ -62,7 +62,7 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
         s.flush()
         # Primero la fila de la reserva y después los bloques, igual que hace quien viene a pisarla si está vencida:
         # en el mismo orden, dos transacciones se esperan; en órdenes distintos, en Postgres se traban entre sí.
-        s.execute(select(Reserva.id).where(Reserva.id == reserva.id).with_for_update())
+        s.scalar(select(Reserva.id).where(Reserva.id == reserva.id).with_for_update(key_share=True))
         vencidas = s.scalars(
             update(Reserva)
             .where(
