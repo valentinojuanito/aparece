@@ -65,11 +65,13 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `buffer_minutos`, `precio`, `sena` | Copias del servicio al momento de reservar. |
 | `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. |
 | `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
-| `origen` | Por dónde entró: `mcp`, `web` o `panel`. |
-| `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. No hay campos de texto libre: nada de motivos de consulta ni notas. |
+| `origen` | El canal por donde entró, de una lista fija: `claude`, `chatgpt`, `gemini`, `web`, `whatsapp` u `otro`. Por MCP sale del nombre del cliente (o, si no alcanza, de su User-Agent); el texto que manda el cliente nunca se guarda. |
+| `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
 
 La base tampoco acepta una reserva que termina antes de empezar, con buffer que no sea múltiplo de 5 o con plata negativa.
+
+El `id` de una reserva es un uuid4 en hexadecimal (32 caracteres, al azar): no se puede adivinar. El índice `ix_res_reservas_telefono` (`cliente_telefono`, `estado`) sirve para contar las retenidas de un teléfono y para la idempotencia. `create_all` no agrega índices a una tabla que ya existe: en una base con `res_reservas` ya creada hay que crearlo a mano (o con una migración); sin él todo anda igual, solo que más lento con muchas reservas.
 
 ### res_bloques: el candado contra las dobles reservas
 
