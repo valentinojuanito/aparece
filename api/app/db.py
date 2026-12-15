@@ -169,6 +169,7 @@ def iniciar(url: str | None = None) -> None:
     kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {"pool_pre_ping": True}
     _engine = create_engine(url, **kwargs)
     _Session = sessionmaker(bind=_engine, expire_on_commit=False)
+    from .reservas import modelos as _reservas  # noqa: F401  (registra las tablas res_* del puente de reservas)
     Base.metadata.create_all(_engine)
     _migrar(_engine)
 

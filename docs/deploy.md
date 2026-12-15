@@ -41,6 +41,8 @@ Después de esto, cada push a `main` redeploya solo.
 | `PRECIO_MEDICION`, `PRECIO_GESTION`, `PROMO` | Precios y promo del informe. Opcionales: si no están, van los de abajo. El informe calcula solo el precio del primer mes con la promo. | `$45.000`, `$150.000`, `50% de descuento el primer mes para los primeros 10 clientes, en el plan mensual` |
 | `CLAUDE_MODELO_CONTENIDOS` | Modelo para los textos del Plan Gestión (ficha, preguntas frecuentes y reseñas). Hasta USD 0,03 por vez. | `claude-sonnet-5-5` |
 | `CLAUDE_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL` | Modelos de cada motor. | `claude-haiku-5-5`, `gpt-6-luna`, `gemini-flash-latest` |
+| `RESERVAS_MCP_HOSTS` | Puente de reservas: dominio de la API, sin `https://`, para que el servidor MCP (`/mcp`) atienda. Si falta o no coincide, `/mcp` responde 421. Si son varios, separados por comas. | `aparece-api.onrender.com` |
+| `RESERVAS_ANTICIPACION_MINUTOS`, `RESERVAS_DIAS_ADELANTE` | Puente de reservas: con cuánta anticipación mínima se puede reservar y hasta cuántos días adelante. Opcionales. | `60`, `30` |
 | `PYTHON_VERSION` | Versión de Python en Render. | `3.13.5` |
 
 **Web (`aparece-web`)**

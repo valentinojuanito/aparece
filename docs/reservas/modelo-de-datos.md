@@ -1,0 +1,106 @@
+# Modelo de datos del puente de reservas
+
+Las tablas viven en `api/app/reservas/modelos.py`, todas empiezan con `res_` y se crean solas con `db.iniciar()` (`create_all`), como las demás. No tienen relación con las otras tablas de Aparecé: el módulo se puede separar. Sus clases heredan de `modelos.Base`, una base propia que comparte las tablas con la de Aparecé pero no los nombres de clase (cobros también tiene un `Pago`).
+
+```
+res_negocios ─┬─ res_recursos ──── res_reglas
+              ├─ res_servicios
+              ├─ res_excepciones (de todo el negocio o de un recurso)
+              └─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
+                               └─ res_pagos
+res_eventos_mp (avisos de Mercado Pago)
+```
+
+## Cómo se leen las horas
+
+- Un instante (cuándo empieza un turno, cuándo vence una retención) se guarda en UTC y vuelve siempre con zona UTC. Lo hace el tipo `FechaUTC`, que además rechaza horas sin zona. Hace falta porque SQLite solo no guarda la zona.
+- Lo que es del negocio (su horario semanal) y lo que ve una persona o un agente va en hora de `America/Argentina/Buenos_Aires`.
+- La plata va en pesos enteros, sin centavos.
+- Los ids son textos cortos, como en el resto de Aparecé. El Consultorio Demo usa ids fijos y legibles (`consultorio-demo`, `demo-consulta`).
+
+## Tablas
+
+### res_negocios: el negocio que da turnos
+
+| Columna | Qué guarda |
+| --- | --- |
+| `nombre`, `rubro`, `zona` | Como en el resto de Aparecé (`zona` es el barrio o la ciudad). |
+| `direccion`, `telefono`, `email` | Datos comerciales que el negocio publica: para decirle al cliente dónde es y para avisarle al negocio. |
+| `grilla_minutos` | Cada cuántos minutos puede empezar un turno (30 por defecto, múltiplo de 5). |
+| `activo` | Si está dado de baja, no se muestra. |
+| `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
+| `mp_user_id`, `mp_access_token_cifrado`, `mp_refresh_token_cifrado`, `mp_token_vence` | El Mercado Pago del negocio (OAuth). Los tokens se guardan cifrados con `RESERVAS_CLAVE_CIFRADO`. Hoy están vacíos: la conexión llega con los pagos. |
+
+### res_recursos: lo que se reserva
+
+Un profesional, un sillón, una cancha (`tipo`). Cada recurso tiene su agenda. `orden` decide en qué orden se muestran; `activo` los saca sin borrarlos.
+
+### res_servicios: lo que se puede pedir
+
+| Columna | Qué guarda |
+| --- | --- |
+| `nombre`, `descripcion` | Los carga el negocio. Se limpian antes de devolverlos a un agente. |
+| `duracion_minutos` | Lo que dura el turno (múltiplo de 5). |
+| `buffer_minutos` | Tiempo libre después de cada turno (limpiar, preparar). No se le muestra al cliente. |
+| `precio` | En pesos. Vacío = el negocio no lo publica. |
+| `sena` | En pesos. 0 = se reserva sin pagar. |
+| `activo`, `orden` | Como en los recursos. |
+
+Hoy todos los recursos activos del negocio hacen todos sus servicios.
+
+### res_reglas: el horario semanal de cada recurso
+
+`dia` (0 = lunes … 6 = domingo), `desde` y `hasta` en minutos desde la medianoche de Buenos Aires (540 = 9:00, 1080 = 18:00, 1440 = fin del día). Varias reglas el mismo día son un horario cortado.
+
+### res_excepciones: cuándo no se atiende
+
+Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negocio (feriado, cierre); con `recurso_id`, de ese recurso (vacaciones). Un día entero va de medianoche a medianoche de Buenos Aires. `tipo`: `feriado`, `vacaciones` o `cierre`. La base no acepta una excepción que termina antes de empezar.
+
+### res_reservas: los turnos
+
+| Columna | Qué guarda |
+| --- | --- |
+| `negocio_id`, `servicio_id`, `recurso_id` | De quién es el turno. |
+| `inicio`, `fin` | El turno, sin el buffer. |
+| `buffer_minutos`, `precio`, `sena` | Copias del servicio al momento de reservar. |
+| `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. |
+| `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
+| `origen` | Por dónde entró: `mcp`, `web` o `panel`. |
+| `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. No hay campos de texto libre: nada de motivos de consulta ni notas. |
+| `reprograma_de` | Si es una reprogramación, la reserva anterior. |
+
+La base tampoco acepta una reserva que termina antes de empezar, con buffer que no sea múltiplo de 5 o con plata negativa.
+
+### res_bloques: el candado contra las dobles reservas
+
+Una fila por cada 5 minutos que una reserva le ocupa a un recurso (turno + buffer): `reserva_id`, `recurso_id`, `inicio`. Tiene `UNIQUE(recurso_id, inicio)`: la base no deja que dos reservas tengan el mismo bloque. Un turno de 30 minutos con 10 de buffer son 8 filas.
+
+Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltiplo de 5 minutos (9:00:00 y 9:00:01 serían dos filas distintas). La base lo exige con la validación `ck_res_bloques_alineado`, escrita una vez para Postgres y otra para SQLite. Los bloques se escriben solo con `reservas.ocupar_bloques()`.
+
+### res_pagos: la seña de una reserva
+
+`reserva_id`, `negocio_id`, `monto` (pesos, mayor que cero), `estado` (`pendiente`, `aprobado`, `rechazado`, `devuelto`, `pago_sin_turno`), `mp_preference_id`, `mp_payment_id` (único: el mismo pago no se registra dos veces), `link_pago` (el link para pagar la seña, para volver a mostrarlo mientras dura la retención) y `pagado`. Una reserva puede tener varios pagos (uno rechazado y después uno aprobado). La plata va directo al Mercado Pago del negocio; acá solo queda el registro. La lógica llega con los pagos.
+
+### res_eventos_mp: avisos de Mercado Pago
+
+Cada aviso (webhook) se guarda con su `evento_id` único, así procesarlo dos veces no cambia nada. También `tipo`, `accion`, `recurso_mp_id` (el pago del que habla), `mp_user_id` (de qué negocio), `procesado` y `resultado`. La lógica llega con los pagos.
+
+## Cómo sale un horario libre
+
+`disponibilidad.horarios_libres(s, servicio, desde, hasta)` devuelve, para cada recurso activo del negocio, los horarios que cumplen todo esto:
+
+1. Arrancan sobre la grilla del negocio, contando desde que abre el recurso ese día.
+2. El turno entero (su duración) entra en el horario del recurso. El buffer puede pasarse del cierre.
+3. No los pisa una excepción del negocio ni del recurso.
+4. Empiezan al menos `RESERVAS_ANTICIPACION_MINUTOS` (60) después de ahora, y como mucho `RESERVAS_DIAS_ADELANTE` (30) días después de hoy.
+5. Ninguno de sus bloques de 5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan.
+
+Mirar no cambia nada. Reservar es `reservas.ocupar_bloques(s, reserva)`: inserta todos los bloques de la reserva en una sola sentencia, dentro de la transacción de quien la llama. Si alguno ya existe, el UNIQUE rechaza todo, se deshace la transacción entera (también lo que quien llama había escrito antes en esa sesión) y se levanta `HorarioOcupado`. Entre que alguien mira y reserva puede ganarle otro: por eso decide siempre la base. `ocupar_bloques` no mira el horario de atención: eso se valida antes, con el motor.
+
+## Tests contra Postgres
+
+Los tests corren con SQLite, con las claves foráneas validadas igual que en Postgres. Producción usa Postgres, así que los del módulo se pueden correr también ahí, contra una base de prueba (borra y vuelve a crear las tablas `res_*`). Conviene hacerlo antes de cada PR que toque tablas o consultas:
+
+```bash
+cd api && RESERVAS_TESTS_DB=postgresql://usuario:clave@localhost:5432/aparece_prueba pytest tests/reservas -q
+```

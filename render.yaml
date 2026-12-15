@@ -22,6 +22,9 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      # Puente de reservas: hosts desde los que se atiende el servidor MCP (/mcp). Si la API tiene otro dominio, va acá.
+      - key: RESERVAS_MCP_HOSTS
+        value: aparece-api.onrender.com
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: OPENAI_API_KEY

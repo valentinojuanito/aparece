@@ -1,0 +1,105 @@
+"""Guardas de las «reglas que no se rompen» (api/app/reservas/CLAUDE.md).
+
+Si una falla, leé la regla antes de tocar el test.
+"""
+
+import ast
+from pathlib import Path
+
+from sqlalchemy import String, Text, UniqueConstraint
+
+from app.db import Base
+from app.reservas import modelos
+
+CARPETA = Path(modelos.__file__).parent
+TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
+          "res_pagos", "res_eventos_mp"}
+
+
+def _tablas_del_modulo() -> dict:
+    return {m.local_table.name: m.local_table for m in modelos.Base.registry.mappers}
+
+
+def test_regla_6_todas_las_tablas_empiezan_con_res():
+    tablas = _tablas_del_modulo()
+    assert set(tablas) == TABLAS
+    # Y no dependen de tablas de otros módulos: se pueden llevar a otra base tal cual.
+    for tabla in tablas.values():
+        assert all(fk.column.table.name.startswith("res_") for fk in tabla.foreign_keys), tabla.name
+
+
+def test_regla_6_las_clases_del_modulo_no_se_mezclan_con_las_del_resto():
+    """Las tablas se crean junto con las demás, pero las clases van en una lista aparte.
+
+    Cobros ya tiene una clase «Pago»: si las del módulo estuvieran en la misma lista, las relaciones de cobros dejarían
+    de saber a cuál «Pago» se refieren y fallaría todo lo que toca esas tablas.
+    """
+    assert modelos.Base.metadata is Base.metadata  # db.iniciar() las crea como a las demás
+    assert set(_tablas_del_modulo()) <= set(Base.metadata.tables)
+    assert not [m.class_.__name__ for m in Base.registry.mappers if m.class_.__module__.startswith("app.reservas")]
+    assert all(m.class_.__module__ == modelos.__name__ for m in modelos.Base.registry.mappers)
+
+
+def test_regla_6_el_modulo_no_importa_al_resto_de_aparece():
+    """De la app solo usa db (Base, sesion y ayudas). Nada de cobros, gestión ni diagnósticos."""
+    for archivo in CARPETA.rglob("*.py"):
+        for nodo in ast.walk(ast.parse(archivo.read_text(encoding="utf-8"))):
+            if isinstance(nodo, ast.ImportFrom):
+                afuera = nodo.level >= 2 or (nodo.level == 0 and (nodo.module or "").split(".")[0] == "app")
+                if afuera:
+                    modulo = nodo.module or ""
+                    permitido = modulo.removeprefix("app.") in ("db", "reservas") or modulo.startswith("app.reservas.")
+                    assert permitido, f"{archivo.name} importa {'.' * nodo.level}{nodo.module}"
+            elif isinstance(nodo, ast.Import):
+                assert not any(n.name == "app" or n.name.startswith("app.") for n in nodo.names), archivo.name
+
+
+def test_regla_2_los_bloques_tienen_el_unique():
+    restricciones = [c for c in modelos.Bloque.__table__.constraints if isinstance(c, UniqueConstraint)]
+    assert [(c.name, [col.name for col in c.columns]) for c in restricciones] == \
+        [("uq_res_bloques_recurso_inicio", ["recurso_id", "inicio"])]
+
+
+# Todas las columnas de texto del módulo. Las claves y los ids también son texto, por eso están.
+TEXTOS = {
+    "res_negocios": {"id", "nombre", "rubro", "zona", "direccion", "telefono", "email", "mp_user_id",
+                     "mp_access_token_cifrado", "mp_refresh_token_cifrado"},
+    "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
+    "res_servicios": {"id", "negocio_id", "nombre", "descripcion"},
+    "res_reglas": {"id", "recurso_id"},
+    "res_excepciones": {"id", "negocio_id", "recurso_id", "tipo"},
+    "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
+                     "cliente_telefono", "cliente_email", "reprograma_de"},
+    "res_bloques": {"reserva_id", "recurso_id"},
+    "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
+    "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado"},
+}
+# Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
+SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),
+            ("res_pagos", "link_pago")}
+
+
+def test_regla_3_del_cliente_solo_nombre_telefono_y_email():
+    """Sin datos de salud: del cliente final se guardan tres datos y no hay ningún campo para escribir «algo más»."""
+    columnas = modelos.Reserva.__table__.columns
+    del_cliente = {c.name for c in columnas if c.name.startswith("cliente_")}
+    assert del_cliente == {"cliente_nombre", "cliente_telefono", "cliente_email"}
+
+
+def test_regla_3_no_aparecen_campos_de_texto_nuevos_sin_que_alguien_lo_decida():
+    """Si esto falla es porque se sumó (o se sacó) una columna de texto en alguna tabla res_*.
+
+    Antes de anotarla acá, leé la regla 3: nada de motivos de consulta, síntomas, notas ni observaciones,
+    en ninguna tabla.
+    """
+    tablas = _tablas_del_modulo()
+    de_texto = {nombre: {c.name for c in tabla.columns if isinstance(c.type, String)} for nombre, tabla in tablas.items()}
+    assert de_texto == TEXTOS
+    sin_tope = {(nombre, c.name) for nombre, tabla in tablas.items() for c in tabla.columns
+                if isinstance(c.type, Text) or (isinstance(c.type, String) and not c.type.length)}
+    assert sin_tope == SIN_TOPE
+
+
+def test_regla_8_los_tokens_de_mercado_pago_solo_se_guardan_cifrados():
+    columnas = {c.name for c in modelos.Negocio.__table__.columns if "token" in c.name}
+    assert columnas == {"mp_access_token_cifrado", "mp_refresh_token_cifrado", "mp_token_vence"}
