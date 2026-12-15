@@ -116,3 +116,30 @@ def test_regla_3_no_aparecen_campos_de_texto_nuevos_sin_que_alguien_lo_decida():
 def test_regla_8_los_tokens_de_mercado_pago_solo_se_guardan_cifrados():
     columnas = {c.name for c in modelos.Negocio.__table__.columns if "token" in c.name}
     assert columnas == {"mp_access_token_cifrado", "mp_refresh_token_cifrado", "mp_token_vence"}
+
+
+def _llamadas(archivo: str) -> list[ast.Call]:
+    arbol = ast.parse((CARPETA / archivo).read_text(encoding="utf-8"))
+    return [nodo for nodo in ast.walk(arbol) if isinstance(nodo, ast.Call)]
+
+
+def _nombre(llamada: ast.Call) -> str:
+    funcion = llamada.func
+    return funcion.attr if isinstance(funcion, ast.Attribute) else getattr(funcion, "id", "")
+
+
+def test_regla_1_ni_una_tool_ni_una_ruta_publica_confirman_sin_pago():
+    """confirmar() la llama solo el aviso de pago: desde afuera se confirmaría una reserva sin cobrar la seña."""
+    for archivo in ("mcp_server.py", "rutas.py"):
+        assert not [ll for ll in _llamadas(archivo) if _nombre(ll) == "confirmar"], archivo
+
+
+def test_cancelar_desde_afuera_siempre_lleva_el_telefono_de_quien_llama():
+    """cancelar(telefono=None) es para el negocio: desde una tool o una ruta pública cancelaría cualquier reserva."""
+    for archivo in ("mcp_server.py", "rutas.py"):
+        cancelaciones = [ll for ll in _llamadas(archivo) if _nombre(ll) == "cancelar"]
+        assert cancelaciones, archivo
+        for llamada in cancelaciones:
+            telefono = next((k.value for k in llamada.keywords if k.arg == "telefono"), None)
+            assert telefono is not None, archivo
+            assert not (isinstance(telefono, ast.Constant) and telefono.value is None), archivo

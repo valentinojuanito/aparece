@@ -1,10 +1,92 @@
-"""API REST del puente de reservas (/api/reservas/...). Hoy: los horarios libres, con el mismo motor que la tool MCP."""
+"""API REST del puente de reservas (/api/reservas/...): lo mismo que las tools MCP, para la web.
 
-from fastapi import APIRouter, HTTPException
+Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y el mismo
+límite por IP para lo que escribe. El canal de origen de una reserva hecha desde acá es «web».
+El teléfono viaja siempre en el cuerpo de un POST, nunca en la dirección: así no queda en logs ni en el historial.
+"""
 
-from .disponibilidad import DatoInvalido, HorariosLibres, NoExiste, consultar_horarios
+import math
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import catalogo, limites, reservas
+from .catalogo import NegociosEncontrados, ServiciosDelNegocio
+from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
+from .reservas import (
+    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, ReservaPublica, TransicionInvalida,
+)
+from .textos import limpiar
 
 router = APIRouter(prefix="/api/reservas", tags=["reservas"])
+
+_SIN_SALUD = "No se guardan motivos de consulta, síntomas ni otros datos de salud."
+
+
+def _http(error: ErrorDeConsulta) -> HTTPException:
+    """El error del motor, con su código HTTP y el mismo texto que recibe un agente por MCP."""
+    if isinstance(error, NoExiste):
+        return HTTPException(404, str(error))
+    if isinstance(error, DatoInvalido):
+        return HTTPException(422, str(error))
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas)):
+        return HTTPException(409, str(error))
+    if isinstance(error, BaseOcupada):
+        return HTTPException(503, str(error), headers={"Retry-After": "2"})
+    if isinstance(error, ErrorInterno):
+        return HTTPException(500, str(error))
+    return HTTPException(400, str(error))
+
+
+def _limite(request: Request) -> None:
+    """El mismo límite por IP que /mcp, en un balde aparte, para los POST (reservar, consultar, cancelar)."""
+    espera = limites.actuales().rest.pasar(limites.ip_del_pedido(request.scope))
+    if espera:
+        segundos = math.ceil(espera)
+        raise HTTPException(429, f"Llegaron muchos pedidos seguidos: esperá {segundos} segundos y probá de nuevo.",
+                            headers={"Retry-After": str(segundos)})
+
+
+class _Cuerpo(BaseModel):
+    # Los campos de más se rechazan a mano (ver _sin_campos_de_mas): así el error sale en castellano y no repite lo
+    # que se mandó, que podría ser justo un dato de salud.
+    model_config = ConfigDict(extra="allow", json_schema_extra={"additionalProperties": False})
+
+
+def _sin_campos_de_mas(cuerpo: _Cuerpo) -> None:
+    if cuerpo.model_extra:
+        nombres = ", ".join(f"«{limpiar(nombre, 40)}»" for nombre in sorted(cuerpo.model_extra)[:5])
+        permitidos = ", ".join(type(cuerpo).model_fields)
+        raise HTTPException(422, f"No se acepta {nombres}: solo {permitidos}. {_SIN_SALUD}")
+
+
+class PedidoDeReserva(_Cuerpo):
+    horario_id: str = Field(description="El horario_id que devolvió la lista de horarios, tal cual.")
+    nombre: str = Field(description="Nombre y apellido de la persona que va al turno.")
+    telefono: str = Field(description="Teléfono de Argentina, con característica.")
+    email: str | None = Field(None, description="Opcional.")
+
+
+class TelefonoDeLaReserva(_Cuerpo):
+    telefono: str = Field(description="El teléfono con el que se reservó.")
+
+
+@router.get("/negocios", response_model=NegociosEncontrados)
+def negocios(rubro: str | None = None, zona: str | None = None, texto: str | None = None):
+    """Negocios activos, como la tool buscar_negocios. Todos los filtros son opcionales."""
+    try:
+        return catalogo.buscar_negocios(rubro, zona, texto)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
+
+
+@router.get("/negocios/{negocio_id}/servicios", response_model=ServiciosDelNegocio)
+def servicios(negocio_id: str):
+    """Los servicios que se pueden reservar en un negocio, como la tool ver_servicios."""
+    try:
+        return catalogo.ver_servicios(negocio_id)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
 
 
 @router.get("/negocios/{negocio_id}/horarios", response_model=HorariosLibres)
@@ -19,3 +101,42 @@ def horarios(negocio_id: str, servicio_id: str, desde: str | None = None, hasta:
         raise HTTPException(404, str(error)) from None
     except DatoInvalido as error:
         raise HTTPException(422, str(error)) from None
+
+
+@router.post("/reservas", response_model=ReservaPublica, status_code=201, dependencies=[Depends(_limite)])
+def reservar(pedido: PedidoDeReserva, response: Response):
+    """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
+
+    Con seña queda retenida hasta «vence»; sin seña, confirmada. Errores: 404, 409 (ocupado o tope de 3 retenidas
+    por teléfono), 422 (datos), 429 (muchos pedidos), 503 (probá de nuevo).
+    """
+    _sin_campos_de_mas(pedido)
+    try:
+        publica = reservas.retener(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web")
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
+    if publica.ya_existia:
+        response.status_code = 200
+    return publica
+
+
+@router.post("/reservas/{reserva_id}/consulta", response_model=ReservaPublica, dependencies=[Depends(_limite)])
+def ver_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
+    """Una reserva, como la tool ver_reserva: con el código y el teléfono. Si no coinciden, 404 (igual que si no
+    existiera). Es POST para que el teléfono no viaje en la dirección."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        return reservas.ver_reserva(reserva_id, cuerpo.telefono)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
+
+
+@router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica, dependencies=[Depends(_limite)])
+def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
+    """Cancela una reserva, como la tool cancelar_reserva: con el código y el teléfono. Cancelar de nuevo devuelve la
+    reserva con un aviso. 404 si no coinciden; 409 si ya venció o el turno ya empezó."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        return reservas.cancelar(reserva_id, telefono=cuerpo.telefono)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
