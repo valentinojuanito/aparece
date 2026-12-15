@@ -95,7 +95,7 @@ Cada aviso (webhook) se guarda con su `evento_id` único, así procesarlo dos ve
 4. Empiezan al menos `RESERVAS_ANTICIPACION_MINUTOS` (60) después de ahora, y como mucho `RESERVAS_DIAS_ADELANTE` (30) días después de hoy.
 5. Ninguno de sus bloques de 5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan.
 
-Mirar no cambia nada. Reservar es `reservas.ocupar_bloques(s, reserva)`: inserta todos los bloques de la reserva en una sola sentencia, dentro de la transacción de quien la llama. Si alguno ya existe, el UNIQUE rechaza todo, se deshace la transacción entera (también lo que quien llama había escrito antes en esa sesión) y se levanta `HorarioOcupado`. Entre que alguien mira y reserva puede ganarle otro: por eso decide siempre la base. `ocupar_bloques` no mira el horario de atención: eso se valida antes, con el motor.
+Mirar no cambia nada. Reservar es `reservas.ocupar_bloques(s, reserva)`: inserta todos los bloques de la reserva en una sola sentencia, dentro de la transacción de quien la llama. Si alguno ya es de otra reserva, el UNIQUE rechaza todo, se deshace la transacción entera (también lo que quien llama había escrito antes en esa sesión) y se levanta `HorarioOcupado`. Los de la propia reserva y los de retenidas ya vencidas se sueltan antes, en la misma transacción. Entre que alguien mira y reserva puede ganarle otro: por eso decide siempre la base. `ocupar_bloques` no mira el horario de atención: eso se valida antes, con el motor.
 
 ## Tests contra Postgres
 

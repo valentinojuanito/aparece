@@ -6,11 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import column, event, func, insert, select, table
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
+from app import db
 from app.db import sesion
-from app.reservas.modelos import Bloque, EventoMP, Negocio, Reserva
+from app.reservas import reservas
+from app.reservas.modelos import Bloque, EventoMP, Negocio, Pago, Reserva
 from app.reservas.reservas import HorarioOcupado, _es_choque_de_bloques, ocupar_bloques
 
 from . import ayudas as A
@@ -196,6 +198,12 @@ def test_las_vencidas_que_no_se_pisan_no_se_tocan():
         for vieja in viejas:
             assert s.get(Reserva, vieja.id).estado == "retenida" and len(_bloques(s, vieja.id)) == 6
 
+        # Y cuando sí se pisa a una (la de Luis), las otras dos vencidas siguen como estaban.
+        A.reservar(s, sv, luis, bsas(LUNES, "9:30"), ahora=AHORA + timedelta(hours=1))
+        s.expire_all()
+        assert [s.get(Reserva, vieja.id).estado for vieja in viejas] == ["retenida", "retenida", "vencida"]
+        assert [len(_bloques(s, vieja.id)) for vieja in viejas] == [6, 6, 0]
+
 
 def test_confirmadas_y_retenidas_vigentes_no_se_pisan_aunque_tengan_vence_viejo():
     with sesion() as s:
@@ -339,6 +347,24 @@ def test_un_error_que_no_es_de_horario_no_se_disfraza_de_horario_ocupado():
         assert s.scalar(select(func.count()).select_from(Reserva)) == 1
 
 
+def test_si_la_base_falla_con_otra_cosa_tambien_se_deshace_todo(monkeypatch):
+    """Un error de la base que no es «ya existe» sale tal cual y no deja nada a medias, aunque quien llama guarde igual."""
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15)).id
+        otra_tabla = table("res_no_existe", column("reserva_id"), column("recurso_id"), column("inicio"))
+        monkeypatch.setattr(reservas, "insert", lambda _bloques: insert(otra_tabla))  # falla al guardar los bloques
+
+        with pytest.raises(DBAPIError) as error:
+            ocupar_bloques(s, A.reserva(sv, ana, bsas(LUNES, "9:00")), ahora=AHORA + timedelta(hours=1))
+        assert not isinstance(error.value, IntegrityError)
+        s.commit()
+    with sesion() as s:
+        # Ni quedó la reserva nueva sin bloques, ni la vencida perdió los suyos.
+        assert s.scalars(select(Reserva.id)).all() == [vieja]
+        assert s.get(Reserva, vieja).estado == "retenida" and len(_bloques(s, vieja)) == 6
+
+
 def test_de_los_errores_de_res_bloques_solo_el_unique_es_horario_ocupado():
     with sesion() as s:
         sv, (ana,) = _consultorio(s)
@@ -443,3 +469,117 @@ def test_volver_a_ocupar_no_frena_a_quien_guarda_algo_de_esa_reserva():
             como_un_pago = select(Reserva.id).where(Reserva.id == vieja.id).with_for_update(
                 read=True, key_share=True, nowait=True)
             assert otra.scalar(como_un_pago) == vieja.id
+
+
+def test_dos_avisos_del_mismo_pago_a_la_vez_no_se_traban():
+    """Mercado Pago avisa más de una vez. Un aviso ya guardó el pago de la reserva y todavía no terminó; llega otro.
+
+    Es el caso entero de lo que mira el test de arriba. En Postgres, guardar el pago deja tomada la clave de la
+    reserva: con un bloqueo más fuerte en ocupar_bloques(), el segundo aviso esperaría al primero con el estado ya
+    cambiado, el primero lo esperaría a él para cambiarlo, y la base cortaría uno con un error. SQLite escribe de a
+    uno: el segundo espera su turno y pasa siempre.
+    """
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+        tarde = AHORA + timedelta(hours=1)
+
+        def otro_aviso():
+            with sesion() as s2:
+                la_misma = s2.get(Reserva, vieja.id)
+                la_misma.estado = "confirmada"
+                ocupar_bloques(s2, la_misma, ahora=tarde)
+                s2.commit()
+                return "confirmó"
+
+        s.add(Pago(reserva_id=vieja.id, negocio_id=vieja.negocio_id, monto=5000, estado="aprobado", mp_payment_id="mp-1"))
+        s.flush()  # el primer aviso ya guardó el pago, todavía sin commit
+        with ThreadPoolExecutor(max_workers=1) as hilo:
+            otro = hilo.submit(otro_aviso)
+            time.sleep(0.5)  # el otro ya llegó: en Postgres ya terminó; en SQLite espera su turno para escribir
+            vieja.estado = "confirmada"
+            ocupar_bloques(s, vieja, ahora=tarde)
+            s.commit()
+            assert otro.result(timeout=30) == "confirmó"
+        s.expire_all()
+        assert s.get(Reserva, vieja.id).estado == "confirmada"
+        assert len(_bloques(s)) == 6 and _bloques(s) == _bloques(s, vieja.id)
+        assert s.scalar(select(func.count()).select_from(Pago)) == 1
+
+
+def test_las_vencidas_que_se_pisan_se_toman_en_orden_de_id():
+    """Quien pisa dos retenidas vencidas las toma en orden de id: si la primera está tomada, espera sin tener la otra.
+
+    En Postgres, dos reservas que pisan a las mismas dos y las toman en órdenes distintos se quedan esperándose y la
+    base corta una con un error. Acá otra transacción tiene tomada la de id más chico: la reserva nueva tiene que
+    quedarse esperando esa, sin haber tomado todavía la otra. SQLite no bloquea por fila: nadie espera y pasa siempre.
+    """
+    chico, grande = "a" * 12, "b" * 12
+
+    def tomar(reserva_id, **como):
+        return select(Reserva.id).where(Reserva.id == reserva_id).with_for_update(key_share=True, **como)
+
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        largo = A.servicio(s, s.get(Negocio, sv.negocio_id), "Largo", duracion=60)
+        # La de id más grande se guarda primero y va más temprano: sin el orden por id, sería la primera en tomarse.
+        for reserva_id, hora in ((grande, "9:00"), (chico, "9:30")):
+            vieja = A.reserva(sv, ana, bsas(LUNES, hora), estado="retenida", vence=AHORA + timedelta(minutes=15))
+            vieja.id = reserva_id
+            ocupar_bloques(s, vieja, ahora=AHORA)
+            s.commit()
+
+        with ThreadPoolExecutor(max_workers=1) as hilo, sesion() as otra:
+            otra.scalar(tomar(chico))  # alguien tiene tomada la de id más chico
+            nueva = hilo.submit(_intento(largo, ana, "9:00", ahora=AHORA + timedelta(hours=1)))
+            time.sleep(0.5)  # la nueva ya llegó y está esperando
+            with sesion() as tercera:
+                assert tercera.scalar(tomar(grande, nowait=True)) == grande  # la otra sigue sin tomar
+            otra.rollback()
+            assert nueva.result(timeout=30) == "reservó"
+        s.expire_all()
+        assert [s.get(Reserva, reserva_id).estado for reserva_id in (chico, grande)] == ["vencida", "vencida"]
+        assert len(_bloques(s)) == 12 and _bloques(s, chico) == [] and _bloques(s, grande) == []
+
+
+def test_si_una_vencida_se_confirma_justo_antes_de_pisarla_no_se_pisa():
+    """Entre mirar qué retenidas vencieron y pasarlas a «vencida», a una le llega el pago y se confirma: no se pisa.
+
+    El test mete esa confirmación justo antes del UPDATE. Con SQLite entra (no bloquea por fila) y lo que la cuida es
+    que el UPDATE vuelve a mirar el estado. En Postgres la fila ya está tomada: nadie la confirma en el medio.
+    """
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        # A la primera la pisó la segunda, y después venció también la segunda. Ahora llega el pago de la primera.
+        primera = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), ahora=AHORA - timedelta(hours=2),
+                             estado="retenida", vence=AHORA - timedelta(hours=1))
+        segunda = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+        en_el_medio = []
+
+        def confirmar_la_segunda(_conexion, _cursor, sentencia, *_):
+            if sentencia.startswith("UPDATE res_reservas") and not en_el_medio:
+                en_el_medio.append("no la dejaron")
+                with sesion() as otra:
+                    try:
+                        otra.scalar(select(Reserva.id).where(Reserva.id == segunda.id).with_for_update(nowait=True))
+                    except OperationalError:
+                        return
+                    otra.get(Reserva, segunda.id).estado = "confirmada"
+                    otra.commit()
+                    en_el_medio[0] = "se confirmó"
+
+        event.listen(db._engine, "before_cursor_execute", confirmar_la_segunda)
+        try:
+            ocupar_bloques(s, primera, ahora=AHORA + timedelta(hours=1))
+            s.commit()
+            ocupo = True
+        except HorarioOcupado:
+            ocupo = False
+        finally:
+            event.remove(db._engine, "before_cursor_execute", confirmar_la_segunda)
+        s.expire_all()
+        estado, suyos = s.get(Reserva, segunda.id).estado, len(_bloques(s, segunda.id))
+        if en_el_medio == ["se confirmó"]:
+            assert (ocupo, estado, suyos) == (False, "confirmada", 6)
+        else:
+            assert (ocupo, estado, suyos) == (True, "vencida", 0) and en_el_medio == ["no la dejaron"]

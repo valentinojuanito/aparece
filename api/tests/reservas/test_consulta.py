@@ -9,7 +9,7 @@ from app.reservas import disponibilidad
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, consultar_horarios, leer_horario_id
 
 from . import ayudas as A
-from .ayudas import AHORA, JUE, JUEVES, LUN, LUNES, MARTES, MIERCOLES, VIERNES, bsas
+from .ayudas import AHORA, JUE, JUEVES, LUN, LUNES, MAR, MARTES, MIERCOLES, VIERNES, bsas
 
 pytestmark = pytest.mark.usefixtures("base")
 HOY = AHORA.astimezone(disponibilidad.ZONA_HORARIA).date()  # domingo 13/12/2026
@@ -85,6 +85,11 @@ def test_el_primer_dia_entra_aunque_pase_el_tope(monkeypatch):
     r = consultar_horarios(neg.id, sv.id, LUNES, MARTES, ahora=AHORA)
     assert len(r.horarios) == 4 and r.hay_mas is True and r.hasta == LUNES
 
+    # «Primer día» es el primero con horarios, no el primero pedido: nunca sale una respuesta cortada y vacía.
+    solo_martes, sv, _ = _negocio(horario=((MAR, "9:00", "11:00"),))
+    r = consultar_horarios(solo_martes.id, sv.id, LUNES, VIERNES, ahora=AHORA)
+    assert (A.dias(r.horarios), len(r.horarios), r.hay_mas, r.hasta, r.avisos) == ([MARTES], 4, False, VIERNES, [])
+
 
 def test_llegar_justo_al_tope_no_corta(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 8)
@@ -109,18 +114,25 @@ def test_los_dias_sin_horarios_no_cortan_la_respuesta(monkeypatch):
 def test_cuando_la_respuesta_se_llena_no_calcula_los_dias_que_siguen(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 8)
     neg, sv, _ = _negocio()  # 4 horarios por día
-    calculados, dia_por_dia = [], disponibilidad._dia_por_dia
+    pedidos, armados, dia_por_dia, horario = [], [], disponibilidad._dia_por_dia, disponibilidad.Horario
 
     def anotar(*args, **kwargs):
         for dia, del_dia in dia_por_dia(*args, **kwargs):
-            calculados.append(dia)
+            pedidos.append(dia)
             yield dia, del_dia
 
+    def armar(*args, **kwargs):
+        armados.append(horario(*args, **kwargs))
+        return armados[-1]
+
     monkeypatch.setattr(disponibilidad, "_dia_por_dia", anotar)
+    monkeypatch.setattr(disponibilidad, "Horario", armar)
     r = consultar_horarios(neg.id, sv.id, LUNES, LUNES + timedelta(days=29), ahora=AHORA)
 
     assert (len(r.horarios), r.hasta, r.hay_mas) == (8, MARTES, True)
-    assert calculados == [LUNES, MARTES, MIERCOLES]  # el miércoles es el que ya no entra; del jueves en adelante, nada
+    assert pedidos == [LUNES, MARTES, MIERCOLES]  # el miércoles es el que ya no entra; del jueves en adelante, nada
+    # Y el motor no hizo la cuenta de los que nadie le pidió: no armó ni un horario de los otros 27 días.
+    assert (len(armados), A.dias(armados)) == (12, [LUNES, MARTES, MIERCOLES])
 
 
 def test_avisa_cuando_el_rango_no_se_puede_reservar():
@@ -135,6 +147,15 @@ def test_avisa_cuando_el_rango_no_se_puede_reservar():
     largo = consultar_horarios(neg.id, sv.id, "2027-01-11", "2027-02-01", ahora=AHORA)
     assert sorted({h.inicio.date() for h in largo.horarios}) == [date(2027, 1, 11), date(2027, 1, 12)]
     assert largo.avisos == ["Hoy se puede reservar hasta el 2027-01-12: los días que siguen todavía no se ofrecen."]
+
+
+def test_si_ademas_la_respuesta_se_corta_van_los_dos_avisos(monkeypatch):
+    monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 4)
+    neg, sv, _ = _negocio()  # 4 horarios por día
+    r = consultar_horarios(neg.id, sv.id, LUNES, HOY + timedelta(days=40), ahora=AHORA)
+    assert (len(r.horarios), r.hay_mas, r.hasta) == (4, True, LUNES)
+    assert r.avisos == ["Hoy se puede reservar hasta el 2027-01-12: los días que siguen todavía no se ofrecen.",
+                        "Hay más horarios: pedilos de nuevo con desde = 2026-12-15."]
 
 
 def test_los_avisos_no_saltan_en_el_borde():
