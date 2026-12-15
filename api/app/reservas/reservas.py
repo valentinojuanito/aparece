@@ -223,7 +223,8 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     recurso = s.get(Recurso, reserva.recurso_id)
     estado = _estado_visible(reserva, momento)
     inicio = reserva.inicio.astimezone(ZONA_HORARIA)
-    vence = reserva.vence.astimezone(ZONA_HORARIA) if estado == "retenida" else None
+    # Sin microsegundos: se muestra a quien reserva. Redondea para abajo, así nunca promete más tiempo del que hay.
+    vence = reserva.vence.astimezone(ZONA_HORARIA).replace(microsecond=0) if estado == "retenida" else None
     return ReservaPublica(
         reserva_id=reserva.id, estado=estado, ya_existia=ya_existia,
         negocio=NegocioDeLaReserva(id=negocio.id, nombre=limpiar(negocio.nombre), zona=limpiar(negocio.zona),

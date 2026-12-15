@@ -122,6 +122,12 @@ def test_lo_que_devuelve_esta_en_hora_argentina_y_con_los_datos_del_cliente_enma
     assert TEL_NORMAL not in r.model_dump_json() and "ana.perez" not in r.model_dump_json()
 
 
+def test_el_vencimiento_se_muestra_sin_microsegundos(c):
+    r = reservar(c, ahora=AHORA.replace(microsecond=987654))
+    assert r.vence.isoformat() == "2026-12-13T20:15:00-03:00"
+    assert en_base(r.reserva_id).vence.microsecond == 987654  # lo guardado no cambia
+
+
 def test_los_minutos_de_retencion_salen_de_la_variable_de_entorno(c, monkeypatch):
     monkeypatch.setenv("RESERVAS_MINUTOS_RETENCION", "5")
     assert reservar(c).vence == mas(5)
