@@ -1,6 +1,7 @@
 """ocupar_bloques: nunca dos reservas en el mismo horario del mismo recurso (decide el UNIQUE de res_bloques)."""
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import sesion
 from app.reservas.modelos import Bloque, EventoMP, Negocio, Reserva
-from app.reservas.reservas import HorarioOcupado, ocupar_bloques
+from app.reservas.reservas import HorarioOcupado, _es_choque_de_bloques, ocupar_bloques
 
 from . import ayudas as A
 from .ayudas import AHORA, LUN, LUNES, bsas
@@ -124,6 +125,20 @@ def test_horas_sin_zona_o_fuera_de_los_5_minutos_no_se_aceptan():
         assert s.scalar(select(func.count()).select_from(Reserva)) == 0
 
 
+def test_un_turno_dura_un_multiplo_de_5_minutos_y_mas_que_cero():
+    """Con 32 minutos entrarían 6 bloques y los 2 minutos de más quedarían sin cuidar: otra reserva podría pisarlos."""
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        for minutos in (32, 0):
+            rara = A.reserva(sv, ana, bsas(LUNES, "9:00"))
+            rara.fin = rara.inicio + timedelta(minutes=minutos)
+            with pytest.raises(ValueError):
+                ocupar_bloques(s, rara, ahora=AHORA)
+            s.rollback()
+        assert s.scalar(select(func.count()).select_from(Bloque)) == 0
+        assert s.scalar(select(func.count()).select_from(Reserva)) == 0
+
+
 def test_una_retenida_vencida_se_puede_pisar():
     with sesion() as s:
         sv, (ana,) = _consultorio(s)
@@ -155,6 +170,31 @@ def test_una_vencida_que_se_pisa_en_parte_libera_todos_sus_bloques():
         # Lo que quedó libre (9:00 a 9:30) se puede volver a ocupar.
         corto = A.servicio(s, s.get(Negocio, sv.negocio_id), "Control", duracion=30)
         A.reservar(s, corto, ana, bsas(LUNES, "9:00"), ahora=despues)
+
+
+def test_una_vencida_que_se_pisa_en_un_solo_bloque_tambien_se_libera():
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s, duracion=30, buffer=5)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+
+        # La nueva arranca 9:30: de la vieja pisa solo el último bloque (su buffer, de 9:30 a 9:35).
+        A.reservar(s, sv, ana, bsas(LUNES, "9:30"), ahora=AHORA + timedelta(hours=1))
+        s.expire_all()
+        assert s.get(Reserva, vieja.id).estado == "vencida" and _bloques(s, vieja.id) == []
+
+
+def test_las_vencidas_que_no_se_pisan_no_se_tocan():
+    """Ni las pegadas (terminan justo cuando empieza la nueva, o empiezan justo cuando termina) ni las de otro recurso."""
+    with sesion() as s:
+        sv, (ana, luis) = _consultorio(s, recursos=("Dra. Ana", "Dr. Luis"))
+        vence = AHORA + timedelta(minutes=15)
+        viejas = [A.reservar(s, sv, rec, bsas(LUNES, hora), estado="retenida", vence=vence)
+                  for rec, hora in ((ana, "9:00"), (ana, "10:00"), (luis, "9:30"))]
+
+        A.reservar(s, sv, ana, bsas(LUNES, "9:30"), ahora=AHORA + timedelta(hours=1))  # justo entre las dos de Ana
+        s.expire_all()
+        for vieja in viejas:
+            assert s.get(Reserva, vieja.id).estado == "retenida" and len(_bloques(s, vieja.id)) == 6
 
 
 def test_confirmadas_y_retenidas_vigentes_no_se_pisan_aunque_tengan_vence_viejo():
@@ -255,6 +295,35 @@ def test_una_vencida_puede_volver_a_ocupar_su_horario_si_sigue_libre():
         assert len(_bloques(s, vieja.id)) == 6
 
 
+def test_un_pago_tardio_no_choca_con_los_bloques_de_su_propia_reserva():
+    """El pago tardío más común: la retenida venció, nadie tomó el horario y sus bloques siguen ahí."""
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+        tarde = AHORA + timedelta(minutes=40)
+
+        vieja.estado = "confirmada"
+        assert ocupar_bloques(s, vieja, ahora=tarde) == 6
+        s.commit()
+        s.expire_all()
+        assert s.get(Reserva, vieja.id).estado == "confirmada"
+        assert len(_bloques(s)) == 6 and _bloques(s) == _bloques(s, vieja.id)  # los mismos 6: ni uno de más
+        with pytest.raises(HorarioOcupado):  # y el horario sigue siendo suyo
+            ocupar_bloques(s, A.reserva(sv, ana, bsas(LUNES, "9:00")), ahora=tarde)
+
+
+def test_volver_a_ocupar_no_vence_a_la_propia_reserva():
+    """Si se venciera a sí misma quedaría «vencida» y con bloques: taparía el horario para siempre."""
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+
+        assert ocupar_bloques(s, vieja, ahora=AHORA + timedelta(hours=1)) == 6
+        s.commit()
+        s.expire_all()
+        assert (s.get(Reserva, vieja.id).estado, len(_bloques(s, vieja.id))) == ("retenida", 6)
+
+
 def test_un_error_que_no_es_de_horario_no_se_disfraza_de_horario_ocupado():
     with sesion() as s:
         sv, (ana,) = _consultorio(s)
@@ -270,6 +339,20 @@ def test_un_error_que_no_es_de_horario_no_se_disfraza_de_horario_ocupado():
         assert s.scalar(select(func.count()).select_from(Reserva)) == 1
 
 
+def test_de_los_errores_de_res_bloques_solo_el_unique_es_horario_ocupado():
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        r = A.reservar(s, sv, ana, bsas(LUNES, "9:00"))
+        errores = []
+        for hora in ("10:01", "9:00"):  # un bloque que no cae en un múltiplo de 5, y uno que ya está tomado
+            s.add(Bloque(reserva_id=r.id, recurso_id=ana.id, inicio=bsas(LUNES, hora)))
+            with pytest.raises(IntegrityError) as error:
+                s.flush()
+            errores.append(error.value)
+            s.rollback()
+    assert [_es_choque_de_bloques(error) for error in errores] == [False, True]
+
+
 def _carrera(intentos):
     """Corre las funciones a la vez (largan juntas) y devuelve lo que devolvió cada una. Si una explota, explota el test."""
     largada = threading.Barrier(len(intentos))
@@ -283,11 +366,11 @@ def _carrera(intentos):
         return [f.result(timeout=30) for f in futuros]
 
 
-def _intento(sv, rec, hora):
+def _intento(sv, rec, hora, ahora=AHORA):
     def intentar():
         with sesion() as s:
             try:
-                ocupar_bloques(s, A.reserva(sv, rec, bsas(LUNES, hora)), ahora=AHORA)
+                ocupar_bloques(s, A.reserva(sv, rec, bsas(LUNES, hora)), ahora=ahora)
                 s.commit()
                 return "reservó"
             except HorarioOcupado:
@@ -320,3 +403,26 @@ def test_solapadas_a_la_vez_nunca_se_pisan():
         for una, otra in zip(guardadas, guardadas[1:]):
             assert una.fin <= otra.inicio
         assert s.scalar(select(func.count()).select_from(Bloque)) == 9 * len(guardadas)
+
+
+def test_un_pago_tardio_y_otra_persona_a_la_vez_no_se_traban():
+    """Mientras la reserva vencida vuelve a tomar su lugar, otra persona quiere ese horario: espera y le toca «ocupado».
+
+    Con SQLite pasa siempre (escribe de a uno). En Postgres es lo que cuida el orden «primero la fila de la reserva,
+    después los bloques»: sin eso las dos transacciones se quedan esperándose y la base corta una con un error.
+    """
+    with sesion() as s:
+        sv, (ana,) = _consultorio(s)
+        vieja = A.reservar(s, sv, ana, bsas(LUNES, "9:00"), estado="retenida", vence=AHORA + timedelta(minutes=15))
+        tarde = AHORA + timedelta(hours=1)
+
+        ocupar_bloques(s, vieja, ahora=tarde)  # el pago tardío, todavía sin guardar
+        with ThreadPoolExecutor(max_workers=1) as hilo:
+            otra = hilo.submit(_intento(sv, ana, "9:00", ahora=tarde))
+            time.sleep(0.5)  # la otra ya llegó y está esperando
+            vieja.estado = "confirmada"  # confirmada después de ocupar: el orden que las podía trabar
+            s.commit()
+            assert otra.result(timeout=30) == "ocupado"
+        s.expire_all()
+        assert s.get(Reserva, vieja.id).estado == "confirmada"
+        assert len(_bloques(s)) == 6 and _bloques(s) == _bloques(s, vieja.id)

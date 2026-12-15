@@ -96,19 +96,28 @@ def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: d
     no lo pisa una excepción, respeta la anticipación mínima y el tope de días, y ninguno de sus bloques de
     5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan como ocupados.
     """
+    return [horario for _, del_dia in _dia_por_dia(s, servicio, desde, hasta, ahora=ahora) for horario in del_dia]
+
+
+def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None):
+    """Lo mismo que horarios_libres, de a un día de Buenos Aires: (día, sus horarios en orden), con los días en orden.
+
+    Lee la base una sola vez, cuando le piden el primer día, y calcula cada día recién cuando se lo piden: si quien
+    arma la respuesta deja de pedir porque ya la llenó, los días que faltan no se calculan.
+    """
     momento = (ahora or _ahora()).astimezone(timezone.utc)
     a = ajustes()
     hoy = momento.astimezone(ZONA_HORARIA).date()
     primer_dia, ultimo_dia = max(desde, hoy), min(hasta, hoy + timedelta(days=a.dias_adelante))
     if primer_dia > ultimo_dia:
-        return []
+        return
     negocio = s.get(Negocio, servicio.negocio_id)
     recursos = s.scalars(
         select(Recurso).where(Recurso.negocio_id == servicio.negocio_id, Recurso.activo.is_(True))
         .order_by(Recurso.orden, Recurso.nombre, Recurso.id)
     ).all()
     if negocio is None or not recursos:
-        return []
+        return
     ids = [r.id for r in recursos]
     grilla, duracion = negocio.grilla_minutos, servicio.duracion_minutos
     bloques_por_turno = (duracion + servicio.buffer_minutos) // MINUTOS_BLOQUE
@@ -134,9 +143,9 @@ def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: d
     # Lo que cierra a cada recurso: las excepciones de todo el negocio y las suyas.
     cerrado = {r.id: [(d, h) for r_id, d, h in excepciones if r_id is None or r_id == r.id] for r in recursos}
 
-    libres: list[tuple[datetime, int, Horario]] = []
     for n in range((ultimo_dia - primer_dia).days + 1):
         dia = primer_dia + timedelta(days=n)
+        libres: list[tuple[datetime, int, Horario]] = []
         for posicion, recurso in enumerate(recursos):
             for tramo_desde, tramo_hasta in tramos.get((recurso.id, dia.weekday()), ()):
                 for minuto in range(tramo_desde, tramo_hasta - duracion + 1, grilla):
@@ -148,8 +157,9 @@ def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: d
                            for b in range(bloques_por_turno)):
                         continue
                     libres.append((inicio, posicion, Horario(servicio.id, recurso.id, recurso.nombre, inicio, fin)))
-    libres.sort(key=lambda fila: fila[:2])
-    return [horario for _, _, horario in libres]
+        # Por hora y, a igual hora, por el orden del recurso. Un día termina antes de que empiece el siguiente.
+        libres.sort(key=lambda fila: fila[:2])
+        yield dia, [horario for _, _, horario in libres]
 
 
 # --- horario_id ---
@@ -273,7 +283,15 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         servicio = s.get(Servicio, servicio_id) if es_id(servicio_id) else None
         if servicio is None or not servicio.activo or servicio.negocio_id != negocio.id:
             raise NoExiste("Ese negocio no tiene ese servicio.")
-        libres = horarios_libres(s, servicio, primer_dia, ultimo_dia, ahora=momento)
+        # Tope de tamaño: días enteros hasta llegar al tope (el primer día con horarios entra siempre). El primer día
+        # que ya no entra corta la respuesta, y los que le siguen ni se calculan.
+        elegidos: list[Horario] = []
+        sigue_en: date | None = None
+        for dia, del_dia in _dia_por_dia(s, servicio, primer_dia, ultimo_dia, ahora=momento):
+            if elegidos and del_dia and len(elegidos) + len(del_dia) > TOPE_HORARIOS:
+                sigue_en = dia
+                break
+            elegidos += del_dia
 
     avisos = [AVISO_DEMO] if negocio.demo else []
     if ultimo_dia < hoy:
@@ -284,18 +302,8 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         avisos.append(f"Hoy se puede reservar hasta el {reservable_hasta.isoformat()}: "
                       "los días que siguen todavía no se ofrecen.")
 
-    # Tope de tamaño: días enteros hasta llegar al tope (el primer día con horarios entra siempre).
-    elegidos: list[Horario] = []
-    hay_mas, cubre_hasta = False, ultimo_dia
-    por_dia: dict[date, list[Horario]] = {}
-    for h in libres:
-        por_dia.setdefault(h.inicio.astimezone(ZONA_HORARIA).date(), []).append(h)
-    for dia in sorted(por_dia):
-        if elegidos and len(elegidos) + len(por_dia[dia]) > TOPE_HORARIOS:
-            hay_mas, cubre_hasta = True, dia - timedelta(days=1)
-            avisos.append(f"Hay más horarios: pedilos de nuevo con desde = {dia.isoformat()}.")
-            break
-        elegidos += por_dia[dia]
+    if sigue_en:
+        avisos.append(f"Hay más horarios: pedilos de nuevo con desde = {sigue_en.isoformat()}.")
 
     def _local(instante: datetime) -> datetime:
         return instante.astimezone(ZONA_HORARIA)
@@ -304,8 +312,8 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         negocio=NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo),
         servicio=ServicioDeLaConsulta(id=servicio.id, nombre=limpiar(servicio.nombre), precio=servicio.precio,
                                       duracion_minutos=servicio.duracion_minutos, sena=servicio.sena),
-        zona_horaria=ZONA_HORARIA.key, hoy=hoy, desde=primer_dia, hasta=cubre_hasta, reservable_hasta=reservable_hasta,
-        hay_mas=hay_mas, avisos=avisos,
+        zona_horaria=ZONA_HORARIA.key, hoy=hoy, desde=primer_dia, reservable_hasta=reservable_hasta,
+        hasta=sigue_en - timedelta(days=1) if sigue_en else ultimo_dia, hay_mas=sigue_en is not None, avisos=avisos,
         horarios=[
             HorarioLibre(horario_id=h.horario_id, inicio=_local(h.inicio), fin=_local(h.fin),
                          dia_semana=DIAS_SEMANA[_local(h.inicio).weekday()],

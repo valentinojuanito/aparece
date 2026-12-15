@@ -77,6 +77,39 @@ def test_buffer():
     assert horas(despues) == ["09:00", "11:00", "11:30"]
 
 
+def test_un_buffer_de_5_minutos_tambien_separa():
+    with sesion() as s:
+        neg = A.negocio(s)
+        rec = A.recurso(s, neg, horario=[(LUN, "9:00", "11:00")])
+        sv = A.servicio(s, neg, duracion=30, buffer=5)
+        A.reservar(s, sv, rec, bsas(LUNES, "10:00"))  # ocupa de 10:00 a 10:35
+        libres = horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA)
+
+    # El de las 9:30 no: su último bloque (el buffer, de 10:00 a 10:05) pisa el turno de las 10.
+    assert horas(libres) == ["09:00"]
+
+
+def test_el_buffer_que_cruza_la_medianoche_tambien_cuenta():
+    """Un turno no cruza la medianoche, pero su buffer sí: se mira aunque caiga fuera de los días pedidos."""
+    with sesion() as s:
+        neg = A.negocio(s, grilla=60)
+        rec = A.recurso(s, neg, "Cancha 1", tipo="cancha", horario=[((LUN, MAR), "0:00", "24:00")])
+        sv = A.servicio(s, neg, "Turno de cancha", duracion=60, buffer=30)
+        A.reservar(s, sv, rec, bsas(MARTES, "0:00"))
+        lunes = horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA)
+    # El del lunes a las 23:00 no: su buffer (0:00 a 0:30 del martes) pisa la reserva del martes.
+    assert horas(lunes)[-1] == "22:00"
+
+    with sesion() as s:
+        neg = A.negocio(s, grilla=60)
+        rec = A.recurso(s, neg, "Cancha 2", tipo="cancha", horario=[(LUN, "23:00", "24:00"), (MAR, "0:00", "2:00")])
+        sv = A.servicio(s, neg, "Turno de cancha", duracion=60, buffer=5)
+        A.reservar(s, sv, rec, bsas(LUNES, "23:00"))  # turno hasta las 24:00, buffer de 0:00 a 0:05 del martes
+        martes = horarios_libres(s, sv, MARTES, MARTES, ahora=AHORA)
+    # El del martes a las 0:00 no: su primer bloque es el buffer de la reserva del lunes.
+    assert horas(martes) == ["01:00"]
+
+
 def test_feriado():
     with sesion() as s:
         neg = A.negocio(s)
@@ -114,6 +147,18 @@ def test_vacaciones_de_un_profesional():
     assert A.dias([h for h in libres if h.recurso_id == luis.id]) == [LUNES, MARTES, MIERCOLES, JUEVES, VIERNES]
 
 
+def test_vacaciones_que_empiezan_antes_o_terminan_despues_de_los_dias_pedidos():
+    with sesion() as s:
+        neg = A.negocio(s)
+        ana = A.recurso(s, neg, "Dra. Ana", horario=[(range(5), "9:00", "10:00")])
+        sv = A.servicio(s, neg)
+        A.excepcion(s, neg, MARTES, JUEVES, rec=ana, tipo="vacaciones")
+
+        assert A.dias(horarios_libres(s, sv, MIERCOLES, VIERNES, ahora=AHORA)) == [VIERNES]  # empezaron antes
+        assert A.dias(horarios_libres(s, sv, LUNES, MIERCOLES, ahora=AHORA)) == [LUNES]      # terminan después
+        assert horarios_libres(s, sv, MIERCOLES, MIERCOLES, ahora=AHORA) == []               # las dos cosas
+
+
 def test_excepcion_de_medio_dia():
     """Una excepción es un intervalo: sirve para «el 24 atendemos hasta las 11»."""
     with sesion() as s:
@@ -127,6 +172,33 @@ def test_excepcion_de_medio_dia():
 
     # El turno entero tiene que quedar antes de las 11: el de las 10:30 no entra.
     assert horas(libres) == ["09:00", "09:30", "10:00"]
+
+
+def test_cuando_termina_una_excepcion_se_vuelve_a_atender():
+    with sesion() as s:
+        neg = A.negocio(s)
+        A.recurso(s, neg, horario=[(LUN, "9:00", "12:00")])
+        sv = A.servicio(s, neg)
+        e = A.excepcion(s, neg, LUNES)
+        e.hasta = bsas(LUNES, "10:00")  # «el lunes abrimos a las 10»
+        s.flush()
+        libres = horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA)
+
+    assert horas(libres) == ["10:00", "10:30", "11:00", "11:30"]
+
+
+def test_el_buffer_puede_pasarse_de_una_excepcion_igual_que_del_cierre():
+    with sesion() as s:
+        neg = A.negocio(s)
+        A.recurso(s, neg, horario=[(LUN, "9:00", "12:00")])
+        sv = A.servicio(s, neg, duracion=30, buffer=30)
+        e = A.excepcion(s, neg, LUNES)
+        e.desde = bsas(LUNES, "11:00")
+        s.flush()
+        libres = horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA)
+
+    # El de las 10:30 termina a las 11:00, justo cuando empieza la excepción: entra (el buffer es tiempo del profesional).
+    assert horas(libres) == ["09:00", "09:30", "10:00", "10:30"]
 
 
 def test_dos_recursos_en_paralelo():
@@ -264,6 +336,16 @@ def test_reglas_pegadas_o_superpuestas_valen_como_un_solo_tramo():
     assert horas(libres) == ["09:00", "09:30", "10:00", "10:30", "11:00"]
 
 
+def test_una_regla_adentro_de_otra_no_acorta_el_horario():
+    with sesion() as s:
+        neg = A.negocio(s)
+        A.recurso(s, neg, horario=[(LUN, "9:00", "12:00"), (LUN, "10:00", "11:00")])
+        sv = A.servicio(s, neg, duracion=60)
+        libres = horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA)
+
+    assert horas(libres) == ["09:00", "09:30", "10:00", "10:30", "11:00"]
+
+
 def test_retenida_vigente_ocupa_y_vencida_no():
     with sesion() as s:
         neg = A.negocio(s)
@@ -275,6 +357,17 @@ def test_retenida_vigente_ocupa_y_vencida_no():
         assert horas(horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA + timedelta(minutes=14))) == ["09:30"]
         # A los 15 minutos venció: el horario vuelve a ofrecerse (y mirar no cambia nada en la base).
         assert horas(horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA + timedelta(minutes=15))) == ["09:00", "09:30"]
+
+
+def test_una_confirmada_sigue_ocupando_aunque_conserve_un_vence_viejo():
+    """Al confirmarse, una reserva puede conservar el «vence» de cuando estaba retenida: no por eso su horario se ofrece."""
+    with sesion() as s:
+        neg = A.negocio(s)
+        rec = A.recurso(s, neg, horario=[(LUN, "9:00", "10:00")])
+        sv = A.servicio(s, neg)
+        A.reservar(s, sv, rec, bsas(LUNES, "9:00"), estado="confirmada", vence=AHORA - timedelta(days=1))
+
+        assert horas(horarios_libres(s, sv, LUNES, LUNES, ahora=AHORA)) == ["09:30"]
 
 
 def test_horarios_de_noche_caen_en_el_dia_de_buenos_aires():
@@ -362,3 +455,15 @@ def test_horario_id_mal_copiado_se_rechaza():
             disponibilidad.leer_horario_id(cambiado)
     with pytest.raises(disponibilidad.HorarioInvalido):
         disponibilidad.leer_horario_id(bueno[:-2])
+
+
+def test_horario_id_tiene_una_sola_forma_de_escribirse():
+    """Dos textos distintos nunca valen como el mismo horario: ni con relleno de más ni cambiando los bits que sobran."""
+    letras = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    for recurso_id in ("r", "re", "rec"):  # tres largos distintos: con y sin bits de sobra al final
+        bueno = disponibilidad.armar_horario_id("servicio1", recurso_id, bsas(LUNES, "9:30"))
+        assert disponibilidad.leer_horario_id(bueno) == ("servicio1", recurso_id, bsas(LUNES, "9:30"))
+        variantes = [bueno + "=", bueno + "=="] + [bueno[:-1] + letra for letra in letras if letra != bueno[-1]]
+        for variante in variantes:
+            with pytest.raises(disponibilidad.HorarioInvalido):
+                disponibilidad.leer_horario_id(variante)

@@ -17,7 +17,7 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - **Varias reglas el mismo día = horario cortado.** Si dos reglas se tocan o se pisan, valen como un solo tramo.
 - **La grilla es del negocio** (`grilla_minutos`, 30 por defecto): cada cuánto puede empezar un turno. Arranca cuando abre el recurso (si abre 9:15, los turnos son 9:15, 9:45…).
 - **Un turno de 45 con grilla de 30** arranca sobre la grilla (9:00, 9:30, 10:00) y ocupa sus 45 minutos reales: al reservarse saca también los horarios vecinos que pisa.
-- **El turno tiene que terminar dentro del horario; el buffer puede pasarse del cierre.** El buffer es tiempo del profesional, no del cliente.
+- **El turno tiene que terminar dentro del horario; el buffer puede pasarse del cierre** (y del comienzo de una excepción). El buffer es tiempo del profesional, no del cliente.
 - **El buffer va después de cada turno y separa de los dos lados:** no se ofrece un horario cuyo buffer pise el turno siguiente.
 - **Las excepciones son intervalos, no días.** Un feriado va de medianoche a medianoche; así el mismo dato sirve para «el 24 atendemos hasta las 13». Sin recurso, es de todo el negocio; con recurso, son sus vacaciones.
 - **Anticipación mínima y tope de días son de todo el sistema**, por variables de entorno (`RESERVAS_ANTICIPACION_MINUTOS` = 60, `RESERVAS_DIAS_ADELANTE` = 30). El día 30 entra entero.
@@ -29,6 +29,8 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - **Si el horario está tomado, se deshace la transacción entera** (también lo que quien llama había escrito antes) y se levanta `HorarioOcupado`. Es el único contrato que nunca deja una reserva viva sin bloques: se probó deshacer solo la reserva (con un punto de guardado) y falla. Solo el choque del UNIQUE de bloques se traduce así; cualquier otro error de la base sale tal cual.
 - **Los bloques de una reserva entran en una sola sentencia y de menor a mayor:** entran todos o ninguno, y dos reservas que se pisan a la vez no se traban entre sí.
 - **Al ocupar se liberan las retenidas vencidas que pisan ese horario** (pasan a «vencida» y sueltan sus bloques). Así, lo que se muestra libre se puede reservar.
+- **Una reserva nunca choca consigo misma.** Si ya tenía bloques, `ocupar_bloques()` los suelta y los vuelve a tomar en la misma transacción. Es el pago que llega tarde cuando nadie tomó el horario: una retenida vencida conserva sus bloques hasta que alguien la pisa.
+- **Primero la fila de la reserva, después los bloques.** `ocupar_bloques()` toma la fila de su reserva antes de tocar un bloque, el mismo orden que usa quien viene a pisarla si está vencida. En órdenes distintos, en Postgres las dos transacciones se quedan esperándose y la base corta una con un error (hay un test que lo muestra contra Postgres).
 - **Los bloques cubren turno + buffer.** El `fin` de la reserva es el del turno, sin buffer.
 - **La reserva guarda copia de precio, seña y buffer** del momento en que se hizo: lo que se le dijo al cliente no cambia si el negocio cambia el precio.
 - **La base rechaza lo que no puede ser, aunque el código se equivoque:** un bloque que no cae justo en un múltiplo de 5 minutos (si no, el UNIQUE no protegería), una retenida sin vencimiento (ocuparía el horario para siempre), una reserva o una excepción que termina antes de empezar, plata negativa y un pago sin monto.
@@ -49,7 +51,7 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - **Los errores de la tool llegan con su texto tal cual, en castellano:** la tool los devuelve marcados como error. Si los levantara, el SDK les antepone «Error executing tool…» en inglés.
 - **El `horario_id` dice servicio, recurso e inicio, con una suma de control.** No es un secreto ni una garantía: al reservar se vuelve a validar contra el motor y decide el UNIQUE. La suma de control frena los ids inventados o mal copiados.
 - **La tool y la API REST devuelven exactamente lo mismo** (`consultar_horarios`), con `inicio` y `fin` en hora argentina y el día de la semana ya calculado, para que el agente no lo calcule mal.
-- **La respuesta trae como mucho 120 horarios, cortando en días enteros,** y avisa desde qué día seguir. Sin fechas, muestra 7 días desde hoy.
+- **La respuesta trae como mucho 120 horarios, cortando en días enteros,** y avisa desde qué día seguir. Sin fechas, muestra 7 días desde hoy. El motor calcula de a un día y frena cuando la respuesta se llena: pedir 30 días no cuesta 30 días.
 - **Los nombres que carga el negocio se limpian al devolverlos** (una línea, sin caracteres invisibles ni `<>`, 120 caracteres) y viajan siempre como campos. No es un filtro de intenciones: un nombre puede seguir diciendo cualquier cosa, y por eso las descripciones avisan que son datos.
 - **Lo simulado se dice:** un negocio de demostración lleva `demo: true` y un aviso en cada respuesta.
 - **El texto de la respuesta de la tool va en JSON compacto:** es lo que lee el modelo y pesa casi la mitad que con sangría.
@@ -58,6 +60,8 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 ## Para el día de los pagos: lo que ya se sabe
 
 - El aviso de Mercado Pago se guarda con su propio commit antes de procesarlo; lo que se anota cuando no hay lugar (`pago_sin_turno`) se escribe después del `except HorarioOcupado`.
+- Pago tardío: se pasa la reserva a «confirmada» y se llama a `ocupar_bloques` en la misma transacción, conserve o no sus bloques. Si levanta `HorarioOcupado`, todo vuelve atrás y queda `pago_sin_turno`.
+- Antes de `ocupar_bloques`, la reserva tiene que estar en un estado vivo (retenida o confirmada): una vencida o cancelada con bloques taparía ese horario para siempre, porque nadie la puede volver a vencer.
 - Al reservar: validar el `horario_id` contra el motor, crear la reserva, `ocupar_bloques`, commit, y recién después hablar con Mercado Pago. Nunca con la transacción abierta: mientras tanto, quien quiere ese horario queda esperando.
 - La preferencia de Mercado Pago tiene que dejar de cobrar un par de minutos antes de que venza la retención, para que el aviso llegue antes de que otro pueda tomar el horario.
 - `origen` sale de una lista fija en el código (`mcp`, `web`, `panel`) y el nombre del cliente se valida en la entrada: es donde alguien podría escribir un motivo de consulta.
@@ -75,5 +79,6 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - El id de una reserva tiene 12 caracteres, como los demás de Aparecé. Antes de usarlo en un link que muestre los datos del turno o deje cancelarlo, hay que alargarlo (la columna admite 32) o firmarlo.
 - El largo máximo de los textos solo lo hace cumplir Postgres. Cuando entren datos de afuera (nombre y teléfono del cliente, avisos de Mercado Pago) hay que validar el largo en la entrada, y `res_eventos_mp.resultado` guarda códigos fijos, nunca el texto de un error.
 - `ver_horarios` y su ruta REST son públicas y no tienen límite de pedidos por minuto (las rutas públicas que ya tenía la API tampoco).
+- El primer día con horarios entra entero aunque pase los 120. En un negocio con muchos recursos y grilla fina (20 canchas abiertas las 24 horas, con turnos cada 5 minutos) un solo día son miles de horarios y cerca de 1 MB de respuesta: para negocios así va a hacer falta pedir por recurso o por franja horaria.
 - El servidor MCP admite un solo arranque de la app vivo por proceso, que es lo que hay en producción. En los tests, si conviven dos (dos `TestClient(app)` abiertos a la vez, o el fixture `cliente` junto con `con_cliente`), al cerrarse el segundo el primero responde 503 en `/mcp`; uno después del otro no hay problema.
 - Las tablas se crean con `create_all`, que no cambia tablas que ya existen. Si una tabla `res_*` necesita una columna nueva, hay que sumar una migración en `db._migrar` (decisión de Valentino) o, en una base sin datos reales, borrar esas tablas.

@@ -33,7 +33,8 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
     Decide la base y no un chequeo previo (regla 2): si algún bloque ya es de otra reserva, el UNIQUE de res_bloques
     rechaza la inserción entera, se deshace toda la transacción y se levanta HorarioOcupado. No hace commit: lo hace
     quien llama. Las retenidas ya vencidas que pisan el horario pasan a «vencida» y sueltan sus bloques acá mismo,
-    así lo que disponibilidad muestra libre se puede ocupar.
+    así lo que disponibilidad muestra libre se puede ocupar. Si la reserva ya tenía bloques (un pago que llega tarde
+    y nadie tomó su horario), los suelta y los vuelve a tomar: nunca choca consigo misma.
 
     Para quien la llama:
     - Si levanta HorarioOcupado (o cualquier otro error de la base), la transacción entera de «s» ya está deshecha:
@@ -59,6 +60,9 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
     try:
         s.add(reserva)
         s.flush()
+        # Primero la fila de la reserva y después los bloques, igual que hace quien viene a pisarla si está vencida:
+        # en el mismo orden, dos transacciones se esperan; en órdenes distintos, en Postgres se traban entre sí.
+        s.execute(select(Reserva.id).where(Reserva.id == reserva.id).with_for_update())
         vencidas = s.scalars(
             update(Reserva)
             .where(
@@ -69,8 +73,8 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
             .values(estado="vencida")
             .returning(Reserva.id)
         ).all()
-        if vencidas:
-            s.execute(delete(Bloque).where(Bloque.reserva_id.in_(vencidas)))
+        # Sueltan sus bloques las vencidas y también esta reserva, si ya los tenía: vuelven a entrar acá abajo.
+        s.execute(delete(Bloque).where(Bloque.reserva_id.in_([*vencidas, reserva.id])))
         # Una sola sentencia INSERT con todas las filas: entra entera o no entra ninguna, en los dos motores.
         s.execute(insert(Bloque).values(
             [{"reserva_id": reserva.id, "recurso_id": reserva.recurso_id, "inicio": i} for i in instantes]))
