@@ -169,10 +169,12 @@ class IntentosFallidos:
 
 
 class Limites:
-    def __init__(self) -> None:
+    def __init__(self, *, reloj: Callable[[], float] = time.monotonic) -> None:
         por_minuto = ajustes().mcp_llamadas_por_minuto
-        self.mcp = PorMinuto(por_minuto)  # todo pedido a /mcp
-        self.rest = PorMinuto(por_minuto)  # los POST de /api/reservas (reservar, consultar, cancelar)
+        # Las llamadas a tools de /mcp. initialize, tools/list y los avisos no cuentan: si se cortaran, el agente
+        # perdería la conexión en medio de una reserva y no le llegaría ningún texto que explique qué pasó.
+        self.mcp = PorMinuto(por_minuto, reloj=reloj)
+        self.rest = PorMinuto(por_minuto, reloj=reloj)  # los POST de /api/reservas (reservar, consultar, cancelar)
 
 
 _actuales: Limites | None = None

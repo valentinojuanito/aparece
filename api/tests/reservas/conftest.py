@@ -16,6 +16,7 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
     for variable in [v for v in os.environ if v.startswith("RESERVAS_") and v != "RESERVAS_TESTS_DB"]:
         monkeypatch.delenv(variable)
+    monkeypatch.delenv("RENDER", raising=False)  # fuera de Render: la IP de cada pedido es la de la conexión
     from sqlalchemy import event
     from sqlalchemy.engine import Engine
 
