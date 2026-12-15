@@ -86,6 +86,14 @@ def test_el_telefono_se_muestra_con_los_ultimos_4_digitos():
     ("Dolores Ramírez", "Dolores Ramírez"),  # «Dolores» es un nombre, no un síntoma
     ("Ana\nPérez", "Ana Pérez"),
     ("Zoë Müller", "Zoë Müller"),
+    # Nombres reales que se parecen a palabras de salud: tienen que pasar.
+    ("María Dolores Pérez", "María Dolores Pérez"),
+    ("Remedios Varo", "Remedios Varo"),
+    ("Consuelo", "Consuelo"),
+    ("Socorro Díaz", "Socorro Díaz"),
+    ("Pilar Luz", "Pilar Luz"),
+    ("Salud Gómez", "Salud Gómez"),
+    ("Angustias Ruiz", "Angustias Ruiz"),
 ])
 def test_nombres_que_valen(escrito, queda):
     assert validar_nombre(escrito) == queda
@@ -141,6 +149,12 @@ def test_emails_que_no_valen(escrito):
         validar_email(escrito)
 
 
+def test_un_email_con_datos_de_salud_no_vale():
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email("dolor.de.muela@gmail.com")
+    assert validar_email("consuelo.dolores@gmail.com") == "consuelo.dolores@gmail.com"
+
+
 def test_el_email_se_muestra_enmascarado():
     assert enmascarar_email("ana.perez@ejemplo.com") == "a***@ejemplo.com"
     assert enmascarar_email(None) is None
@@ -158,11 +172,17 @@ def test_la_lista_de_canales_es_la_del_pedido():
     ("Claude Desktop", "claude"),
     ("claude-code", "claude"),
     ("Anthropic/ClaudeAI", "claude"),
+    ("Anthropic/Toolbox", "claude"),
+    ("local-agent-mode-reservas (via mcp-remote 0.16.5)", "claude"),
     ("openai-mcp", "chatgpt"),
+    ("openai", "chatgpt"),
+    ("codex-mcp-client", "chatgpt"),
     ("ChatGPT", "chatgpt"),
     ("gemini-cli-mcp-client", "gemini"),
     ("Gemini", "gemini"),
     ("mcp-inspector", "otro"),
+    ("mcp", "otro"),  # el nombre por defecto del SDK de Python
+    ("Google", "otro"),  # como nombre no dice nada: «Google» solo cuenta como User-Agent
     ("cursor-vscode", "otro"),
     ("", "otro"),
     (None, "otro"),
@@ -172,3 +192,21 @@ def test_la_lista_de_canales_es_la_del_pedido():
 ])
 def test_el_nombre_del_cliente_mcp_se_lleva_a_la_lista(nombre, canal):
     assert canal_de_cliente_mcp(nombre) == canal
+
+
+@pytest.mark.parametrize("nombre, agente, canal", [
+    (None, "Claude-User", "claude"),  # claude.ai por el protocolo anterior: el pedido no trae el nombre
+    (None, "claude-code/2.1.345 (cli)", "claude"),
+    (None, "openai-mcp/1.0.0", "chatgpt"),
+    (None, "openai-mcp/1.0.0 (Codex)", "chatgpt"),
+    (None, "Google", "gemini"),  # la app de Gemini
+    (None, "Googlebot/2.1", "otro"),
+    (None, "node", "otro"),
+    (None, "python-httpx/0.28.1", "otro"),
+    (None, None, "otro"),
+    ("mcp", "Claude-User", "claude"),  # un nombre que no dice nada deja paso al User-Agent
+    ("claude-ai", "openai-mcp/1.0.0", "claude"),  # si el nombre dice algo, manda el nombre
+    ("mcp-inspector", "node", "otro"),
+])
+def test_si_el_nombre_no_alcanza_se_mira_el_user_agent(nombre, agente, canal):
+    assert canal_de_cliente_mcp(nombre, agente) == canal

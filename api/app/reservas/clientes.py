@@ -15,26 +15,43 @@ from .disponibilidad import DatoInvalido
 
 # La lista del día 2. Por MCP solo pueden salir claude, chatgpt, gemini u otro: web y whatsapp los pone el código del canal.
 CANALES = ("claude", "chatgpt", "gemini", "web", "whatsapp", "otro")
-# Pedazos del nombre que manda el cliente MCP (clientInfo.name), en minúscula, y el canal que les toca.
-_CANAL_POR_NOMBRE = (
-    (("claude", "anthropic"), "claude"),
-    (("chatgpt", "openai"), "chatgpt"),
+# Pedazos del nombre que dice tener el cliente MCP (clientInfo.name) o de su User-Agent, en minúscula, y su canal.
+# Lo observado (ver docs/reservas/decisiones.md): Claude manda «claude-ai», «claude-code», «Anthropic/ClaudeAI» o
+# «Anthropic/Toolbox», y User-Agent «Claude-User»; ChatGPT, «openai-mcp»; Codex, «codex-mcp-client»; Gemini CLI,
+# «gemini-cli-mcp-client»; la app de Gemini, «Gemini» con User-Agent «Google».
+_CANAL_POR_PEDAZO = (
+    (("claude", "anthropic", "local-agent-mode"), "claude"),
+    (("chatgpt", "openai", "codex"), "chatgpt"),
     (("gemini",), "gemini"),
 )
+# User-Agent que son exactamente esto (no alcanza con que lo contengan: «Googlebot» no es Gemini).
+_CANAL_POR_AGENTE_EXACTO = {"google": "gemini"}
 
 
-def canal_de_cliente_mcp(nombre: object) -> str:
-    """Lleva el nombre que dice tener el cliente MCP a uno de los canales. Lo que no se reconoce es «otro».
-
-    El texto del cliente no se guarda ni se loguea nunca: solo el canal que sale de acá.
-    """
-    if not isinstance(nombre, str):
+def _canal_de(texto: object, exactos: dict[str, str] | None = None) -> str:
+    if not isinstance(texto, str):
         return "otro"
-    nombre = nombre.lower()
-    for pedazos, canal in _CANAL_POR_NOMBRE:
-        if any(pedazo in nombre for pedazo in pedazos):
+    texto = texto.strip().lower()
+    if exactos and texto in exactos:
+        return exactos[texto]
+    for pedazos, canal in _CANAL_POR_PEDAZO:
+        if any(pedazo in texto for pedazo in pedazos):
             return canal
     return "otro"
+
+
+def canal_de_cliente_mcp(nombre: object, agente: object = None) -> str:
+    """Lleva lo que dice ser el cliente MCP a uno de los canales. Lo que no se reconoce es «otro».
+
+    Primero el nombre (clientInfo.name, que llega en cada pedido con el protocolo 2026-07-28). Si no está o no dice
+    nada (por ejemplo «mcp», el nombre por defecto del SDK), el User-Agent: con el protocolo anterior y sin estado, el
+    pedido que reserva no trae el nombre. Las dos cosas las declara el cliente y nadie las verifica: el canal es una
+    pista para las estadísticas, nunca un permiso. El texto del cliente no se guarda ni se loguea: solo el canal.
+    """
+    canal = _canal_de(nombre)
+    if canal == "otro":
+        canal = _canal_de(agente, _CANAL_POR_AGENTE_EXACTO)
+    return canal
 
 
 def validar_canal(canal: str) -> str:
@@ -116,6 +133,10 @@ def _sin_tildes(texto: str) -> str:
     return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
 
 
+def _tiene_datos_de_salud(texto: str) -> bool:
+    return any(palabra in _PALABRAS_DE_SALUD for palabra in re.findall(r"[^\W\d_]+", _sin_tildes(texto).lower()))
+
+
 def validar_nombre(texto: object) -> str:
     """Devuelve el nombre en una línea y sin espacios de más. Solo letras, espacios, apóstrofo, guion y punto."""
     if not isinstance(texto, str):
@@ -125,8 +146,7 @@ def validar_nombre(texto: object) -> str:
         raise DatoInvalido("Falta el nombre de quien va al turno.")
     if len(nombre) > LARGO_NOMBRE:
         raise DatoInvalido(f"El nombre puede tener hasta {LARGO_NOMBRE} caracteres.")
-    palabras = re.findall(r"[^\W\d_]+", _sin_tildes(nombre).lower())
-    if any(palabra in _PALABRAS_DE_SALUD for palabra in palabras):
+    if _tiene_datos_de_salud(nombre):
         raise DatoInvalido("En el nombre va solo el nombre de quien va al turno: no escribas el motivo de la consulta "
                            "ni datos de salud, que no se guardan.")
     if any(letra.isdigit() for letra in nombre):
@@ -157,6 +177,9 @@ def validar_email(texto: object) -> str | None:
     if len(email) > LARGO_EMAIL or not _EMAIL.fullmatch(email) or ".." in email or email.startswith("."):
         raise DatoInvalido("Ese email no parece válido. Escribilo como «ana@ejemplo.com», o dejalo vacío.")
     usuario, dominio = email.rsplit("@", 1)
+    if _tiene_datos_de_salud(usuario):
+        raise DatoInvalido("En el email va solo la dirección de la persona: no escribas el motivo de la consulta ni "
+                           "datos de salud, que no se guardan.")
     return f"{usuario}@{dominio.lower()}"
 
 
