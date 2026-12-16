@@ -160,6 +160,10 @@ def test_un_email_con_datos_de_salud_no_vale():
     "ana@gmail.embarazada", "ana@hotmail.com.caries", "ana@ejemplo.dolor",  # también en la terminación
     "ana@" + "infección".encode("idna").decode() + ".com",  # y en punycode (xn--…), que es el texto con tildes
     "ana@" + "dolor-de-muela".upper() + ".COM",
+    # las enfermedades y los estados también (no son nombres de clínicas)
+    "ana@soy-diabetica.com.ar", "ana@vih-positivo.com.ar", "ana@cancer-de-mama.com", "ana@alergica.net",
+    "ana@hipertension.com", "ana@internada.com", "juan@diabetes.org.ar",
+    "ana@DolorDeMuela.com",  # y en camelCase
 ])
 def test_el_dominio_del_email_tampoco_lleva_datos_de_salud(email):
     """El dominio es texto libre también: un agente podría dejar ahí el motivo de la consulta."""
@@ -168,13 +172,23 @@ def test_el_dominio_del_email_tampoco_lleva_datos_de_salud(email):
 
 
 def test_los_dominios_comunes_y_los_de_clinicas_valen():
-    """En el dominio se buscan solo síntomas y estados (dolor, fiebre, embarazo): las especialidades y los servicios
-    (ortodoncia, implantes, urgencia, consulta) son justo los nombres de los dominios de clínicas."""
+    """En el dominio no se buscan las especialidades y los servicios (ortodoncia, implantes, urgencia, consulta): son
+    justo los nombres de los dominios de clínicas. Los síntomas y las enfermedades sí."""
     for email in ("ana@clinicadental.com.ar", "ana@hospitalitaliano.org.ar", "ana@consultorios.com", "ana@salud.gob.ar",
                   "dra.lopez@ortodoncia-palermo.com.ar", "recepcion@centro-de-implantes.com.ar",
-                  "ana@urgencia-dental.com.ar", "info@consulta-veterinaria.com", "juan@diabetes.org.ar",
+                  "ana@urgencia-dental.com.ar", "info@consulta-veterinaria.com", "turnos@cirugia-plastica.com.ar",
+                  "info@diagnostico-por-imagenes.com.ar",
                   "ana@" + "extracción".encode("idna").decode() + ".com.ar", "ana@xn--no-es-punycode-valido.com"):
         assert validar_email(email) == email
+    assert validar_email("ana@OrtodonciaPalermo.com") == "ana@ortodonciapalermo.com"  # el dominio queda en minúscula
+
+
+def test_las_palabras_de_salud_pegadas_en_camelcase_tambien_cuentan():
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email("anaDolorDeMuela@gmail.com")
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_nombre("Ana DolorDeMuela")
+    assert validar_nombre("Ana McDonald") == "Ana McDonald"
 
 
 def test_el_email_se_muestra_enmascarado():

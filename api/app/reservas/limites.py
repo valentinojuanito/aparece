@@ -142,32 +142,50 @@ class IntentosFallidos:
     """
 
     def __init__(self, maximo: int = 5, segundos: float = 24 * 3600, *, reloj: Callable[[], float] = time.monotonic,
-                 tope_claves: int = 20_000):
+                 tope_claves: int = 20_000, tope_trabadas: int = 200_000):
         self.maximo, self.segundos = maximo, segundos
         self._reloj = reloj
-        self._tope = tope_claves
+        self._tope, self._tope_trabadas = tope_claves, tope_trabadas
+        # Las que todavía no llegaron al máximo, con tope: si se llena, se olvida la más vieja.
         self._fallos: OrderedDict[str, deque[float]] = OrderedDict()
+        # Las trabadas, aparte: si compartieran el tope, equivocarse en miles de reservas propias destrabaría una
+        # ajena. Su tope es más alto y solo para que la memoria no crezca sin fin (cada una es una reserva de verdad
+        # que recibió 5 teléfonos equivocados).
+        self._trabadas: OrderedDict[str, deque[float]] = OrderedDict()
         self._candado = threading.Lock()
 
-    def _vigentes(self, reserva_id: str, ahora: float) -> deque[float]:
-        fallos = self._fallos.get(reserva_id) or deque()
+    def _vigentes(self, fallos: deque[float], ahora: float) -> deque[float]:
         while fallos and fallos[0] <= ahora - self.segundos:
             fallos.popleft()
         return fallos
 
+    def _guardar(self, reserva_id: str, fallos: deque[float]) -> None:
+        if len(fallos) >= self.maximo:
+            self._trabadas[reserva_id] = fallos
+            while len(self._trabadas) > self._tope_trabadas:
+                self._trabadas.popitem(last=False)
+        elif fallos:
+            self._fallos[reserva_id] = fallos
+            while len(self._fallos) > self._tope:
+                self._fallos.popitem(last=False)
+
     def bloqueada(self, reserva_id: str) -> bool:
         with self._candado:
-            return len(self._vigentes(reserva_id, self._reloj())) >= self.maximo
+            fallos = self._trabadas.get(reserva_id)
+            if fallos is None:
+                return False
+            if len(self._vigentes(fallos, self._reloj())) >= self.maximo:
+                return True
+            del self._trabadas[reserva_id]  # pasó la ventana: vuelve a la fila común con los que le quedan
+            self._guardar(reserva_id, fallos)
+            return False
 
     def fallo(self, reserva_id: str) -> None:
         ahora = self._reloj()
         with self._candado:
-            fallos = self._vigentes(reserva_id, ahora)
-            fallos.append(ahora)
-            self._fallos[reserva_id] = fallos
-            self._fallos.move_to_end(reserva_id)
-            while len(self._fallos) > self._tope:
-                self._fallos.popitem(last=False)
+            fallos = self._trabadas.pop(reserva_id, None) or self._fallos.pop(reserva_id, None) or deque()
+            self._vigentes(fallos, ahora).append(ahora)
+            self._guardar(reserva_id, fallos)
 
 
 # --- Los de esta corrida de la app ---

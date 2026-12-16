@@ -478,6 +478,31 @@ def test_con_5_telefonos_equivocados_la_reserva_se_cierra_un_dia(c, monkeypatch)
     assert cancelar(r.reserva_id, telefono=TEL, ahora=mas(2)).estado == "cancelada"
 
 
+def test_reservar_no_sirve_para_adivinar_el_telefono(c, monkeypatch):
+    """Con el nombre y el horario de una reserva ajena, probar teléfonos en reservar tampoco pasa de 5 por día: el
+    correcto daría la misma reserva, con su código."""
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos())
+    r = reservar(c)
+    for n in range(5):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, telefono=f"11 5555-{9000 + n}", ahora=mas(1))
+    with pytest.raises(HorarioOcupado):  # el correcto ya no devuelve la reserva
+        reservar(c, ahora=mas(2))
+    with pytest.raises(NoExiste):  # y ver queda cerrado igual que con 5 equivocados en ver
+        ver_reserva(r.reserva_id, TEL, ahora=mas(2))
+
+
+def test_otro_nombre_en_el_mismo_horario_no_cuenta_como_intento(c, monkeypatch):
+    """Dos personas que eligen el mismo horario es lo normal: solo cuenta quien repite el nombre de la reserva."""
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos())
+    r = reservar(c)
+    for n in range(6):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, telefono=f"11 5555-{9000 + n}", nombre=f"Otra Persona {chr(65 + n)}", ahora=mas(1))
+    assert reservar(c, ahora=mas(2)).reserva_id == r.reserva_id
+    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
+
+
 def test_ver_reserva_con_el_telefono_correcto(c):
     r = reservar(c)
     vista = ver_reserva(r.reserva_id, "011 15 5555-0001", ahora=mas(1))
@@ -567,7 +592,6 @@ class _ErrorDePostgres(Exception):
     ("57P02", False, BaseOcupada),
     ("57P03", False, BaseOcupada),  # la base está arrancando
     ("08006", False, BaseOcupada),
-    (None, False, BaseOcupada),  # psycopg sin código: no se pudo conectar (base arrancando, puerto cerrado)
     ("42P01", True, BaseOcupada),  # con la conexión perdida, reintentar es lo que corresponde
     ("42P01", False, ErrorInterno),  # una tabla que no existe es un error nuestro
 ])
@@ -584,13 +608,23 @@ def test_si_postgres_corta_la_conexion_se_pide_probar_de_nuevo(c, monkeypatch, s
 def test_si_no_se_puede_conectar_queda_en_el_log_sin_el_texto_del_error(c, monkeypatch, caplog):
     """Sin código puede ser también una clave mal puesta: se pide reintentar, pero queda en el log para verlo."""
     def falla(*_, **__):
-        raise OperationalError("SELECT …", {}, _ErrorDePostgres(None))
+        raise OperationalError(None, None, _ErrorDePostgres(None))  # sin consulta: falló al conectar
 
     monkeypatch.setattr(reservas, "horarios_libres", falla)
     with caplog.at_level(logging.WARNING):
         with pytest.raises(BaseOcupada):
             reservar(c)
     assert "no se pudo conectar" in caplog.text and "error None" not in caplog.text
+
+
+def test_un_error_de_postgres_sin_codigo_en_una_consulta_es_nuestro(c, monkeypatch):
+    """libpq también rechaza sin código una consulta mal armada (más de 65.535 parámetros): reintentar no la arregla."""
+    def falla(*_, **__):
+        raise OperationalError("INSERT INTO res_bloques …", {}, _ErrorDePostgres(None))
+
+    monkeypatch.setattr(reservas, "horarios_libres", falla)
+    with pytest.raises(ErrorInterno):
+        reservar(c)
 
 
 def test_un_error_de_sqlite_sin_codigo_sigue_siendo_nuestro(c, monkeypatch):

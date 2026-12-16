@@ -224,6 +224,8 @@ def test_tampoco_se_aceptan_parametros_de_mas_en_la_direccion(demo, metodo, ruta
     ("post", "/api/reservas/reservas", {}, {"embarazada": True}),
     ("post", "/api/reservas/reservas", {"embarazada de 12 semanas": "1"}, {}),
     ("get", "/api/reservas/negocios", {"fiebre_alta": "1"}, None),
+    ("post", "/api/reservas/reservas", {}, {"dolorDeMuela": "1"}),
+    ("get", "/api/reservas/negocios", {"tieneFiebre": "1"}, None),
 ])
 def test_un_nombre_de_campo_que_lleva_el_dato_tampoco_se_repite(demo, metodo, ruta, parametros, cuerpo):
     """El nombre también es texto libre: «?embarazada de 12 semanas=1» lleva el dato en el nombre, no en el valor."""
@@ -234,7 +236,7 @@ def test_un_nombre_de_campo_que_lleva_el_dato_tampoco_se_repite(demo, metodo, ru
     assert respuesta.status_code == 422
     detalle = respuesta.json()["detail"]
     assert detalle.startswith("No se aceptan ") and "de más" in detalle and "datos de salud" in detalle, detalle
-    for dato in ("embarazada", "dolor", "muela", "fiebre", "semanas"):
+    for dato in ("embarazada", "dolor", "Dolor", "muela", "fiebre", "Fiebre", "semanas"):
         assert dato not in respuesta.text
     assert guardadas() == []
 

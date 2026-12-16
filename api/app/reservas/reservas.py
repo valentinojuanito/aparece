@@ -293,9 +293,11 @@ def _es_espera(error: DBAPIError) -> bool:
 
 
 def _sin_conexion(error: DBAPIError) -> bool:
-    """psycopg sin código: el error es del lado nuestro de la conexión, casi siempre que no se pudo abrir (la base está
-    arrancando, el puerto cerrado). Puede ser también una clave mal puesta: por eso _traducido lo deja en el log."""
-    return isinstance(error, OperationalError) and hasattr(error.orig, "sqlstate") and error.orig.sqlstate is None
+    """¿No se pudo abrir la conexión (la base está arrancando, el puerto cerrado)? psycopg no le pone código, y SQLAlchemy
+    no le pone consulta. Con consulta, un error sin código es otra cosa (libpq rechaza una consulta mal armada) y
+    reintentar no la arregla. Puede ser también una clave mal puesta: por eso _traducido lo deja en el log."""
+    return (isinstance(error, OperationalError) and error.statement is None and hasattr(error.orig, "sqlstate")
+            and error.orig.sqlstate is None)
 
 
 @contextmanager
@@ -433,13 +435,19 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         # retención, con el mismo teléfono, el mismo horario y el mismo nombre. Fuera de eso, quien llama recibe lo
         # mismo que cualquiera («ya no está libre»): si no, con el teléfono de otra persona y un horario ocupado se
         # sabría que esa persona tiene ese turno y se conseguiría su reserva_id, que alcanza para cancelarla.
+        # El teléfono se compara como en ver_reserva (_de_quien_llama): con el nombre y el horario de una reserva
+        # ajena, probar teléfonos acá también cuenta para los 5 equivocados por día. Si no, el correcto devolvería la
+        # reserva con su código.
         retencion = timedelta(minutes=ajustes().minutos_retencion)
-        existente = s.scalars(select(Reserva).where(
-            Reserva.cliente_telefono == telefono, Reserva.servicio_id == servicio.id, Reserva.recurso_id == recurso.id,
-            Reserva.inicio == inicio, Reserva.inicio > momento, Reserva.creado > momento - retencion, _viva(momento),
-        ).order_by(Reserva.creado).limit(1)).first()
-        if existente and _nombre_comparable(existente.cliente_nombre) == _nombre_comparable(nombre):
-            return _publicar(s, existente, momento, ya_existia=True)
+        recientes = s.scalars(select(Reserva).where(
+            Reserva.negocio_id == negocio.id, Reserva.inicio == inicio, Reserva.servicio_id == servicio.id,
+            Reserva.recurso_id == recurso.id, Reserva.inicio > momento, Reserva.creado > momento - retencion,
+            _viva(momento),
+        ).order_by(Reserva.creado)).all()
+        for previa in recientes:
+            if (_nombre_comparable(previa.cliente_nombre) == _nombre_comparable(nombre)
+                    and _de_quien_llama(previa, telefono) is not None):
+                return _publicar(s, previa, momento, ya_existia=True)
 
         # Reglas, excepciones, anticipación y días hacia adelante. Quién se queda con el horario lo decide después el
         # UNIQUE de res_bloques (regla 2), no esta lectura.

@@ -111,6 +111,26 @@ def test_intentos_fallidos_vencen_y_tienen_tope():
     assert len(intentos._fallos) == 10
 
 
+def test_una_reserva_trabada_no_se_olvida_por_el_tope_de_claves():
+    """Si el tope sacara a la trabada, alcanzaría con equivocarse en muchas reservas propias para destrabarla."""
+    reloj = [0.0]
+    intentos = limites.IntentosFallidos(maximo=2, segundos=60, reloj=lambda: reloj[0], tope_claves=10,
+                                        tope_trabadas=3)
+    intentos.fallo("victima")
+    intentos.fallo("victima")
+    for n in range(500):
+        intentos.fallo(f"basura-{n}")
+    assert intentos.bloqueada("victima")
+    assert len(intentos._fallos) <= 10
+    reloj[0] = 61  # pasada la ventana se destraba sola y vuelve a la fila común
+    assert not intentos.bloqueada("victima") and "victima" not in intentos._trabadas
+    # Las trabadas también tienen tope (más alto), para que la memoria no crezca sin fin: sale la más vieja.
+    for n in range(4):
+        intentos.fallo(f"t{n}")
+        intentos.fallo(f"t{n}")
+    assert list(intentos._trabadas) == ["t1", "t2", "t3"]
+
+
 def test_los_intentos_fallidos_alcanzan_para_que_no_se_adivine_el_telefono():
     """5 por día y por reserva, de cualquier conexión: con la máscara «+549******1234» y característica 11 quedan 9.000
     números posibles. A 5 por día, en los 30 días que se puede reservar adelante se prueban 150."""

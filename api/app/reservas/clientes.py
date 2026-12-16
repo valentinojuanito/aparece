@@ -133,16 +133,18 @@ def _sin_tildes(texto: str) -> str:
     return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
 
 
-# En el dominio de un email, solo síntomas y estados: las especialidades y los servicios (ortodoncia, implantes,
-# urgencia, consulta) son justo los nombres de los dominios de clínicas («ortodoncia-palermo.com.ar»).
-_SINTOMAS = frozenset("""
-    dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon hinchado hinchada
-    inflamacion inflamado inflamada sangrado sangra embarazo embarazada embarazadas motivo caries
+# En el dominio de un email no se buscan las especialidades ni los servicios: son justo los nombres de los dominios de
+# clínicas («ortodoncia-palermo.com.ar», «cirugia-plastica.com.ar»). Los síntomas y las enfermedades sí.
+_PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD - frozenset("""
+    encia encias muela muelas diente dientes implante implantes conducto endodoncia extraccion ortodoncia brackets
+    protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion consulta
 """.split())
 
 
 def _palabras(texto: str) -> list[str]:
-    return re.findall(r"[^\W\d_]+", _sin_tildes(texto).lower())
+    """Las palabras, sin tildes y en minúscula. Separa también las pegadas en camelCase («dolorDeMuela»)."""
+    separado = re.sub(r"(?<=[^\W\d_])(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])|(?<=[a-záéíóúñ])(?=[A-ZÁÉÍÓÚÑ])", " ", texto)
+    return re.findall(r"[^\W\d_]+", _sin_tildes(separado).lower())
 
 
 def _tiene_datos_de_salud(texto: str, palabras_de_salud: frozenset[str] = _PALABRAS_DE_SALUD) -> bool:
@@ -221,9 +223,9 @@ def validar_email(texto: object) -> str | None:
         raise DatoInvalido("Ese email no parece válido. Escribilo como «ana@ejemplo.com», o dejalo vacío.")
     usuario, dominio = email.rsplit("@", 1)
     # El dominio también es texto libre («ana@dolor-de-muela.com», «ana@gmail.embarazada»): se miran todas sus partes,
-    # también la terminación y las que vienen en punycode, pero solo contra la lista corta de síntomas.
+    # también la terminación y las que vienen en punycode, con la lista sin especialidades ni servicios.
     legible = " ".join(_etiqueta_legible(etiqueta) for etiqueta in dominio.split("."))
-    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(legible, _SINTOMAS):
+    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(legible, _PALABRAS_DE_SALUD_EN_DOMINIO):
         raise DatoInvalido("En el email va solo la dirección de la persona: no escribas el motivo de la consulta ni "
                            "datos de salud, que no se guardan.")
     return f"{usuario}@{dominio.lower()}"

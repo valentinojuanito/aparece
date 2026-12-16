@@ -151,7 +151,7 @@ Reserva un horario que devolvió `ver_horarios`. No es de solo lectura ni destru
 | `telefono` | sí | Teléfono de Argentina con característica: «11 5555-1234», «+54 9 221 555-1234», «011 15 5555-1234». |
 | `email` | no | Si la persona lo quiere dejar. |
 
-No hay ningún campo para el motivo de la consulta ni para datos de salud. Un nombre o un email que traen palabras de salud («dolor de muela», «urgencia», «consulta»…) dan error; en el email se mira lo de antes de la @ con esa lista, y el dominio entero (con la terminación y lo que venga en punycode) contra una lista corta de síntomas y estados (dolor, fiebre, embarazo…), para que los dominios de clínicas («ortodoncia-palermo.com.ar») pasen.
+No hay ningún campo para el motivo de la consulta ni para datos de salud. Un nombre o un email que traen palabras de salud («dolor de muela», «urgencia», «consulta»…) dan error; en el email se mira lo de antes de la @ con esa lista, y el dominio entero (con la terminación y lo que venga en punycode) con la misma lista menos las especialidades y los servicios (ortodoncia, implantes, urgencia, consulta…), para que los dominios de clínicas («ortodoncia-palermo.com.ar») pasen. Las palabras pegadas en camelCase («dolorDeMuela») también cuentan.
 
 Antes de guardar se vuelve a mirar en la base que el horario siga libre (reglas, excepciones, anticipación, días hacia adelante y bloques ocupados), y quién se queda con el horario lo decide el UNIQUE de `res_bloques`. Si el servicio no pide seña, la reserva queda `confirmada`. Si pide seña, queda `retenida` hasta `vence` (ahora + `RESERVAS_MINUTOS_RETENCION`, 15 minutos); si no se paga, el lugar se libera solo.
 
@@ -181,7 +181,7 @@ Ejemplo: `{"horario_id": "h1_WyJkZW1vLWNvbnN1bHRhIiwiZGVtby1kcmEtYW5hIiwyOTk1NzA
 - El teléfono y el email vuelven enmascarados. Por dentro el teléfono se guarda normalizado: `+5491155551234`.
 - `vence` y `proximo_paso` están en hora argentina. `link_pago` hoy viene siempre `null`: el pago se conecta después.
 - Sin seña: `estado: "confirmada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «Turno confirmado. Guardá el código de reserva…».
-- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true`, sin cambiar nada ni estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su código. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md).
+- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true`, sin cambiar nada ni estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su código. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve.
 
 Errores:
 

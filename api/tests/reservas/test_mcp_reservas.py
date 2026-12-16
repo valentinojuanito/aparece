@@ -237,13 +237,14 @@ def test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando(demo, argument
     assert guardadas() == []
 
 
-@pytest.mark.parametrize("argumento", ["dolor de muela, embarazada", "embarazada", "fiebre_alta"])
+@pytest.mark.parametrize("argumento", ["dolor de muela, embarazada", "embarazada", "fiebre_alta", "dolorDeMuela",
+                                       "semanasDeEmbarazo", "tieneFiebre"])
 def test_un_nombre_de_argumento_que_lleva_el_dato_tampoco_se_repite(demo, argumento):
     resultado = llamar("reservar", {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL, argumento: "1"})
     assert resultado.is_error is True
     texto = resultado.content[0].text
     assert "Esta tool no acepta argumentos de más" in texto and "datos de salud" in texto and "No se hizo nada." in texto
-    for dato in ("embarazada", "dolor", "muela", "fiebre"):
+    for dato in ("embarazada", "Embarazo", "dolor", "Dolor", "muela", "fiebre", "Fiebre"):
         assert dato not in texto
     assert guardadas() == []
 
