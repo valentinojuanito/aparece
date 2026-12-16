@@ -222,6 +222,49 @@ def test_ninguna_tool_acepta_motivo_ni_campos_de_mas(demo, tool, argumentos):
     assert guardadas() == []
 
 
+@pytest.mark.parametrize("argumentos", [
+    {"horario_id": "h", "telefono": TEL, "motivo": "dolor de muela, embarazada"},  # falta el nombre
+    {"horario_id": "h", "nombre": 1234, "telefono": TEL, "notas": "fiebre"},  # el nombre no es texto
+])
+def test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando(demo, argumentos):
+    """El error lo arma el SDK antes de llegar a la tool: igual tiene que decir qué falta sin devolver lo que vino."""
+    resultado = llamar("reservar", argumentos)
+    assert resultado.is_error is True
+    texto = resultado.content[0].text
+    assert "nombre" in texto
+    for valor in ("muela", "embarazada", "fiebre", "1234", "5555"):
+        assert valor not in texto
+    assert guardadas() == []
+
+
+def test_los_telefonos_equivocados_cierran_la_reserva_solo_para_esa_conexion(demo):
+    from app.main import app
+
+    async def correr():
+        async with app.router.lifespan_context(app):
+            async def cliente(ip, accion):
+                transporte = httpx2.ASGITransport(app=app, client=(ip, 50000))
+                async with httpx2.AsyncClient(transport=transporte) as http:
+                    async with Client(streamable_http_client("http://localhost:8000/mcp", http_client=http)) as c:
+                        return await accion(c)
+
+            async def reservar_y_probar(c):
+                r = await c.call_tool("reservar", {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL})
+                codigo = r.structured_content["reserva_id"]
+                for n in range(5):
+                    await c.call_tool("ver_reserva", {"reserva_id": codigo, "telefono": f"11 5555-{9000 + n}"})
+                return codigo, await c.call_tool("cancelar_reserva", {"reserva_id": codigo, "telefono": TEL})
+
+            codigo, bloqueado = await cliente("200.1.1.1", reservar_y_probar)
+            duena = await cliente("200.2.2.2", lambda c: c.call_tool("cancelar_reserva",
+                                                                         {"reserva_id": codigo, "telefono": TEL}))
+            return bloqueado, duena
+
+    bloqueado, duena = asyncio.run(asyncio.wait_for(correr(), timeout=60))
+    assert bloqueado.is_error and bloqueado.content[0].text == NO_ENCONTRADA
+    assert duena.is_error is False and duena.structured_content["estado"] == "cancelada"
+
+
 # --- Canal de origen ---
 
 

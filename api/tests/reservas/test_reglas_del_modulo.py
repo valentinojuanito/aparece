@@ -143,3 +143,14 @@ def test_cancelar_desde_afuera_siempre_lleva_el_telefono_de_quien_llama():
             telefono = next((k.value for k in llamada.keywords if k.arg == "telefono"), None)
             assert telefono is not None, archivo
             assert not (isinstance(telefono, ast.Constant) and telefono.value is None), archivo
+
+
+def test_ver_y_cancelar_desde_afuera_dicen_desde_que_conexion_se_llama():
+    """Los teléfonos equivocados se cuentan por conexión: sin «quien», todos caerían en el mismo balde y quien tiene un
+    código ajeno le podría trabar la reserva a la dueña."""
+    for archivo in ("mcp_server.py", "rutas.py"):
+        llamadas = [ll for ll in _llamadas(archivo) if _nombre(ll) in ("cancelar", "ver_reserva")
+                    and isinstance(ll.func, ast.Attribute) and getattr(ll.func.value, "id", "") == "reservas"]
+        assert len(llamadas) == 2, archivo
+        for llamada in llamadas:
+            assert any(k.arg == "quien" for k in llamada.keywords), (archivo, _nombre(llamada))

@@ -155,6 +155,20 @@ def test_un_email_con_datos_de_salud_no_vale():
     assert validar_email("consuelo.dolores@gmail.com") == "consuelo.dolores@gmail.com"
 
 
+@pytest.mark.parametrize("email", ["ana@dolor-de-muela.urgencia", "ana@fiebre.com.ar", "ana@mi.embarazo.net"])
+def test_el_dominio_del_email_tampoco_lleva_datos_de_salud(email):
+    """El dominio es texto libre también: un agente podría dejar ahí el motivo de la consulta."""
+    with pytest.raises(DatoInvalido, match="no escribas el motivo de la consulta"):
+        validar_email(email)
+
+
+def test_los_dominios_comunes_y_los_de_clinicas_valen():
+    """Se miran palabras enteras, sin la terminación (.com, .ar): un dominio real casi nunca es una de esas palabras."""
+    for email in ("ana@clinicadental.com.ar", "ana@hospitalitaliano.org.ar", "ana@consultorios.com", "ana@salud.gob.ar",
+                  "ana@ejemplo.dolor"):
+        assert validar_email(email) == email
+
+
 def test_el_email_se_muestra_enmascarado():
     assert enmascarar_email("ana.perez@ejemplo.com") == "a***@ejemplo.com"
     assert enmascarar_email(None) is None

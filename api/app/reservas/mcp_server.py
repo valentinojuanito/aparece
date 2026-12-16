@@ -11,7 +11,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import PlainTextResponse
 
 from . import catalogo, limites, reservas
@@ -103,13 +103,18 @@ def _canal(ctx: Context) -> str:
     return canal_de_cliente_mcp(nombre, agente)
 
 
+def _conexion(ctx: Context) -> str:
+    """Desde qué conexión llega el pedido (la IP real, ver limites.ip_del_pedido); vacío si no hay pedido HTTP."""
+    pedido = ctx.request_context.request
+    return limites.ip_del_pedido(pedido.scope) if pedido is not None else ""
+
+
 def _atender(ctx: Context, permitidos: tuple[str, ...], hacer) -> CallToolResult:
     """Límite por IP, argumentos de más, la tool y su respuesta: JSON compacto en el texto y el mismo dato estructurado.
 
     El texto es lo que lee el modelo: va en JSON compacto (el SDK, solo, lo manda con sangría y pesa casi el doble).
     """
-    pedido = ctx.request_context.request
-    espera = limites.actuales().mcp.pasar(limites.ip_del_pedido(pedido.scope)) if pedido is not None else 0
+    espera = limites.actuales().mcp.pasar(_conexion(ctx)) if ctx.request_context.request is not None else 0
     if espera:
         # Un resultado con error y no un HTTP 429: así le llega al modelo como texto y la conexión no se corta.
         return _error(f"Llegaron muchos pedidos seguidos desde esta conexión: esperá {math.ceil(espera)} segundos y "
@@ -224,7 +229,8 @@ def ver_reserva(
     reserva_id: Annotated[str, _CODIGO],
     telefono: Annotated[str, _TELEFONO],
 ) -> Annotated[CallToolResult, ReservaPublica]:
-    return _atender(ctx, ("reserva_id", "telefono"), lambda: reservas.ver_reserva(reserva_id, telefono))
+    quien = _conexion(ctx)
+    return _atender(ctx, ("reserva_id", "telefono"), lambda: reservas.ver_reserva(reserva_id, telefono, quien=quien))
 
 
 @servidor.tool(
@@ -243,8 +249,30 @@ def cancelar_reserva(
     reserva_id: Annotated[str, _CODIGO],
     telefono: Annotated[str, _TELEFONO],
 ) -> Annotated[CallToolResult, ReservaPublica]:
+    quien = _conexion(ctx)
     return _atender(ctx, ("reserva_id", "telefono"),
-                    lambda: reservas.cancelar(reserva_id, telefono=telefono))
+                    lambda: reservas.cancelar(reserva_id, telefono=telefono, quien=quien))
+
+
+def _errores_sin_eco() -> None:
+    """Si falta un argumento o tiene un tipo equivocado, el SDK arma el error antes de llegar a la tool y, por defecto,
+    copia en él todo lo que mandó el cliente: también un «motivo» de más o un teléfono. Con hide_input_in_errors el
+    error dice qué campo falla y por qué, sin repetir lo que vino.
+
+    El SDK lee arg_model en cada llamada (lo dice FuncMetadata), así que alcanza con cambiarlo una vez.
+    test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando avisa si una versión nueva del SDK lo rompe.
+    """
+    administrador = getattr(servidor, "_tool_manager", None)
+    for tool in administrador.list_tools() if administrador is not None else ():
+        modelo = tool.fn_metadata.arg_model
+        if not modelo.model_config.get("hide_input_in_errors"):
+            tool.fn_metadata.arg_model = type(modelo.__name__, (modelo,), {
+                "__module__": modelo.__module__,
+                "model_config": ConfigDict(**modelo.model_config, hide_input_in_errors=True),
+            })
+
+
+_errores_sin_eco()
 
 
 class _Montaje:

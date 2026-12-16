@@ -460,21 +460,36 @@ def test_con_otro_telefono_la_reserva_no_existe(c):
     assert en_base(r.reserva_id).estado == "retenida" and bloques(r.reserva_id) == 6
 
 
-def test_con_5_telefonos_equivocados_la_reserva_se_cierra_una_hora(c, monkeypatch):
+def test_con_5_telefonos_equivocados_la_reserva_se_cierra_una_hora_para_quien_los_mando(c, monkeypatch):
     reloj = [0.0]
     monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos(reloj=lambda: reloj[0]))
     r = reservar(c)
     for n in range(5):
         with pytest.raises(NoExiste):
-            ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1))
-    # Ahora tampoco con el teléfono correcto, y con el mismo texto de siempre.
+            ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1), quien="200.1.1.1")
+    # Desde esa conexión, ahora tampoco con el teléfono correcto, y con el mismo texto de siempre.
     with pytest.raises(NoExiste, match="No encontramos una reserva con ese id y ese teléfono."):
-        ver_reserva(r.reserva_id, TEL, ahora=mas(1))
+        ver_reserva(r.reserva_id, TEL, ahora=mas(1), quien="200.1.1.1")
     with pytest.raises(NoExiste):
-        cancelar(r.reserva_id, telefono=TEL, ahora=mas(1))
+        cancelar(r.reserva_id, telefono=TEL, ahora=mas(1), quien="200.1.1.1")
+    # La dueña, desde su conexión, la sigue viendo: quien tiene un código ajeno no se la puede trabar.
+    assert ver_reserva(r.reserva_id, TEL, ahora=mas(1), quien="200.2.2.2").reserva_id == r.reserva_id
     reloj[0] = 3601
-    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
-    assert cancelar(r.reserva_id, telefono=TEL, ahora=mas(2)).estado == "cancelada"
+    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2), quien="200.1.1.1").reserva_id == r.reserva_id
+    assert cancelar(r.reserva_id, telefono=TEL, ahora=mas(2), quien="200.1.1.1").estado == "cancelada"
+
+
+def test_con_50_telefonos_equivocados_desde_muchas_conexiones_se_cierra_para_todos(c, monkeypatch):
+    reloj = [0.0]
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos(reloj=lambda: reloj[0]))
+    r = reservar(c)
+    for n in range(50):
+        with pytest.raises(NoExiste):
+            ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1), quien=f"200.1.{n}.1")
+    with pytest.raises(NoExiste):
+        ver_reserva(r.reserva_id, TEL, ahora=mas(1), quien="200.2.2.2")
+    reloj[0] = 3601
+    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2), quien="200.2.2.2").reserva_id == r.reserva_id
 
 
 def test_ver_reserva_con_el_telefono_correcto(c):

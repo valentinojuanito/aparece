@@ -8,6 +8,9 @@ El teléfono viaja siempre en el cuerpo de un POST, nunca en la dirección: así
 import math
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import catalogo, limites, reservas
@@ -18,9 +21,68 @@ from .reservas import (
 )
 from .textos import limpiar
 
-router = APIRouter(prefix="/api/reservas", tags=["reservas"])
-
 _SIN_SALUD = "No se guardan motivos de consulta, síntomas ni otros datos de salud."
+
+
+def _explicar(errores: list[dict]) -> str:
+    """Qué está mal en el pedido, en castellano, sin copiar lo que se mandó (podría ser un motivo o un teléfono)."""
+    partes = []
+    for error in errores[:5]:
+        tipo = str(error.get("type", ""))
+        ubicacion = [str(parte) for parte in error.get("loc", ()) if parte not in ("body", "query", "path")]
+        campo = limpiar(ubicacion[-1], 40) if ubicacion and not ubicacion[-1].isdigit() else ""
+        if tipo == "json_invalid":
+            partes.append("el cuerpo no es un JSON válido")
+        elif not campo:
+            partes.append("el cuerpo tiene que ser un objeto JSON con los campos del pedido")
+        elif tipo == "missing":
+            partes.append(f"falta «{campo}»")
+        elif tipo == "string_type":
+            partes.append(f"«{campo}» tiene que ser un texto")
+        elif tipo == "string_too_long":
+            partes.append(f"«{campo}» es demasiado largo")
+        else:
+            partes.append(f"«{campo}» no tiene el formato esperado")
+    return "El pedido no es válido: " + "; ".join(dict.fromkeys(partes)) + "."
+
+
+def _de_la_direccion(dependiente) -> set[str]:
+    """Los parámetros de query que declara la ruta (y sus dependencias)."""
+    nombres = {parametro.alias for parametro in dependiente.query_params}
+    for otro in dependiente.dependencies:
+        nombres |= _de_la_direccion(otro)
+    return nombres
+
+
+class _Ruta(APIRoute):
+    """Las rutas del módulo no aceptan parámetros de más en la dirección ni devuelven lo que se mandó en un error.
+
+    Sin esto, «?motivo=dolor de muela» en un POST se descartaría sin avisar (y alguien creería que quedó anotado), y
+    el 422 de FastAPI copia el cuerpo entero en «input», con el motivo o el teléfono que vinieran.
+    Ojo: lo que va en la dirección igual queda en el registro de accesos del servidor. Por eso el teléfono y los datos
+    de la persona van siempre en el cuerpo, y de la dirección se rechaza todo lo que no se declara.
+    """
+
+    def get_route_handler(self):
+        atender = super().get_route_handler()
+        permitidos = _de_la_direccion(self.dependant)
+
+        async def sin_eco(request: Request) -> Response:
+            de_mas = sorted(set(request.query_params) - permitidos)
+            if de_mas:
+                nombres = ", ".join(f"«{limpiar(nombre, 40)}»" for nombre in de_mas[:5])
+                acepta = f"solo {', '.join(sorted(permitidos))}" if permitidos else "esta ruta no lleva parámetros"
+                return JSONResponse({"detail": f"No se acepta {nombres} en la dirección: {acepta}. {_SIN_SALUD}"},
+                                    status_code=422)
+            try:
+                return await atender(request)
+            except RequestValidationError as error:
+                return JSONResponse({"detail": _explicar(list(error.errors()))}, status_code=422)
+
+        return sin_eco
+
+
+router = APIRouter(prefix="/api/reservas", tags=["reservas"], route_class=_Ruta)
 
 
 def _http(error: ErrorDeConsulta) -> HTTPException:
@@ -121,22 +183,22 @@ def reservar(pedido: PedidoDeReserva, response: Response):
 
 
 @router.post("/reservas/{reserva_id}/consulta", response_model=ReservaPublica, dependencies=[Depends(_limite)])
-def ver_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
+def ver_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva, request: Request):
     """Una reserva, como la tool ver_reserva: con el código y el teléfono. Si no coinciden, 404 (igual que si no
     existiera). Es POST para que el teléfono no viaje en la dirección."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return reservas.ver_reserva(reserva_id, cuerpo.telefono)
+        return reservas.ver_reserva(reserva_id, cuerpo.telefono, quien=limites.ip_del_pedido(request.scope))
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
 
 @router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica, dependencies=[Depends(_limite)])
-def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
+def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva, request: Request):
     """Cancela una reserva, como la tool cancelar_reserva: con el código y el teléfono. Cancelar de nuevo devuelve la
     reserva con un aviso. 404 si no coinciden; 409 si ya venció o el turno ya empezó."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return reservas.cancelar(reserva_id, telefono=cuerpo.telefono)
+        return reservas.cancelar(reserva_id, telefono=cuerpo.telefono, quien=limites.ip_del_pedido(request.scope))
     except ErrorDeConsulta as error:
         raise _http(error) from None

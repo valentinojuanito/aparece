@@ -158,3 +158,74 @@ def test_el_telefono_nunca_va_en_la_direccion(demo):
         for metodo, detalle in metodos.items():
             nombres = {p["name"] for p in detalle.get("parameters", [])}
             assert "telefono" not in nombres, (metodo, ruta)
+
+
+def test_los_telefonos_equivocados_cierran_la_reserva_solo_para_esa_conexion(demo):
+    """Con un código que circuló, quien prueba teléfonos desde su conexión no le traba la reserva a la dueña."""
+    from fastapi.testclient import TestClient
+
+    codigo = reservar(demo).json()["reserva_id"]
+    otro = TestClient(demo.app, client=("200.1.1.1", 50000))  # la app ya arrancó con «demo»
+    for n in range(5):
+        assert otro.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": f"11 5555-{9000 + n}"}) \
+            .status_code == 404
+    bloqueado = otro.post(f"/api/reservas/reservas/{codigo}/cancelacion", json={"telefono": TEL})
+    assert bloqueado.status_code == 404 and bloqueado.json() == {"detail": NO_ENCONTRADA}
+
+    duena = TestClient(demo.app, client=("200.2.2.2", 50000))
+    assert duena.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": TEL}).status_code == 200
+    assert duena.post(f"/api/reservas/reservas/{codigo}/cancelacion", json={"telefono": TEL}).json()["estado"] \
+        == "cancelada"
+
+
+@pytest.mark.parametrize("ruta, cuerpo, falta", [
+    ("/api/reservas/reservas", {"horario_id": "h", "nombre": "Ana Pérez", "motivo": "dolor de muela, embarazada"},
+     "telefono"),
+    ("/api/reservas/reservas", {"horario_id": "h", "nombre": "Ana Pérez", "telefono": 1155551234,
+                                "sintomas": "fiebre"}, "telefono"),
+    ("/api/reservas/reservas/abc/consulta", {"sintomas": "fiebre y vómitos"}, "telefono"),
+    ("/api/reservas/reservas/abc/cancelacion", {"motivo": "dolor de muela"}, "telefono"),
+])
+def test_un_pedido_mal_armado_no_repite_lo_que_se_mando(demo, ruta, cuerpo, falta):
+    """El 422 de validación dice qué campo está mal, en castellano, sin devolver lo que vino (podría ser de salud)."""
+    respuesta = demo.post(ruta, json=cuerpo)
+    assert respuesta.status_code == 422
+    detalle = respuesta.json()["detail"]
+    assert isinstance(detalle, str) and f"«{falta}»" in detalle
+    for valor in ("muela", "embarazada", "fiebre", "vómitos", "1155551234", "Ana"):
+        assert valor not in respuesta.text
+    assert guardadas() == []
+
+
+def test_un_cuerpo_que_no_es_json_tambien_da_un_error_claro(demo):
+    respuesta = demo.post("/api/reservas/reservas", content=b"motivo=dolor de muela",
+                          headers={"content-type": "application/json"})
+    assert respuesta.status_code == 422 and "muela" not in respuesta.text
+    assert "JSON" in respuesta.json()["detail"]
+
+
+@pytest.mark.parametrize("metodo, ruta, parametros", [
+    ("post", "/api/reservas/reservas", {"motivo": "dolor de muela"}),
+    ("post", "/api/reservas/reservas/abc/consulta", {"sintomas": "fiebre"}),
+    ("get", "/api/reservas/negocios", {"texto": "demo", "sintomas": "fiebre"}),
+    ("get", "/api/reservas/negocios/consultorio-demo/servicios", {"motivo": "muela"}),
+    ("get", "/api/reservas/negocios/consultorio-demo/horarios", {"servicio_id": "demo-consulta", "notas": "fiebre"}),
+])
+def test_tampoco_se_aceptan_parametros_de_mas_en_la_direccion(demo, metodo, ruta, parametros):
+    cuerpo = {}
+    if metodo == "post":  # un cuerpo válido: lo único de más es lo de la dirección
+        cuerpo = {"json": {"telefono": TEL} if ruta.endswith("/consulta")
+                  else {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL}}
+    respuesta = getattr(demo, metodo)(ruta, params=parametros, **cuerpo)
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"].startswith("No se acepta «") and "datos de salud" in respuesta.json()["detail"]
+    assert "muela" not in respuesta.text and "fiebre" not in respuesta.text
+    assert guardadas() == []
+
+
+def test_los_parametros_que_si_van_en_la_direccion_siguen_andando(demo):
+    assert demo.get("/api/reservas/negocios", params={"rubro": "odontologia", "zona": "caba", "texto": "demo"}) \
+        .status_code == 200
+    assert demo.get("/api/reservas/negocios/consultorio-demo/horarios",
+                    params={"servicio_id": "demo-consulta", "desde": "2026-12-16", "hasta": "2026-12-16"}) \
+        .status_code == 200

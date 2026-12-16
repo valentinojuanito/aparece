@@ -342,17 +342,19 @@ def _nombre_comparable(nombre: str) -> str:
     return " ".join(sin_tildes.casefold().split())
 
 
-def _de_quien_llama(reserva: Reserva | None, telefono: str | None) -> Reserva | None:
+def _de_quien_llama(reserva: Reserva | None, telefono: str | None, quien: str) -> Reserva | None:
     """La reserva, si quien llama la puede ver: con el teléfono de la reserva y sin demasiados teléfonos equivocados.
 
     Si no, None, y quien llama recibe el mismo «no existe» que si no existiera. Sin teléfono es el negocio.
+    «quien» es la conexión desde la que se llama (limites.ip_del_pedido): los teléfonos equivocados se cuentan por
+    conexión, para que quien tiene un código ajeno no le trabe la reserva a la dueña.
     """
     if reserva is None or telefono is None:
         return reserva
-    if limites.intentos_fallidos.bloqueada(reserva.id):
+    if limites.intentos_fallidos.bloqueada(reserva.id, quien):
         return None
     if not _mismo_telefono(reserva, telefono):
-        limites.intentos_fallidos.fallo(reserva.id)
+        limites.intentos_fallidos.fallo(reserva.id, quien)
         return None
     return reserva
 
@@ -474,19 +476,19 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
     return publica
 
 
-def cancelar(reserva_id: object, *, telefono: object, ahora: datetime | None = None) -> ReservaPublica:
+def cancelar(reserva_id: object, *, telefono: object, ahora: datetime | None = None, quien: str = "") -> ReservaPublica:
     """Cancela una retenida vigente o una confirmada que todavía no empezó, y suelta sus bloques.
 
     Cancelar una cancelada no es un error: devuelve la reserva como está, con un aviso (sirve para reintentar).
 
     Con teléfono (lo que usa el cliente), tiene que ser el de la reserva: si no, el mismo NoExiste que si no existiera.
     telefono=None, escrito a propósito, es para el negocio (el panel, más adelante): nunca desde una tool ni una ruta
-    pública.
+    pública. «quien» es la conexión desde la que se llama (ver _de_quien_llama).
     """
     telefono = normalizar_telefono(telefono) if telefono is not None else None
     momento = ahora or _ahora()
     with _transaccion(telefono) as s:
-        reserva = _de_quien_llama(_tomar(s, reserva_id), telefono)
+        reserva = _de_quien_llama(_tomar(s, reserva_id), telefono, quien)
         if reserva is None:
             raise NoExiste(_NO_ENCONTRADA)
         estado = _estado_visible(reserva, momento)
@@ -534,12 +536,15 @@ def vencer_retenidas(*, ahora: datetime | None = None, lote: int = 500) -> int:
             return total
 
 
-def ver_reserva(reserva_id: object, telefono: object, *, ahora: datetime | None = None) -> ReservaPublica:
-    """La reserva, solo si el teléfono es el suyo. Si no coincide, el mismo NoExiste que si no existiera."""
+def ver_reserva(reserva_id: object, telefono: object, *, ahora: datetime | None = None,
+                quien: str = "") -> ReservaPublica:
+    """La reserva, solo si el teléfono es el suyo. Si no coincide, el mismo NoExiste que si no existiera.
+
+    «quien» es la conexión desde la que se llama (ver _de_quien_llama)."""
     telefono = normalizar_telefono(telefono)
     momento = ahora or _ahora()
     with _transaccion(escribe=False) as s:
-        reserva = _de_quien_llama(s.get(Reserva, reserva_id) if es_id(reserva_id) else None, telefono)
+        reserva = _de_quien_llama(s.get(Reserva, reserva_id) if es_id(reserva_id) else None, telefono, quien)
         if reserva is None:
             raise NoExiste(_NO_ENCONTRADA)
         return _publicar(s, reserva, momento, ya_existia=False)

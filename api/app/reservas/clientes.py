@@ -177,7 +177,8 @@ def validar_email(texto: object) -> str | None:
     if len(email) > LARGO_EMAIL or not _EMAIL.fullmatch(email) or ".." in email or email.startswith("."):
         raise DatoInvalido("Ese email no parece válido. Escribilo como «ana@ejemplo.com», o dejalo vacío.")
     usuario, dominio = email.rsplit("@", 1)
-    if _tiene_datos_de_salud(usuario):
+    # El dominio también es texto libre («ana@dolor-de-muela.com»). La terminación (.com, .ar) no se mira.
+    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(" ".join(dominio.split(".")[:-1])):
         raise DatoInvalido("En el email va solo la dirección de la persona: no escribas el motivo de la consulta ni "
                            "datos de salud, que no se guardan.")
     return f"{usuario}@{dominio.lower()}"
