@@ -6,10 +6,14 @@ Las tablas viven en `api/app/reservas/modelos.py`, todas empiezan con `res_` y s
 res_negocios ─┬─ res_recursos ──── res_reglas
               ├─ res_servicios
               ├─ res_excepciones (de todo el negocio o de un recurso)
-              └─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
-                               └─ res_pagos
+              ├─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
+              │                └─ res_pagos
+              ├─ res_conexiones_mp (links para conectar su Mercado Pago)
+              └─ res_avisos        (lo que el negocio tiene que saber o hacer)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+`res_conexiones_mp` y `res_avisos` son del día 3. `create_all` las crea solas en una base que ya tiene las demás: no hace falta migración (el día 3 no le agregó columnas a ninguna tabla que ya existía).
 
 ## Cómo se leen las horas
 
@@ -29,7 +33,9 @@ res_eventos_mp (avisos de Mercado Pago)
 | `grilla_minutos` | Cada cuántos minutos puede empezar un turno (30 por defecto, múltiplo de 5). |
 | `activo` | Si está dado de baja, no se muestra. |
 | `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
-| `mp_user_id`, `mp_access_token_cifrado`, `mp_refresh_token_cifrado`, `mp_token_vence` | El Mercado Pago del negocio (OAuth). Los tokens se guardan cifrados con `RESERVAS_CLAVE_CIFRADO`. Hoy están vacíos: la conexión llega con los pagos. |
+| `mp_user_id` | La cuenta de Mercado Pago del negocio (su número de usuario). Se guarda al conectar y es el cobrador que tiene que figurar en cada pago para confirmar una reserva. Desconectar no la borra: sirve para reconocer pagos que entren después. |
+| `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso, los borra. |
+| `mp_token_vence` | Cuándo vence el access token (Mercado Pago lo da por 180 días). Se renueva solo cuando le quedan menos de 30. |
 
 ### res_recursos: lo que se reserva
 
@@ -81,11 +87,30 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 
 ### res_pagos: la seña de una reserva
 
-`reserva_id`, `negocio_id`, `monto` (pesos, mayor que cero), `estado` (`pendiente`, `aprobado`, `rechazado`, `devuelto`, `pago_sin_turno`), `mp_preference_id`, `mp_payment_id` (único: el mismo pago no se registra dos veces), `link_pago` (el link para pagar la seña, para volver a mostrarlo mientras dura la retención) y `pagado`. Una reserva puede tener varios pagos (uno rechazado y después uno aprobado). La plata va directo al Mercado Pago del negocio; acá solo queda el registro. La lógica llega con los pagos.
+`reserva_id`, `negocio_id`, `monto` (pesos, mayor que cero), `estado`, `mp_preference_id` (la preferencia que creó el link), `mp_payment_id` (único, con nombre `uq_res_pagos_mp_payment`: el mismo pago no se registra dos veces, tampoco si llegan dos avisos a la vez), `link_pago` (el link para pagar la seña, para volver a mostrarlo mientras dura la retención) y `pagado` (cuándo lo aprobó Mercado Pago).
+
+| `estado` | Qué quiere decir |
+| --- | --- |
+| `pendiente` | Se creó el link y todavía no entró un pago que valga. |
+| `aprobado` | Mercado Pago lo aprobó y coincide todo: confirmó la reserva. Una reserva tiene como mucho uno. |
+| `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado). El negocio lo devuelve o acuerda otro horario. |
+| `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale el primero; este lo devuelve el negocio. |
+
+Los que no confirman nada (rechazados, de otro monto, moneda o cobrador) no se guardan acá: quedan en el `resultado` del aviso en `res_eventos_mp`. La plata va directo al Mercado Pago del negocio; acá solo queda el registro. Aparecé nunca devuelve plata: anota el pago y le avisa al negocio (`res_avisos`).
 
 ### res_eventos_mp: avisos de Mercado Pago
 
-Cada aviso (webhook) se guarda con su `evento_id` único, así procesarlo dos veces no cambia nada. También `tipo`, `accion`, `recurso_mp_id` (el pago del que habla), `mp_user_id` (de qué negocio), `procesado` y `resultado`. La lógica llega con los pagos.
+Cada aviso (webhook) con la firma válida se guarda con su `evento_id` único (`uq_res_eventos_mp_evento`), así procesarlo dos veces no cambia nada. El `evento_id` es `tipo:id` del aviso (por ejemplo `payment:123456`); si el aviso no trae id, el `x-request-id`. También guarda `tipo`, `accion`, `recurso_mp_id` (el `data.id` de la dirección, que es la parte firmada: el pago del que habla), `mp_user_id` (de qué cuenta dice que es: solo una pista, porque el cuerpo no está firmado), `recibido`, `procesado` y `resultado`. Del cuerpo no se guarda nada más.
+
+`resultado` dice qué pasó al procesarlo: `confirmada`, `pago_sin_turno`, `pago_doble` o `ya_registrado` si el pago valía; si no, por qué no confirmó: `no_aprobado:<estado>`, `monto_distinto`, `moneda_distinta`, `cobrador_distinto`, `referencia_desconocida`, `referencia_distinta`, `pago_no_encontrado`, `pago_de_prueba`, `negocio_desconocido`, `sin_token`, `pago_invalido`, `pago_distinto` o `tipo_ignorado` (un aviso que no es de un pago). Vacío = todavía sin procesar (Mercado Pago no respondió): lo vuelve a intentar la tarea periódica.
+
+### res_conexiones_mp: links para conectar Mercado Pago
+
+Uno por cada link de conexión que se pide desde el panel. `id` (32 caracteres al azar), `negocio_id`, `vence` (60 minutos), `usado` (cuándo volvió el dueño de Mercado Pago; vacío hasta entonces) y `resultado`: `conectada`, `rechazada` (el dueño no dio el permiso), `error` (Mercado Pago no canjeó el código) o `reemplazada` (se pidió un link más nuevo). El `state` que viaja a Mercado Pago lleva el `id` y una firma que lo ata al negocio y al vencimiento; el `id` es lo que hace que se use una sola vez. El verificador PKCE no se guarda: sale del `id` y de `RESERVAS_CLAVE_CIFRADO` cada vez que hace falta.
+
+### res_avisos: lo que el negocio tiene que saber o hacer
+
+`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (vacío hasta que salgan por mail o WhatsApp, el día de los avisos). Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `mp_conectado` y `mp_sin_cobro` (Mercado Pago no renovó el permiso: dejó de tomar señas). Hoy se leen en el panel: `GET /api/reservas/admin/avisos`.
 
 ## Cómo sale un horario libre
 

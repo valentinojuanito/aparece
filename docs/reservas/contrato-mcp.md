@@ -10,7 +10,7 @@ npx @modelcontextprotocol/inspector --transport http --server-url http://localho
 
 La primera vez pregunta «Ok to proceed? (y)»: Enter. Se abre el navegador con el servidor `localhost:8000` ya cargado: se prende su interruptor (queda «Connected»), y en la pestaña «Tools» aparecen las seis tools. Probado con el inspector 2.19.0, que pide Node 22 (22.23.4 o más nuevo) o Node 24 (24.22.1 o más nuevo).
 
-El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `reservar`; después, `ver_reserva` o `cancelar_reserva` con el código de reserva y el teléfono.
+El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `reservar`; si el servicio pide seña, la persona la paga con el link de Mercado Pago que devuelve `reservar` y la reserva se confirma sola. Después, `ver_reserva` o `cancelar_reserva` con el código de reserva y el teléfono.
 
 ## Reglas para todas las tools
 
@@ -61,7 +61,7 @@ Errores: «rubro» o «zona» de más de 60 caracteres, o «texto» de más de 1
 
 ## ver_servicios
 
-Los servicios que se pueden reservar en un negocio activo. Solo lee.
+Los servicios de un negocio activo, y si cada uno se puede reservar hoy. Solo lee.
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
@@ -72,20 +72,39 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 ```json
 {
   "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true},
+  "toma_senas": true,
   "servicios": [
     {"servicio_id": "demo-consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
-     "precio": null, "sena": 5000, "pide_sena": true},
+     "precio": null, "sena": 5000, "pide_sena": true, "se_puede_reservar": true},
     {"servicio_id": "demo-limpieza", "nombre": "Limpieza", "descripcion": null, "duracion_minutos": 45,
-     "precio": null, "sena": 0, "pide_sena": false},
+     "precio": null, "sena": 0, "pide_sena": false, "se_puede_reservar": true},
     {"servicio_id": "demo-blanqueamiento", "nombre": "Blanqueamiento", "descripcion": null, "duracion_minutos": 60,
-     "precio": null, "sena": 0, "pide_sena": false}
+     "precio": null, "sena": 0, "pide_sena": false, "se_puede_reservar": true}
   ],
   "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
 }
 ```
 
 - `precio` y `sena` en pesos. `precio: null` = el negocio no lo publica. `pide_sena` = hay que pagar una seña para confirmar.
+- `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`).
+- `se_puede_reservar` = se puede reservar hoy. Es `false` solo en un servicio que pide seña de un negocio que no toma señas. Entonces `avisos` trae «Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.». Los servicios sin seña de ese negocio se reservan igual.
 - Solo servicios activos, en el orden que eligió el negocio.
+
+Un negocio real que no conectó su Mercado Pago (o lo desconectó, o Mercado Pago no le renovó el permiso):
+
+```json
+{
+  "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "demo": false},
+  "toma_senas": false,
+  "servicios": [
+    {"servicio_id": "consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
+     "precio": 20000, "sena": 5000, "pide_sena": true, "se_puede_reservar": false},
+    {"servicio_id": "control", "nombre": "Control", "descripcion": null, "duracion_minutos": 30,
+     "precio": 10000, "sena": 0, "pide_sena": false, "se_puede_reservar": true}
+  ],
+  "avisos": ["Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí."]
+}
+```
 
 Errores: «No existe ese negocio: buscalo con buscar_negocios y usá el negocio_id que devuelve.» (también si el negocio está dado de baja).
 
@@ -153,35 +172,49 @@ Reserva un horario que devolvió `ver_horarios`. No es de solo lectura ni destru
 
 No hay ningún campo para el motivo de la consulta ni para datos de salud. Un nombre o un email que traen palabras de salud («dolor de muela», «urgencia», «consulta»…) dan error; en el email se mira lo de antes de la @ con esa lista, y el dominio entero (con la terminación y lo que venga en punycode) con la misma lista menos las especialidades y los servicios (ortodoncia, implantes, urgencia, consulta…), para que los dominios de clínicas («ortodoncia-palermo.com.ar») pasen. Las palabras pegadas en camelCase («dolorDeMuela») también cuentan.
 
-Antes de guardar se vuelve a mirar en la base que el horario siga libre (reglas, excepciones, anticipación, días hacia adelante y bloques ocupados), y quién se queda con el horario lo decide el UNIQUE de `res_bloques`. Si el servicio no pide seña, la reserva queda `confirmada`. Si pide seña, queda `retenida` hasta `vence` (ahora + `RESERVAS_MINUTOS_RETENCION`, 15 minutos); si no se paga, el lugar se libera solo.
+Antes de guardar se vuelve a mirar en la base que el horario siga libre (reglas, excepciones, anticipación, días hacia adelante y bloques ocupados), y quién se queda con el horario lo decide el UNIQUE de `res_bloques`. Si el servicio no pide seña, la reserva queda `confirmada`.
 
-Ejemplo: `{"horario_id": "h1_WyJkZW1vLWNvbnN1bHRhIiwiZGVtby1kcmEtYW5hIiwyOTk1NzA0MF31lUKZ", "nombre": "Ana Pérez", "telefono": "11 5555-1234", "email": "ana@ejemplo.com"}`, el martes 15/12 a las 10:00, devuelve
+Si pide seña:
+
+- **El negocio toma señas** (`toma_senas` en `ver_servicios`): la reserva queda `retenida` hasta `vence` (ahora + `RESERVAS_MINUTOS_RETENCION`, 15 minutos) y trae `link_pago`, el link de Mercado Pago para pagar la seña. El link lo crea Mercado Pago con el permiso del negocio: la plata entra en la cuenta del negocio, nunca en la de Aparecé. Cobra hasta `pago_hasta`, 2 minutos antes de `vence`, para que un pago que se hace en el último minuto llegue antes de que se suelte el horario. Cuando Mercado Pago confirma el pago, la reserva pasa sola a `confirmada`: por el aviso de Mercado Pago, o, si el aviso no llega, por la búsqueda de pagos que corre cada 2 minutos. Si no se paga, el lugar se libera solo.
+- **El negocio no toma señas**: no se reserva nada (el horario no se retiene) y vuelve el error «Este negocio todavía no toma reservas con seña…» (ver abajo). Los servicios sin seña de ese negocio se reservan igual.
+- **Negocio de demostración**: la seña es simulada. Queda `retenida` sin link (`link_pago: null`) y vence sola. Con `RESERVAS_DEMO_COBRA=1`, y solo si el demo tiene un Mercado Pago conectado, cobra de verdad como un negocio real: sirve para probar el cobro de punta a punta.
+
+Ejemplo, en un negocio real con Mercado Pago conectado: `{"horario_id": "h1_WyJjb25zdWx0YSIsImRyYS1sb3BleiIsMjk5NTcwNDBdvqG2rw", "nombre": "Ana Pérez", "telefono": "11 5555-1234", "email": "ana@ejemplo.com"}`, el martes 15/12 a las 10:00, devuelve
 
 ```json
 {
-  "reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad",
+  "reserva_id": "8c568d05930a42f08f423216735675f2",
   "estado": "retenida",
   "ya_existia": false,
-  "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "direccion": null, "zona": "CABA", "demo": true},
-  "servicio": {"id": "demo-consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": null, "sena": 5000},
-  "recurso": {"id": "demo-dra-ana", "nombre": "Dra. Ana Demo"},
+  "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "direccion": "Calle 7 1234", "zona": "La Plata", "demo": false},
+  "servicio": {"id": "consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": 20000, "sena": 5000},
+  "recurso": {"id": "dra-lopez", "nombre": "Dra. López"},
   "inicio": "2026-12-16T09:00:00-03:00",
   "fin": "2026-12-16T09:30:00-03:00",
   "dia_semana": "miércoles",
   "cliente": {"nombre": "Ana Pérez", "telefono": "+549******1234", "email": "a***@ejemplo.com"},
   "vence": "2026-12-15T10:15:00-03:00",
   "falta_pagar_sena": true,
-  "link_pago": null,
-  "proximo_paso": "Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña; el link llega en el paso siguiente. El lugar se guarda hasta las 10:15 (hora de Argentina) del 15/12. Guardá el código de reserva: con ese código y tu teléfono se ve o se cancela el turno.",
-  "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
+  "link_pago": "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=123456789-555583f33eeed4b1",
+  "pago_hasta": "2026-12-15T10:13:00-03:00",
+  "sena_pagada": false,
+  "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Guardá el código de reserva: con ese código y tu teléfono se ve o se cancela el turno.",
+  "avisos": []
 }
 ```
 
+(El ejemplo salió de los tests, con Mercado Pago simulado: un link real tiene otro `pref_id`.)
+
+En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `link_pago: null`, `pago_hasta: null` y `proximo_paso` «Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después vence sola. Guardá el código de reserva…».
+
 - `reserva_id` es el código de reserva: 32 caracteres al azar. Con él y el teléfono se ve o se cancela el turno; no hay otra forma de encontrar una reserva, así que el agente se lo tiene que pasar a la persona.
 - El teléfono y el email vuelven enmascarados. Por dentro el teléfono se guarda normalizado: `+5491155551234`.
-- `vence` y `proximo_paso` están en hora argentina. `link_pago` hoy viene siempre `null`: el pago se conecta después.
-- Sin seña: `estado: "confirmada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «Turno confirmado. Guardá el código de reserva…».
-- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true`, sin cambiar nada ni estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su código. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve.
+- `vence`, `pago_hasta` y `proximo_paso` están en hora argentina.
+- `link_pago` viene solo mientras la reserva está retenida y hay link; si no, `null`. El agente lo pasa tal cual: no lo arma ni lo cambia. En la preferencia de Mercado Pago no va ningún dato de la persona: solo el servicio, el negocio, el monto y el código de reserva como referencia.
+- `sena_pagada` es `true` cuando Mercado Pago confirmó el pago de la seña (ver `ver_reserva`).
+- Sin seña: `estado: "confirmada"`, `vence: null`, `falta_pagar_sena: false`, `link_pago: null`, `sena_pagada: false` y `proximo_paso` «Turno confirmado. Guardá el código de reserva…».
+- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true` y el mismo `link_pago`, sin crear otro link en Mercado Pago, sin cambiar nada y sin estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su código. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve.
 
 Errores:
 
@@ -195,6 +228,9 @@ Errores:
 - Teléfono: «Falta el teléfono.», «Escribí el teléfono con solo números…», «Por ahora solo se puede reservar con un teléfono de Argentina.», y si falta la característica, un texto que la pide.
 - Nombre: «Falta el nombre de quien va al turno.», «En el nombre va solo el nombre de quien va al turno: no escribas el motivo de la consulta…», «El nombre no puede tener números.», y otros sobre el largo y los caracteres.
 - Email: «Ese email no parece válido…», «En el email va solo la dirección de la persona…».
+- «Este negocio todavía no toma reservas con seña: no tiene Mercado Pago conectado, así que no se reservó nada. Los servicios sin seña se pueden reservar igual.» (el servicio pide seña y el negocio no toma señas; no se retuvo el horario). Es el mismo texto si nunca conectó su Mercado Pago, si lo desconectó o si Mercado Pago no le renovó el permiso.
+- «No pudimos generar el link de pago de Mercado Pago, así que no se reservó el horario. Probá de nuevo en unos minutos.» (Mercado Pago no respondió o devolvió un error al crear el link; el horario se soltó).
+- «No pudimos generar el link de pago de Mercado Pago. La reserva sigue retenida hasta que vence: probá de nuevo en unos minutos con los mismos datos y te llega el link.» (lo mismo, pero en un pedido repetido de una reserva que ya estaba retenida: esa reserva sigue en pie).
 
 ## ver_reserva
 
@@ -205,7 +241,25 @@ Muestra una reserva. Solo lee.
 | `reserva_id` | sí | El código de reserva que devolvió `reservar`. |
 | `telefono` | sí | El teléfono con el que se reservó (en cualquier formato: se normaliza antes de comparar). |
 
-Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "telefono": "+54 9 11 5555-1234"}` devuelve la misma reserva que `reservar` (con `ya_existia: false`). Una retenida cuyo `vence` ya pasó se muestra como `vencida`, aunque nadie la haya vencido todavía en la base.
+Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "telefono": "+54 9 11 5555-1234"}` devuelve la misma reserva que `reservar` (con `ya_existia: false`). Mientras está retenida trae el mismo `link_pago`. Una retenida cuyo `vence` ya pasó se muestra como `vencida`, aunque nadie la haya vencido todavía en la base.
+
+**La seña:** `sena_pagada` dice si está paga. Cuando Mercado Pago confirma el pago, la misma consulta devuelve
+
+```json
+{
+  "reserva_id": "8c568d05930a42f08f423216735675f2",
+  "estado": "confirmada",
+  "vence": null,
+  "falta_pagar_sena": false,
+  "link_pago": null,
+  "pago_hasta": null,
+  "sena_pagada": true,
+  "proximo_paso": "Turno confirmado: la seña está paga. Guardá el código de reserva: con ese código y tu teléfono se ve o se cancela el turno.",
+  "...": "(el resto, igual que en reservar)"
+}
+```
+
+Si la seña se pagó cuando el horario ya no estaba disponible (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado), la reserva sigue `vencida` o `cancelada`, `sena_pagada` es `false` y `proximo_paso` dice: «La seña se pagó cuando el horario ya no estaba disponible, así que no hay turno. La plata está en la cuenta de Mercado Pago del negocio, que ya fue avisado para devolverla o acordar otro horario: comunicate con el negocio.». Si el horario seguía libre, el pago tardío confirma la reserva igual.
 
 Errores: «No encontramos una reserva con ese id y ese teléfono.» Es el mismo texto si el código no existe o si el teléfono no es el de la reserva, para no confirmar que la reserva existe. Un mismo código admite como mucho 5 teléfonos equivocados en 24 horas, sumando todas las conexiones: pasado eso, todos reciben el mismo error, también con el teléfono correcto, hasta que el más viejo de esos 5 cumple 24 horas.
 
@@ -238,7 +292,7 @@ Para la web, con el mismo motor, los mismos datos y los mismos textos de error. 
 | `buscar_negocios` | `GET /api/reservas/negocios?rubro=…&zona=…&texto=…` | 200; 422 (filtro demasiado largo) |
 | `ver_servicios` | `GET /api/reservas/negocios/{negocio_id}/servicios` | 200; 404 |
 | `ver_horarios` | `GET /api/reservas/negocios/{negocio_id}/horarios?servicio_id=…&desde=…&hasta=…` | 200; 404; 422 |
-| `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email"}` | 201 si la creó, 200 si ya estaba; 404; 409 (ocupado o tope de 3); 422 (datos); 429; 503 |
+| `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email"}` | 201 si la creó, 200 si ya estaba; 404; 409 (ocupado, tope de 3 o el negocio no toma señas); 422 (datos); 429; 503 (base ocupada, con `Retry-After: 2`, o Mercado Pago no creó el link, con `Retry-After: 60`) |
 | `ver_reserva` | `POST /api/reservas/reservas/{reserva_id}/consulta` con `{"telefono"}` | 200; 404; 422 (teléfono mal escrito); 429 |
 | `cancelar_reserva` | `POST /api/reservas/reservas/{reserva_id}/cancelacion` con `{"telefono"}` | 200; 404; 409 (vencida o ya empezó); 422 (teléfono mal escrito); 429 |
 
@@ -247,3 +301,39 @@ Para la web, con el mismo motor, los mismos datos y los mismos textos de error. 
 - Un cuerpo mal armado (falta un campo, un campo que no es texto, un JSON roto) da 422 con `detail` como texto, sin copiar lo que se mandó: «El pedido no es válido: falta «telefono».». No es el 422 de FastAPI (una lista con `input`).
 - Los tres POST tienen el mismo límite por IP que `/mcp` (30 por minuto, en un balde aparte): pasado el límite, 429 con `Retry-After`. Los GET no tienen límite.
 - Todas, también los GET: 503 con `Retry-After: 2` si la base está ocupada; 500 si fue un error nuestro. Y 422 si el pedido está mal armado o trae parámetros de más (ver arriba).
+
+## Lo que llama Mercado Pago
+
+No son para agentes ni para la web: no salen en `/mcp` ni en la documentación automática de la API.
+
+| Ruta | Quién la llama | Qué hace |
+| --- | --- | --- |
+| `POST /api/reservas/mp/avisos` | Mercado Pago, cuando cambia un pago (webhook) | Valida la firma `x-signature` con `MP_RESERVAS_WEBHOOK_SECRET`, guarda el aviso en `res_eventos_mp` y responde 200 enseguida; consulta el pago después. 401 si la firma no vale o el `ts` está a más de 5 minutos de nuestro reloj (no guarda nada); 200 sin hacer nada si el aviso ya estaba; 413 si el cuerpo pasa de 64 KB; 503 si falta configurar el secreto o la base no respondió (Mercado Pago reintenta). |
+| `GET /api/reservas/mp/oauth/vuelta` | El navegador del dueño del negocio, al volver de autorizar en Mercado Pago (`MP_RESERVAS_REDIRECT_URI`) | Canjea el `code` por el permiso del negocio y muestra una página corta: «Mercado Pago conectado», o por qué no se pudo (link vencido, ya usado o no válido, el dueño no dio el permiso, Mercado Pago no confirmó). Nunca muestra el `code` ni los tokens, y la dirección con el `code` no queda en el registro de accesos de la API. |
+
+Un aviso nunca confirma nada por sí solo: se consulta el pago a Mercado Pago con el permiso del negocio dueño de la reserva, y se confirma solo si está aprobado, si `external_reference` es esa reserva, si el monto y la moneda (ARS) son los de la seña y si el cobrador es la cuenta de Mercado Pago de ese negocio. Lo demás se anota y no confirma. Detalle en decisiones.md.
+
+## Panel (con `ADMIN_CLAVE`)
+
+Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. Sin `ADMIN_CLAVE` configurada responden 503 («Falta configurar ADMIN_CLAVE…»); con una clave equivocada, 401. Tienen el mismo límite por IP que los POST de arriba.
+
+| Ruta | Qué hace |
+| --- | --- |
+| `POST /api/reservas/admin/negocios/{negocio_id}/mercadopago/conexion` | Devuelve `{"negocio_id", "link", "vence"}`: el link para mandarle al dueño del negocio, que lo abre, entra a SU Mercado Pago y acepta. Vence en 60 minutos y se usa una sola vez; pedir otro anula el anterior. 503 si falta una variable de Mercado Pago (dice cuál, nunca su valor); 404 si el negocio no existe. |
+| `GET /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Si toma señas: `{"negocio_id", "conectado", "toma_senas", "mp_user_id", "token_vence", "faltan_variables", "aviso"}`. Nunca devuelve tokens. |
+| `DELETE /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Desconecta: borra los tokens del negocio y deja de tomar señas. Lo mismo que el GET. El permiso en Mercado Pago lo quita el dueño desde su cuenta. |
+| `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), Mercado Pago conectado (`mp_conectado`) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. |
+
+Ejemplo de `GET …/mercadopago` con el negocio conectado:
+
+```json
+{
+  "negocio_id": "consultorio-sonrisas",
+  "conectado": true,
+  "toma_senas": true,
+  "mp_user_id": "123456789",
+  "token_vence": "2027-06-13T10:00:00-03:00",
+  "faltan_variables": [],
+  "aviso": "Toma señas con su Mercado Pago."
+}
+```
