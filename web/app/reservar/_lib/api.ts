@@ -189,19 +189,42 @@ export function leerFragmento(fragmento: string): { reserva: string; codigo: str
 
 const CLAVE = "aparece-reservas";
 const CLAVE_PESTANA = "aparece-reservas-codigo:";
+const CLAVE_NUEVA = "aparece-reservas-nueva:";
+const CLAVE_AVISO = "aparece-reservas-aviso:";
 const VIDA_PEDIDO_MS = 30 * 60 * 1000;
 
-type Guardada = { codigo: string; fin: string; vence: string | null; pago?: number };
+type Guardada = { codigo: string; fin: string; vence: string | null };
 type Pedido = { codigo: string; creado: number };
 type Guardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
 
 // Si el navegador no deja guardar, queda en memoria mientras no se recargue la página (la navegación de /reservar a
 // /turnos/ no la recarga).
 const memoria: Guardado = { reservas: {}, pedidos: {} };
-// Lo que no se guarda nunca: el teléfono para ver sin código, y qué reservas se hicieron en esta visita.
+// El teléfono para ver sin código no se guarda nunca: queda en memoria. Si el navegador no deja usar sessionStorage,
+// lo de la pestaña también queda en memoria.
 const telefonos = new Map<string, string>();
-const recientes = new Set<string>();
-const avisosDePaso = new Map<string, string>();
+const enLaPestana = new Map<string, string>();
+
+function dePestana(clave: string, sacar = false): string | null {
+  let valor: string | null = enLaPestana.get(clave) ?? null;
+  try {
+    valor = window.sessionStorage.getItem(clave) ?? valor;
+    if (sacar) window.sessionStorage.removeItem(clave);
+  } catch {
+    // sin almacenamiento: queda lo de memoria
+  }
+  if (sacar) enLaPestana.delete(clave);
+  return valor;
+}
+
+function aPestana(clave: string, valor: string) {
+  enLaPestana.set(clave, valor);
+  try {
+    window.sessionStorage.setItem(clave, valor);
+  } catch {
+    // queda en memoria
+  }
+}
 
 function leer(): Guardado {
   try {
@@ -259,7 +282,7 @@ export function guardarReserva(r: ReservaPublica, codigo: string) {
   const datos = leer();
   datos.reservas[r.reserva_id] = { ...datos.reservas[r.reserva_id], codigo, fin: r.fin, vence: r.vence };
   escribir(datos);
-  recientes.add(r.reserva_id);
+  aPestana(CLAVE_NUEVA + r.reserva_id, "1");
 }
 
 export function reservaGuardada(reserva: string): Guardada | null {
@@ -278,48 +301,31 @@ export function anotarVence(reserva: string, vence: string) {
 
 // Se tocó «Pagar la seña»: a la vuelta, el link de pago va como acción secundaria, con el aviso de no pagar dos veces.
 export function anotarPago(reserva: string) {
-  const datos = leer();
-  const r = datos.reservas[reserva];
-  if (r) {
-    r.pago = Date.now();
-    escribir(datos);
-  }
-  recientes.delete(reserva);
+  dePestana(CLAVE_NUEVA + reserva, true);
 }
 
 export function codigoDeLaPestana(reserva: string): string | null {
-  try {
-    const codigo = window.sessionStorage.getItem(CLAVE_PESTANA + reserva);
-    return codigo && FORMA_CODIGO.test(codigo) ? codigo : null;
-  } catch {
-    return null;
-  }
+  const codigo = dePestana(CLAVE_PESTANA + reserva);
+  return codigo && FORMA_CODIGO.test(codigo) ? codigo : null;
 }
 
 export function guardarEnLaPestana(reserva: string, codigo: string) {
-  try {
-    window.sessionStorage.setItem(CLAVE_PESTANA + reserva, codigo);
-  } catch {
-    // sin almacenamiento: el código sigue en memoria mientras la página esté abierta
-  }
+  aPestana(CLAVE_PESTANA + reserva, codigo);
 }
 
-// Recién reservada en esta visita, sin haber ido a pagar: el botón de pago es el principal.
-export const recienReservada = (reserva: string) => recientes.has(reserva);
+// Recién reservada en esta pestaña, sin haber ido a pagar: el botón de pago es el principal. En sessionStorage (no en
+// memoria) por si el paso de /reservar a /turnos/ recarga la página.
+export const recienReservada = (reserva: string) => dePestana(CLAVE_NUEVA + reserva) === "1";
 
 export const telefonoEnMemoria = {
   poner: (reserva: string, telefono: string) => telefonos.set(reserva, telefono),
   leer: (reserva: string) => telefonos.get(reserva) ?? null,
 };
 
-// Un texto para la pantalla siguiente (por ejemplo, «esta reserva ya estaba hecha desde otro navegador»), en memoria.
+// Un texto para la pantalla siguiente (por ejemplo, «esta reserva ya estaba hecha desde otro navegador»).
 export const avisoDePaso = {
-  poner: (reserva: string, texto: string) => avisosDePaso.set(reserva, texto),
-  tomar: (reserva: string) => {
-    const texto = avisosDePaso.get(reserva) ?? null;
-    avisosDePaso.delete(reserva);
-    return texto;
-  },
+  poner: (reserva: string, texto: string) => aPestana(CLAVE_AVISO + reserva, texto),
+  tomar: (reserva: string) => dePestana(CLAVE_AVISO + reserva, true),
 };
 
 // --- Formatos ---

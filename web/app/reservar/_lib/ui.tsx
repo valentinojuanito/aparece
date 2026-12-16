@@ -28,16 +28,19 @@ export function Marco({ children }: { children: React.ReactNode }) {
 
 // Lo simulado se dice: el negocio de demostración lo aclara en cada pantalla, con los avisos de la API.
 export function Avisos({ demo, avisos }: { demo: boolean; avisos: string[] }) {
-  if (!demo && !avisos.length) return null;
+  // La API ya manda su aviso de demostración en «avisos»; si no viniera, lo pone la pantalla igual.
+  const lineas = demo && !avisos.some((a) => /demostraci[oó]n/i.test(a))
+    ? ["Negocio de demostración: los datos son inventados.", ...avisos]
+    : avisos;
+  if (!lineas.length) return null;
   return (
     <div
       className={`mb-6 rounded-2xl px-5 py-4 text-[15px] leading-snug ${
         demo ? "border border-amber-200 bg-amber-50 text-amber-900" : "bg-marca-claro text-slate-800"
       }`}
     >
-      {demo && <p className="font-semibold">Negocio de demostración: los datos son inventados.</p>}
-      {avisos.map((a, i) => (
-        <p key={i} className={demo || i ? "mt-1" : ""}>
+      {lineas.map((a, i) => (
+        <p key={i} className={`${i ? "mt-1" : ""} ${demo && !i ? "font-semibold" : ""}`}>
           {a}
         </p>
       ))}

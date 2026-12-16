@@ -497,7 +497,9 @@ function Estado({ d, siguiendo }: { d: ReservaPublica; siguiendo: boolean }) {
             {conMayuscula(cuando(d))}, con {d.recurso.nombre}.
             {d.sena_pagada ? ` La seña de ${pesos(d.servicio.sena)} está paga.` : ""}
           </p>
-          <p className="mt-2 text-[14px] leading-relaxed text-slate-600">{d.proximo_paso}</p>
+          <p className="mt-2 text-[14px] leading-relaxed text-slate-600">
+            {d.proximo_paso.replace(/^Turno confirmado(: la seña está paga)?\.\s*/, "")}
+          </p>
         </>
       );
     case "vencida":

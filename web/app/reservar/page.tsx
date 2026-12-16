@@ -57,6 +57,8 @@ function Reservar() {
   const [cargandoHorarios, setCargandoHorarios] = useState(false);
   const [fallaHorarios, setFallaHorarios] = useState<string | null>(null);
 
+  const [dia, setDia] = useState<string | null>(null);
+  const [quien, setQuien] = useState("");  // "" = con cualquiera
   const [horario, setHorario] = useState<HorarioLibre | null>(null);
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
@@ -98,6 +100,7 @@ function Reservar() {
     try {
       const tanda = await conDemora(apiReservas.horarios(negocioId, s.servicio_id, desde), setLento);
       setTandas((previas) => (desde ? [...previas, tanda] : [tanda]));
+      if (desde && tanda.horarios.length) setDia(fechaDe(tanda.horarios[0].inicio));
     } catch (e) {
       setFallaHorarios(e instanceof ErrorApi ? e.message : "No pudimos traer los horarios. Probá de nuevo.");
     } finally {
@@ -109,6 +112,8 @@ function Reservar() {
     setServicio(s);
     setHorario(null);
     setTandas([]);
+    setDia(null);
+    setQuien("");
     setFallaReserva(null);
     cargarHorarios(s);
     setTimeout(() => pasoHorarios.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
@@ -187,9 +192,13 @@ function Reservar() {
   const horarios = tandas.flatMap((t) => t.horarios);
   const ultima = tandas.at(-1);
   const puedeVerMas = !!ultima && ultima.hasta < ultima.reservable_hasta;
-  const variosRecursos = new Set(horarios.map((h) => h.recurso.id)).size > 1;
+  const recursos = Array.from(new Map(horarios.map((h) => [h.recurso.id, h.recurso.nombre])));
   const avisosHorarios = [...new Set(tandas.flatMap((t) => t.avisos))].filter((a) => !ficha.avisos.includes(a));
   const dias = agruparPorDia(horarios);
+  const diaElegido = dias.find(([fecha]) => fecha === dia) ?? dias[0];
+  const delDia = diaElegido?.[1] ?? [];
+  // Con cualquiera: un botón por hora, con el primer profesional libre (la API los ordena). Si no, los de esa persona.
+  const visibles = quien ? delDia.filter((h) => h.recurso.id === quien) : primeroPorHora(delDia);
   const sena = servicio?.pide_sena ? servicio.sena : 0;
 
   return (
@@ -254,36 +263,88 @@ function Reservar() {
               {a}
             </p>
           ))}
-          {dias.map(([dia, del_dia]) => (
-            <div key={dia} className="mt-5">
-              <h3 className="text-[15px] font-semibold capitalize text-slate-800">
-                {del_dia[0].dia_semana} {diaCorto(del_dia[0].inicio)}
-              </h3>
-              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
-                {del_dia.map((h) => {
-                  const elegido = horario?.horario_id === h.horario_id;
-                  return (
-                    <button
-                      key={h.horario_id}
-                      type="button"
-                      onClick={() => elegirHorario(h)}
-                      aria-pressed={elegido}
-                      className={`min-h-11 rounded-xl border px-2 py-2 text-center text-[16px] font-semibold ${
-                        elegido ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800 hover:border-marca"
-                      }`}
-                    >
-                      {horaDe(h.inicio)}
-                      {variosRecursos && (
-                        <span className={`block text-[12px] font-normal ${elegido ? "text-white/90" : "text-slate-500"}`}>
-                          {h.recurso.nombre}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+          {recursos.length > 1 && (
+            <div className="mt-4">
+              <p className="text-[14px] font-medium text-slate-700">Con quién</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[["", "Cualquiera"], ...recursos].map(([id, nombre]) => (
+                  <button
+                    key={id || "cualquiera"}
+                    type="button"
+                    aria-pressed={quien === id}
+                    onClick={() => {
+                      setQuien(id);
+                      setHorario(null);
+                    }}
+                    className={`min-h-11 rounded-full border px-4 py-2 text-[15px] font-medium ${
+                      quien === id ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800"
+                    }`}
+                  >
+                    {nombre}
+                  </button>
+                ))}
               </div>
             </div>
-          ))}
+          )}
+          {dias.length > 0 && (
+            <div className="mt-5">
+              <p className="text-[14px] font-medium text-slate-700">Día</p>
+              <div className="-mx-5 mt-2 flex gap-2 overflow-x-auto px-5 pb-2 sm:mx-0 sm:flex-wrap sm:px-0">
+                {dias.map(([fecha, del_dia]) => (
+                  <button
+                    key={fecha}
+                    type="button"
+                    aria-pressed={diaElegido?.[0] === fecha}
+                    onClick={() => {
+                      setDia(fecha);
+                      setHorario(null);
+                    }}
+                    className={`flex min-h-14 min-w-[4.5rem] shrink-0 flex-col items-center justify-center rounded-xl border px-3 py-2 ${
+                      diaElegido?.[0] === fecha ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800"
+                    }`}
+                  >
+                    <span className="text-[13px] font-medium">{del_dia[0].dia_semana.slice(0, 3)}</span>
+                    <span className="text-[16px] font-semibold">{diaCorto(del_dia[0].inicio)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {diaElegido && (
+            <div className="mt-4">
+              <h3 className="text-[15px] font-semibold text-slate-800">
+                {conMayuscula(delDia[0].dia_semana)} {diaCorto(delDia[0].inicio)}
+              </h3>
+              {visibles.length ? (
+                <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6">
+                  {visibles.map((h) => {
+                    const elegido = horario?.horario_id === h.horario_id;
+                    return (
+                      <button
+                        key={h.horario_id}
+                        type="button"
+                        onClick={() => elegirHorario(h)}
+                        aria-pressed={elegido}
+                        className={`min-h-11 rounded-xl border px-1 py-2 text-center text-[16px] font-semibold ${
+                          elegido ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800"
+                        }`}
+                      >
+                        {horaDe(h.inicio)}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-2 text-[15px] text-slate-600">
+                  Con {recursos.find(([id]) => id === quien)?.[1]} no quedan horarios libres este día. Probá otro día o
+                  elegí «Cualquiera».
+                </p>
+              )}
+              {recursos.length > 1 && !quien && visibles.length > 0 && (
+                <p className="mt-2 text-[13px] text-slate-500">Con «Cualquiera» te toca quien esté libre a esa hora.</p>
+              )}
+            </div>
+          )}
           {!cargandoHorarios && ultima && horarios.length === 0 && (
             <p className="mt-4 text-[15px] text-slate-600">
               No quedan horarios libres hasta el {diaCorto(ultima.hasta)}.
@@ -395,6 +456,12 @@ function Reservar() {
       )}
     </Marco>
   );
+}
+
+// El primer horario de cada hora, en el orden en que llegan.
+function primeroPorHora(horarios: HorarioLibre[]): HorarioLibre[] {
+  const vistos = new Set<string>();
+  return horarios.filter((h) => !vistos.has(h.inicio) && vistos.add(h.inicio));
 }
 
 // Agrupa por día (la fecha de la hora argentina que manda la API), en el orden en que llegan.
