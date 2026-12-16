@@ -116,6 +116,35 @@ def test_los_errores_con_su_codigo_y_el_mismo_texto_que_por_mcp(demo):
     assert sin_nada.status_code == 422 and "teléfono" in sin_nada.json()["detail"]
 
 
+@pytest.mark.parametrize("cuerpo", [{}, {"codigo": None}, {"codigo": ""}, {"telefono": TEL},
+                                    {"codigo": None, "telefono": TEL}])
+def test_cancelar_desde_la_web_sin_codigo_no_cancela(demo, cuerpo):
+    """Sin el código no se cancela: ni con el cuerpo vacío, ni con null, ni con el teléfono (aunque sea el correcto)."""
+    numero = reservar(demo, horario_id=horario("demo-limpieza")).json()["reserva_id"]
+    respuesta = demo.post(f"/api/reservas/reservas/{numero}/cancelacion", json=cuerpo)
+    assert respuesta.status_code == 422
+    assert guardadas()[0].estado == "confirmada"
+
+
+def test_codigo_vale_dice_si_el_link_de_la_pagina_sirve(demo):
+    """La web genera el código antes de mandar el pedido. Si el pedido vuelve como ya_existia (un reintento, o la misma
+    reserva desde otra pestaña con otro código), el código nuevo no se registró: codigo_vale se lo dice a la página."""
+    otro = "otro-codigo-de-la-web-0123456789"
+    primera = reservar(demo, codigo=COD)
+    assert (primera.status_code, primera.json()["codigo_vale"]) == (201, True)
+    reintento = reservar(demo, codigo=COD)  # el mismo pedido otra vez (se cortó la respuesta)
+    assert (reintento.status_code, reintento.json()["ya_existia"], reintento.json()["codigo_vale"]) == (200, True, True)
+    otra_pestana = reservar(demo, codigo=otro)
+    assert (otra_pestana.status_code, otra_pestana.json()["codigo_vale"]) == (200, False)
+    sin_codigo = reservar(demo)
+    assert (sin_codigo.status_code, sin_codigo.json()["codigo_vale"]) == (200, None)
+    numero = primera.json()["reserva_id"]
+    # El que vale abre la reserva; el otro, no (no quedó registrado).
+    assert demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": COD}).status_code == 200
+    assert demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": otro}).status_code == 404
+    assert otro not in otra_pestana.text and COD not in primera.text
+
+
 def test_tres_retenidas_por_telefono(demo):
     for hora in ("9:00", "9:30", "10:00"):
         assert reservar(demo, horario_id=horario(hora=hora)).status_code == 201

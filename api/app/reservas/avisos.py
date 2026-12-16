@@ -224,13 +224,27 @@ def _limitado(s, para: str, momento: datetime) -> bool:
 # --- Despachar (después del commit) ---
 
 
-def despachar(*, ahora: datetime | None = None, cantidad: int = POR_VUELTA) -> dict[str, int]:
+# Un solo despacho a la vez en este proceso (el hilo y la tarea periódica): así no se pisan con el límite de pedidos
+# por segundo del proveedor. Entre procesos (dos instancias) los separa la toma con UPDATE condicional.
+_despachando = threading.Lock()
+
+
+def despachar(*, ahora: datetime | None = None, cantidad: int = POR_VUELTA, esperar: bool = False) -> dict[str, int]:
     """Manda los envíos que están para salir, de a uno, del más viejo al más nuevo. Devuelve cuántos terminaron en
-    cada estado. Sin ningún canal configurado no hace nada (quedan guardados). Nunca levanta un error: si un envío
-    falla de una forma inesperada, va el tipo al log y sigue con el próximo (ese se retoma a los TOMADO_VENCE)."""
+    cada estado. Sin ningún canal configurado no hace nada (quedan guardados). Si ya hay un despacho andando en este
+    proceso, no hace nada (los manda ese), salvo con «esperar» (el hilo: lo nuevo puede no estar en lo que leyó el
+    otro). Nunca levanta un error: si un envío falla de una forma inesperada, va el
+    tipo al log y sigue con el próximo."""
     listos = [nombre for nombre, canal in CANALES.items() if canal.configurado()]
-    if not listos:
+    if not listos or not _despachando.acquire(timeout=60 if esperar else -1, blocking=esperar):
         return {}
+    try:
+        return _despachar(listos, ahora, cantidad)
+    finally:
+        _despachando.release()
+
+
+def _despachar(listos: list[str], ahora: datetime | None, cantidad: int) -> dict[str, int]:
     reloj = (lambda: ahora) if ahora is not None else _ahora
     momento = reloj()
     try:
@@ -288,13 +302,13 @@ def _despachar_uno(envio_id: str, momento: datetime) -> str:
         # Siempre la misma clave para el mismo envío, también en el mail con código: si un intento «falló» pero el
         # mail salió, el reintento (con otro código) recibe de Resend «esa clave ya se usó» (409) y no sale dos
         # veces; el código del primero sigue valiendo. Resend no guarda los pedidos que fallaron.
-        canal.mandar(mensaje, para=para, clave=f"aparece-reservas/{envio_id}", ahora=momento)
+        proveedor_id = canal.mandar(mensaje, para=para, clave=f"aparece-reservas/{envio_id}", ahora=momento)
     except FallaDeEnvio as falla:
         return _anotar_falla(envio_id, intento, momento, falla)
     except Exception as error:  # noqa: BLE001  un error inesperado del canal: como una falla que se reintenta
         registro.warning("Reservas: error inesperado al mandar el envío %s (%s)", envio_id, type(error).__name__)
         return _anotar_falla(envio_id, intento, momento, FallaDeEnvio("interno", reintentar=True))
-    _anotar_enviado(envio_id, intento, momento)
+    _anotar_enviado(envio_id, intento, momento, proveedor_id)
     return "enviado"
 
 
@@ -305,8 +319,9 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
     if envio.tipo == "reserva_confirmada":
         return reserva is not None and reserva.estado == "confirmada"
     if envio.tipo in ("mp_reconectar", "mp_corte"):
-        return bool(negocio.mp_access_token_cifrado and not negocio.mp_refresh_token_cifrado
-                    and negocio.mp_token_vence is not None and negocio.mp_token_vence > momento)
+        # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque
+        # el permiso ya haya vencido: sigue sin tomar señas y tiene que saberlo.
+        return bool(negocio.mp_access_token_cifrado and not negocio.mp_refresh_token_cifrado)
     return True
 
 
@@ -362,7 +377,7 @@ def _mi_envio(envio_id: str, intento: int):
 _INTENTOS_DE_ANOTAR = 3
 
 
-def _anotar_enviado(envio_id: str, intento: int, momento: datetime) -> None:
+def _anotar_enviado(envio_id: str, intento: int, momento: datetime, proveedor_id: str | None = None) -> None:
     from .reservas import _transaccion
 
     for vuelta in range(_INTENTOS_DE_ANOTAR):
@@ -370,7 +385,8 @@ def _anotar_enviado(envio_id: str, intento: int, momento: datetime) -> None:
         try:
             with _transaccion() as s:
                 cambio = s.execute(update(Envio).where(_mi_envio(envio_id, intento))
-                                   .values(estado="enviado", enviado=momento, tomado=None, error=None)
+                                   .values(estado="enviado", enviado=momento, tomado=None, error=None,
+                                           proveedor_id=proveedor_id)
                                    .execution_options(synchronize_session=False)).rowcount
                 aviso_id = s.scalar(select(Envio.aviso_id).where(Envio.id == envio_id))
                 if cambio and aviso_id:
@@ -392,9 +408,12 @@ def _espera(intento: int) -> timedelta:
 def _anotar_falla(envio_id: str, intento: int, momento: datetime, falla: FallaDeEnvio) -> str:
     from .reservas import _transaccion
 
-    if falla.codigo == "sin_configurar":
-        # Se sacó la configuración en el medio: no cuenta como intento.
-        valores = {"estado": "pendiente", "proximo": momento + timedelta(minutes=1), "intentos": intento - 1}
+    if falla.codigo == "sin_configurar" or (falla.reintentar and not falla.cuenta):
+        # Se sacó la configuración en el medio, o el proveedor no lo miró (sin cuota, demasiados pedidos): no cuenta
+        # como intento.
+        proximo = momento + timedelta(minutes=1)
+        valores = {"estado": "pendiente", "proximo": proximo if falla.desde is None else max(falla.desde, proximo),
+                   "intentos": intento - 1}
         resultado = "pendiente"
     elif falla.reintentar and intento < MAX_INTENTOS:
         proximo = momento + _espera(intento)
@@ -422,7 +441,9 @@ def _anotar_error_interno(envio_id: str, momento: datetime) -> str:
 
     try:
         with _transaccion() as s:
-            envio = s.scalars(select(Envio).where(Envio.id == envio_id, Envio.estado.in_(("pendiente", "enviando")))
+            # Solo si sigue para tomar (la toma se deshizo): si mientras tanto lo tomó otro despacho, es suyo y no se
+            # toca (si no, su resultado no se podría anotar y el mail saldría de nuevo).
+            envio = s.scalars(select(Envio).where(Envio.id == envio_id, _para_tomar(momento))
                               .with_for_update()).first()
             if envio is None:
                 return "error"
@@ -479,7 +500,7 @@ def _trabajar() -> None:
         _despertador.clear()  # antes de mandar: un aviso que llega mientras tanto vuelve a despertarlo
         while not _parar.is_set():
             try:
-                hecho = despachar()
+                hecho = despachar(esperar=True)
             except Exception as error:  # noqa: BLE001  el hilo sigue; la tarea periódica reintenta
                 registro.warning("Reservas: falló el envío de avisos (%s)", type(error).__name__)
                 break
@@ -530,6 +551,8 @@ class EnvioDelPanel(BaseModel):
     proximo: datetime | None = Field(description="Cuándo se vuelve a intentar, si está pendiente.")
     enviado: datetime | None
     error: str | None = Field(description="Un código fijo (http_422, red, timeout, cuota_diaria…).")
+    proveedor_id: str | None = Field(None, description="El id del mail en Resend: con él se busca en su panel (Emails) "
+                                                      "si llegó o rebotó.")
 
 
 class EstadoDeLosAvisos(BaseModel):
@@ -566,5 +589,5 @@ def estado(negocio_id: str | None = None, cantidad: int = 100) -> EstadoDeLosAvi
         envios=[EnvioDelPanel(id=e.id, creado=local(e.creado), tipo=e.tipo, destinatario=e.destinatario,
                               canal=e.canal, negocio_id=e.negocio_id, reserva_id=e.reserva_id, estado=e.estado,
                               intentos=e.intentos, proximo=local(e.proximo) if e.estado == "pendiente" else None,
-                              enviado=local(e.enviado), error=e.error) for e in filas])
+                              enviado=local(e.enviado), error=e.error, proveedor_id=e.proveedor_id) for e in filas])
 

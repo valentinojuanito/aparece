@@ -24,11 +24,12 @@ class Mensaje:
 
 class FallaDeEnvio(Exception):
     """El aviso no salió. «codigo» es fijo (http_422, red, timeout, cuota_diaria…): nunca el texto del proveedor, que
-    puede repetir la dirección. «reintentar» dice si tiene sentido probar de nuevo; «desde», desde cuándo."""
+    puede repetir la dirección. «reintentar» dice si tiene sentido probar de nuevo; «desde», desde cuándo.
+    «cuenta»: False si el proveedor no lo miró (sin cuota, demasiados pedidos por segundo): no gasta un intento."""
 
-    def __init__(self, codigo: str, *, reintentar: bool, desde: datetime | None = None) -> None:
+    def __init__(self, codigo: str, *, reintentar: bool, desde: datetime | None = None, cuenta: bool = True) -> None:
         super().__init__(codigo)
-        self.codigo, self.reintentar, self.desde = codigo, reintentar, desde
+        self.codigo, self.reintentar, self.desde, self.cuenta = codigo, reintentar, desde, cuenta
 
 
 class Canal(Protocol):
@@ -44,6 +45,6 @@ class Canal(Protocol):
                   cliente_telefono: str | None, destinatario: str) -> str | None:
         """Adonde va, según el canal (un mail o un teléfono). None si no hay."""
 
-    def mandar(self, mensaje: Mensaje, *, para: str, clave: str, ahora: datetime) -> None:
+    def mandar(self, mensaje: Mensaje, *, para: str, clave: str, ahora: datetime) -> str | None:
         """Lo manda o levanta FallaDeEnvio. «clave» es la de idempotencia: el mismo pedido con la misma clave no sale
-        dos veces."""
+        dos veces. Devuelve el id que le dio el proveedor (para buscarlo en su panel), si dio uno."""

@@ -1,0 +1,202 @@
+"""Punto B del día 4, la parte de Mercado Pago: los mails que salen por un pago o por el permiso de cobro.
+
+- El aviso de pago repetido o en paralelo confirma una vez y manda un mail por destinatario.
+- Al negocio: la seña sin turno y el pago doble para devolver (con el número de operación), y la fecha de corte
+  cuando Mercado Pago no deja renovar el permiso (una vez por corte, y no si ya volvió a conectar).
+
+Mercado Pago (mp_falso.py) y Resend (mail_falso.py) están simulados. La guardia de la regla 1 de test_mp_sena.py corre
+también acá.
+"""
+
+import threading
+from collections import Counter
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app.db import sesion
+from app.reservas import avisos, catalogo, pagos_mp
+from app.reservas.modelos import Aviso, Envio, Negocio
+
+from .ayudas import AHORA
+from .mp_falso import conectar
+from .test_mp_avisos import avisar, mas
+from .test_mp_sena import USUARIO, c, en_base, hid  # noqa: F401  (c es la fixture, con la guardia de la regla 1)
+
+NEGOCIO_EMAIL = "turnos@sonrisas.com.ar"
+PERSONA = "ana.perez@correo.com.ar"
+TEL = "11 5555-0001"
+
+
+@pytest.fixture()
+def cm(c, resend):
+    """El consultorio de test_mp_sena (con Mercado Pago conectado), con email y Resend simulado. El mail de «Mercado
+    Pago conectado» ya salió."""
+    with sesion() as s:
+        s.get(Negocio, c.negocio).email = NEGOCIO_EMAIL
+        s.commit()
+    assert avisos.despachar(ahora=AHORA) == {"enviado": 1}
+    resend.entregados.clear()
+    c.resend = resend
+    return c
+
+
+def reservar(c, hora="9:00", *, email=PERSONA, telefono=TEL, nombre="Ana Pérez", servicio=None, ahora=AHORA):
+    return pagos_mp.reservar(hid(c, hora, servicio), nombre, telefono, email, canal="web", ahora=ahora)
+
+
+def envios_de(tipo: str) -> list[Envio]:
+    with sesion() as s:
+        return s.scalars(select(Envio).where(Envio.tipo == tipo).order_by(Envio.destinatario)).all()
+
+
+# --- El aviso de pago, repetido o a la vez ---
+
+
+def test_el_aviso_repetido_confirma_una_vez_y_manda_un_mail_a_cada_uno(cm):
+    publica = reservar(cm)
+    assert publica.estado == "retenida" and publica.recibe_codigo is True
+    assert "Cuando el turno quede confirmado te llega un mail con el código" in publica.proximo_paso
+    assert avisos.despachar(ahora=mas(1)) == {}  # retenida: todavía no hay turno, no sale nada
+    pago = cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+
+    assert avisar(pago, mas(3)) == (200, "confirmada")
+    assert avisar(pago, mas(3)) == (200, "ya_registrado")  # el mismo pago, otra vez (otro aviso, mismo pago)
+    assert avisar(pago, mas(4)) == (200, "ya_registrado")
+
+    assert avisos.despachar(ahora=mas(5)) == {"enviado": 2}
+    assert avisos.despachar(ahora=mas(6)) == {}
+    assert sorted(e.para for e in cm.resend.entregados) == sorted([NEGOCIO_EMAIL, PERSONA])
+    [a_ella] = cm.resend.a(PERSONA)
+    assert "Seña: $5.000 (pagada)" in a_ella.texto and "Servicio: Consulta" in a_ella.texto
+    [al_negocio] = cm.resend.a(NEGOCIO_EMAIL)
+    assert "Seña: $5.000 (pagada, en tu Mercado Pago)" in al_negocio.texto
+
+
+def test_avisos_a_la_vez_mandan_un_solo_mail_a_cada_uno(cm):
+    publica = reservar(cm)
+    pago = cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    barrera, resultados = threading.Barrier(4), []
+
+    def llega():
+        barrera.wait()
+        resultados.append(avisar(pago, mas(3))[1])
+
+    hilos = [threading.Thread(target=llega) for _ in range(4)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+
+    assert sorted(resultados) == ["confirmada", "ya_registrado", "ya_registrado", "ya_registrado"]
+    assert [(e.destinatario, e.estado) for e in envios_de("reserva_confirmada")] == [
+        ("negocio", "pendiente"), ("persona", "pendiente")]
+    assert avisos.despachar(ahora=mas(5)) == {"enviado": 2}
+    assert len(cm.resend.entregados) == 2
+
+
+def test_dos_pagos_a_la_vez_dan_un_turno_y_un_aviso_de_pago_doble(cm):
+    publica = reservar(cm)
+    pagos = [cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id) for _ in range(2)]
+    barrera, resultados = threading.Barrier(2), []
+
+    def procesar(pago):
+        barrera.wait()
+        resultados.append(pagos_mp.procesar_pago(pago, USUARIO, ahora=mas(2)))
+
+    hilos = [threading.Thread(target=procesar, args=(p,)) for p in pagos]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+
+    assert sorted(resultados) == ["confirmada", "pago_doble"]
+    assert avisos.despachar(ahora=mas(3)) == {"enviado": 3}
+    asuntos = Counter(e.asunto for e in cm.resend.a(NEGOCIO_EMAIL))
+    assert asuntos == Counter({"Turno confirmado: lunes 14/12 a las 9:00": 1,
+                               "Entró una seña dos veces: hay que devolver una (Consultorio Sonrisas)": 1})
+    [doble] = [e for e in cm.resend.a(NEGOCIO_EMAIL) if "dos veces" in e.asunto]
+    with sesion() as s:
+        [aviso] = s.scalars(select(Aviso).where(Aviso.tipo == "pago_doble")).all()
+    assert f"Operación en Mercado Pago: {aviso.mp_payment_id}" in doble.texto
+    assert "devolvelo desde tu cuenta de Mercado Pago" in doble.texto
+    assert aviso.enviado is not None  # el panel muestra que el mail salió
+    assert len(cm.resend.a(PERSONA)) == 1  # a la persona, solo su turno confirmado
+
+
+# --- Seña sin turno ---
+
+
+def test_la_sena_sin_turno_le_llega_al_negocio_y_no_a_la_persona(cm):
+    publica = reservar(cm)
+    # Vence la retención y otra persona (sin email) toma el horario; después entra el pago de la primera.
+    otra = reservar(cm, telefono="11 5555-0002", nombre="Beto Gómez", email=None, servicio=cm.control, ahora=mas(18))
+    assert otra.estado == "confirmada"
+    assert avisos.despachar(ahora=mas(19)) == {"enviado": 1, "sin_destino": 1}  # el turno de Beto, al negocio
+    cm.resend.entregados.clear()
+    pago = cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(25)) == (200, "pago_sin_turno")
+    assert en_base(publica.reserva_id).estado == "vencida"
+
+    assert avisos.despachar(ahora=mas(26)) == {"enviado": 1}
+    [al_negocio] = cm.resend.entregados
+    assert al_negocio.para == NEGOCIO_EMAIL
+    assert al_negocio.asunto == "Entró una seña sin turno: hay que devolverla (Consultorio Sonrisas)"
+    for dato in (f"Operación en Mercado Pago: {pago}", "Nombre: Ana Pérez", f"Email: {PERSONA}", "Seña: $5.000",
+                 f"Número de reserva: {publica.reserva_id}", "devolvésela a la persona desde ahí"):
+        assert dato in al_negocio.texto, dato
+    with sesion() as s:
+        [aviso] = s.scalars(select(Aviso).where(Aviso.tipo == "pago_sin_turno")).all()
+    assert aviso.enviado is not None
+    assert avisos.ultimos(cm.negocio)[0].enviado is not None
+
+
+# --- La fecha de corte de Mercado Pago ---
+
+
+def sin_renovacion(c, vence):
+    """Mercado Pago no dejó renovar el permiso: queda el access token hasta «vence», sin refresh token."""
+    with sesion() as s:
+        negocio = s.get(Negocio, c.negocio)
+        negocio.mp_refresh_token_cifrado, negocio.mp_token_vence = None, vence
+        s.commit()
+    with sesion() as s:
+        return catalogo.corte_sin_renovacion(s.get(Negocio, c.negocio))
+
+
+def test_la_fecha_de_corte_se_avisa_una_vez(cm):
+    corte = sin_renovacion(cm, AHORA + timedelta(hours=2))
+    assert pagos_mp.tarea_periodica(ahora=corte - timedelta(minutes=1))["cortes"] == 0  # todavía no llegó
+    assert pagos_mp.tarea_periodica(ahora=corte)["cortes"] == 1
+    assert pagos_mp.tarea_periodica(ahora=corte + timedelta(minutes=2))["cortes"] == 0  # una vez por corte
+
+    assert avisos.despachar(ahora=corte + timedelta(minutes=3)) == {"enviado": 1}
+    [al_negocio] = cm.resend.entregados
+    assert al_negocio.asunto == "Dejaste de tomar reservas con seña (Consultorio Sonrisas)"
+    assert "Llegó la fecha de corte" in al_negocio.texto and "Las reservas sin seña siguen andando." in al_negocio.texto
+    assert [a.tipo for a in avisos.ultimos(cm.negocio)][:1] == ["mp_corte"]
+
+
+def test_despues_de_que_vence_el_permiso_no_se_avisa_el_corte(cm):
+    vence = AHORA + timedelta(hours=1)
+    sin_renovacion(cm, vence)
+    assert pagos_mp.tarea_periodica(ahora=vence + timedelta(minutes=1))["cortes"] == 0
+    assert envios_de("mp_corte") == []
+
+
+def test_si_volvio_a_conectar_el_aviso_de_corte_atrasado_no_sale(cm, monkeypatch):
+    corte = sin_renovacion(cm, AHORA + timedelta(hours=2))
+    monkeypatch.delenv("RESERVAS_MAIL_CLAVE")  # el mail no anda justo ahora
+    assert pagos_mp.tarea_periodica(ahora=corte)["cortes"] == 1
+    assert avisos.despachar(ahora=corte) == {}
+    conectar(cm.mp, cm.negocio, USUARIO, ahora=corte + timedelta(minutes=5))
+    monkeypatch.setenv("RESERVAS_MAIL_CLAVE", "re_clave_de_prueba_0001")
+
+    assert avisos.despachar(ahora=corte + timedelta(minutes=6)) == {"sin_efecto": 1, "enviado": 1}
+    [envio] = envios_de("mp_corte")
+    assert envio.estado == "sin_efecto"
+    assert [e.asunto for e in cm.resend.entregados] == ["Mercado Pago conectado (Consultorio Sonrisas)"]
+    # Y el corte que venga (si otra vez no deja renovar) se avisa de nuevo.
+    corte = sin_renovacion(cm, corte + timedelta(days=2))
+    assert pagos_mp.tarea_periodica(ahora=corte)["cortes"] == 1

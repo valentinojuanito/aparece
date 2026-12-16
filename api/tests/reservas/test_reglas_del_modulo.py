@@ -92,9 +92,10 @@ TEXTOS = {
     # Día 4: la huella (sha256) del código para ver y cancelar, nunca el código; origen es web o mail.
     "res_accesos": {"id", "reserva_id", "negocio_id", "huella", "origen"},
     # Día 4: la bandeja de salida. Tipo, destinatario, canal, estado y error son códigos fijos; la clave se arma con
-    # ellos y un id. La dirección no se guarda acá (se lee al mandar) y el texto del mail tampoco.
+    # ellos y un id; proveedor_id es el id que da Resend (un uuid). La dirección no se guarda acá (se lee al mandar)
+    # y el texto del mail tampoco.
     "res_envios": {"id", "clave", "tipo", "destinatario", "canal", "negocio_id", "reserva_id", "aviso_id", "estado",
-                   "error"},
+                   "error", "proveedor_id"},
 }
 # Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),

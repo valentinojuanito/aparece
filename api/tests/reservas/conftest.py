@@ -99,3 +99,20 @@ def mp(base, monkeypatch):
     falso = MercadoPagoFalso()
     monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(falso.atender))
     return falso
+
+
+@pytest.fixture()
+def resend(base, monkeypatch):
+    """Resend simulado (httpx.MockTransport) y las variables RESERVAS_MAIL_* cargadas. Devuelve el ResendFalso para
+    mirar qué mails «salieron»."""
+    import httpx
+
+    from app.reservas import mail
+
+    from .mail_falso import CONFIG, ResendFalso
+
+    for nombre, valor in CONFIG.items():
+        monkeypatch.setenv(nombre, valor)
+    falso = ResendFalso()
+    monkeypatch.setattr(mail, "transporte", httpx.MockTransport(falso.atender))
+    return falso

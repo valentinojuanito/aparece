@@ -354,6 +354,8 @@ class Envio(Base):
     caduca: Mapped[datetime] = mapped_column(FechaUTC)
     # Un código fijo (http_422, red, timeout, cuota_diaria…): nunca el texto del proveedor.
     error: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # El id que le dio el proveedor al aceptarlo (en Resend, para buscar en su panel si llegó o rebotó).
+    proveedor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # Solo para que el aviso se guarde antes que su envío en el mismo commit (sin esto, el orden no está garantizado).
     aviso: Mapped["Aviso | None"] = relationship()

@@ -21,12 +21,14 @@ from .disponibilidad import DIAS_SEMANA
 from .modelos import ZONA_HORARIA
 from .textos import limpiar
 
-# Un punto que se ve igual pero no arma un dominio («ana.com» no se vuelve link en Gmail ni en el teléfono).
-_PUNTO = "․"
+# Un punto y una barra que se ven igual pero no arman un dominio ni una dirección («ana.com» o «http://ana» no se
+# vuelven link en Gmail ni en el teléfono).
+_PUNTO = "\u2024"
+_BARRA = "\u2044"
 
 
 def _sin_links(texto: str | None, largo: int = 120) -> str:
-    return limpiar(texto, largo).replace(".", _PUNTO)
+    return limpiar(texto, largo).replace(".", _PUNTO).replace("/", _BARRA)
 
 
 def pesos(monto: int) -> str:

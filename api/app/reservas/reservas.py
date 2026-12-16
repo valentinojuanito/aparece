@@ -231,9 +231,9 @@ def _estado_visible(reserva: Reserva, momento: datetime) -> str:
 
 
 # Qué se le dice a la persona sobre cómo ver y cancelar después, según le llegue o no el código por mail.
-_CON_CODIGO_RETENIDA = (" Cuando el turno quede confirmado te llega un mail con un link y un código para verlo o "
-                        "cancelarlo; guardá también el número de reserva.")
-_CON_CODIGO = " Te llega un mail con un link y un código para ver o cancelar el turno; guardá también el número de reserva."
+_CON_CODIGO_RETENIDA = (" Cuando el turno quede confirmado te llega un mail con el código para verlo o cancelarlo; "
+                        "guardá también el número de reserva.")
+_CON_CODIGO = " Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva."
 _SIN_CODIGO = (" Guardá el número de reserva: con ese número y tu teléfono se ve el turno hasta que termina. Para "
                "cancelarlo, comunicate con el negocio.")
 # Reservó en la web: el navegador ya tiene su código (el link que le mostró la página).
