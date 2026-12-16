@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, or_, select, text, update
+from sqlalchemy import and_, case, exists, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..db import sesion
@@ -491,13 +491,14 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
         aviso = "No toma señas: falta configurar " + nombrar_faltantes(faltan) + "."
     elif not conectado:
         aviso = "No toma señas: el negocio todavía no conectó su Mercado Pago."
+    elif not permiso_legible(negocio):
+        # Antes que el vencimiento: sin la clave de antes tampoco se puede renovar, y esta es la causa.
+        aviso = ("No toma señas: su permiso de Mercado Pago no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora "
+                 "(¿cambió?). Volvé a poner la de antes o pedile al negocio que vuelva a conectar.")
     elif permiso_vencido(negocio):
         aviso = ("No toma señas: el permiso de Mercado Pago venció y no se pudo renovar (Mercado Pago no respondió o "
                  "rechazó las credenciales de la aplicación). Se reintenta solo cada pocos minutos; si sigue, revisá "
                  "MP_RESERVAS_CLIENT_ID y MP_RESERVAS_CLIENT_SECRET o pedile al negocio que vuelva a conectar.")
-    elif not permiso_legible(negocio):
-        aviso = ("No toma señas: su permiso de Mercado Pago no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora "
-                 "(¿cambió?). Volvé a poner la de antes o pedile al negocio que vuelva a conectar.")
     elif not negocio.mp_refresh_token_cifrado:
         hasta = f" antes del {vence:%d/%m/%Y a las %H:%M}" if vence else ""
         aviso = ("Toma señas, pero Mercado Pago no dejó renovar el permiso: el negocio tiene que volver a conectar su "
@@ -893,12 +894,15 @@ def _avisar_una_vez(reserva: Reserva, tipo: str, pago_id: str) -> None:
 # --- Tarea periódica ---
 
 
-# Cuánto después de que vence la retención se siguen buscando pagos de una reserva. El link deja de cobrar 2 minutos
-# antes de que venza (y con binary_mode un pago se aprueba o se rechaza en el momento), así que un pago de ese link ya
-# existe: este margen es para el aviso que no llegó o no se pudo procesar.
+# Hasta cuánto después de que vence la retención se buscan en cada vuelta los pagos de una reserva, en cualquier estado
+# (para encontrar también un segundo pago). El link deja de cobrar 2 minutos antes de que venza (y con binary_mode un
+# pago se aprueba o se rechaza en el momento), así que un pago de ese link ya existe: este margen es para el aviso que no
+# llegó o no se pudo procesar. Las que siguen esperando su seña se buscan después también, hasta DIAS_PARA_REINTENTAR.
 BUSCAR_HASTA = timedelta(minutes=60)
-# Cuántas reservas se miran por vuelta, como mucho (primero las que esperan su seña, de la más nueva a la más vieja).
+# Cuántas reservas se miran por vuelta, como mucho; si hay más, van por turnos. CUPO_VIEJAS de esos lugares son para las
+# viejas que siguen esperando su seña (si las hay), para que las recientes no las tapen.
 TOPE_POR_VUELTA = 50
+CUPO_VIEJAS = 10
 
 
 def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
@@ -949,49 +953,76 @@ def _reintentar_avisos(reloj) -> int:
 
 
 def _conciliar(reloj) -> int:
-    """Busca en Mercado Pago, con el token de cada negocio, los pagos de las reservas cuyo link pudo cobrar hace poco
-    (hasta BUSCAR_HASTA después de que vence la retención), en cualquier estado: así se encuentra el pago cuyo aviso no
-    llegó (también los de cuentas de prueba, que no avisan), el de una reserva cancelada o vencida (pago_sin_turno) y
-    un segundo pago (pago_doble). Primero las que esperan su seña, de la más nueva a la más vieja."""
+    """Busca en Mercado Pago, con el token de cada negocio, los pagos cuyo aviso no llegó (también los de cuentas de
+    prueba, que no avisan).
+
+    - Recientes: las reservas con link que vencieron hace menos de BUSCAR_HASTA, en cualquier estado. Así se encuentra
+      también el pago de una reserva cancelada o vencida (pago_sin_turno) y un segundo pago (pago_doble). Primero las
+      que esperan su seña, de la más nueva a la más vieja.
+    - Viejas: las que siguen esperando su seña hasta DIAS_PARA_REINTENTAR después de vencer (la tarea pudo no correr:
+      el servicio dormido, la base o Mercado Pago caídos). Tienen al menos CUPO_VIEJAS lugares por vuelta.
+    Si hay más de TOPE_POR_VUELTA, se miran por turnos (_por_turnos): ninguna queda sin mirar.
+    """
     momento = reloj()
+    con_link = exists().where(Pago.reserva_id == Reserva.id, Pago.mp_preference_id.is_not(None))
+    con_pago = exists().where(Pago.reserva_id == Reserva.id, Pago.mp_payment_id.is_not(None))
     with reservas.errores_de_la_base(), sesion() as s:
-        candidatas = s.execute(
-            select(Reserva.id, Reserva.negocio_id).join(Pago, Pago.reserva_id == Reserva.id)
-            .where(Pago.mp_preference_id.is_not(None), Reserva.vence > momento - BUSCAR_HASTA)
-            .order_by(case((Pago.mp_payment_id.is_(None), 0), else_=1), Reserva.vence.desc(), Reserva.id)
-            .limit(TOPE_POR_VUELTA + 1)).all()
-    if len(candidatas) > TOPE_POR_VUELTA:
-        registro.warning("Reservas: hay más de %s reservas para buscar pagos; esta vuelta mira las %s primeras",
-                         TOPE_POR_VUELTA, TOPE_POR_VUELTA)
-        candidatas = candidatas[:TOPE_POR_VUELTA]
+        recientes = s.execute(
+            select(Reserva.id, Reserva.negocio_id).where(con_link, Reserva.vence > momento - BUSCAR_HASTA)
+            .order_by(case((con_pago, 1), else_=0), Reserva.vence.desc(), Reserva.id)).all()
+        viejas = s.execute(
+            select(Reserva.id, Reserva.negocio_id).where(
+                con_link, ~con_pago, Reserva.vence <= momento - BUSCAR_HASTA,
+                Reserva.vence > momento - timedelta(days=DIAS_PARA_REINTENTAR))
+            .order_by(Reserva.vence.desc(), Reserva.id)).all()
+    vuelta = int(momento.timestamp()) // (60 * ajustes_mp().minutos_tarea)
+    elegidas = _por_turnos(recientes, TOPE_POR_VUELTA - min(len(viejas), CUPO_VIEJAS), vuelta)
+    elegidas += _por_turnos(viejas, TOPE_POR_VUELTA - len(elegidas), vuelta)
+    if len(recientes) + len(viejas) > len(elegidas):
+        registro.warning("Reservas: hay %s reservas para buscar pagos y se miran hasta %s por vuelta: las demás van "
+                         "por turnos", len(recientes) + len(viejas), TOPE_POR_VUELTA)
     # Una renovación por negocio en cada vuelta, como mucho: la primera vez se pide el token con token_para_cobrar
     # (que renueva si hace falta) y las siguientes se lee el guardado. Un negocio sin token no se reintenta.
     pedidos: set[str] = set()
     sin_token: set[str] = set()
     hechos = 0
-    for reserva_id, negocio_id in candidatas:
+    for reserva_id, negocio_id in elegidas:
         if negocio_id in sin_token:
             continue
         try:
             try:
                 token = (_token_guardado(negocio_id) if negocio_id in pedidos
                          else token_para_cobrar(negocio_id, ahora=reloj()))
-            except (ErrorMercadoPago, ErrorDeConsulta):
+                pedidos.add(negocio_id)
+                hechos += _buscar_pagos_de(reserva_id, token, reloj)
+            except (ErrorMercadoPago, ErrorDeConsulta):  # sin token, o lo rechazó y no se pudo renovar (SinCobro)
                 sin_token.add(negocio_id)
-                continue
-            pedidos.add(negocio_id)
-            hechos += _buscar_pagos_de(reserva_id, token, reloj)
         except Exception as error:  # noqa: BLE001  sigue con la próxima reserva
             registro.warning("Reservas: no se buscaron los pagos de la reserva %s (%s)", reserva_id,
                              type(error).__name__)
     return hechos
 
 
+def _por_turnos(lista: list, cupo: int, vuelta: int) -> list:
+    """Hasta `cupo` de la lista: la mitad, siempre las primeras (las que más importan); la otra mitad, por turnos
+    entre las demás, según el número de vuelta. Así, con más de las que entran, todas se miran cada tanto."""
+    if cupo <= 0:
+        return []
+    if len(lista) <= cupo:
+        return list(lista)
+    fijas = cupo // 2
+    resto, lugares = lista[fijas:], cupo - fijas
+    inicio = (vuelta * lugares) % len(resto)
+    return list(lista[:fijas]) + list((resto + resto)[inicio:inicio + lugares])
+
+
 def _buscar_pagos_de(reserva_id: str, token: TokenDelNegocio, reloj) -> int:
+    """Los pagos aprobados de una reserva que todavía no están anotados. SinCobro si Mercado Pago rechazó el token y no
+    se pudo renovar (quien llama saltea al negocio en esa vuelta)."""
     try:
         encontrados = _con_token(token, lambda t: mp_api.buscar_pagos(t, reserva_id), ahora=reloj())
-    except (ErrorMercadoPago, SinCobro):
-        return 0
+    except ErrorMercadoPago:
+        return 0  # la búsqueda falló (Mercado Pago caído): se intenta en la vuelta que viene
     with reservas.errores_de_la_base(), sesion() as s:
         anotados = set(s.scalars(select(Pago.mp_payment_id).where(Pago.reserva_id == reserva_id,
                                                                   Pago.mp_payment_id.is_not(None))))

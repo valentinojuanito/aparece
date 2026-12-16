@@ -165,7 +165,7 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
 ## El plan gratis
 
 - Se duerme a los 15 minutos sin pedidos y tarda cerca de un minuto en despertar. El primer pedido de Claude puede tardar; los siguientes no.
-- Mientras duerme, la búsqueda de pagos cada 2 minutos no corre: arranca de nuevo con el primer pedido (por ejemplo, ver la reserva). Un aviso de Mercado Pago que llega con el servicio dormido lo despierta; si no llega a responder a tiempo, Mercado Pago lo reintenta a los 15 minutos, y la búsqueda lo encuentra antes.
+- Mientras duerme, la búsqueda de pagos cada 2 minutos no corre: arranca de nuevo con el primer pedido (por ejemplo, ver la reserva). Un aviso de Mercado Pago que llega con el servicio dormido lo despierta; si no llega a responder a tiempo, Mercado Pago lo reintenta a los 15 minutos, y la búsqueda lo encuentra antes. La búsqueda mira hasta 3 días para atrás las reservas que esperan su seña: un pago que se hizo mientras dormía se encuentra cuando despierta (se confirma si el horario sigue libre; si no, queda para devolver, con su aviso).
 - Las 750 horas gratis por mes son de toda la cuenta de Render: este servicio y `aparece-api` (si es gratis) las comparten. Dormido no gasta.
 - Para usarlo con negocios de verdad, pasalo a un plan pago (USD 7 por mes, `0.5c-512mb`), que no se duerme.
 
@@ -177,7 +177,7 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
 - **«Este link ya se usó» o «Este link venció»:** pedí otro (paso 5). Cada link sirve una vez y dura 60 minutos.
 - **`reservar` dice «Este negocio todavía no toma reservas con seña»:** el negocio no está conectado, falta una variable o su permiso no anda. El `aviso` del GET del paso 5 dice cuál.
 - **En el demo la reserva sale sin link de pago (`link_pago: null`, «en este negocio de demostración no se cobra»):** sin `RESERVAS_DEMO_COBRA=1` la seña del demo es simulada; con `RESERVAS_DEMO_COBRA=1`, sigue simulada hasta que el demo tenga su Mercado Pago conectado y todo configurado. El `aviso` del GET del paso 5 dice qué falta.
-- **El panel dice «Toma señas, pero Mercado Pago no dejó renovar el permiso…»:** el dueño quitó el permiso desde su Mercado Pago, o venció el de renovar. Sigue cobrando hasta la fecha que dice: antes de esa fecha, mandale un link de conexión nuevo (paso 5).
+- **El panel dice «Toma señas, pero Mercado Pago no dejó renovar el permiso…»:** mandale al negocio un link de conexión nuevo (paso 5) cuanto antes. Puede ser una de dos cosas: si venció el permiso de renovar, sigue cobrando hasta la fecha que dice; si el dueño quitó el permiso desde su Mercado Pago, deja de cobrar en la próxima reserva con seña (esa reserva da «Este negocio todavía no toma reservas con seña» y el panel pasa a «todavía no conectó»).
 - **El panel dice «el permiso de Mercado Pago venció y no se pudo renovar»:** Mercado Pago no responde o rechaza las credenciales de la aplicación. Se reintenta solo cada 2 minutos; si sigue, revisá `MP_RESERVAS_CLIENT_ID` y `MP_RESERVAS_CLIENT_SECRET`, o mandale al negocio un link nuevo.
 - **El panel dice «no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora»:** cambió esa variable. Volvé a poner la de antes, o mandale un link nuevo a cada negocio.
 - **El panel dice «falta configurar RESERVAS_CLAVE_CIFRADO (tiene que tener al menos 32 caracteres)»:** la variable está, pero es corta. Poné una de 32 caracteres o más.

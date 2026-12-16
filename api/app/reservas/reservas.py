@@ -27,7 +27,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolAgotado
 
 from ..db import sesion
-from . import avisos, disponibilidad, limites
+from . import avisos, catalogo, disponibilidad, limites
 from .ajustes import ajustes
 from .clientes import (
     enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_canal, validar_email, validar_nombre,
@@ -192,8 +192,9 @@ class ReservaPublica(BaseModel):
     falta_pagar_sena: bool
     link_pago: str | None = Field(description="Link de Mercado Pago para pagar la seña, en la cuenta del negocio. Solo "
                                               "mientras la reserva está retenida; null si no hay que pagar o si no "
-                                              "hay link (por ejemplo, en un negocio de demostración). Pasalo tal cual: "
-                                              "no inventes ni armes un link.")
+                                              "hay link (por ejemplo, en un negocio de demostración, o si el negocio "
+                                              "dejó de tomar señas: proximo_paso lo dice). Pasalo tal cual: no "
+                                              "inventes ni armes un link.")
     pago_hasta: datetime | None = Field(description="Hasta cuándo cobra el link, en hora de Argentina (un par de "
                                                     "minutos antes de «vence»). null si no hay link.")
     sena_pagada: bool = Field(description="true si la seña de este turno está paga y Mercado Pago lo confirmó. "
@@ -220,7 +221,7 @@ def pesos(monto: int) -> str:
 
 def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link: str | None,
                   pago_hasta: datetime | None, sena_pagada: bool, sin_turno: bool, demo: bool,
-                  link_vivo: datetime | None = None) -> str:
+                  link_vivo: datetime | None = None, sin_cobro: bool = False) -> str:
     if estado == "retenida" and vence is not None:
         minutos = max(1, round((reserva.vence - reserva.creado) / timedelta(minutes=1)))
         retenido = (f"El turno queda retenido {minutos} minutos, hasta las {vence:%H:%M} (hora de Argentina) del "
@@ -229,6 +230,10 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
             return (f"Para confirmar el turno hay que pagar la seña de {pesos(reserva.sena)} con el link de Mercado Pago "
                     f"(link_pago), que cobra en la cuenta del negocio. {retenido} El link cobra hasta las "
                     f"{pago_hasta:%H:%M}; si no se paga a tiempo, el horario se libera." + _GUARDAR_CODIGO)
+        if sin_cobro:
+            return ("El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no "
+                    f"pagues el link de la seña. {retenido} Después se libera sola. Si ya lo pagaste, comunicate con el "
+                    "negocio: la plata está en su cuenta de Mercado Pago.")
         if demo:
             return (f"Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. "
                     f"{retenido} Después vence sola." + _GUARDAR_CODIGO)
@@ -268,6 +273,11 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     sin_turno = any(p.estado == "pago_sin_turno" for p in pagos)
     con_link = any(p.estado == "pendiente" and p.link_pago for p in pagos)
     link = next(p.link_pago for p in pagos if p.estado == "pendiente" and p.link_pago) if vence and con_link else None
+    # Si el negocio dejó de tomar señas (se desconectó, perdió el permiso, cambió la clave), un pago en ese link no se
+    # podría comprobar ni confirmaría el turno: el link no se entrega y se avisa que no lo pague.
+    sin_cobro = link is not None and not catalogo.cobra_de_verdad(negocio, aunque_haya_vencido=True)
+    if sin_cobro:
+        link = None
     hasta = (reserva.vence - MARGEN_DEL_LINK).astimezone(ZONA_HORARIA).replace(microsecond=0) if con_link else None
     pago_hasta = hasta if link else None
     # Cancelada con el link todavía cobrando (Mercado Pago no se entera de la cancelación): se avisa que no lo pague.
@@ -287,7 +297,7 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
         sena_pagada=sena_pagada,
         proximo_paso=(_PRUEBA if negocio.demo else "") + _proximo_paso(
             reserva, estado, vence, link=link, pago_hasta=pago_hasta, sena_pagada=sena_pagada, sin_turno=sin_turno,
-            demo=negocio.demo, link_vivo=link_vivo),
+            demo=negocio.demo, link_vivo=link_vivo, sin_cobro=sin_cobro),
         avisos=([AVISO_DEMO] if negocio.demo else []) + list(avisos),
     )
 

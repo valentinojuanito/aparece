@@ -192,8 +192,19 @@ def test_si_cambia_la_clave_de_cifrado_no_dice_que_toma_senas(c, monkeypatch):
     with pytest.raises(SinCobro):
         reservar(c)
     assert cuantas(reservas.Reserva) == 0
+    # Aunque el token ya haya vencido, el panel sigue diciendo que es la clave (no las credenciales de la aplicación).
+    pagos_mp.tarea_periodica(ahora=AHORA + timedelta(days=181))
+    with sesion() as s:
+        s.get(Negocio, c.negocio).mp_token_vence = AHORA - timedelta(days=1)
+        s.commit()
+    vencido = pagos_mp.estado_de_cobro(c.negocio)
+    assert vencido.toma_senas is False and "RESERVAS_CLAVE_CIFRADO" in vencido.aviso
+    assert "MP_RESERVAS_CLIENT_ID" not in vencido.aviso
     # Con la clave de antes, todo vuelve.
     monkeypatch.setenv("RESERVAS_CLAVE_CIFRADO", CLAVE_CIFRADO)
+    with sesion() as s:
+        s.get(Negocio, c.negocio).mp_token_vence = AHORA + timedelta(days=100)
+        s.commit()
     assert pagos_mp.estado_de_cobro(c.negocio).toma_senas is True
 
 
@@ -239,38 +250,80 @@ def busquedas(c) -> list[str]:
     return [b.url.params["external_reference"] for b in c.mp.pedidos_a("GET", "/v1/payments/search")]
 
 
-def test_la_busqueda_no_se_queda_con_las_viejas(c):
-    """Muchas reservas que nadie pagó no tapan a una nueva: se buscan solo las que pudieron cobrar hace poco."""
-    viejas = [reservar(c, hora=h, telefono=f"11 5555-00{i:02d}", nombre=nombre) for i, (h, nombre) in enumerate(
-        [("9:00", "Ana Pérez"), ("9:30", "Bea Díaz"), ("10:00", "Carla Gómez"), ("10:30", "Dora Ruiz"),
-         ("11:00", "Eva Sosa")])]
-    pagos_mp.tarea_periodica(ahora=mas(3))
-    assert sorted(busquedas(c)) == sorted(v.reserva_id for v in viejas)
+CINCO = [("9:00", "Ana Pérez"), ("9:30", "Bea Díaz"), ("10:00", "Carla Gómez"), ("10:30", "Dora Ruiz"),
+         ("11:00", "Eva Sosa")]
 
-    # Vencieron hace más de una hora: no se buscan más.
-    tarde = mas(15 + 61)
+
+def cinco_reservas(c, ahora=AHORA):
+    """Cinco reservas con link, una cada 10 segundos (la última es la más nueva)."""
+    return [reservar(c, hora=h, telefono=f"11 5555-00{i:02d}", nombre=nombre, ahora=ahora + timedelta(seconds=10 * i))
+            for i, (h, nombre) in enumerate(CINCO)]
+
+
+def test_un_pago_sin_aviso_se_encuentra_aunque_la_tarea_no_haya_corrido_en_horas(c):
+    """El servicio gratis de Render se duerme: la búsqueda puede volver a correr horas después de que venció la
+    reserva. Mientras la reserva siga esperando su seña (hasta 3 días), su pago se busca igual."""
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)  # pagó a tiempo; el aviso no llegó
+    assert pagos_mp.tarea_periodica(ahora=mas(80))["conciliados"] == 1
+    assert en_base(publica.reserva_id).estado == "confirmada"  # el horario seguía libre
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)]
+
+
+def test_un_pago_sin_aviso_encontrado_cuando_el_turno_ya_paso_queda_para_devolver(c):
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert pagos_mp.tarea_periodica(ahora=mas(60 * 24))["conciliados"] == 1  # un día después: el turno ya pasó
+    assert pagos_de(publica.reserva_id) == [("pago_sin_turno", pago)]
+    assert avisos_al_negocio() == [("pago_sin_turno", pago)]
+
+
+def test_pasados_3_dias_ya_no_se_busca(c):
+    publica = reservar(c)
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert pagos_mp.tarea_periodica(ahora=mas(15 + 3 * 24 * 60 + 1))["conciliados"] == 0
+    assert busquedas(c) == []
+
+
+def test_las_viejas_sin_pagar_no_tapan_a_una_nueva(c, monkeypatch, caplog):
+    """Muchas reservas que nadie pagó no tapan a una nueva: las recientes van primero y las viejas se miran por
+    turnos, así ninguna queda sin mirar."""
+    monkeypatch.setattr(pagos_mp, "TOPE_POR_VUELTA", 3)
+    monkeypatch.setattr(pagos_mp, "CUPO_VIEJAS", 1)
+    viejas = cinco_reservas(c)
+    tarde = mas(15 + 61)  # vencieron hace más de una hora
     nueva = reservar(c, hora="11:30", telefono="11 5555-0099", nombre="Nueva Persona", ahora=tarde)
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=nueva.reserva_id)
-    antes = len(busquedas(c))
-    assert pagos_mp.tarea_periodica(ahora=tarde + timedelta(minutes=2))["conciliados"] == 1
-    assert busquedas(c)[antes:] == [nueva.reserva_id]
-    assert pagos_de(nueva.reserva_id) == [("aprobado", pago)]
-
-
-def test_la_busqueda_mira_primero_las_que_esperan_su_sena_y_las_mas_nuevas(c, monkeypatch, caplog):
-    primera = reservar(c, hora="9:00")
-    segunda = reservar(c, hora="9:30", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(1))
-    tercera = reservar(c, hora="10:00", telefono="11 5555-0003", nombre="Tercera Persona", ahora=mas(2))
-    c.mp.nuevo_pago(cobrador=USUARIO, referencia=primera.reserva_id)
-    assert avisar(c.mp.nuevo_pago(cobrador=USUARIO, referencia=tercera.reserva_id), mas(3))[1] == "confirmada"
-
-    monkeypatch.setattr(pagos_mp, "TOPE_POR_VUELTA", 2)
     with caplog.at_level(logging.WARNING):
-        pagos_mp.tarea_periodica(ahora=mas(4))
-    # Las dos que esperan, de la más nueva a la más vieja; la confirmada queda para cuando haya lugar.
-    assert busquedas(c) == [segunda.reserva_id, primera.reserva_id]
-    assert "más de 2 reservas" in caplog.text
-    assert en_base(primera.reserva_id).estado == "confirmada"
+        assert pagos_mp.tarea_periodica(ahora=tarde + timedelta(minutes=2))["conciliados"] == 1
+    assert pagos_de(nueva.reserva_id) == [("aprobado", pago)]
+    assert busquedas(c)[0] == nueva.reserva_id and len(busquedas(c)) == 3
+    assert "van por turnos" in caplog.text
+
+    # Las viejas se van mirando por turnos: en unas pocas vueltas, todas.
+    vistas = set(busquedas(c))
+    for n in range(2, 8):
+        pagos_mp.tarea_periodica(ahora=tarde + timedelta(minutes=2 * n))
+        vistas |= set(busquedas(c))
+    assert {v.reserva_id for v in viejas} <= vistas
+
+
+def test_cuando_hay_mas_de_las_que_entran_se_miran_por_turnos_sin_olvidar_ninguna(c, monkeypatch, caplog):
+    """La mitad del cupo va siempre a las primeras (las que esperan su seña, las más nuevas); la otra mitad, por
+    turnos entre las demás. Una que se pagó sin aviso se encuentra aunque no esté entre las primeras."""
+    monkeypatch.setattr(pagos_mp, "TOPE_POR_VUELTA", 2)
+    reservas_ = cinco_reservas(c)
+    mas_vieja = reservas_[0]
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=mas_vieja.reserva_id)
+    with caplog.at_level(logging.WARNING):
+        for n in range(5):
+            pagos_mp.tarea_periodica(ahora=mas(3 + 2 * n))
+    assert "van por turnos" in caplog.text
+    assert pagos_de(mas_vieja.reserva_id) == [("aprobado", pago)]
+    assert en_base(mas_vieja.reserva_id).estado == "confirmada"
+    # Cada vuelta mira 2: la más nueva siempre, y una de las demás por turno.
+    por_vuelta = [busquedas(c)[i:i + 2] for i in range(0, len(busquedas(c)), 2)]
+    assert all(vuelta[0] == reservas_[-1].reserva_id for vuelta in por_vuelta)
 
 
 def test_la_busqueda_encuentra_el_pago_de_una_reserva_cancelada(c):
@@ -312,6 +365,19 @@ def test_una_renovacion_por_negocio_en_cada_vuelta(c):
     pagos_mp.tarea_periodica(ahora=mas(3))
     assert len(renovaciones(c)) - antes == 2  # una de _renovar_los_que_vencen y una de la búsqueda
     assert len(busquedas(c)) == 3
+
+
+def test_una_renovacion_por_negocio_aunque_mercado_pago_rechace_el_token(c):
+    """Mercado Pago rechaza el token (401) y no deja renovar (500): la primera búsqueda intenta renovar, y las
+    demás reservas de ese negocio se saltean en esa vuelta."""
+    for i, (hora, nombre) in enumerate(CINCO[:4]):
+        reservar(c, hora=hora, telefono=f"11 5555-00{i:02d}", nombre=nombre)
+    c.mp.tokens.clear()  # ningún token vale
+    c.mp.fallas[("POST", "/oauth/token")] = 500
+    antes = len(renovaciones(c))
+    pagos_mp.tarea_periodica(ahora=mas(3))
+    assert len(renovaciones(c)) - antes == 1 and len(busquedas(c)) == 1
+    assert catalogo.mp_conectado(negocio(c))  # un Mercado Pago caído no borra nada
 
 
 # --- La tarea periódica no se corta ---
@@ -490,8 +556,13 @@ def test_el_mismo_pedido_repetido_devuelve_la_reserva_aunque_el_negocio_haya_dej
     pagos_mp.desconectar(c.negocio)
 
     otra_vez = reservar(c, ahora=mas(3))
-    assert otra_vez.ya_existia and otra_vez.reserva_id == retenida.reserva_id
-    assert otra_vez.estado == "retenida" and otra_vez.link_pago == retenida.link_pago  # el link vivo, tal cual
+    assert otra_vez.ya_existia and otra_vez.reserva_id == retenida.reserva_id and otra_vez.estado == "retenida"
+    # Pero el link ya no se entrega: un pago ahí no se podría comprobar, y el turno no se confirmaría.
+    assert otra_vez.link_pago is None and otra_vez.pago_hasta is None
+    assert otra_vez.proximo_paso.startswith(
+        "El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues "
+        "el link de la seña.")
+    assert reservas.ver_reserva(retenida.reserva_id, TEL, ahora=mas(3)).link_pago is None
     paga = reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(3))
     assert paga.ya_existia and paga.estado == "confirmada" and paga.sena_pagada
     # Un pedido nuevo, en cambio, no retiene nada.
