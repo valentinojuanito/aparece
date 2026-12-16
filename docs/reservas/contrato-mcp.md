@@ -351,6 +351,7 @@ Ejemplo de `GET …/mercadopago` con el negocio conectado:
 - «No toma señas: Mercado Pago no dejó renovar el permiso y vence el 13/06/2027 a las 10:00, antes de que se pueda comprobar el pago de una seña nueva. El negocio tiene que volver a conectar su Mercado Pago.»: el caso anterior, cuando al permiso le queda menos que una retención y 30 minutos.
 - «No toma señas: falta configurar …» (nombra las variables; si `RESERVAS_CLAVE_CIFRADO` está pero es corta, agrega «(tiene que tener al menos 32 caracteres)»).
 - «No toma señas: el negocio todavía no conectó su Mercado Pago.»
+- «No toma señas: Mercado Pago no dejó renovar el permiso y ya venció. El negocio tiene que volver a conectar su Mercado Pago.»: el caso anterior, cuando el permiso ya venció (en la próxima vuelta de la tarea pasa a «todavía no conectó»).
 - «No toma señas: el permiso de Mercado Pago venció y no se pudo renovar (…)…»: Mercado Pago no responde o rechaza las credenciales de la aplicación; se reintenta solo.
 - «No toma señas: su permiso de Mercado Pago no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora (¿cambió?)…».
 - En el demo: «Negocio de demostración: su seña es simulada (para cobrar de verdad, RESERVAS_DEMO_COBRA=1).», o con `RESERVAS_DEMO_COBRA=1`, «Negocio de demostración: su seña sigue simulada (no hay link de pago) hasta que conecte su Mercado Pago.» (o hasta que se configure lo que falta).

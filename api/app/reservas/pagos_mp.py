@@ -500,6 +500,10 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
         # Antes que el vencimiento: sin la clave de antes tampoco se puede renovar, y esta es la causa.
         aviso = ("No toma señas: su permiso de Mercado Pago no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora "
                  "(¿cambió?). Volvé a poner la de antes o pedile al negocio que vuelva a conectar.")
+    elif permiso_vencido(negocio) and not negocio.mp_refresh_token_cifrado:
+        # Mercado Pago ya no dejaba renovarlo (mp_reconectar): no hay nada que reintentar ni credenciales que revisar.
+        aviso = ("No toma señas: Mercado Pago no dejó renovar el permiso y ya venció. El negocio tiene que volver a "
+                 "conectar su Mercado Pago.")
     elif permiso_vencido(negocio):
         aviso = ("No toma señas: el permiso de Mercado Pago venció y no se pudo renovar (Mercado Pago no respondió o "
                  "rechazó las credenciales de la aplicación). Se reintenta solo cada pocos minutos; si sigue, revisá "
@@ -1074,8 +1078,11 @@ def _buscar_pagos_de(reserva_id: str, token: TokenDelNegocio, reloj) -> tuple[in
                                  ahora=reloj())
     except SinCobro:
         return 0, True
-    except ErrorMercadoPago:
-        return 0, False  # la búsqueda falló (Mercado Pago caído): se intenta en la vuelta que viene
+    except ErrorMercadoPago as error:
+        # Un 401 acá es con el token recién renovado (_con_token ya renovó y reintentó): Mercado Pago lo sigue
+        # rechazando, así que se saltea al negocio y no se renueva otra vez por cada reserva. Lo demás (Mercado Pago
+        # caído) se intenta en la vuelta que viene.
+        return 0, error.estado == 401
     with reservas.errores_de_la_base(), sesion() as s:
         anotados = set(s.scalars(select(Pago.mp_payment_id).where(Pago.reserva_id == reserva_id,
                                                                   Pago.mp_payment_id.is_not(None))))

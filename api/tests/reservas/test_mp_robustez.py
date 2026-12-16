@@ -833,3 +833,27 @@ def test_si_el_permiso_se_quita_a_mitad_de_una_reserva_se_cuentan_los_pagos_ya_a
     monkeypatch.setattr(pagos_mp, "_aplicar_pago", y_quita_el_permiso)
     assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 1
     assert pagos_de(publica.reserva_id) == [("aprobado", primero)]
+
+
+def test_el_panel_no_culpa_a_las_credenciales_si_el_permiso_sin_renovacion_vencio(c, monkeypatch):
+    """Sin con qué renovar y ya vencido: no hay nada que reintentar ni credenciales que revisar; el negocio tiene que
+    volver a conectar. En la vuelta siguiente de la tarea queda sin conectar."""
+    sin_con_que_renovar(c, mas(50))
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: mas(51))
+    assert pagos_mp.estado_de_cobro(c.negocio).aviso == (
+        "No toma señas: Mercado Pago no dejó renovar el permiso y ya venció. El negocio tiene que volver a conectar su "
+        "Mercado Pago.")
+    pagos_mp.tarea_periodica(ahora=mas(52))
+    assert pagos_mp.estado_de_cobro(c.negocio).aviso == "No toma señas: el negocio todavía no conectó su Mercado Pago."
+
+
+def test_si_mercado_pago_rechaza_tambien_el_token_renovado_se_saltea_al_negocio(c):
+    """La búsqueda da 401 con cualquier token y la renovación anda: se renueva una vez, se reintenta una vez y el
+    negocio se saltea en esa vuelta (no una renovación por cada reserva)."""
+    for i, (hora, nombre) in enumerate(CINCO[:4]):
+        reservar(c, hora=hora, telefono=f"11 5555-00{i:02d}", nombre=nombre)
+    c.mp.fallas[("GET", "/v1/payments/search")] = 401
+    antes = len(renovaciones(c))
+    pagos_mp.tarea_periodica(ahora=mas(3))
+    assert len(renovaciones(c)) - antes == 1 and len(busquedas(c)) == 2
+    assert catalogo.mp_conectado(negocio(c))  # no se borra nada: puede ser un problema de Mercado Pago
