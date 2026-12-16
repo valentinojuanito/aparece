@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import {
   anotarPago,
+  anotarLink,
   anotarVence,
   apiReservas,
   avisoDePaso,
@@ -68,6 +69,9 @@ function Turno() {
   const procesada = useRef<string | null>(null);
   const apertura = useRef(0);
   const venceConocido = useRef<number | null>(null);
+  // Si hubo un link de pago. Sin saberlo (la reserva no se hizo en este navegador) se supone que sí: mejor esperar el
+  // aviso de un pago que no existe que decir «venció» mientras llega uno de verdad.
+  const huboLink = useRef(true);
   // Sube al cancelar: una consulta que salió antes y responde después (con la reserva todavía activa) se descarta.
   const generacion = useRef(0);
 
@@ -90,6 +94,7 @@ function Turno() {
       const guardada = reservaGuardada(id);
       cod = cod ?? codigoDeLaPestana(id) ?? guardada?.codigo ?? null;
       venceConocido.current = guardada?.vence ? Date.parse(guardada.vence) : null;
+      huboLink.current = guardada?.conLink !== false;
       setTelefono(telefonoEnMemoria.leer(id));
       setAvisoPaso(avisoDePaso.tomar(id));
       setPagoPrincipal(recienReservada(id));
@@ -121,7 +126,10 @@ function Turno() {
       const vieja = vence !== null && apertura.current > vence + 30 * MINUTO;
       if (vieja || ahora >= finVentana || datos.sin_cobro) return null;
       if (datos.estado === "retenida") return datos.link_pago ? (ahora - apertura.current < 2 * MINUTO ? RAPIDO_MS : LENTO_MS) : SIN_LINK_MS;
-      if (datos.estado === "vencida" && !datos.pago_sin_turno) return ahora - apertura.current < 2 * MINUTO ? RAPIDO_MS : LENTO_MS;
+      // Si nunca hubo link de pago (el demo), no hay aviso que esperar: «La reserva venció» enseguida.
+      if (datos.estado === "vencida" && !datos.pago_sin_turno && huboLink.current) {
+        return ahora - apertura.current < 2 * MINUTO ? RAPIDO_MS : LENTO_MS;
+      }
       return null;
     }
 
@@ -143,6 +151,10 @@ function Turno() {
         if (datos.vence) {
           venceConocido.current = Date.parse(datos.vence);
           if (codigo) anotarVence(id, datos.vence);
+        }
+        if (datos.link_pago) {
+          huboLink.current = true;
+          if (codigo) anotarLink(id);
         }
         espera = cuantoEsperar(datos);
         setReserva(datos);

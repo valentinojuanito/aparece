@@ -197,7 +197,9 @@ const CLAVE_NUEVA = "aparece-reservas-nueva:";
 const CLAVE_AVISO = "aparece-reservas-aviso:";
 const VIDA_PEDIDO_MS = 30 * 60 * 1000;
 
-type Guardada = { codigo: string; fin: string; vence: string | null };
+// conLink: si este navegador vio un link de pago de esta reserva. Sin link (el demo, o un negocio que dejó de cobrar),
+// al vencer no hay ningún pago que esperar.
+type Guardada = { codigo: string; fin: string; vence: string | null; conLink?: boolean };
 type Pedido = { codigo: string; creado: number };
 type Guardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
 
@@ -284,7 +286,9 @@ export function olvidarPedido(horario: string) {
 
 export function guardarReserva(r: ReservaPublica, codigo: string) {
   const datos = leer();
-  datos.reservas[r.reserva_id] = { ...datos.reservas[r.reserva_id], codigo, fin: r.fin, vence: r.vence };
+  const previa = datos.reservas[r.reserva_id];
+  const conLink = Boolean(previa?.conLink || r.link_pago);
+  datos.reservas[r.reserva_id] = { ...previa, codigo, fin: r.fin, vence: r.vence, conLink };
   escribir(datos);
   aPestana(CLAVE_NUEVA + r.reserva_id, "1");
 }
@@ -299,6 +303,15 @@ export function anotarVence(reserva: string, vence: string) {
   const r = datos.reservas[reserva];
   if (r && r.vence !== vence) {
     r.vence = vence;
+    escribir(datos);
+  }
+}
+
+export function anotarLink(reserva: string) {
+  const datos = leer();
+  const r = datos.reservas[reserva];
+  if (r && !r.conLink) {
+    r.conLink = true;
     escribir(datos);
   }
 }

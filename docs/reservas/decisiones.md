@@ -207,6 +207,7 @@ Lo pidió el prompt del día 4. Donde chocó con lo que ya estaba decidido acá,
 - **Los avisos de los horarios son para la persona:** se muestran solo los de la última tanda y nunca «Hay más horarios: pedilos de nuevo con desde…», que es para agentes (la página ya tiene el botón «Más horarios»).
 - **Si no se puede copiar el link** (el navegador no deja usar el portapapeles), se muestra en un cuadro para mantenerlo apretado o sacarle una captura: el link es la única forma de cancelar sin el mail.
 - **«La reserva venció» en otro navegador:** sin `vence` (ver con el teléfono no lo trae) la pantalla no dice «Esperando el aviso de Mercado Pago» para siempre: dice que venció y, si recién pagó, que no pague de nuevo.
+- **Sin link de pago no se espera ningún aviso:** el navegador anota si vio un link de pago de la reserva. Si nunca lo hubo (el demo sin `RESERVAS_DEMO_COBRA`, o un negocio que ya no cobraba), al vencer dice «La reserva venció» enseguida, en vez de «Esperando el aviso de Mercado Pago» durante 5 minutos. Si no lo sabe (la reserva no se hizo en ese navegador), espera igual: es mejor esperar un aviso que no llega que decir «venció» mientras llega uno.
 
 ### Revisión del día 4
 

@@ -121,14 +121,14 @@ const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
 function controlar(condicion, mensaje) {
   if (!condicion) throw new Error(mensaje);
 }
-const sembrar = (contexto, reserva, codigo, vence = iso(ahora + 14 * MINUTO)) =>
+const sembrar = (contexto, reserva, codigo, vence = iso(ahora + 14 * MINUTO), extra = {}) =>
   contexto.addInitScript(
-    ([id, c, v, fin]) =>
+    ([id, c, v, fin, mas]) =>
       window.localStorage.setItem(
         "aparece-reservas",
-        JSON.stringify({ reservas: { [id]: { codigo: c, fin, vence: v } }, pedidos: {} }),
+        JSON.stringify({ reservas: { [id]: { codigo: c, fin, vence: v, ...mas } }, pedidos: {} }),
       ),
-    [reserva, codigo, vence, iso(ahora + 6 * 24 * 60 * MINUTO)],
+    [reserva, codigo, vence, iso(ahora + 6 * 24 * 60 * MINUTO), extra],
   );
 
 prueba("la vuelta de Mercado Pago no confirma por la dirección", async ({ contexto, base }) => {
@@ -172,6 +172,25 @@ prueba("retenida → vencida → confirmada: nunca dice «reservá de nuevo» mi
   controlar(vistos.some((t) => /Turno confirmado/.test(t)), "no llegó a confirmada");
   controlar(vistos.some((t) => /Esperando el aviso de Mercado Pago/.test(t)), "no mostró la espera del aviso");
   controlar(!vistos.some((t) => /venció|reservar de nuevo/i.test(t)), "dijo «venció» dentro de la ventana");
+});
+
+prueba("sin link de pago (el demo), al vencer dice «La reserva venció» y no espera ningún aviso", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  // Reservada en este navegador sin link de pago (así la guarda /reservar en el demo), y vence en 3 segundos.
+  await sembrar(contexto, id, CODIGO, iso(ahora + 3 * 1000), { conLink: false });
+  const sinLink = { link_pago: null, pago_hasta: null };
+  const secuencia = [reservaEn("retenida", sinLink), reservaEn("vencida")];
+  let vuelta = 0;
+  const pedidos = await conApi(contexto, async () => [200, secuencia[Math.min(vuelta++, secuencia.length - 1)]]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  await pagina.getByText("Falta pagar la seña").waitFor();
+  await pagina.reload();  // como quien vuelve a la página después de que venció
+  await pagina.getByText("La reserva venció", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("Esperando el aviso de Mercado Pago").count()), "espera un aviso sin link de pago");
+  const antes = pedidos.length;
+  await pagina.waitForTimeout(1500);
+  controlar(pedidos.length === antes, "sigue consultando");
 });
 
 prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto, base }) => {
