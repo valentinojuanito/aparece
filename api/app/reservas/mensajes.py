@@ -1,0 +1,292 @@
+"""Los textos de los avisos: el mail en HTML y en texto plano, y los mismos datos sueltos para otros canales.
+
+Todo lo que viene de afuera (el nombre de quien reservó, y lo que cargó el negocio: su nombre, el del servicio, la
+dirección) pasa por limpiar (una línea, sin marcado) y por _sin_links, y en el HTML además por html.escape. Así un
+nombre como «<b>Ana</b>» o «ana.com» llega como texto: sin etiquetas y sin que el programa de mail lo convierta en un
+link. Solo los links que arma Aparecé son links.
+
+Nunca va un dato de salud ni un texto libre (no hay de dónde sacarlos: regla 3), y el asunto no lleva el servicio:
+se ve en la notificación del teléfono sin abrir el mail.
+"""
+
+import html
+from dataclasses import dataclass
+from datetime import datetime
+from urllib.parse import urlsplit
+
+from .ajustes import _texto
+from .canales import Mensaje
+from .clientes import enmascarar_telefono
+from .disponibilidad import DIAS_SEMANA
+from .modelos import ZONA_HORARIA
+from .textos import limpiar
+
+# Un punto que se ve igual pero no arma un dominio («ana.com» no se vuelve link en Gmail ni en el teléfono).
+_PUNTO = "․"
+
+
+def _sin_links(texto: str | None, largo: int = 120) -> str:
+    return limpiar(texto, largo).replace(".", _PUNTO)
+
+
+def pesos(monto: int) -> str:
+    """5000 → «$5.000»."""
+    return f"${monto:,}".replace(",", ".")
+
+
+def web_url() -> str | None:
+    """RESERVAS_WEB_URL (la web de Aparecé, por ejemplo https://aparece.com.ar), sin la barra del final, si es https.
+    También http, pero solo a localhost o 127.0.0.1 (para probar en la compu). Si no, None: los mails van sin link, con
+    el número y el código escritos (un link http se puede espiar en el camino, y con él se cancela el turno)."""
+    url = _texto("RESERVAS_WEB_URL").rstrip("/")
+    try:
+        partes = urlsplit(url)
+    except ValueError:
+        return None
+    if partes.query or partes.fragment or not partes.hostname:
+        return None
+    if partes.scheme == "https" or (partes.scheme == "http" and partes.hostname in ("localhost", "127.0.0.1")):
+        return url
+    return None
+
+
+def link_del_turno(reserva_id: str, codigo: str) -> str | None:
+    """La pantalla para ver y cancelar. El código va después del «#»: el navegador no lo manda a ningún servidor (ni
+    queda en el registro de accesos de nadie)."""
+    base = web_url()
+    return f"{base}/turnos/#r={reserva_id}&c={codigo}" if base else None
+
+
+def link_de_reservas(negocio_id: str) -> str | None:
+    """La página pública de reservas del negocio."""
+    base = web_url()
+    return f"{base}/reservar/?n={negocio_id}" if base else None
+
+
+@dataclass(frozen=True)
+class Turno:
+    """Lo que dicen los avisos de un turno, ya limpio (ver _sin_links)."""
+    reserva_id: str
+    negocio_id: str
+    negocio: str
+    negocio_telefono: str | None
+    negocio_direccion: str | None
+    negocio_zona: str
+    servicio: str
+    recurso: str
+    dia: str  # «lunes 14/12»
+    hora: str  # «9:00»
+    sena: int
+    sena_pagada: bool
+    cliente_nombre: str
+    cliente_telefono: str
+    cliente_email: str | None
+    canal: str
+    demo: bool
+
+
+def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
+    inicio: datetime = reserva.inicio.astimezone(ZONA_HORARIA)
+    telefono = reserva.cliente_telefono
+    return Turno(
+        reserva_id=reserva.id, negocio_id=negocio.id, negocio=_sin_links(negocio.nombre),
+        negocio_telefono=limpiar(negocio.telefono, 40) or None,
+        negocio_direccion=_sin_links(negocio.direccion, 200) or None, negocio_zona=_sin_links(negocio.zona),
+        servicio=_sin_links(servicio.nombre), recurso=_sin_links(recurso.nombre),
+        dia=f"{DIAS_SEMANA[inicio.weekday()]} {inicio:%d/%m}", hora=f"{inicio.hour}:{inicio:%M}",
+        sena=reserva.sena, sena_pagada=sena_pagada, cliente_nombre=_sin_links(reserva.cliente_nombre, 80),
+        # Un negocio inventado no tiene por qué ver el teléfono entero de quien prueba.
+        cliente_telefono=enmascarar_telefono(telefono) if negocio.demo else telefono,
+        # El email ya pasó por validar_email (solo letras, números y ._%+-): queda como es, para poder escribirle.
+        cliente_email=reserva.cliente_email or None,
+        canal=limpiar(reserva.origen, 40), demo=negocio.demo)
+
+
+# --- El armado ---
+
+_PRUEBA = "Es una prueba con un negocio inventado: no hay ningún turno real."
+
+
+def _armar(*, asunto: str, titulo: str, filas: list[tuple[str, str]], parrafos: list[str],
+           boton: tuple[str, str] | None = None, pie: list[str], demo: bool, datos: dict[str, str],
+           responder_a: str | None = None) -> Mensaje:
+    """El mail en HTML (escapado) y en texto. Todo lo que entra ya viene limpio; acá se escapa para el HTML."""
+    if demo:
+        asunto = "[Prueba] " + asunto
+        parrafos = [_PRUEBA, *parrafos]
+    e = html.escape
+    celdas = "".join(f'<tr><td style="padding:4px 12px 4px 0;color:#6b6b6b;vertical-align:top">{e(nombre)}</td>'
+                     f'<td style="padding:4px 0;color:#141414"><strong>{e(valor)}</strong></td></tr>'
+                     for nombre, valor in filas)
+    cuerpo = "".join(f'<p style="margin:0 0 12px">{e(p)}</p>' for p in parrafos)
+    enlace = ""
+    if boton:
+        texto_boton, url = boton
+        enlace = (f'<p style="margin:20px 0"><a href="{e(url, quote=True)}" style="background:#141414;color:#ffffff;'
+                  f'padding:12px 18px;border-radius:999px;text-decoration:none;display:inline-block">'
+                  f'{e(texto_boton)}</a></p>')
+    abajo = "".join(f'<p style="margin:0 0 6px">{e(p)}</p>' for p in pie)
+    html_final = (
+        '<!doctype html><html lang="es"><body style="margin:0;background:#f6f4ef">'
+        '<div style="max-width:520px;margin:0 auto;padding:24px 20px;font-family:-apple-system,Segoe UI,Roboto,'
+        'Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#141414">'
+        f'<h1 style="font-size:20px;margin:0 0 16px">{e(titulo)}</h1>{cuerpo}'
+        f'<table style="border-collapse:collapse;margin:8px 0 4px">{celdas}</table>{enlace}'
+        f'<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e3ded3;color:#6b6b6b;font-size:13px">'
+        f'{abajo}</div></div></body></html>')
+    lineas = [titulo, "", *parrafos, "", *(f"{nombre}: {valor}" for nombre, valor in filas)]
+    if boton:
+        lineas += ["", f"{boton[0]}: {boton[1]}"]
+    lineas += ["", "--", *pie]
+    return Mensaje(asunto=asunto, html=html_final, texto="\n".join(lineas) + "\n", datos=datos,
+                   responder_a=responder_a)
+
+
+def _datos(t: Turno, link: str | None = None) -> dict[str, str]:
+    """Los campos sueltos, para un canal con plantillas (WhatsApp)."""
+    return {"negocio": t.negocio, "servicio": t.servicio, "dia": t.dia, "hora": t.hora,
+            "sena": pesos(t.sena) if t.sena else "", "link": link or "", "reserva": t.reserva_id}
+
+
+def _donde(t: Turno) -> list[tuple[str, str]]:
+    filas = [("Negocio", t.negocio), ("Servicio", t.servicio), ("Con", t.recurso),
+             ("Día", t.dia), ("Hora", f"{t.hora} (hora de Argentina)")]
+    if t.negocio_direccion:
+        filas.append(("Dirección", t.negocio_direccion + (f", {t.negocio_zona}" if t.negocio_zona else "")))
+    elif t.negocio_zona:
+        filas.append(("Zona", t.negocio_zona))
+    return filas
+
+
+def _contacto_del_negocio(t: Turno, responder_a: str | None) -> str:
+    if responder_a:
+        return "Si respondés este mail, la respuesta le llega al negocio."
+    if t.negocio_telefono:
+        return f"Este mail no recibe respuestas: para hablar con el negocio, llamá o escribí al {t.negocio_telefono}."
+    return "Este mail no recibe respuestas: para hablar con el negocio, comunicate con ellos directamente."
+
+
+_NO_FUISTE = "Si no reservaste vos, ignorá este mail: nadie va a usar tu dirección para otra cosa."
+_ENVIA = "Lo manda Aparecé, el sistema de reservas del negocio."
+
+
+def a_la_persona_confirmada(t: Turno, *, codigo: str, responder_a: str | None) -> Mensaje:
+    link = link_del_turno(t.reserva_id, codigo)
+    filas = [*_donde(t)]
+    if t.sena:
+        filas.append(("Seña", pesos(t.sena) + (" (pagada)" if t.sena_pagada else "")))
+    filas += [("Número de reserva", t.reserva_id), ("Código para ver y cancelar", codigo)]
+    parrafos = [f"Hola, {t.cliente_nombre}. Tu turno quedó confirmado."]
+    if link:
+        parrafos.append("Con el botón de abajo ves el turno y, si no podés ir, lo cancelás y el horario se libera.")
+    else:
+        parrafos.append("Para ver el turno o cancelarlo vas a necesitar el número de reserva y el código para ver y "
+                        "cancelar.")
+    parrafos.append("No reenvíes este mail: con este código se cancela el turno. El código vence cuando termina el "
+                    "turno.")
+    return _armar(asunto=f"Tu turno del {t.dia} a las {t.hora} en {t.negocio}", titulo="Tu turno está confirmado",
+                  filas=filas, parrafos=parrafos, boton=("Ver o cancelar el turno", link) if link else None,
+                  pie=[_contacto_del_negocio(t, responder_a), _NO_FUISTE, _ENVIA], demo=t.demo,
+                  datos=_datos(t, link) | {"codigo": codigo}, responder_a=responder_a)
+
+
+def a_la_persona_cancelada(t: Turno, *, responder_a: str | None) -> Mensaje:
+    parrafos = [f"Hola, {t.cliente_nombre}. Tu turno quedó cancelado y el horario se liberó."]
+    if t.sena_pagada:
+        parrafos.append(f"La seña de {pesos(t.sena)} está en la cuenta de Mercado Pago del negocio: si corresponde "
+                        "devolverla, lo arreglás directamente con el negocio.")
+    return _armar(asunto=f"Se canceló tu turno del {t.dia} a las {t.hora} en {t.negocio}", titulo="Tu turno se canceló",
+                  filas=[*_donde(t), ("Número de reserva", t.reserva_id)], parrafos=parrafos,
+                  pie=[_contacto_del_negocio(t, responder_a), _NO_FUISTE, _ENVIA], demo=t.demo, datos=_datos(t),
+                  responder_a=responder_a)
+
+
+def _cliente(t: Turno) -> list[tuple[str, str]]:
+    filas = [("Nombre", t.cliente_nombre), ("Teléfono", t.cliente_telefono)]
+    if t.cliente_email:
+        filas.append(("Email", t.cliente_email))
+    return filas
+
+
+_AL_NEGOCIO = ("Te lo manda Aparecé, el sistema de reservas de tu negocio. Los datos de la persona son para atender su "
+               "turno.")
+
+
+def al_negocio_reserva(t: Turno, tipo: str) -> Mensaje:
+    """reserva_confirmada o reserva_cancelada, para el negocio."""
+    link = link_de_reservas(t.negocio_id)
+    filas = [("Servicio", t.servicio), ("Con", t.recurso), ("Día", t.dia), ("Hora", t.hora), *_cliente(t)]
+    if t.sena:
+        filas.append(("Seña", pesos(t.sena) + (" (pagada, en tu Mercado Pago)" if t.sena_pagada else "")))
+    filas += [("Reservó por", t.canal or "-"), ("Número de reserva", t.reserva_id)]
+    if tipo == "reserva_confirmada":
+        asunto, titulo = f"Turno confirmado: {t.dia} a las {t.hora}", "Tenés un turno nuevo confirmado"
+        parrafos = []
+    else:
+        asunto, titulo = f"Turno cancelado: {t.dia} a las {t.hora}", "Se canceló un turno"
+        parrafos = ["El horario quedó libre otra vez para reservar."]
+        if t.sena_pagada:
+            parrafos.append(f"La seña de {pesos(t.sena)} está en tu cuenta de Mercado Pago: si corresponde devolverla, "
+                            "hacelo desde ahí (Aparecé no mueve plata).")
+    return _armar(asunto=asunto, titulo=titulo, filas=filas, parrafos=parrafos,
+                  boton=("Tu página de reservas", link) if link else None, pie=[_AL_NEGOCIO], demo=t.demo,
+                  datos=_datos(t, link))
+
+
+_ASUNTOS = {
+    "mp_conectado": "Mercado Pago conectado",
+    "mp_sin_cobro": "Dejaste de tomar reservas con seña",
+    "mp_reconectar": "Tenés que volver a conectar Mercado Pago",
+    "mp_corte": "Dejaste de tomar reservas con seña",
+    "pago_sin_turno": "Entró una seña sin turno: hay que devolverla",
+    "pago_doble": "Entró una seña dos veces: hay que devolver una",
+    "sena_devuelta": "Se devolvió una seña",
+    "pago_no_coincide": "Entró un pago que no coincide con la seña",
+}
+_RECONECTAR = "Para volver a tomar señas, volvé a conectar tu Mercado Pago: pedile el link a Aparecé."
+# Los textos del panel (avisos.TEXTOS) están escritos para Aparecé; estos le hablan al dueño del negocio.
+_AL_NEGOCIO_POR_TIPO = {
+    "mp_conectado": "Conectaste tu cuenta de Mercado Pago: desde ahora las señas de tus turnos se cobran ahí, en tu "
+                    "cuenta. Si no fuiste vos, avisale a Aparecé.",
+    "mp_sin_cobro": "Mercado Pago no renovó el permiso para cobrar las señas, así que dejaste de tomar reservas con "
+                    "seña. Las reservas sin seña siguen andando. " + _RECONECTAR,
+    "mp_reconectar": "Mercado Pago no dejó renovar el permiso para cobrar las señas. Tenés que volver a conectar tu "
+                     "Mercado Pago{antes}: si no, desde ese momento dejás de tomar reservas con seña. Pedile el link a "
+                     "Aparecé.",
+    "mp_corte": "Llegó la fecha de corte: como Mercado Pago no dejó renovar el permiso, dejaste de tomar reservas con "
+                "seña. Las reservas sin seña siguen andando. " + _RECONECTAR,
+    "pago_sin_turno": "Entró el pago de una seña cuando el horario ya no estaba disponible (venció el tiempo para "
+                      "pagar y otra persona tomó el horario, o la reserva estaba cancelada). No hay turno. La plata "
+                      "está en tu cuenta de Mercado Pago: devolvésela a la persona desde ahí, o acordá con ella otro "
+                      "horario.",
+    "pago_doble": "Entró un segundo pago de seña para un turno que ya estaba pago. El turno quedó confirmado con el "
+                  "primero; el segundo devolvelo desde tu cuenta de Mercado Pago.",
+    "sena_devuelta": "Se devolvió la seña de un turno confirmado, o tuvo un contracargo: esa plata ya no está en tu "
+                     "cuenta de Mercado Pago. El turno sigue confirmado; si preferís cancelarlo, pedíselo a Aparecé.",
+    "pago_no_coincide": "Entró un pago en tu cuenta de Mercado Pago con la referencia de un turno, pero el monto o la "
+                        "moneda no coinciden con la seña, así que el turno NO se confirmó. Revisalo en tu Mercado "
+                        "Pago y devolvelo si corresponde.",
+}
+
+
+def al_negocio_aviso(tipo: str, *, negocio, t: Turno | None, mp_payment_id: str | None,
+                     corte: datetime | None = None) -> Mensaje:
+    """Un aviso de res_avisos (plata o Mercado Pago), para el negocio. «corte»: desde cuándo deja de tomar señas si no
+    vuelve a conectar (para mp_reconectar)."""
+    nombre = _sin_links(negocio.nombre)
+    antes = f" antes del {corte.astimezone(ZONA_HORARIA):%d/%m a las %H:%M} (hora de Argentina)" if corte else ""
+    texto = _AL_NEGOCIO_POR_TIPO.get(tipo, "Hay un aviso sobre tus reservas.").replace("{antes}", antes)
+    filas: list[tuple[str, str]] = []
+    if t is not None:
+        filas += [("Servicio", t.servicio), ("Día", t.dia), ("Hora", t.hora), *_cliente(t)]
+        if t.sena:
+            filas.append(("Seña", pesos(t.sena)))
+        filas.append(("Número de reserva", t.reserva_id))
+    if mp_payment_id:
+        filas.append(("Operación en Mercado Pago", limpiar(mp_payment_id, 40)))
+    link = link_de_reservas(negocio.id)
+    datos = {"negocio": nombre, "aviso": tipo, "operacion": mp_payment_id or ""} | (_datos(t, link) if t else {})
+    return _armar(asunto=f"{_ASUNTOS.get(tipo, 'Aviso de tus reservas')} ({nombre})",
+                  titulo=_ASUNTOS.get(tipo, "Aviso de tus reservas"), filas=filas, parrafos=[texto],
+                  boton=("Tu página de reservas", link) if link and t else None, pie=[_AL_NEGOCIO], demo=negocio.demo,
+                  datos=datos)

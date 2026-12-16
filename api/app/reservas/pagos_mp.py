@@ -30,11 +30,11 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, exists, or_, select, text, update
+from sqlalchemy import and_, case, exists, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..db import sesion
-from . import avisos, cifrado, mp_api, reservas
+from . import accesos, avisos, cifrado, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
 from .catalogo import (
     alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible, permiso_vencido,
@@ -42,7 +42,7 @@ from .catalogo import (
 )
 from .cifrado import ClaveDistinta, SinClave
 from .disponibilidad import ErrorDeConsulta, HorarioInvalido, NoExiste, es_id, leer_horario_id
-from .modelos import ZONA_HORARIA, ConexionMP, EventoMP, Negocio, Pago, Reserva, Servicio
+from .modelos import ZONA_HORARIA, Aviso, ConexionMP, EventoMP, Negocio, Pago, Reserva, Servicio
 from .mp_api import ErrorMercadoPago, TokenDelNegocio
 from .reservas import MARGEN_DEL_LINK, PoolAgotado, ReservaPublica
 from .textos import limpiar
@@ -558,7 +558,7 @@ def _servicio_del_horario(horario_id: object) -> tuple[Servicio, Negocio] | None
 
 
 def reservar(horario_id: object, nombre: object, telefono: object, email: object = None, *, canal: str,
-             ahora: datetime | None = None) -> ReservaPublica:
+             ahora: datetime | None = None, codigo: object = None) -> ReservaPublica:
     """Lo que hacen la tool reservar y POST /api/reservas/reservas.
 
     Sin seña: la reserva queda confirmada, como siempre. Con seña:
@@ -567,13 +567,16 @@ def reservar(horario_id: object, nombre: object, telefono: object, email: object
       la misma reserva con el mismo link (no crea otra preferencia).
     - Si Mercado Pago no puede crear el link: ErrorDePago y se suelta el horario.
     - El demo, si no cobra de verdad, retiene sin link (seña simulada).
+    codigo: el código para ver y cancelar que generó la web (ver reservas.retener).
     """
+    if codigo is not None:
+        accesos.validar_para_registrar(codigo)  # antes de pedirle nada a Mercado Pago
     with reservas.errores_de_la_base():
-        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora())
+        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora(), codigo=codigo)
 
 
 def _reservar(horario_id: object, nombre: object, telefono: object, email: object, *, canal: str,
-              momento: datetime) -> ReservaPublica:
+              momento: datetime, codigo: object = None) -> ReservaPublica:
     token, sin_cobro = None, None
     pedido = _servicio_del_horario(horario_id)
     if pedido is not None:
@@ -592,7 +595,8 @@ def _reservar(horario_id: object, nombre: object, telefono: object, email: objec
                                      ", ".join(faltan))
                 sin_cobro = SinCobro(SIN_COBRO)
     # Sin cobro no se retiene nada nuevo; pero si es el mismo pedido repetido, se devuelve la reserva que ya existe.
-    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro)
+    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro,
+                               codigo=codigo)
     if token is None or publica.estado != "retenida":
         return publica
     return _con_link(publica, token, momento)
@@ -951,8 +955,9 @@ def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
     """
     reloj = (lambda: ahora) if ahora is not None else _ahora
     hecho = {}
-    for nombre, parte in (("renovados", _renovar_los_que_vencen), ("avisos", _reintentar_avisos),
-                          ("conciliados", _conciliar)):
+    # «cortes» va después de «renovados»: si el permiso ya venció, renovados avisa mp_sin_cobro y el corte no se repite.
+    for nombre, parte in (("renovados", _renovar_los_que_vencen), ("cortes", _avisar_cortes),
+                          ("avisos", _reintentar_avisos), ("conciliados", _conciliar)):
         try:
             hecho[nombre] = parte(reloj)
         except Exception as error:  # noqa: BLE001  la vuelta sigue con la parte que viene
@@ -976,6 +981,46 @@ def _renovar_los_que_vencen(reloj) -> int:
         except Exception as error:  # noqa: BLE001  sigue con el próximo negocio
             registro.warning("Reservas: no se renovó el token del negocio %s (%s)", negocio_id, type(error).__name__)
     return renovados
+
+
+def _avisar_cortes(reloj) -> int:
+    """Avisa al negocio cuando llega su fecha de corte: Mercado Pago no dejó renovar el permiso (mp_reconectar) y desde
+    ahora no le alcanza para una seña nueva (catalogo.corte_sin_renovacion), así que deja de tomar señas aunque el
+    permiso todavía no venció. Un aviso por corte: no se repite si ya hay un mp_corte después del último
+    mp_reconectar o mp_conectado de ese negocio. Se mira con el candado del negocio (dos procesos no lo anotan dos
+    veces)."""
+    momento = reloj()
+    with reservas.errores_de_la_base(), sesion() as s:
+        ids = s.scalars(select(Negocio.id).where(
+            Negocio.mp_access_token_cifrado.is_not(None), Negocio.mp_refresh_token_cifrado.is_(None),
+            Negocio.mp_token_vence > momento)).all()
+    avisados = 0
+    for negocio_id in ids:
+        try:
+            with reservas.errores_de_la_base(), _candado_del_negocio(negocio_id) as s:
+                negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id)
+                                    .execution_options(populate_existing=True)).first()
+                momento = reloj()
+                if (negocio is None or not mp_conectado(negocio) or negocio.mp_refresh_token_cifrado
+                        or negocio.mp_token_vence is None or negocio.mp_token_vence <= momento):
+                    continue
+                corte = corte_sin_renovacion(negocio)
+                if corte is None or corte > momento:
+                    continue
+                desde = s.scalar(select(func.max(Aviso.creado)).where(
+                    Aviso.negocio_id == negocio_id, Aviso.tipo.in_(("mp_reconectar", "mp_conectado"))))
+                consulta = select(Aviso.id).where(Aviso.negocio_id == negocio_id, Aviso.tipo == "mp_corte")
+                if desde is not None:
+                    consulta = consulta.where(Aviso.creado > desde)
+                if s.scalar(consulta.limit(1)) is not None:
+                    continue
+                avisos.anotar(s, negocio_id, "mp_corte", ahora=momento)
+                s.commit()
+                avisados += 1
+        except Exception as error:  # noqa: BLE001  sigue con el próximo negocio
+            registro.warning("Reservas: no se pudo avisar el corte del negocio %s (%s)", negocio_id,
+                             type(error).__name__)
+    return avisados
 
 
 def _reintentar_avisos(reloj) -> int:

@@ -42,22 +42,26 @@ def registrar(app) -> None:
 
 @asynccontextmanager
 async def ciclo():
-    """Para el lifespan de la app: deja andando el servidor MCP (entra a session_manager.run()) y la tarea periódica
-    de Mercado Pago (renovar tokens, reintentar avisos, buscar pagos sin aviso) mientras la app vive."""
+    """Para el lifespan de la app: deja andando el servidor MCP (entra a session_manager.run()), la tarea periódica
+    de Mercado Pago (renovar tokens, reintentar avisos, buscar pagos sin aviso) y el envío de los avisos por mail
+    mientras la app vive."""
+    from . import avisos
     from .mcp_server import montaje
 
     async with montaje.ciclo():
         tarea = asyncio.create_task(_periodica())
+        avisos.arrancar()  # el hilo que manda los avisos enseguida (los tests lo apagan)
         try:
             yield
         finally:
             tarea.cancel()
             with suppress(asyncio.CancelledError):
                 await tarea
+            await asyncio.to_thread(avisos.detener)
 
 
 async def _periodica() -> None:
-    from . import pagos_mp
+    from . import avisos, pagos_mp
     from .ajustes import ajustes_mp
 
     while True:
@@ -66,4 +70,10 @@ async def _periodica() -> None:
             await asyncio.to_thread(pagos_mp.tarea_periodica)
         except Exception as error:  # noqa: BLE001  la tarea sigue la vuelta que viene; al log, solo el tipo
             logging.getLogger(__name__).warning("Reservas: falló la tarea periódica de Mercado Pago (%s)",
+                                                type(error).__name__)
+        # Los avisos que no salieron enseguida (el proveedor caído, la cuota del día, un reintento que tocaba).
+        try:
+            await asyncio.to_thread(avisos.despachar)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: falló el envío periódico de avisos (%s)",
                                                 type(error).__name__)

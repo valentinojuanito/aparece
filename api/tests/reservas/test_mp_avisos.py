@@ -507,7 +507,7 @@ def test_pago_tardio_con_el_horario_ocupado_queda_sin_turno(c):
 
 def test_pago_de_una_reserva_cancelada_queda_sin_turno(c):
     publica = reservar(c)
-    reservas.cancelar(publica.reserva_id, telefono=TEL, ahora=mas(2))
+    reservas.cancelar_por_el_negocio(publica.reserva_id, ahora=mas(2))
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
     assert avisar(pago, mas(5)) == (200, "pago_sin_turno")
     assert en_base(publica.reserva_id).estado == "cancelada" and avisos_al_negocio() == [("pago_sin_turno", pago)]
@@ -567,7 +567,7 @@ def test_pago_sin_aviso_se_encuentra_con_la_busqueda(c):
     sin_pagar = reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona")
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
 
-    assert pagos_mp.tarea_periodica(ahora=mas(3)) == {"renovados": 0, "avisos": 0, "conciliados": 1}
+    assert pagos_mp.tarea_periodica(ahora=mas(3)) == {"renovados": 0, "cortes": 0, "avisos": 0, "conciliados": 1}
 
     assert en_base(publica.reserva_id).estado == "confirmada" and en_base(sin_pagar.reserva_id).estado == "retenida"
     busquedas = c.mp.pedidos_a("GET", "/v1/payments/search")

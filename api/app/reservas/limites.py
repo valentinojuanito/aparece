@@ -197,7 +197,10 @@ class Limites:
         # Las llamadas a tools de /mcp. initialize, tools/list y los avisos no cuentan: si se cortaran, el agente
         # perdería la conexión en medio de una reserva y no le llegaría ningún texto que explique qué pasó.
         self.mcp = PorMinuto(por_minuto, reloj=reloj)
-        self.rest = PorMinuto(por_minuto, reloj=reloj)  # los POST de /api/reservas (reservar, consultar, cancelar)
+        self.rest = PorMinuto(por_minuto, reloj=reloj)  # lo que escribe en /api/reservas: reservar y cancelar
+        # Lo que solo lee en /api/reservas: buscar negocios, servicios y horarios, y ver una reserva (la pantalla de
+        # vuelta de Mercado Pago la consulta seguido mientras espera el pago: en el balde de escribir lo gastaría).
+        self.lectura = PorMinuto(por_minuto, reloj=reloj)
 
 
 _actuales: Limites | None = None

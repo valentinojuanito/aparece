@@ -15,7 +15,7 @@ from app.reservas import modelos
 
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
-          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos"}
+          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -89,6 +89,12 @@ TEXTOS = {
     # Día 3: el id es el nonce del link de conexión; resultado y tipo son códigos fijos. Ningún texto libre.
     "res_conexiones_mp": {"id", "negocio_id", "resultado"},
     "res_avisos": {"id", "negocio_id", "tipo", "reserva_id", "mp_payment_id"},
+    # Día 4: la huella (sha256) del código para ver y cancelar, nunca el código; origen es web o mail.
+    "res_accesos": {"id", "reserva_id", "negocio_id", "huella", "origen"},
+    # Día 4: la bandeja de salida. Tipo, destinatario, canal, estado y error son códigos fijos; la clave se arma con
+    # ellos y un id. La dirección no se guarda acá (se lee al mandar) y el texto del mail tampoco.
+    "res_envios": {"id", "clave", "tipo", "destinatario", "canal", "negocio_id", "reserva_id", "aviso_id", "estado",
+                   "error"},
 }
 # Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),
@@ -140,13 +146,28 @@ def test_regla_1_ni_una_tool_ni_una_ruta_publica_confirman_sin_pago():
         assert not [ll for ll in _llamadas(archivo) if _nombre(ll) in prohibidas], archivo
 
 
-def test_cancelar_desde_afuera_siempre_lleva_el_telefono_de_quien_llama():
-    """cancelar(telefono=None) es para el negocio: desde una tool o una ruta pública cancelaría cualquier reserva."""
+def test_cancelar_desde_afuera_siempre_lleva_el_codigo_de_quien_llama():
+    """Desde una tool o una ruta pública, cancelar va siempre con el código para ver y cancelar que trae quien llama
+    (cancelar sin código da DatoInvalido: no hay un «None es el negocio»)."""
     for archivo in ("mcp_server.py", "rutas.py"):
         cancelaciones = [ll for ll in _llamadas(archivo) if _nombre(ll) == "cancelar"]
         assert cancelaciones, archivo
         for llamada in cancelaciones:
-            telefono = next((k.value for k in llamada.keywords if k.arg == "telefono"), None)
-            assert telefono is not None, archivo
-            assert not (isinstance(telefono, ast.Constant) and telefono.value is None), archivo
+            codigo = next((k.value for k in llamada.keywords if k.arg == "codigo"), None)
+            assert codigo is not None, archivo
+            assert not isinstance(codigo, ast.Constant), archivo  # ni None ni un código escrito a mano
+
+
+def test_cancelar_sin_codigo_solo_desde_el_panel():
+    """cancelar_por_el_negocio no pide código: la llave es ADMIN_CLAVE. Ninguna tool la llama, y en rutas.py solo una
+    ruta del panel (admin_router, que pasa por _solo_admin)."""
+    assert not [ll for ll in _llamadas("mcp_server.py") if _nombre(ll) == "cancelar_por_el_negocio"]
+    arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
+    funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
+                 and any(isinstance(n, ast.Call) and _nombre(n) == "cancelar_por_el_negocio" for n in ast.walk(f))]
+    assert [f.name for f in funciones] == ["cancelar_como_negocio"]
+    decoradores = [ast.unparse(d) for d in funciones[0].decorator_list]
+    assert decoradores and all(d.startswith("admin_router.") for d in decoradores)
+    for otro in ("pagos_mp.py", "avisos.py", "accesos.py", "catalogo.py"):
+        assert not [ll for ll in _llamadas(otro) if _nombre(ll) == "cancelar_por_el_negocio"], otro
 

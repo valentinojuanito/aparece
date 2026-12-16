@@ -22,7 +22,11 @@ def base(tmp_path, monkeypatch):
     from sqlalchemy.engine import Engine
 
     from app import db
-    from app.reservas import modelos  # noqa: F401  (registra las tablas res_*)
+    from app.reservas import avisos, mail, modelos  # noqa: F401  (modelos registra las tablas res_*)
+
+    # Los mails no salen solos en un hilo: cada test llama a avisos.despachar() cuando quiere, y nunca a Resend.
+    monkeypatch.setattr(avisos, "EN_SEGUNDO_PLANO", False)
+    monkeypatch.setattr(mail, "transporte", _sin_red_de_verdad)
 
     # Cada arranque de la app vuelve a llamar a db.iniciar(), que arma un motor nuevo: se anotan todos para cerrarlos.
     motores, iniciar = [], db.iniciar
@@ -40,6 +44,10 @@ def base(tmp_path, monkeypatch):
     for motor in motores:
         motor.dispose()
     event.remove(Engine, "connect", _validar_claves_foraneas)
+
+
+def _sin_red_de_verdad(pedido):
+    raise AssertionError(f"Un test intentó llamar de verdad a {pedido.url.host}: usá el fixture «resend».")
 
 
 def _validar_claves_foraneas(conexion, _registro) -> None:
