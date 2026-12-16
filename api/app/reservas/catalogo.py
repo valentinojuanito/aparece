@@ -5,14 +5,14 @@ Solo lectura. Todo lo que cargó el negocio se limpia y viaja en su campo (regla
 
 import re
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
 from . import cifrado, disponibilidad
-from .ajustes import ajustes_mp, faltan_para_cobrar
+from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
 from .modelos import Negocio, Servicio
 from .textos import limpiar
@@ -186,19 +186,38 @@ def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> b
     if negocio.demo and not ajustes_mp().demo_cobra:
         return False
     return (mp_conectado(negocio) and not faltan_para_cobrar() and permiso_legible(negocio)
-            and (aunque_haya_vencido or not permiso_vencido(negocio)))
+            and (aunque_haya_vencido or (not permiso_vencido(negocio) and alcanza_para_una_sena(negocio))))
 
 
-def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
+# Hasta cuándo hay que poder consultar el pago de una seña: hasta que vence la retención y este margen más (el aviso
+# o la búsqueda periódica llegan después de que el link deja de cobrar).
+MARGEN_PARA_CONSULTAR = timedelta(minutes=30)
+
+
+def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None, hasta: datetime | None = None) -> bool:
     """¿Se puede consultar en Mercado Pago un pago de este negocio (y con eso confirmar el turno)? Hace falta su permiso
-    guardado y que se pueda leer; si venció, también con qué renovarlo. Las demás variables que faltan para cobrar (la
-    clave de los avisos, la dirección de vuelta) no lo impiden: la búsqueda periódica consulta igual."""
+    guardado y que se pueda leer; si vence antes de `hasta` (por defecto, ahora), también con qué renovarlo: el refresh
+    token y MP_RESERVAS_CLIENT_ID/SECRET. Las demás variables que faltan para cobrar (la clave de los avisos, la
+    dirección de vuelta) no lo impiden: la búsqueda periódica consulta igual.
+
+    Si hay con qué renovarlo pero Mercado Pago rechaza la renovación o no responde, da True: no se sabe hasta que se
+    intenta, y cuando la renovación vuelve a andar la búsqueda periódica encuentra el pago (hasta 3 días)."""
     if not (mp_conectado(negocio) and permiso_legible(negocio)):
         return False
-    if not permiso_vencido(negocio, ahora=ahora):
+    momento = ahora or disponibilidad._ahora()
+    if not permiso_vencido(negocio, ahora=max(momento, hasta) if hasta is not None else momento):
         return True
     a = ajustes_mp()
     return bool(negocio.mp_refresh_token_cifrado and a.client_id and a.client_secret)
+
+
+def alcanza_para_una_sena(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
+    """¿Se puede comprobar el pago de una seña que se toma ahora? Sin con qué renovar el permiso (Mercado Pago no dejó
+    renovar), solo si dura hasta que vence la retención y MARGEN_PARA_CONSULTAR más: si no, el link cobraría y el pago
+    no se podría consultar."""
+    momento = ahora or disponibilidad._ahora()
+    return puede_consultar_pagos(negocio, ahora=momento, hasta=momento + timedelta(
+        minutes=ajustes().minutos_retencion) + MARGEN_PARA_CONSULTAR)
 
 
 def permiso_vencido(negocio: Negocio, *, ahora: datetime | None = None) -> bool:

@@ -86,7 +86,7 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 ```
 
 - `precio` y `sena` en pesos. `precio: null` = el negocio no lo publica. `pide_sena` = hay que pagar una seña para confirmar.
-- `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente (no venció sin poder renovarse y se puede leer con la clave del servidor) y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`). Si el demo cobra de verdad (`RESERVAS_DEMO_COBRA=1` y su Mercado Pago conectado), se mira como un negocio real.
+- `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente (no venció sin poder renovarse, se puede leer con la clave del servidor y, si Mercado Pago no deja renovarlo, todavía dura más que una retención y 30 minutos) y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`). Si el demo cobra de verdad (`RESERVAS_DEMO_COBRA=1` y su Mercado Pago conectado), se mira como un negocio real.
 - `se_puede_reservar` = se puede reservar hoy. Es `false` solo en un servicio que pide seña de un negocio que no toma señas. Entonces `avisos` trae «Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.». Los servicios sin seña de ese negocio se reservan igual.
 - Solo servicios activos, en el orden que eligió el negocio.
 
@@ -259,7 +259,7 @@ Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "telefono": "+54 9 
 }
 ```
 
-Si el negocio dejó de tomar señas mientras la reserva estaba retenida, de una forma que impide consultar el pago (se desconectó, perdió el permiso, cambió la clave de cifrado del servidor, o el permiso venció sin poder renovarse), la reserva sigue `retenida` pero sin `link_pago` ni `pago_hasta`, y `proximo_paso` dice: «El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues el link de la seña. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después se libera sola. Si ya lo pagaste, comunicate con el negocio: la plata está en su cuenta de Mercado Pago.».
+Si el negocio dejó de tomar señas mientras la reserva estaba retenida, de una forma que impide consultar el pago (se desconectó, perdió el permiso, cambió la clave de cifrado del servidor, o el permiso vence antes de que se pueda comprobar el pago y no hay con qué renovarlo: ni el permiso de renovar ni las credenciales de la aplicación), la reserva sigue `retenida` pero sin `link_pago` ni `pago_hasta`, y `proximo_paso` dice: «El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues el link de la seña. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después se libera sola. Si ya lo pagaste, comunicate con el negocio: la plata está en su cuenta de Mercado Pago.».
 
 Si la seña se pagó cuando el horario ya no estaba disponible (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado), la reserva sigue `vencida` o `cancelada`, `sena_pagada` es `false` y `proximo_paso` dice: «La seña se pagó cuando el horario ya no estaba disponible, así que no hay turno. La plata está en la cuenta de Mercado Pago del negocio, que ya fue avisado para devolverla o acordar otro horario: comunicate con el negocio.». Si el horario seguía libre, el pago tardío confirma la reserva igual.
 
@@ -348,6 +348,7 @@ Ejemplo de `GET …/mercadopago` con el negocio conectado:
 
 - «Toma señas con su Mercado Pago.»
 - «Toma señas, pero Mercado Pago no dejó renovar el permiso: el negocio tiene que volver a conectar su Mercado Pago antes del 13/06/2027 a las 10:00 o deja de tomar señas.» Ojo: si el dueño quitó el permiso desde su cuenta, deja de tomar señas en la próxima reserva con seña (Mercado Pago rechaza el token), y el panel pasa a «todavía no conectó».
+- «No toma señas: Mercado Pago no dejó renovar el permiso y vence el 13/06/2027 a las 10:00, antes de que se pueda comprobar el pago de una seña nueva. El negocio tiene que volver a conectar su Mercado Pago.»: el caso anterior, cuando al permiso le queda menos que una retención y 30 minutos.
 - «No toma señas: falta configurar …» (nombra las variables; si `RESERVAS_CLAVE_CIFRADO` está pero es corta, agrega «(tiene que tener al menos 32 caracteres)»).
 - «No toma señas: el negocio todavía no conectó su Mercado Pago.»
 - «No toma señas: el permiso de Mercado Pago venció y no se pudo renovar (…)…»: Mercado Pago no responde o rechaza las credenciales de la aplicación; se reintenta solo.

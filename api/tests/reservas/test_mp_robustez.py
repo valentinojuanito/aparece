@@ -10,6 +10,7 @@ Mercado Pago está simulado (mp_falso.py). La guardia de la regla 1 de test_mp_s
 """
 
 import logging
+import random
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -705,3 +706,96 @@ def test_el_demo_que_cobra_de_verdad_con_el_permiso_vencido_dice_que_no_toma_sen
     del c.mp.fallas[("POST", "/oauth/token")]
     assert reservar(c).link_pago and catalogo.ver_servicios(c.negocio).toma_senas is True
     assert pagos_mp.estado_de_cobro(c.negocio).toma_senas is True
+
+
+# --- Cuarta revisión ---
+
+
+def sin_con_que_renovar(c, vence):
+    """mp_reconectar: Mercado Pago no dejó renovar, se borró el refresh y el token de ahora vale hasta `vence`."""
+    with sesion() as s:
+        guardado = s.get(Negocio, c.negocio)
+        guardado.mp_token_vence, guardado.mp_refresh_token_cifrado = vence, None
+        s.commit()
+
+
+def test_sin_con_que_renovar_no_toma_una_sena_que_no_se_podria_comprobar(c):
+    """El permiso vence a las 20:10 y no se puede renovar: una seña tomada a las 20:00 cobraría hasta las 20:13 y su
+    pago ya no se podría consultar. No se retiene nada, y ver_servicios y el panel dicen que no toma señas."""
+    sin_con_que_renovar(c, mas(10))
+    antes = len(preferencias(c))
+    with pytest.raises(SinCobro):
+        reservar(c)
+    assert cuantas(reservas.Reserva) == 0 and len(preferencias(c)) == antes
+    assert catalogo.ver_servicios(c.negocio).toma_senas is False
+    estado = pagos_mp.estado_de_cobro(c.negocio)
+    assert estado.toma_senas is False
+    assert estado.aviso.startswith("No toma señas: Mercado Pago no dejó renovar el permiso y vence el ")
+
+
+def test_sin_con_que_renovar_toma_la_sena_si_el_permiso_alcanza_para_comprobarla(c):
+    """Vence a las 20:50: alcanza para la retención (hasta las 20:15) y el margen para consultar el pago (30 minutos)."""
+    sin_con_que_renovar(c, mas(50))
+    assert catalogo.ver_servicios(c.negocio).toma_senas is True
+    assert pagos_mp.estado_de_cobro(c.negocio).aviso.startswith("Toma señas, pero Mercado Pago no dejó renovar")
+    publica = reservar(c)
+    assert publica.link_pago and reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(5)).link_pago
+    assert avisar(c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id), mas(11))[1] == "confirmada"
+
+
+def test_si_pierde_con_que_renovar_y_vence_antes_de_poder_comprobar_el_pago_el_link_no_se_muestra(c):
+    """La reserva se tomó con todo en orden; después Mercado Pago no dejó renovar y el permiso vence a las 20:20, antes
+    de que se pueda comprobar un pago hecho al final del link (hasta las 20:13, más el margen)."""
+    publica = reservar(c)
+    sin_con_que_renovar(c, mas(20))
+    vista = reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(2))
+    assert vista.link_pago is None and "no pagues el link de la seña" in vista.proximo_paso
+    sin_con_que_renovar(c, mas(60))  # si alcanza, el link se sigue mostrando
+    assert reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(2)).link_pago == publica.link_pago
+
+
+def test_los_turnos_siguen_aunque_el_proceso_se_reinicie_seguido(c, monkeypatch):
+    """Render gratis se duerme y el proceso arranca de nuevo: la cuenta de vueltas no arranca siempre en el mismo
+    número, así con reinicios seguidos no se miran siempre las mismas reservas."""
+    monkeypatch.setattr(pagos_mp, "TOPE_POR_VUELTA", 2)
+    ids = [r.reserva_id for r in cinco_reservas(c)]
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=ids[0])  # la más vieja: la última de la lista de turnos
+    tarde = mas(15 + 61)  # todas viejas
+    for k in range(12):
+        if k % 2 == 0:  # cada 2 vueltas, el proceso arranca de nuevo
+            monkeypatch.setattr(pagos_mp, "_VUELTAS", pagos_mp._contador_de_vueltas(random.Random(k)))
+        pagos_mp.tarea_periodica(ahora=tarde + timedelta(minutes=2 * k))
+    assert set(ids) <= set(busquedas(c))
+    assert en_base(ids[0]).estado == "confirmada"
+
+
+def test_si_la_base_falla_al_anotar_un_pago_encontrado_va_al_log_y_se_reintenta(c, monkeypatch, caplog):
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)  # el aviso no llegó
+    original, quedan = reservas.registrar_pago, {"veces": 1}
+
+    def ocupada_una_vez(*args, **kwargs):
+        if quedan["veces"]:
+            quedan["veces"] -= 1
+            raise reservas.BaseOcupada("La base está ocupada.")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reservas, "registrar_pago", ocupada_una_vez)
+    with caplog.at_level(logging.WARNING):
+        assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 0
+    assert f"no se anotó el pago {pago} de la reserva {publica.reserva_id} (BaseOcupada)" in caplog.text
+    assert pagos_mp.tarea_periodica(ahora=mas(5))["conciliados"] == 1
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)]
+
+
+def test_despues_de_renovar_en_la_busqueda_se_sigue_con_el_token_nuevo(c):
+    """Mercado Pago rechaza el token guardado (401) y la renovación anda: la búsqueda renueva una vez y consulta los
+    pagos con el token nuevo, sin volver a renovar por cada pago."""
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    segundo = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.tokens.clear()
+    antes = len(renovaciones(c))
+    assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 2
+    assert len(renovaciones(c)) - antes == 1
+    assert sorted(pagos_de(publica.reserva_id)) == sorted([("aprobado", primero), ("pago_doble", segundo)])
