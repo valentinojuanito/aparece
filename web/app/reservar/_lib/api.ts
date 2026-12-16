@@ -33,6 +33,8 @@ export type ServiciosDelNegocio = {
   negocio: FichaDelNegocio;
   toma_senas: boolean;
   servicios: ServicioOfrecido[];
+  // Si a quien deja su email le llega la confirmación con el link: si es false, la página no lo promete.
+  avisa_por_mail: boolean;
   avisos: string[];
 };
 
@@ -76,6 +78,8 @@ export type ReservaPublica = {
   pago_hasta: string | null;
   sena_pagada: boolean;
   pago_sin_turno: boolean;
+  // El negocio dejó de tomar señas mientras la reserva esperaba el pago: ya no se confirma, no hay que pagar.
+  sin_cobro: boolean;
   recibe_codigo: boolean;
   proximo_paso: string;
   avisos: string[];

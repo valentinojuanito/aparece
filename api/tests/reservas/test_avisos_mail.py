@@ -113,16 +113,49 @@ def test_sin_las_variables_no_sale_nada_y_los_envios_quedan_guardados(c, monkeyp
     assert sorted(e.para for e in c.resend.entregados) == sorted([NEGOCIO_EMAIL, PERSONA])
 
 
-def test_sin_proveedor_la_api_arranca_y_nunca_llama_a_la_red(cliente, monkeypatch):
-    """Sin ninguna variable de mail: la app arranca y despachar no hace nada (el transporte de conftest haría fallar el
-    test si alguien intentara llamar a Resend)."""
+def test_sin_proveedor_la_api_arranca_y_nunca_llama_a_la_red(base, cliente, monkeypatch):
+    """Sin ninguna variable de mail: la app arranca y despachar no manda nada, aunque haya mails esperando (el
+    transporte de conftest anota cualquier intento de llamar a Resend)."""
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: AHORA)
+    with sesion() as s:
+        neg = A.negocio(s, "Consultorio Sonrisas", email=NEGOCIO_EMAIL, telefono="221 555-0000")
+        ana = A.recurso(s, neg, "Dra. Ana", horario=((LUN, "9:00", "12:00"),))
+        control = A.servicio(s, neg, "Control", 30, precio=10000)
+        s.commit()
+    reservas.retener(armar_horario_id(control.id, ana.id, bsas(LUNES, "9:00")), "Ana Pérez", TEL, PERSONA,
+                     canal="web", ahora=AHORA)
+    assert estados() == Counter({("reserva_confirmada", "negocio", "pendiente"): 1,
+                                 ("reserva_confirmada", "persona", "pendiente"): 1})
     monkeypatch.setenv("ADMIN_CLAVE", "clave-del-panel")
     panel = cliente.get("/api/reservas/admin/envios", headers={"X-Clave": "clave-del-panel"})
     assert panel.status_code == 200
     assert panel.json()["mail_configurado"] is False
     assert panel.json()["faltan_variables"] == ["RESERVAS_MAIL_PROVEEDOR", "RESERVAS_MAIL_CLAVE",
                                                 "RESERVAS_MAIL_REMITENTE"]
-    assert avisos.despachar() == {}
+    assert avisos.despachar(ahora=mas(1)) == {}
+    assert base == []  # nadie intentó llamar a Resend
+    assert estados() == Counter({("reserva_confirmada", "negocio", "pendiente"): 1,
+                                 ("reserva_confirmada", "persona", "pendiente"): 1})
+
+
+def test_un_test_que_manda_un_mail_sin_el_fixture_resend_lo_anota(base, monkeypatch):
+    """La red de seguridad de conftest: con las variables de mail pero sin el Resend simulado, el intento queda anotado
+    (y el test que lo haga falla al terminar) en vez de perderse en el reintento del envío."""
+    from .mail_falso import CONFIG
+
+    for nombre, valor in CONFIG.items():
+        monkeypatch.setenv(nombre, valor)
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: AHORA)
+    with sesion() as s:
+        neg = A.negocio(s, "Consultorio Sonrisas", email=NEGOCIO_EMAIL, telefono="221 555-0000")
+        ana = A.recurso(s, neg, "Dra. Ana", horario=((LUN, "9:00", "12:00"),))
+        control = A.servicio(s, neg, "Control", 30, precio=10000)
+        s.commit()
+    reservas.retener(armar_horario_id(control.id, ana.id, bsas(LUNES, "9:00")), "Ana Pérez", TEL, None,
+                     canal="web", ahora=AHORA)
+    avisos.despachar(ahora=mas(1))
+    assert base == ["api.resend.com"]
+    base.clear()  # para que este test (que lo provoca a propósito) no falle al terminar
 
 
 @pytest.mark.parametrize("remitente, valido, pedidos", [

@@ -67,6 +67,9 @@ function Reservar() {
   const [fallaReserva, setFallaReserva] = useState<string | null>(null);
   const [otroHorario, setOtroHorario] = useState(false);
 
+  // Cada pedido de horarios lleva un número: una respuesta que llega tarde (de otro servicio, o de antes de volver a
+  // empezar) se descarta, para que nunca queden horarios de un servicio bajo el nombre de otro.
+  const pedidoHorarios = useRef(0);
   const pasoHorarios = useRef<HTMLElement>(null);
   const pasoDatos = useRef<HTMLElement>(null);
 
@@ -95,16 +98,19 @@ function Reservar() {
   }, [negocioId]);
 
   async function cargarHorarios(s: ServicioOfrecido, desde?: string) {
+    const numero = ++pedidoHorarios.current;
+    const vigente = () => numero === pedidoHorarios.current;
     setCargandoHorarios(true);
     setFallaHorarios(null);
     try {
-      const tanda = await conDemora(apiReservas.horarios(negocioId, s.servicio_id, desde), setLento);
+      const tanda = await conDemora(apiReservas.horarios(negocioId, s.servicio_id, desde), (l) => vigente() && setLento(l));
+      if (!vigente()) return;
       setTandas((previas) => (desde ? [...previas, tanda] : [tanda]));
       if (desde && tanda.horarios.length) setDia(fechaDe(tanda.horarios[0].inicio));
     } catch (e) {
-      setFallaHorarios(e instanceof ErrorApi ? e.message : "No pudimos traer los horarios. Probá de nuevo.");
+      if (vigente()) setFallaHorarios(e instanceof ErrorApi ? e.message : "No pudimos traer los horarios. Probá de nuevo.");
     } finally {
-      setCargandoHorarios(false);
+      if (vigente()) setCargandoHorarios(false);
     }
   }
 
@@ -128,6 +134,8 @@ function Reservar() {
 
   function volverAHorarios() {
     setHorario(null);
+    setTandas([]);
+    setQuien("");
     setOtroHorario(false);
     setFallaReserva(null);
     if (servicio) cargarHorarios(servicio);
@@ -167,7 +175,9 @@ function Reservar() {
     } catch (err) {
       setEnviando(false);
       if (err instanceof SinRespuesta) {
-        setFallaReserva("No sabemos si se hizo la reserva: tocá «Reservar» de nuevo. Si ya se hizo, no se duplica.");
+        setFallaReserva(
+          "No sabemos si se hizo la reserva: tocá «Reservar» de nuevo. Si ya se hizo, te mostramos la misma: no se duplica.",
+        );
         return;
       }
       if (err instanceof ErrorApi) {
@@ -193,12 +203,17 @@ function Reservar() {
   const ultima = tandas.at(-1);
   const puedeVerMas = !!ultima && ultima.hasta < ultima.reservable_hasta;
   const recursos = Array.from(new Map(horarios.map((h) => [h.recurso.id, h.recurso.nombre])));
-  const avisosHorarios = [...new Set(tandas.flatMap((t) => t.avisos))].filter((a) => !ficha.avisos.includes(a));
+  // Si quien estaba elegido ya no tiene horarios (se recargaron), vuelve a «Cualquiera».
+  const conQuien = recursos.some(([id]) => id === quien) ? quien : "";
+  // Los avisos de la última tanda, menos el de «hay más horarios» (es para agentes: acá está «Ver más días»).
+  const avisosHorarios = (ultima?.avisos ?? []).filter(
+    (a) => !ficha.avisos.includes(a) && !a.startsWith("Hay más horarios"),
+  );
   const dias = agruparPorDia(horarios);
   const diaElegido = dias.find(([fecha]) => fecha === dia) ?? dias[0];
   const delDia = diaElegido?.[1] ?? [];
   // Con cualquiera: un botón por hora, con el primer profesional libre (la API los ordena). Si no, los de esa persona.
-  const visibles = quien ? delDia.filter((h) => h.recurso.id === quien) : primeroPorHora(delDia);
+  const visibles = conQuien ? delDia.filter((h) => h.recurso.id === conQuien) : primeroPorHora(delDia);
   const sena = servicio?.pide_sena ? servicio.sena : 0;
 
   return (
@@ -271,13 +286,13 @@ function Reservar() {
                   <button
                     key={id || "cualquiera"}
                     type="button"
-                    aria-pressed={quien === id}
+                    aria-pressed={conQuien === id}
                     onClick={() => {
                       setQuien(id);
                       setHorario(null);
                     }}
                     className={`min-h-11 rounded-full border px-4 py-2 text-[15px] font-medium ${
-                      quien === id ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800"
+                      conQuien === id ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800"
                     }`}
                   >
                     {nombre}
@@ -336,11 +351,11 @@ function Reservar() {
                 </div>
               ) : (
                 <p className="mt-2 text-[15px] text-slate-600">
-                  Con {recursos.find(([id]) => id === quien)?.[1]} no quedan horarios libres este día. Probá otro día o
+                  Con {recursos.find(([id]) => id === conQuien)?.[1]} no quedan horarios libres este día. Probá otro día o
                   elegí «Cualquiera».
                 </p>
               )}
-              {recursos.length > 1 && !quien && visibles.length > 0 && (
+              {recursos.length > 1 && !conQuien && visibles.length > 0 && (
                 <p className="mt-2 text-[13px] text-slate-500">Con «Cualquiera» te toca quien esté libre a esa hora.</p>
               )}
             </div>
@@ -427,7 +442,11 @@ function Reservar() {
                 onChange={(e) => setEmail(e.target.value)}
               />
               <span className="mt-1 block text-[14px] font-normal text-slate-500">
-                Si lo dejás, te llega la confirmación con un link para ver o cancelar el turno.
+                {ficha.avisa_por_mail
+                  ? "Si lo dejás, te llega la confirmación con un link para ver o cancelar el turno."
+                  : n.demo
+                    ? "En el negocio de demostración no se mandan mails: guardá el link que te damos al reservar."
+                    : "Le llega al negocio con tu reserva. Guardá el link que te damos al reservar: con él ves o cancelás el turno."}
               </span>
             </label>
             <p className="text-[14px] leading-snug text-slate-500">

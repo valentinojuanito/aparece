@@ -224,6 +224,7 @@ Ejemplo, en un negocio real con Mercado Pago conectado: `{"horario_id": "h1_WyJj
   "pago_hasta": "2026-12-15T10:13:00-03:00",
   "sena_pagada": false,
   "pago_sin_turno": false,
+  "sin_cobro": false,
   "recibe_codigo": true,
   "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Cuando el turno quede confirmado te llega un mail con el código para verlo o cancelarlo; guardá también el número de reserva.",
   "avisos": []
@@ -238,6 +239,7 @@ En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `lin
 - `recibe_codigo` (día 4): `true` si a la persona le va a llegar el código por mail cuando el turno quede confirmado (dejó email y los mails andan; en el demo, solo si el email es el de `RESERVAS_DEMO_EMAIL`). Con `false`, puede ver la reserva con el número y su teléfono hasta que termina el turno, y para cancelar se comunica con el negocio. Nunca promete un mail que no va a salir (salvo el tope de mails del día: ver decisiones.md).
 - `negocio.telefono` (día 4): el teléfono del negocio como lo cargó, o `null`. Es a quien llama la persona para cancelar sin el código.
 - `pago_sin_turno` (día 4): `true` si se pagó una seña cuando el horario ya no estaba (ver `ver_reserva`).
+- `sin_cobro` (día 4): `true` si la reserva espera la seña pero el negocio dejó de tomar señas (se desconectó o Mercado Pago no le renovó el permiso): ya no se puede confirmar, `link_pago` es `null` y `proximo_paso` dice que no se pague el link y que, si ya se pagó, se comunique con el negocio.
 - El final de `proximo_paso` dice cómo seguir, según el caso:
   - con `recibe_codigo` y retenida: «Cuando el turno quede confirmado te llega un mail con el código para verlo o cancelarlo; guardá también el número de reserva.»;
   - con `recibe_codigo` y confirmada: «Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva.»;
@@ -291,6 +293,7 @@ Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "codigo": "<los 32 
   "pago_hasta": null,
   "sena_pagada": true,
   "pago_sin_turno": false,
+  "sin_cobro": false,
   "proximo_paso": "Turno confirmado: la seña está paga. Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva.",
   "...": "(el resto, igual que en reservar)"
 }
@@ -354,7 +357,7 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 
 - Se registra solo si ese pedido crea la reserva. Un pedido repetido (`ya_existia: true`) no suma códigos: si no, quien sabe el nombre, el teléfono y el horario de otra persona se agregaría un código para cancelarle el turno.
 - La respuesta de `POST /reservas` trae además `codigo_vale`: `true` si ese código sirve para esta reserva, `false` si la reserva ya existía con otro código (otra pestaña u otro navegador), `null` si no vino código. Con `false`, la página dice que use el link del mail o el número y el teléfono.
-- Un reintento con el mismo código (la página lo guarda por 30 minutos y lo reusa) devuelve la reserva aunque se hayan gastado los 5 teléfonos equivocados de esa reserva: quien tiene el código es la dueña.
+- Un reintento con un código que ya vale para la reserva viva de ese horario (la página lo guarda por 30 minutos y lo reusa) devuelve esa reserva con `ya_existia: true`, aunque haya cambiado el nombre o el teléfono, aunque hayan pasado los 15 minutos y aunque se hayan gastado los 5 teléfonos equivocados de esa reserva: quien tiene el código es la dueña.
 - Un código que no parece al azar (menos de 12 caracteres distintos, como «aaaa…» o «abcabc…») da 422: «El código para ver y cancelar tiene que ser al azar…».
 
 **La vuelta de Mercado Pago (día 4).** Si la reserva se hizo por la web y `RESERVAS_WEB_URL` es una dirección https pública, el link de pago lleva `back_urls` (las tres) a `{RESERVAS_WEB_URL}/turnos/?r=<número de reserva>` y `auto_return: "approved"`. Por MCP no: a la persona la devuelve su chat. Si Mercado Pago rechaza esa vuelta, el link se crea sin ella (y queda en el log «revisá RESERVAS_WEB_URL»). La pantalla `/turnos` **nunca confirma por lo que diga la dirección** (`status`, `collection_status`, `payment_id`…): solo pregunta a la API con el código y muestra lo que contesta (esperando el pago, confirmado, o el horario se ocupó y el negocio te contacta).

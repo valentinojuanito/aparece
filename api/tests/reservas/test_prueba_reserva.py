@@ -107,18 +107,31 @@ def test_url_se_confirma_solo_con_el_aviso_firmado_de_mercado_pago(demo_que_cobr
 
 def test_url_con_un_aviso_mal_firmado_no_se_confirma(demo_que_cobra, mp, capsys, monkeypatch):
     script = _script()
+    rechazos, ver = [], script.ver
 
-    def aviso_trucho(_segundos):
+    def aviso_trucho_y_ver(cliente, reserva_id, codigo):
+        # Antes de la primera consulta llega el mismo aviso que en el test de arriba, pero firmado con otra clave:
+        # la API lo rechaza y la reserva sigue esperando.
+        if not rechazos:
+            _aviso_mal_firmado()
+        return ver(cliente, reserva_id, codigo)
+
+    def _aviso_mal_firmado():
         with sesion() as s:
             reserva = s.query(Reserva).one()
         pago = mp.nuevo_pago(cobrador="777", referencia=reserva.id, monto=reserva.sena)
         pedido, ts = str(uuid.uuid4()), str(int(time.time()))
-        demo_que_cobra.post("/api/reservas/mp/avisos?" + urlencode({"data.id": pago, "type": "payment"}),
-                            content=b"{}", headers={"x-signature": firma(pago, pedido, ts, secreto="otra-clave"),
-                                                   "x-request-id": pedido, "content-type": "application/json"})
+        cuerpo = json.dumps({"action": "payment.created", "api_version": "v1", "data": {"id": pago}, "id": int(pago),
+                             "live_mode": True, "type": "payment", "user_id": 777}).encode()
+        r = demo_que_cobra.post("/api/reservas/mp/avisos?" + urlencode({"data.id": pago, "type": "payment"}),
+                                content=cuerpo, headers={"x-signature": firma(pago, pedido, ts, secreto="otra-clave"),
+                                                         "x-request-id": pedido, "content-type": "application/json"})
+        rechazos.append(r.status_code)
 
-    monkeypatch.setattr(script.time, "sleep", aviso_trucho)
+    monkeypatch.setattr(script, "ver", aviso_trucho_y_ver)
+    monkeypatch.setattr(script.time, "sleep", lambda _segundos: None)
     assert script.modo_url(_args(minutos=0.002), cliente=demo_que_cobra) == 2
+    assert rechazos == [401]
     with sesion() as s:
         assert s.query(Reserva).one().estado == "retenida"
 

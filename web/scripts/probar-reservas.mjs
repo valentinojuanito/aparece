@@ -356,6 +356,96 @@ prueba("negocio de demostración: lo dice y no lleva JSON-LD", async ({ contexto
   controlar(!(await pagina.locator('script[type="application/ld+json"]').count()), "el demo lleva JSON-LD");
 });
 
+prueba("una respuesta de horarios que llega tarde no pisa la del servicio elegido", async ({ contexto, base }) => {
+  const control = EJEMPLO.servicios.servicios.find((s) => s.nombre === "Control");
+  const deControl = copia(EJEMPLO.horarios);
+  deControl.servicio = { ...deControl.servicio, id: control.servicio_id, nombre: "Control", sena: 0 };
+  deControl.horarios = deControl.horarios
+    .filter((h) => h.inicio.slice(11, 16) === "10:00")
+    .map((h) => ({ ...h, horario_id: h.horario_id.replace(/^[^.]+/, "control") }));
+  let soltarLimpieza;
+  const limpiezaLista = new Promise((r) => (soltarLimpieza = r));
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios") && p.query.includes(control.servicio_id)) return [200, deControl];
+    if (p.ruta.endsWith("/horarios")) {
+      await limpiezaLista;  // la de Limpieza llega después de la de Control
+      return [200, EJEMPLO.horarios];
+    }
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByText("Buscando horarios…").waitFor();
+  await pagina.getByRole("button", { name: /Control/ }).click();
+  await pagina.getByRole("button", { name: "10:00", exact: true }).waitFor();
+  soltarLimpieza();
+  await pagina.waitForTimeout(700);
+  controlar(!(await pagina.getByRole("button", { name: "09:00", exact: true }).count()), "quedaron horarios de Limpieza bajo Control");
+  controlar(!(await pagina.getByText("Buscando horarios…").count()), "sigue diciendo «Buscando horarios…»");
+  await pagina.getByRole("button", { name: "10:00", exact: true }).click();
+  await pagina.getByText("3. Tus datos").waitFor();
+  controlar(await pagina.getByRole("button", { name: "Reservar", exact: true }).isVisible(), "el paso 3 no es el de Control");
+});
+
+prueba("el formulario promete el mail solo si la API dice que sale", async ({ contexto, base }) => {
+  const sinMails = { ...copia(EJEMPLO.servicios), avisa_por_mail: false };
+  let ficha = EJEMPLO.servicios;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, ficha];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  for (const [datos, esperado, prohibido] of [
+    [EJEMPLO.servicios, "te llega la confirmación", "Guardá el link que te damos"],
+    [sinMails, "Guardá el link que te damos al reservar", "te llega la confirmación"],
+  ]) {
+    ficha = datos;
+    await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+    await pagina.getByRole("button", { name: /Limpieza/ }).click();
+    await pagina.getByRole("button", { name: "09:45", exact: true }).click();
+    await pagina.getByText(esperado).waitFor();
+    controlar(!(await pagina.getByText(prohibido).count()), `dice «${prohibido}»`);
+  }
+});
+
+prueba("si el negocio dejó de cobrar, no dice «Falta pagar la seña» y no sigue consultando", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO);
+  const aviso = "El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no " +
+    "pagues el link de la seña.";
+  const pedidos = await conApi(contexto, async () => [
+    200, reservaEn("retenida", { link_pago: null, pago_hasta: null, sin_cobro: true, proximo_paso: aviso }),
+  ]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  await pagina.getByText("Este turno ya no se puede confirmar").waitFor();
+  controlar(!(await pagina.getByText("Falta pagar la seña").count()), "dice «Falta pagar la seña»");
+  const antes = pedidos.length;
+  await pagina.waitForTimeout(1500);
+  controlar(pedidos.length === antes, "sigue consultando");
+});
+
+prueba("si no se puede copiar el link, lo muestra para guardarlo", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO);
+  await contexto.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("no se deja")) },
+      configurable: true,
+    });
+  });
+  await conApi(contexto, async () => [200, reservaEn("confirmada")]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  await pagina.getByRole("button", { name: "Copiar el link" }).click();
+  await pagina.getByText("No pudimos copiarlo").waitFor();
+  const valor = await pagina.locator("input[readonly]").inputValue();
+  controlar(valor.endsWith(`/turnos/#r=${id}&c=${CODIGO}`), `el link que muestra no sirve: ${valor}`);
+});
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();

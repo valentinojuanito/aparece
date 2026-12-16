@@ -68,6 +68,8 @@ function Turno() {
   const procesada = useRef<string | null>(null);
   const apertura = useRef(0);
   const venceConocido = useRef<number | null>(null);
+  // Sube al cancelar: una consulta que salió antes y responde después (con la reserva todavía activa) se descarta.
+  const generacion = useRef(0);
 
   // Número y código: del fragmento (#r=&c=), si no de esta pestaña, si no de lo que guardó este navegador al reservar.
   useEffect(() => {
@@ -117,7 +119,7 @@ function Turno() {
       const finVentana = Math.max(vence ?? 0, apertura.current) + MARGEN_MS;
       // Una reserva que venció hace rato no espera ningún pago: ya lo habría encontrado la búsqueda periódica.
       const vieja = vence !== null && apertura.current > vence + 30 * MINUTO;
-      if (vieja || ahora >= finVentana) return null;
+      if (vieja || ahora >= finVentana || datos.sin_cobro) return null;
       if (datos.estado === "retenida") return datos.link_pago ? (ahora - apertura.current < 2 * MINUTO ? RAPIDO_MS : LENTO_MS) : SIN_LINK_MS;
       if (datos.estado === "vencida" && !datos.pago_sin_turno) return ahora - apertura.current < 2 * MINUTO ? RAPIDO_MS : LENTO_MS;
       return null;
@@ -132,9 +134,11 @@ function Turno() {
       }
       enCurso = true;
       let espera: number | null = null;
+      const deEsta = generacion.current;
       try {
         const datos = await apiReservas.ver(id, dato);
-        if (!vivo) return;
+        // Si se canceló mientras tanto, la cancelación ya mostró el estado final: no se sigue consultando.
+        if (!vivo || deEsta !== generacion.current) return;
         fallas = 0;
         if (datos.vence) {
           venceConocido.current = Date.parse(datos.vence);
@@ -145,7 +149,7 @@ function Turno() {
         setSiguiendo(espera !== null);
         setFalla(null);
       } catch (e) {
-        if (!vivo) return;
+        if (!vivo || deEsta !== generacion.current) return;
         if (e instanceof ErrorApi && e.estado === 429) {
           espera = ESPERA_429_MS;
         } else if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 422)) {
@@ -223,6 +227,7 @@ function Turno() {
       codigo={codigo}
       siguiendo={siguiendo}
       pagoPrincipal={pagoPrincipal}
+      venceSabido={venceConocido.current !== null}
       avisoPaso={avisoPaso}
       falla={falla}
       alPagar={() => {
@@ -230,6 +235,7 @@ function Turno() {
         setPagoPrincipal(false);
       }}
       alCancelar={(datos) => {
+        generacion.current += 1;
         setReserva(datos);
         setSiguiendo(false);
       }}
@@ -297,6 +303,7 @@ function PantallaDelTurno({
   codigo,
   siguiendo,
   pagoPrincipal,
+  venceSabido,
   avisoPaso,
   falla,
   alPagar,
@@ -306,6 +313,7 @@ function PantallaDelTurno({
   codigo: string | null;
   siguiendo: boolean;
   pagoPrincipal: boolean;
+  venceSabido: boolean;
   avisoPaso: string | null;
   falla: string | null;
   alPagar: () => void;
@@ -315,6 +323,7 @@ function PantallaDelTurno({
   const [cancelando, setCancelando] = useState(false);
   const [fallaCancelar, setFallaCancelar] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [sinCopiar, setSinCopiar] = useState(false);
 
   const activa = d.estado === "retenida" || d.estado === "confirmada";
   const sena = d.servicio.sena;
@@ -349,7 +358,9 @@ function PantallaDelTurno({
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2500);
     } catch {
+      // Algunos navegadores (los de adentro de Instagram o Facebook, por ejemplo) no dejan copiar: se muestra el link.
       setCopiado(false);
+      setSinCopiar(true);
     }
   }
 
@@ -359,7 +370,7 @@ function PantallaDelTurno({
       <Cabecera negocio={d.negocio} />
 
       <div role="status" aria-live="polite" className="rounded-2xl border border-slate-200 px-5 py-5">
-        <Estado d={d} siguiendo={siguiendo} />
+        <Estado d={d} siguiendo={siguiendo} venceSabido={venceSabido} />
       </div>
 
       {avisoPaso && <p className="mt-4 rounded-xl bg-marca-claro px-4 py-3 text-[15px] text-slate-800">{avisoPaso}</p>}
@@ -406,6 +417,17 @@ function PantallaDelTurno({
           <button type="button" onClick={copiar} className={`${BOTON_SECUNDARIO} mt-3`}>
             {copiado ? "Link copiado" : "Copiar el link"}
           </button>
+          {sinCopiar && (
+            <label className="mt-3 block text-[14px] text-slate-600">
+              No pudimos copiarlo: mantenelo apretado para copiarlo, o sacale una captura.
+              <input
+                readOnly
+                className={`${CAMPO} text-[14px]`}
+                value={linkDelTurno(d.reserva_id, codigo)}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+            </label>
+          )}
         </div>
       )}
 
@@ -455,7 +477,7 @@ function PantallaDelTurno({
   );
 }
 
-function Estado({ d, siguiendo }: { d: ReservaPublica; siguiendo: boolean }) {
+function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: boolean; venceSabido: boolean }) {
   const titulo = "titular text-[22px] font-bold leading-tight";
   if (d.pago_sin_turno) {
     return (
@@ -471,6 +493,14 @@ function Estado({ d, siguiendo }: { d: ReservaPublica; siguiendo: boolean }) {
   }
   switch (d.estado) {
     case "retenida":
+      if (d.sin_cobro) {
+        return (
+          <>
+            <p className={`${titulo} text-amber-800`}>Este turno ya no se puede confirmar</p>
+            <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+          </>
+        );
+      }
       if (!d.link_pago) {
         return (
           <>
@@ -503,7 +533,8 @@ function Estado({ d, siguiendo }: { d: ReservaPublica; siguiendo: boolean }) {
         </>
       );
     case "vencida":
-      if (siguiendo) {
+      // Si no sabemos cuándo venció (se abrió en otro navegador), puede ser de hace días: no se dice «esperando».
+      if (siguiendo && venceSabido) {
         return (
           <>
             <p className={titulo}>Esperando el aviso de Mercado Pago</p>
@@ -518,6 +549,12 @@ function Estado({ d, siguiendo }: { d: ReservaPublica; siguiendo: boolean }) {
         <>
           <p className={titulo}>La reserva venció</p>
           <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+          {siguiendo && (
+            <p className="mt-2 text-[14px] leading-relaxed text-slate-600">
+              Si pagaste hace un momento, no pagues de nuevo: si el pago llega y el horario sigue libre, el turno se
+              confirma solo y esta página lo va a mostrar.
+            </p>
+          )}
           <Link href={`/reservar/?n=${d.negocio.id}`} className={`${BOTON_SECUNDARIO} mt-4`}>
             Elegir otro horario
           </Link>

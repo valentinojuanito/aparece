@@ -606,6 +606,7 @@ def test_el_mismo_pedido_repetido_devuelve_la_reserva_aunque_el_negocio_haya_dej
     assert otra_vez.ya_existia and otra_vez.reserva_id == retenida.reserva_id and otra_vez.estado == "retenida"
     # Pero el link ya no se entrega: un pago ahí no se podría comprobar, y el turno no se confirmaría.
     assert otra_vez.link_pago is None and otra_vez.pago_hasta is None
+    assert (otra_vez.sin_cobro, retenida.sin_cobro, confirmada.sin_cobro) == (True, False, False)
     assert otra_vez.proximo_paso.startswith(
         "El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues "
         "el link de la seña.")

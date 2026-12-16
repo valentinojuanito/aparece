@@ -215,6 +215,8 @@ class ReservaPublica(BaseModel):
                                              "retención y otra persona lo tomó, o la reserva estaba cancelada): no hay "
                                              "turno y el negocio, ya avisado, se comunica para devolverla o acordar "
                                              "otro horario.")
+    sin_cobro: bool = Field(description="true si la reserva espera la seña pero el negocio dejó de tomar señas: ya no "
+                                        "se puede confirmar y no hay que pagar el link (proximo_paso lo explica).")
     recibe_codigo: bool = Field(description="true si a la persona le llega por mail el código para ver y cancelar "
                                             "(con un link) cuando el turno queda confirmado: dejó su email y los mails "
                                             "están andando. false: no le llega; puede ver la reserva con el número y "
@@ -336,7 +338,7 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
         cliente=ClienteDeLaReserva(nombre=limpiar(reserva.cliente_nombre), email=enmascarar_email(reserva.cliente_email),
                                    telefono=enmascarar_telefono(reserva.cliente_telefono)),
         vence=vence, falta_pagar_sena=estado == "retenida", link_pago=link, pago_hasta=pago_hasta,
-        sena_pagada=sena_pagada, pago_sin_turno=sin_turno, recibe_codigo=recibe_codigo,
+        sena_pagada=sena_pagada, pago_sin_turno=sin_turno, sin_cobro=sin_cobro, recibe_codigo=recibe_codigo,
         proximo_paso=(_PRUEBA if negocio.demo else "") + _proximo_paso(
             reserva, estado, vence, link=link, pago_hasta=pago_hasta, sena_pagada=sena_pagada, sin_turno=sin_turno,
             demo=negocio.demo, link_vivo=link_vivo, sin_cobro=sin_cobro, recibe_codigo=recibe_codigo,
@@ -520,7 +522,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
     no reserva nada.
     codigo: el código para ver y cancelar que generó el navegador (la web). Se guarda su huella solo si esta llamada
     crea la reserva: el pedido repetido no suma códigos (si no, con el nombre, el teléfono y el horario de otra persona
-    alguien se agregaría un código para cancelar su turno).
+    alguien se agregaría un código para cancelar su turno). Con el código que ya es de la reserva viva de ese horario,
+    la devuelve aunque cambien el nombre o el teléfono o haya pasado el rato (es su dueña).
     Errores: DatoInvalido (datos del cliente, horario_id o código), NoExiste, HorarioOcupado, LimiteDeRetenidas,
     BaseOcupada.
     """
@@ -552,6 +555,16 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         # ajena, probar teléfonos acá también cuenta para los 5 equivocados por día. Si no, el correcto devolvería la
         # reserva con su código.
         retencion = timedelta(minutes=ajustes().minutos_retencion)
+        if codigo is not None:
+            # Quien manda el código que ya es de la reserva viva de ese horario es su dueña (un código no se adivina):
+            # recibe la suya aunque haya cambiado un dato o haya pasado el rato. La respuesta anterior se pudo perder
+            # (corte de datos) y, si no, la página olvidaría el único código de un turno que sí se hizo. No dice nada
+            # que el código no diga ya, y no registra otro código.
+            for viva in s.scalars(select(Reserva).where(
+                    Reserva.negocio_id == negocio.id, Reserva.inicio == inicio, Reserva.servicio_id == servicio.id,
+                    Reserva.recurso_id == recurso.id, Reserva.inicio > momento, _viva(momento))).all():
+                if accesos.verificar(s, viva, codigo, momento) == "ok":
+                    return _publicar(s, viva, momento, ya_existia=True)
         recientes = s.scalars(select(Reserva).where(
             Reserva.negocio_id == negocio.id, Reserva.inicio == inicio, Reserva.servicio_id == servicio.id,
             Reserva.recurso_id == recurso.id, Reserva.inicio > momento, Reserva.creado > momento - retencion,
@@ -560,11 +573,6 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         for previa in recientes:
             if _nombre_comparable(previa.cliente_nombre) != _nombre_comparable(nombre):
                 continue
-            # Quien manda el código que ya es de esta reserva (la web reintenta con el mismo) es la dueña: no pasa por
-            # el límite de teléfonos equivocados, que alguien con el nombre y el horario pudo haber gastado.
-            if (codigo is not None and _mismo_telefono(previa, telefono)
-                    and accesos.verificar(s, previa, codigo, momento) == "ok"):
-                return _publicar(s, previa, momento, ya_existia=True)
             if _de_quien_llama(previa, telefono) is not None:
                 return _publicar(s, previa, momento, ya_existia=True)
         if no_retener is not None:

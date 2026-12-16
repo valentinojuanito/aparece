@@ -16,7 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db import sesion
-from app.reservas import limites, reservas
+from app.reservas import accesos, limites, reservas
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id, horarios_libres
 from app.reservas.modelos import ZONA_HORARIA, Bloque, Reserva, Servicio
 from app.reservas.reservas import (
@@ -226,7 +226,9 @@ def test_si_el_horario_ya_paso_o_quedo_cerca_se_dice_el_motivo(c, dia, ahora, mo
 def test_otra_persona_en_el_mismo_horario_recibe_horario_ocupado(c):
     reservar(c)
     with pytest.raises(HorarioOcupado):
-        reservar(c, telefono=OTRO_TEL)
+        reservar(c, telefono=OTRO_TEL, codigo=OTRO_COD)  # otra persona, desde su navegador
+    with pytest.raises(HorarioOcupado):
+        reservar(c, telefono=OTRO_TEL, codigo=None)  # o por un agente
     assert reservas_guardadas() == 1
 
 
@@ -248,22 +250,25 @@ def test_con_el_telefono_de_otra_persona_no_se_averigua_su_reserva(c):
     """La idempotencia no es un oráculo: con otro nombre se recibe lo mismo que cualquiera, sin id ni datos."""
     de_ana = reservar(c)
     with pytest.raises(HorarioOcupado) as error:
-        reservar(c, nombre="Alguien Más", ahora=mas(1))
+        reservar(c, nombre="Alguien Más", ahora=mas(1), codigo=OTRO_COD)
     assert de_ana.reserva_id not in str(error.value) and "Ana" not in str(error.value)
     with pytest.raises(HorarioOcupado) as de_un_desconocido:
-        reservar(c, telefono=OTRO_TEL, ahora=mas(1))
+        reservar(c, telefono=OTRO_TEL, ahora=mas(1), codigo=OTRO_COD)
     assert str(error.value) == str(de_un_desconocido.value)
     assert reservas_guardadas() == 1
 
 
 def test_la_idempotencia_es_solo_para_reintentos_de_hace_minutos(c):
+    """Con el nombre y el teléfono (sin el código de la reserva, como un agente). Con el código, la dueña la recibe
+    siempre: test_accesos.py."""
     confirmada = reservar(c, servicio=c.sin_sena)
-    assert reservar(c, servicio=c.sin_sena, ahora=mas(14)).reserva_id == confirmada.reserva_id
+    assert reservar(c, servicio=c.sin_sena, ahora=mas(14), codigo=None).reserva_id == confirmada.reserva_id
     # Pasados los minutos de retención, el mismo pedido ya no devuelve la reserva (una de hace horas tampoco).
-    with pytest.raises(HorarioOcupado):
-        reservar(c, servicio=c.sin_sena, ahora=mas(15))
-    with pytest.raises(HorarioOcupado):
-        reservar(c, servicio=c.sin_sena, ahora=mas(60 * 8))
+    for codigo in (None, OTRO_COD):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, servicio=c.sin_sena, ahora=mas(15), codigo=codigo)
+        with pytest.raises(HorarioOcupado):
+            reservar(c, servicio=c.sin_sena, ahora=mas(60 * 8), codigo=codigo)
 
 
 def test_la_idempotencia_tambien_vale_sin_sena(c):
@@ -528,7 +533,8 @@ def test_otro_nombre_en_el_mismo_horario_no_cuenta_como_intento(c, monkeypatch):
     r = reservar(c)
     for n in range(6):
         with pytest.raises(HorarioOcupado):
-            reservar(c, telefono=f"11 5555-{9000 + n}", nombre=f"Otra Persona {chr(65 + n)}", ahora=mas(1))
+            reservar(c, telefono=f"11 5555-{9000 + n}", nombre=f"Otra Persona {chr(65 + n)}", ahora=mas(1),
+                     codigo=OTRO_COD)
     assert reservar(c, ahora=mas(2)).reserva_id == r.reserva_id
     assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
 
@@ -713,7 +719,7 @@ def _a_la_vez(intentos):
 
 def test_20_hilos_quieren_el_mismo_horario_gana_exactamente_uno(c):
     telefonos = [f"11 5555-{n:04d}" for n in range(100, 120)]
-    salidas = _a_la_vez([lambda t=t: reservar(c, telefono=t) for t in telefonos])
+    salidas = _a_la_vez([lambda t=t: reservar(c, telefono=t, codigo=accesos.nuevo()) for t in telefonos])
 
     ganadoras = [r for r in salidas if not isinstance(r, str)]
     assert len(ganadoras) == 1

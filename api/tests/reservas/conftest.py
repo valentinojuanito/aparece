@@ -25,8 +25,13 @@ def base(tmp_path, monkeypatch):
     from app.reservas import avisos, mail, modelos  # noqa: F401  (modelos registra las tablas res_*)
 
     # Los mails no salen solos en un hilo: cada test llama a avisos.despachar() cuando quiere, y nunca a Resend.
+    # Si un test intenta mandar un mail sin el fixture «resend», el pedido queda anotado y el test falla al terminar
+    # (avisos atrapa los errores del envío, así que una excepción sola pasaría desapercibida).
+    import httpx
+
+    llamadas_a_la_red = []
     monkeypatch.setattr(avisos, "EN_SEGUNDO_PLANO", False)
-    monkeypatch.setattr(mail, "transporte", _sin_red_de_verdad)
+    monkeypatch.setattr(mail, "transporte", httpx.MockTransport(_sin_red_de_verdad(llamadas_a_la_red)))
 
     # Cada arranque de la app vuelve a llamar a db.iniciar(), que arma un motor nuevo: se anotan todos para cerrarlos.
     motores, iniciar = [], db.iniciar
@@ -40,14 +45,22 @@ def base(tmp_path, monkeypatch):
     if not url.startswith("sqlite"):
         _vaciar_postgres_de_prueba(url)
     db.iniciar(url)
-    yield
+    yield llamadas_a_la_red
     for motor in motores:
         motor.dispose()
     event.remove(Engine, "connect", _validar_claves_foraneas)
+    assert not llamadas_a_la_red, f"Un test intentó mandar un mail de verdad a {llamadas_a_la_red}: usá el fixture «resend»."
 
 
-def _sin_red_de_verdad(pedido):
-    raise AssertionError(f"Un test intentó llamar de verdad a {pedido.url.host}: usá el fixture «resend».")
+def _sin_red_de_verdad(anotadas: list):
+    """Transporte de mail por defecto: anota a qué host se quiso llamar y no llama a nadie."""
+    import httpx
+
+    def atender(pedido: httpx.Request) -> httpx.Response:
+        anotadas.append(pedido.url.host)
+        raise httpx.ConnectError("Los tests no llaman de verdad a Resend: usá el fixture «resend».", request=pedido)
+
+    return atender
 
 
 def _validar_claves_foraneas(conexion, _registro) -> None:

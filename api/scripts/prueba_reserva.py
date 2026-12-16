@@ -124,10 +124,12 @@ def esperar_confirmacion(cliente, reserva_id: str, codigo: str, *, minutos: floa
 # --- Modo local ---
 
 
-def _puerto_libre() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def _enchufe_libre() -> socket.socket:
+    """Un socket ya tomado en un puerto libre de 127.0.0.1. Se le pasa a uvicorn tal cual: si se buscara un puerto
+    libre y después se lo diera por número, otro programa podría tomarlo en el medio."""
+    enchufe = socket.socket()
+    enchufe.bind(("127.0.0.1", 0))
+    return enchufe
 
 
 def _preparar_entorno(carpeta: Path) -> None:
@@ -162,7 +164,7 @@ def modo_local() -> int:
         print(f"{paso:2d}/{len(PASOS_LOCAL)}  {PASOS_LOCAL[paso - 1]}…", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="prueba-reserva-") as carpeta:
-        servidor = hilo = None
+        servidor = hilo = enchufe = None
         try:
             avanzar()
             _preparar_entorno(Path(carpeta))
@@ -179,9 +181,10 @@ def modo_local() -> int:
             mp_api.transporte = httpx.MockTransport(mp.atender)
             correo = ResendFalso()
             mail.transporte = httpx.MockTransport(correo.atender)
-            puerto = _puerto_libre()
-            servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=puerto, log_level="warning"))
-            hilo = threading.Thread(target=servidor.run, daemon=True)
+            enchufe = _enchufe_libre()
+            puerto = enchufe.getsockname()[1]
+            servidor = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+            hilo = threading.Thread(target=servidor.run, kwargs={"sockets": [enchufe]}, daemon=True)
             hilo.start()
             hasta = time.monotonic() + 20
             while not servidor.started:
@@ -262,6 +265,8 @@ def modo_local() -> int:
             if servidor is not None:
                 servidor.should_exit = True
                 hilo.join(10)
+            if enchufe is not None:
+                enchufe.close()
             try:
                 from app import db
 

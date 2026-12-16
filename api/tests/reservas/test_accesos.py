@@ -16,7 +16,9 @@ from app.db import sesion
 from app.reservas import accesos, limites
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id
 from app.reservas.modelos import Acceso, Base, Bloque, Reserva
-from app.reservas.reservas import TransicionInvalida, cancelar, cancelar_por_el_negocio, retener, ver_reserva
+from app.reservas.reservas import (
+    HorarioOcupado, TransicionInvalida, cancelar, cancelar_por_el_negocio, retener, ver_reserva,
+)
 
 from . import ayudas as A
 from .ayudas import AHORA, LUN, LUNES, bsas
@@ -250,6 +252,25 @@ def test_el_pedido_repetido_no_registra_otro_codigo(c):
     with pytest.raises(NoExiste):
         cancelar(r.reserva_id, codigo=OTRO_COD, ahora=mas(2))
     assert cancelar(r.reserva_id, codigo=COD, ahora=mas(2)).estado == "cancelada"
+
+
+def test_el_reintento_con_el_mismo_codigo_devuelve_la_reserva_aunque_cambien_los_datos_o_pase_el_rato(c):
+    """La respuesta se perdió (corte de datos) y la persona corrige un dígito o vuelve a tocar «Reservar» más tarde:
+    con el código de esa reserva es la dueña, y recibe la suya en vez de «ya no está libre» (si no, la página
+    olvidaría el único código de un turno que sí se hizo)."""
+    r = reservar(c, servicio=c.sin_sena)
+    assert r.estado == "confirmada"
+    for cambio in ({"telefono": OTRO_TEL}, {"nombre": "Ana Pérez Gómez"}, {"ahora": mas(40)}):
+        repetida = reservar(c, servicio=c.sin_sena, **({"ahora": mas(1)} | cambio))
+        assert repetida.ya_existia and repetida.reserva_id == r.reserva_id
+    assert accesos_de(r.reserva_id) == 1
+    # Con otro código, el horario está ocupado como para cualquiera.
+    with pytest.raises(HorarioOcupado):
+        reservar(c, servicio=c.sin_sena, codigo=OTRO_COD, telefono=OTRO_TEL, ahora=mas(41))
+    # Cancelada, el código ya no la trae: el horario queda libre y es una reserva nueva.
+    cancelar(r.reserva_id, codigo=COD, ahora=mas(42))
+    nueva = reservar(c, servicio=c.sin_sena, codigo=OTRO_COD, ahora=mas(43))
+    assert not nueva.ya_existia and nueva.reserva_id != r.reserva_id
 
 
 def test_sin_codigo_se_reserva_igual_y_no_queda_ningun_acceso(c):
