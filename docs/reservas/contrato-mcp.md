@@ -10,7 +10,25 @@ npx @modelcontextprotocol/inspector --transport http --server-url http://localho
 
 La primera vez pregunta «Ok to proceed? (y)»: Enter. Se abre el navegador con el servidor `localhost:8000` ya cargado: se prende su interruptor (queda «Connected»), y en la pestaña «Tools» aparecen las seis tools. Probado con el inspector 2.19.0, que pide Node 22 (22.23.4 o más nuevo) o Node 24 (24.22.1 o más nuevo).
 
-El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `reservar`; si el servicio pide seña, la persona la paga con el link de Mercado Pago que devuelve `reservar` y la reserva se confirma sola. Después, `ver_reserva` o `cancelar_reserva` con el código de reserva y el teléfono.
+El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `reservar`; si el servicio pide seña, la persona la paga con el link de Mercado Pago que devuelve `reservar` y la reserva se confirma sola. Después, `ver_reserva` (con el número de reserva y el código para ver y cancelar, o el teléfono) o `cancelar_reserva` (con el número de reserva y el código para ver y cancelar).
+
+## Número de reserva y código para ver y cancelar (día 4)
+
+Son dos cosas distintas, y las tools las nombran siempre igual:
+
+- **Número de reserva** (`reserva_id`): 32 caracteres al azar que devuelve `reservar`. Sirve para encontrar la reserva; solo no alcanza para nada.
+- **Código para ver y cancelar** (`codigo`): otro secreto de 32 caracteres (letras, números, «-» y «_»), que vale para una sola reserva y hasta que termina el turno. Le llega a la persona **por mail** cuando el turno queda confirmado, si dejó su email: en un link (`/turnos/#r=<número>&c=<código>`) y escrito debajo del número. Si reservó en la web, lo genera su navegador al reservar y la página le muestra el link enseguida. **Un agente nunca lo recibe ni lo genera:** `reservar` no lo devuelve; si la persona lo tiene, el agente se lo pide y lo pasa tal cual.
+- En la base va solo una huella del código (`res_accesos`); nunca sale en una respuesta ni en un log.
+
+Qué se puede hacer con cada uno:
+
+| Con | Ver | Cancelar |
+| --- | --- | --- |
+| Número y código | Sí, hasta que termina el turno | Sí |
+| Número y teléfono | Sí, hasta que termina el turno (5 teléfonos equivocados por día y ya no) | **No** |
+| Sin el número | No | No |
+
+Un código equivocado no traba nada: no cuenta para los 5 teléfonos equivocados. Así, quien tenga solo el número de otra persona ya no le puede trabar ver ni cancelar su turno. Quien no tiene el código (reservó por un agente sin dejar email) cancela comunicándose con el negocio (`negocio.telefono`, si lo cargó), y el negocio cancela desde el panel.
 
 ## Reglas para todas las tools
 
@@ -71,7 +89,8 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 
 ```json
 {
-  "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true},
+  "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true, "rubro": "odontologia",
+              "zona": "CABA", "direccion": null, "telefono": null},
   "toma_senas": true,
   "servicios": [
     {"servicio_id": "demo-consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
@@ -89,12 +108,14 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 - `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente (no venció sin poder renovarse, se puede leer con la clave del servidor y, si Mercado Pago no deja renovarlo, todavía dura más que una retención y 30 minutos) y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`). Si el demo cobra de verdad (`RESERVAS_DEMO_COBRA=1` y su Mercado Pago conectado), se mira como un negocio real.
 - `se_puede_reservar` = se puede reservar hoy. Es `false` solo en un servicio que pide seña de un negocio que no toma señas. Entonces `avisos` trae «Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.». Los servicios sin seña de ese negocio se reservan igual.
 - Solo servicios activos, en el orden que eligió el negocio.
+- `negocio` trae además (día 4) los datos comerciales que publica el negocio: `rubro`, `zona`, `direccion` y `telefono` (`null` si no los cargó: no los inventes). Con ellos arma la página `/reservar` su cabecera y su JSON-LD.
 
 Un negocio real que no conectó su Mercado Pago (o lo desconectó, o Mercado Pago no le renovó el permiso):
 
 ```json
 {
-  "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "demo": false},
+  "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "demo": false, "rubro": "odontologia",
+              "zona": "La Plata", "direccion": "Calle 7 1234", "telefono": "221 555-0000"},
   "toma_senas": false,
   "servicios": [
     {"servicio_id": "consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
@@ -187,7 +208,7 @@ Ejemplo, en un negocio real con Mercado Pago conectado: `{"horario_id": "h1_WyJj
   "reserva_id": "8c568d05930a42f08f423216735675f2",
   "estado": "retenida",
   "ya_existia": false,
-  "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "direccion": "Calle 7 1234", "zona": "La Plata", "demo": false},
+  "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "direccion": "Calle 7 1234", "zona": "La Plata", "telefono": "221 555-0000", "demo": false},
   "servicio": {"id": "consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": 20000, "sena": 5000},
   "recurso": {"id": "dra-lopez", "nombre": "Dra. López"},
   "inicio": "2026-12-16T09:00:00-03:00",
@@ -199,22 +220,33 @@ Ejemplo, en un negocio real con Mercado Pago conectado: `{"horario_id": "h1_WyJj
   "link_pago": "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=123456789-555583f33eeed4b1",
   "pago_hasta": "2026-12-15T10:13:00-03:00",
   "sena_pagada": false,
-  "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Guardá el código de reserva: con ese código y tu teléfono se ve o se cancela el turno.",
+  "pago_sin_turno": false,
+  "recibe_codigo": true,
+  "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Cuando el turno quede confirmado te llega un mail con el código para verlo o cancelarlo; guardá también el número de reserva.",
   "avisos": []
 }
 ```
 
-(El ejemplo salió de los tests, con Mercado Pago simulado: un link real tiene otro `pref_id`.)
+(El ejemplo salió de la API con Mercado Pago y el mail simulados: un link real tiene otro `pref_id`.)
 
-En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `link_pago: null`, `pago_hasta: null` y `proximo_paso` «Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después vence sola. Guardá el código de reserva…».
+En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `link_pago: null`, `pago_hasta: null` y `proximo_paso` «Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después vence sola. …» (y al final, lo de cómo ver y cancelar, como abajo).
 
-- `reserva_id` es el código de reserva: 32 caracteres al azar. Con él y el teléfono se ve o se cancela el turno; no hay otra forma de encontrar una reserva, así que el agente se lo tiene que pasar a la persona.
+- `reserva_id` es el **número de reserva**: 32 caracteres al azar. No hay otra forma de encontrar una reserva, así que el agente se lo tiene que pasar a la persona. Para cancelar hace falta además el código para ver y cancelar, que `reservar` no devuelve (ver «Número de reserva y código» arriba).
+- `recibe_codigo` (día 4): `true` si a la persona le va a llegar el código por mail cuando el turno quede confirmado (dejó email y los mails andan; en el demo, solo si el email es el de `RESERVAS_DEMO_EMAIL`). Con `false`, puede ver la reserva con el número y su teléfono hasta que termina el turno, y para cancelar se comunica con el negocio. Nunca promete un mail que no va a salir (salvo el tope de mails del día: ver decisiones.md).
+- `negocio.telefono` (día 4): el teléfono del negocio como lo cargó, o `null`. Es a quien llama la persona para cancelar sin el código.
+- `pago_sin_turno` (día 4): `true` si se pagó una seña cuando el horario ya no estaba (ver `ver_reserva`).
+- El final de `proximo_paso` dice cómo seguir, según el caso:
+  - con `recibe_codigo` y retenida: «Cuando el turno quede confirmado te llega un mail con el código para verlo o cancelarlo; guardá también el número de reserva.»;
+  - con `recibe_codigo` y confirmada: «Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva.»;
+  - sin `recibe_codigo`: «Guardá el número de reserva: con ese número y tu teléfono se ve el turno hasta que termina. Para cancelarlo, comunicate con el negocio.»;
+  - si se reservó desde la web con su código: «Con el link que te mostramos al reservar ves o cancelás el turno; guardá también el número de reserva.».
 - El teléfono y el email vuelven enmascarados. Por dentro el teléfono se guarda normalizado: `+5491155551234`.
 - `vence`, `pago_hasta` y `proximo_paso` están en hora argentina.
-- `link_pago` viene solo mientras la reserva está retenida y hay link; si no, `null`. El agente lo pasa tal cual: no lo arma ni lo cambia. En la preferencia de Mercado Pago no va ningún dato de la persona: solo el servicio, el negocio, el monto y el código de reserva como referencia.
+- `link_pago` viene solo mientras la reserva está retenida y hay link; si no, `null`. El agente lo pasa tal cual: no lo arma ni lo cambia. En la preferencia de Mercado Pago no va ningún dato de la persona: solo el servicio, el negocio, el monto y el número de reserva como referencia (nunca el código para ver y cancelar).
 - `sena_pagada` es `true` cuando Mercado Pago confirmó el pago de la seña y no se devolvió (ver `ver_reserva`).
-- Sin seña: `estado: "confirmada"`, `vence: null`, `falta_pagar_sena: false`, `link_pago: null`, `sena_pagada: false` y `proximo_paso` «Turno confirmado. Guardá el código de reserva…».
-- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true` y el mismo `link_pago`, sin crear otro link en Mercado Pago, sin cambiar nada y sin estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su código. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve.
+- Sin seña: `estado: "confirmada"`, `vence: null`, `falta_pagar_sena: false`, `link_pago: null`, `sena_pagada: false` y `proximo_paso` «Turno confirmado. Te llega un mail con el código para ver o cancelar el turno…» (o el texto sin código, si no dejó email).
+- Cuando el turno queda confirmado (enseguida si no pide seña; al pagar la seña si la pide) sale un mail al negocio y, si dejó email, otro a la persona con el código para ver y cancelar. Si se cancela un turno confirmado, sale otro a cada uno. Ver «Avisos por mail» en decisiones.md.
+- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true` y el mismo `link_pago`, sin crear otro link en Mercado Pago, sin cambiar nada y sin estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su número. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve.
 
 Errores:
 
@@ -238,10 +270,11 @@ Muestra una reserva. Solo lee.
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
-| `reserva_id` | sí | El código de reserva que devolvió `reservar`. |
-| `telefono` | sí | El teléfono con el que se reservó (en cualquier formato: se normaliza antes de comparar). |
+| `reserva_id` | sí | El número de reserva que devolvió `reservar`. |
+| `codigo` | uno de los dos | El código para ver y cancelar (el del link o del mail), tal cual. Si vienen los dos, vale el código y no se mira el teléfono. |
+| `telefono` | uno de los dos | El teléfono con el que se reservó (en cualquier formato: se normaliza antes de comparar). Solo para ver, y solo hasta que termina el turno. |
 
-Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "telefono": "+54 9 11 5555-1234"}` devuelve la misma reserva que `reservar` (con `ya_existia: false`). Mientras está retenida trae el mismo `link_pago`. Una retenida cuyo `vence` ya pasó se muestra como `vencida`, aunque nadie la haya vencido todavía en la base.
+Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "codigo": "<los 32 caracteres del mail>"}` (o `"telefono": "+54 9 11 5555-1234"`) devuelve la misma reserva que `reservar` (con `ya_existia: false`). Mientras está retenida trae el mismo `link_pago`. Una retenida cuyo `vence` ya pasó se muestra como `vencida`, aunque nadie la haya vencido todavía en la base.
 
 **La seña:** `sena_pagada` dice si está paga. Cuando Mercado Pago confirma el pago, la misma consulta devuelve
 
@@ -254,20 +287,31 @@ Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "telefono": "+54 9 
   "link_pago": null,
   "pago_hasta": null,
   "sena_pagada": true,
-  "proximo_paso": "Turno confirmado: la seña está paga. Guardá el código de reserva: con ese código y tu teléfono se ve o se cancela el turno.",
+  "pago_sin_turno": false,
+  "proximo_paso": "Turno confirmado: la seña está paga. Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva.",
   "...": "(el resto, igual que en reservar)"
 }
 ```
 
 Si el negocio dejó de tomar señas mientras la reserva estaba retenida, de una forma que impide consultar el pago (se desconectó, perdió el permiso, cambió la clave de cifrado del servidor, o el permiso vence antes de que se pueda comprobar el pago y no hay con qué renovarlo: ni el permiso de renovar ni las credenciales de la aplicación), la reserva sigue `retenida` pero sin `link_pago` ni `pago_hasta`, y `proximo_paso` dice: «El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues el link de la seña. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después se libera sola. Si ya lo pagaste, comunicate con el negocio: la plata está en su cuenta de Mercado Pago.».
 
-Si la seña se pagó cuando el horario ya no estaba disponible (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado), la reserva sigue `vencida` o `cancelada`, `sena_pagada` es `false` y `proximo_paso` dice: «La seña se pagó cuando el horario ya no estaba disponible, así que no hay turno. La plata está en la cuenta de Mercado Pago del negocio, que ya fue avisado para devolverla o acordar otro horario: comunicate con el negocio.». Si el horario seguía libre, el pago tardío confirma la reserva igual.
+Si la seña se pagó cuando el horario ya no estaba disponible (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado), la reserva sigue `vencida` o `cancelada`, `sena_pagada` es `false`, `pago_sin_turno` es `true` (día 4: con eso la pantalla de vuelta de la web dice «el horario se ocupó, el negocio te contacta») y `proximo_paso` dice: «La seña se pagó cuando el horario ya no estaba disponible, así que no hay turno. La plata está en la cuenta de Mercado Pago del negocio, que ya fue avisado para devolverla o acordar otro horario: comunicate con el negocio.». Si el horario seguía libre, el pago tardío confirma la reserva igual.
 
-Si después de confirmar la seña se devuelve o tiene un contracargo (Mercado Pago lo avisa), la reserva sigue `confirmada` (la decide el negocio, que recibe un aviso), `sena_pagada` pasa a `false` y `proximo_paso` dice «Turno confirmado. Guardá el código de reserva…».
+Si después de confirmar la seña se devuelve o tiene un contracargo (Mercado Pago lo avisa), la reserva sigue `confirmada` (la decide el negocio, que recibe un aviso), `sena_pagada` pasa a `false` y `proximo_paso` dice «Turno confirmado. …».
 
-Errores: «No encontramos una reserva con ese id y ese teléfono.» Es el mismo texto si el código no existe o si el teléfono no es el de la reserva, para no confirmar que la reserva existe. Un mismo código admite como mucho 5 teléfonos equivocados en 24 horas, sumando todas las conexiones: pasado eso, todos reciben el mismo error, también con el teléfono correcto, hasta que el más viejo de esos 5 cumple 24 horas.
+Errores con el código:
 
-Un teléfono mal escrito da el error de formato de `reservar` (por ejemplo «Escribí el teléfono con solo números…» o «Por ahora solo se puede reservar con un teléfono de Argentina.»): no dice nada de la reserva.
+- «No encontramos una reserva con ese número y ese código.» Es el mismo texto si el número no existe o si el código no es de esa reserva. No cuenta como intento: un código no se adivina.
+- «Ese código venció cuando terminó el turno: ya no sirve para ver ni cancelar la reserva. Si necesitás algo de ese turno, comunicate con el negocio.» (solo lo recibe quien tiene el código de esa reserva).
+- «El código para ver y cancelar tiene 32 letras, números, guiones o guiones bajos: copialo tal cual del link o del mail.» (mal copiado; no dice nada de la reserva).
+- «Eso es el número de reserva, no el código para ver y cancelar: el código está en el link o en el mail de confirmación, debajo del número.» (se pasó el número como código).
+
+Errores con el teléfono:
+
+- «No encontramos una reserva con ese número y ese teléfono.» Es el mismo texto si el número no existe, si el teléfono no es el de la reserva o si el turno ya terminó (día 4: con el teléfono se ve solo hasta el fin del turno, y pasado eso no cuenta como intento). Una misma reserva admite como mucho 5 teléfonos equivocados en 24 horas, sumando todas las conexiones: pasado eso, todos reciben el mismo error, también con el teléfono correcto, hasta que el más viejo de esos 5 cumple 24 horas. **Con el código se sigue viendo igual.**
+- Un teléfono mal escrito da el error de formato de `reservar` (por ejemplo «Escribí el teléfono con solo números…» o «Por ahora solo se puede reservar con un teléfono de Argentina.»): no dice nada de la reserva.
+
+Sin código ni teléfono: «Para ver una reserva hace falta el código para ver y cancelar (el del link o del mail) o el teléfono con el que se reservó.».
 
 ## cancelar_reserva
 
@@ -275,37 +319,48 @@ Cancela una reserva y libera el horario. Destructiva (`destructiveHint`) e idemp
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
-| `reserva_id` | sí | El código de reserva que devolvió `reservar`. |
-| `telefono` | sí | El teléfono con el que se reservó. |
+| `reserva_id` | sí | El número de reserva que devolvió `reservar`. |
+| `codigo` | sí | El código para ver y cancelar que le llegó a la persona por mail (o el del link de la web). **El teléfono no alcanza** (día 4). |
 
-Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "telefono": "11 5555-1234"}` devuelve la reserva con `estado: "cancelada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «La reserva está cancelada y el horario quedó libre.». El horario vuelve a aparecer en `ver_horarios`.
+Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel.
+
+Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "codigo": "<los 32 caracteres del mail>"}` devuelve la reserva con `estado: "cancelada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «La reserva está cancelada y el horario quedó libre.». El horario vuelve a aparecer en `ver_horarios`.
 
 Si la reserva tenía un link de seña que todavía cobra (Mercado Pago no se entera de la cancelación), `proximo_paso` lo dice hasta que el link deja de cobrar: «La reserva está cancelada y el horario quedó libre. No pagues el link de la seña: sigue cobrando hasta las 10:13, y si lo pagás la plata queda en la cuenta del negocio sin turno (el negocio la tiene que devolver).». Si igual se paga, queda como un pago sin turno (ver `ver_reserva`). Si ya estaba cancelada, vuelve igual, con el aviso «Esa reserva ya estaba cancelada: no cambió nada.».
 
 Errores:
 
-- «No encontramos una reserva con ese id y ese teléfono.» (como en `ver_reserva`).
-- Un teléfono mal escrito: el mismo error de formato que en `reservar`.
+- Los cuatro errores del código de `ver_reserva` (no encontramos, venció, mal copiado, número en vez de código).
 - «Esa reserva venció porque la seña no se pagó a tiempo: el horario ya quedó libre y no hace falta cancelarla.»
 - «El turno ya empezó o ya pasó: no se puede cancelar.»
 
 ## Lo mismo por REST
 
-Para la web, con el mismo motor, los mismos datos y los mismos textos de error. El canal de las reservas hechas por acá es `web`. El teléfono va siempre en el cuerpo de un POST, nunca en la dirección.
+Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mismos datos y los mismos textos de error. El canal de las reservas hechas por acá es `web`. El teléfono y el código van siempre en el cuerpo de un POST, nunca en la dirección.
 
 | Tool | REST | Respuesta |
 | --- | --- | --- |
-| `buscar_negocios` | `GET /api/reservas/negocios?rubro=…&zona=…&texto=…` | 200; 422 (filtro demasiado largo) |
-| `ver_servicios` | `GET /api/reservas/negocios/{negocio_id}/servicios` | 200; 404 |
-| `ver_horarios` | `GET /api/reservas/negocios/{negocio_id}/horarios?servicio_id=…&desde=…&hasta=…` | 200; 404; 422 |
-| `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email"}` | 201 si la creó, 200 si ya estaba; 404; 409 (ocupado, tope de 3 o el negocio no toma señas); 422 (datos); 429; 503 (base ocupada, con `Retry-After: 2`, o Mercado Pago no creó el link, con `Retry-After: 60`) |
-| `ver_reserva` | `POST /api/reservas/reservas/{reserva_id}/consulta` con `{"telefono"}` | 200; 404; 422 (teléfono mal escrito); 429 |
-| `cancelar_reserva` | `POST /api/reservas/reservas/{reserva_id}/cancelacion` con `{"telefono"}` | 200; 404; 409 (vencida o ya empezó); 422 (teléfono mal escrito); 429 |
+| `buscar_negocios` | `GET /api/reservas/negocios?rubro=…&zona=…&texto=…` | 200; 422 (filtro demasiado largo); 429 |
+| `ver_servicios` | `GET /api/reservas/negocios/{negocio_id}/servicios` | 200; 404; 429 |
+| `ver_horarios` | `GET /api/reservas/negocios/{negocio_id}/horarios?servicio_id=…&desde=…&hasta=…` | 200; 404; 422; 429 |
+| `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email", "codigo"}` (`email` y `codigo` opcionales) | 201 si la creó, 200 si ya estaba; 404; 409 (ocupado, tope de 3 o el negocio no toma señas); 422 (datos o código); 429; 503 (base ocupada, con `Retry-After: 2`, o Mercado Pago no creó el link, con `Retry-After: 60`) |
+| `ver_reserva` | `POST /api/reservas/reservas/{reserva_id}/consulta` con `{"codigo"}` o `{"telefono"}` | 200; 404 (no coincide, o el código venció); 422 (código o teléfono mal escrito, o ninguno de los dos); 429 |
+| `cancelar_reserva` | `POST /api/reservas/reservas/{reserva_id}/cancelacion` con `{"codigo"}` | 200; 404 (no coincide, o el código venció); 409 (vencida o ya empezó); 422 (código mal escrito o que falta); 429 |
+
+**El código de la web (día 4).** La página `/reservar` genera el código para ver y cancelar en el navegador de la persona (24 bytes al azar, en base64 para URL: 32 caracteres) y lo manda en `codigo` al reservar. La API guarda solo su huella y nunca lo devuelve:
+
+- Se registra solo si ese pedido crea la reserva. Un pedido repetido (`ya_existia: true`) no suma códigos: si no, quien sabe el nombre, el teléfono y el horario de otra persona se agregaría un código para cancelarle el turno.
+- La respuesta de `POST /reservas` trae además `codigo_vale`: `true` si ese código sirve para esta reserva, `false` si la reserva ya existía con otro código (otra pestaña u otro navegador), `null` si no vino código. Con `false`, la página dice que use el link del mail o el número y el teléfono.
+- Un reintento con el mismo código (la página lo guarda por 30 minutos y lo reusa) devuelve la reserva aunque se hayan gastado los 5 teléfonos equivocados de esa reserva: quien tiene el código es la dueña.
+- Un código que no parece al azar (menos de 12 caracteres distintos, como «aaaa…» o «abcabc…») da 422: «El código para ver y cancelar tiene que ser al azar…».
+
+**La vuelta de Mercado Pago (día 4).** Si la reserva se hizo por la web y `RESERVAS_WEB_URL` es una dirección https pública, el link de pago lleva `back_urls` (las tres) a `{RESERVAS_WEB_URL}/turnos/?r=<número de reserva>` y `auto_return: "approved"`. Por MCP no: a la persona la devuelve su chat. Si Mercado Pago rechaza esa vuelta, el link se crea sin ella (y queda en el log «revisá RESERVAS_WEB_URL»). La pantalla `/turnos` **nunca confirma por lo que diga la dirección** (`status`, `collection_status`, `payment_id`…): solo pregunta a la API con el código y muestra lo que contesta (esperando el pago, confirmado, o el horario se ocupó y el negocio te contacta).
 
 - Los errores vienen como `{"detail": "<el mismo texto que por MCP>"}`.
 - Un campo de más en el cuerpo (por ejemplo `motivo`) da 422 sin hacer nada y sin repetir lo que se mandó. Lo mismo un parámetro de la dirección que la ruta no tiene (`?motivo=…`): «No se acepta «motivo» en la dirección: …». Si el nombre de lo que sobra lleva un dato de salud («?embarazada=1»), el error no lo nombra: «No se aceptan parámetros de más en la dirección: …» o «No se aceptan campos de más: …».
 - Un cuerpo mal armado (falta un campo, un campo que no es texto, un JSON roto) da 422 con `detail` como texto, sin copiar lo que se mandó: «El pedido no es válido: falta «telefono».». No es el 422 de FastAPI (una lista con `input`).
-- Los tres POST tienen el mismo límite por IP que `/mcp` (30 por minuto, en un balde aparte): pasado el límite, 429 con `Retry-After`. Los GET no tienen límite.
+- Límite por IP (el mismo número que `/mcp`, 30 por minuto, `RESERVAS_MCP_LLAMADAS_POR_MINUTO`), en dos baldes aparte: uno para lo que escribe (reservar, cancelar y el panel) y otro para lo que solo lee (los tres GET y ver una reserva; día 4: antes los GET no tenían límite). Ver una reserva va en el de leer porque la pantalla de vuelta de Mercado Pago la consulta seguido mientras espera el pago. Pasado el límite, 429 con `Retry-After`.
+- CORS: el navegador solo deja llamar a la API desde los orígenes de `CORS_ORIGINS` (separados por comas). La web del puente tiene que estar ahí.
 - Todas, también los GET: 503 con `Retry-After: 2` si la base está ocupada; 500 si fue un error nuestro. Y 422 si el pedido está mal armado o trae parámetros de más (ver arriba).
 
 ## Lo que llama Mercado Pago
@@ -328,7 +383,9 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | `POST /api/reservas/admin/negocios/{negocio_id}/mercadopago/conexion` | Devuelve `{"negocio_id", "link", "vence"}`: el link para mandarle al dueño del negocio, que lo abre, entra a SU Mercado Pago y acepta. Vence en 60 minutos y se usa una sola vez; pedir otro anula el anterior. 503 si falta una variable de Mercado Pago (dice cuál, nunca su valor); 404 si el negocio no existe. |
 | `GET /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Si toma señas: `{"negocio_id", "conectado", "toma_senas", "mp_user_id", "token_vence", "faltan_variables", "aviso"}`. Nunca devuelve tokens. |
 | `DELETE /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Desconecta: borra los tokens del negocio y deja de tomar señas. Lo mismo que el GET. El permiso en Mercado Pago lo quita el dueño desde su cuenta. |
-| `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. |
+| `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`), que llegó esa fecha de corte (`mp_corte`, día 4) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. Desde el día 4, cada uno sale además por mail al negocio. |
+| `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado`, `sin_efecto` o `limitado`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
+| `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Les avisa por mail al negocio y a la persona (si dejó email). Mismos errores que `cancelar_reserva`, salvo los del código. |
 
 Ejemplo de `GET …/mercadopago` con el negocio conectado:
 

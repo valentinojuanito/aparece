@@ -7,11 +7,15 @@ res_negocios ─┬─ res_recursos ──── res_reglas
               ├─ res_servicios
               ├─ res_excepciones (de todo el negocio o de un recurso)
               ├─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
-              │                └─ res_pagos
+              │                ├─ res_pagos
+              │                └─ res_accesos   (huellas de los códigos para ver y cancelar)
               ├─ res_conexiones_mp (links para conectar su Mercado Pago)
-              └─ res_avisos        (lo que el negocio tiene que saber o hacer)
+              ├─ res_avisos        (lo que el negocio tiene que saber o hacer)
+              └─ res_envios        (mails para mandar: la bandeja de salida)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+`res_accesos` y `res_envios` son del día 4. Como las del día 3, `create_all` las crea solas en una base que ya tiene las demás: el día 4 no le agregó columnas a ninguna tabla que ya existía, así que no hace falta migración.
 
 `res_conexiones_mp` y `res_avisos` son del día 3. `create_all` las crea solas en una base que ya tiene las demás: no hace falta migración (el día 3 no le agregó columnas a ninguna tabla que ya existía). Como no hay nada desplegado, `res_conexiones_mp` nace con su columna `pkce`; si alguien ya la hubiera creado sin ella, hay que agregarla a mano (ver decisiones.md, «Límites conocidos»).
 
@@ -29,7 +33,7 @@ res_eventos_mp (avisos de Mercado Pago)
 | Columna | Qué guarda |
 | --- | --- |
 | `nombre`, `rubro`, `zona` | Como en el resto de Aparecé (`zona` es el barrio o la ciudad). |
-| `direccion`, `telefono`, `email` | Datos comerciales que el negocio publica: para decirle al cliente dónde es y para avisarle al negocio. |
+| `direccion`, `telefono`, `email` | Datos comerciales que el negocio publica: para decirle al cliente dónde es y para avisarle al negocio. Desde el día 4, `telefono` sale en `ver_servicios` y en cada reserva (para que la persona se comunique, por ejemplo para cancelar sin el código), y a `email` le llegan los avisos por mail (también es el «responder a» de los mails a la persona). |
 | `grilla_minutos` | Cada cuántos minutos puede empezar un turno (30 por defecto, múltiplo de 5). |
 | `activo` | Si está dado de baja, no se muestra. |
 | `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
@@ -72,7 +76,7 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. |
 | `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
 | `origen` | El canal por donde entró, de una lista fija: `claude`, `chatgpt`, `gemini`, `web`, `whatsapp` u `otro`. Por MCP sale del nombre del cliente (o, si no alcanza, de su User-Agent); el texto que manda el cliente nunca se guarda. |
-| `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
+| `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
 
 La base tampoco acepta una reserva que termina antes de empezar, con buffer que no sea múltiplo de 5 o con plata negativa.
@@ -111,7 +115,29 @@ Uno por cada link de conexión que se pide desde el panel. `id` (32 caracteres a
 
 ### res_avisos: lo que el negocio tiene que saber o hacer
 
-`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (vacío hasta que salgan por mail o WhatsApp, el día de los avisos). Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `sena_devuelta` (se devolvió la seña de una reserva confirmada, o tuvo un contracargo), `mp_conectado`, `mp_reconectar` (Mercado Pago no deja renovar el permiso: tiene que volver a conectar; sigue tomando señas hasta un rato antes de que venza el token de ahora (la retención y 30 minutos antes: la fecha de corte está en el panel), salvo que el dueño haya quitado el permiso, que corta en la próxima reserva con seña) y `mp_sin_cobro` (el permiso venció o Mercado Pago lo rechazó: dejó de tomar señas). Hoy se leen en el panel: `GET /api/reservas/admin/avisos`.
+`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (cuándo salió el mail al negocio; vacío mientras no salga). Desde el día 4, cada aviso se anota junto con su envío en `res_envios`. Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `sena_devuelta` (se devolvió la seña de una reserva confirmada, o tuvo un contracargo), `mp_conectado`, `mp_reconectar` (Mercado Pago no deja renovar el permiso: tiene que volver a conectar; sigue tomando señas hasta un rato antes de que venza el token de ahora (la retención y 30 minutos antes: la fecha de corte está en el panel), salvo que el dueño haya quitado el permiso, que corta en la próxima reserva con seña) `mp_corte` (día 4: llegó la fecha de corte sin volver a conectar y dejó de tomar señas) y `mp_sin_cobro` (el permiso venció o Mercado Pago lo rechazó: dejó de tomar señas). Se leen en el panel (`GET /api/reservas/admin/avisos`) y le llegan al negocio por mail.
+
+### res_accesos: los códigos para ver y cancelar (día 4)
+
+Una fila por cada código que vale para una reserva: `reserva_id`, `negocio_id`, `huella`, `origen` y `vence`. **El código no se guarda nunca:** `huella` es un sha256 en hexadecimal de «res_acceso|negocio|reserva|código», así que un código vale solo para esa reserva de ese negocio. `origen` dice quién lo generó: `web` (el navegador de la persona, al reservar) o `mail` (el envío del mail de confirmación; uno por intento). `vence` es el fin del turno: después, el código ya no sirve. Una reserva puede tener varios. Índice por `reserva_id`.
+
+### res_envios: la bandeja de salida de los avisos (día 4)
+
+Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma transacción que el evento que lo causa y se manda después del commit.
+
+| Columna | Qué guarda |
+| --- | --- |
+| `id` | Un uuid4 en hexadecimal: es también la clave de idempotencia en Resend, y no se puede repetir entre una base de prueba y la de producción que usen la misma cuenta. |
+| `clave` | Qué evento es y para quién, por ejemplo `reserva_confirmada:<reserva>:persona:mail` o `aviso:<aviso>:negocio:mail`. Tiene UNIQUE (`uq_res_envios_clave`): cada aviso sale una sola vez aunque el aviso de Mercado Pago llegue repetido o en paralelo. |
+| `tipo` | `reserva_confirmada`, `reserva_cancelada` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). |
+| `destinatario`, `canal` | `negocio` o `persona`; `mail`. **La dirección no se guarda acá:** se lee al mandar, del negocio o de la reserva. |
+| `negocio_id`, `reserva_id`, `aviso_id` | De qué es. |
+| `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio), `sin_efecto` (la reserva ya no estaba como decía el aviso) o `limitado` (pasó el tope de mails). |
+| `intentos`, `proximo`, `tomado`, `enviado`, `caduca` | Cuántas veces se intentó, desde cuándo se puede volver a intentar, cuándo lo tomó un envío (si pasan 10 minutos sin resultado, se vuelve a tomar), cuándo salió y hasta cuándo sirve. |
+| `error` | Un código fijo (`http_422`, `red`, `timeout`, `cuota_diaria`…): nunca el texto del proveedor, que puede repetir la dirección. |
+| `proveedor_id` | El id que le dio Resend al aceptarlo, para buscarlo en su panel (si llegó o rebotó). |
+
+Índice por (`estado`, `proximo`) para encontrar los pendientes. Se ven en el panel: `GET /api/reservas/admin/envios`, sin direcciones.
 
 ## Cómo sale un horario libre
 

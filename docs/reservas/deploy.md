@@ -1,8 +1,8 @@
 # Publicar el puente de reservas para probarlo
 
-El puente de reservas vive en la rama `puente` y todavía no está en `main`. Para probarlo con Mercado Pago y con Claude se publica como **un servicio aparte en Render**, `aparece-reservas-api`, con **su propia base de datos**. No se toca `render.yaml` ni los servicios `aparece-api` y `aparece-web`: siguen saliendo de `main` como siempre.
+El puente de reservas vive en la rama `puente` y todavía no está en `main`. Para probarlo con Mercado Pago, con Claude y desde el celular se publica como **dos servicios aparte en Render**: la API, `aparece-reservas-api`, con **su propia base de datos**, y su web, `aparece-reservas-web` (las páginas `/reservar` y `/turnos`). No se toca `render.yaml` ni los servicios `aparece-api` y `aparece-web`: siguen saliendo de `main` como siempre, y la web de `main` no cambia.
 
-No hace falta saber Python: todo se hace en los paneles de Neon, Render, Mercado Pago y Claude, y en una página de la API que se maneja con el navegador (`/docs`).
+No hace falta saber Python: todo se hace en los paneles de Neon, Render, Mercado Pago, Resend y Claude, y en una página de la API que se maneja con el navegador (`/docs`).
 
 Al terminar vas a tener:
 
@@ -13,8 +13,10 @@ Al terminar vas a tener:
 | Servidor MCP (para Claude) | `https://aparece-reservas-api.onrender.com/mcp` |
 | Vuelta de Mercado Pago (OAuth) | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` |
 | Avisos de Mercado Pago (webhook) | `https://aparece-reservas-api.onrender.com/api/reservas/mp/avisos` |
+| La web del puente (paso 8; si Render te da otro nombre, cambiá `aparece-reservas-web.onrender.com`) | `https://aparece-reservas-web.onrender.com` |
+| Página para reservar en el Consultorio Demo | `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` |
 
-**Las claves se pegan solo en los paneles** de Neon, Render y Mercado Pago. Nunca en un chat, en un mail ni en el código.
+**Las claves se pegan solo en los paneles** de Neon, Render, Mercado Pago y Resend. Nunca en un chat, en un mail ni en el código.
 
 ## Antes de empezar: dos claves que inventás vos
 
@@ -72,7 +74,18 @@ El Start Command carga primero el **Consultorio Demo** (un negocio inventado, pa
 
 Las variables de Mercado Pago las vas a tener después del paso 4. Mientras falten, la API anda igual: los servicios con seña no se pueden reservar (salvo en el Consultorio Demo, donde la seña es simulada) y el panel dice qué variable falta (nunca su valor).
 
-**Para probar con cuentas de prueba** (paso 7) sumá además:
+**Mails y web** (los vas a tener después de los pasos 7 y 8; mientras falten, la API anda igual, pero no salen mails y la web no la puede llamar):
+
+| Variable | Valor | Para qué |
+| --- | --- | --- |
+| `RESERVAS_MAIL_PROVEEDOR` | `resend` | Prende los mails. Vacía: no sale ningún mail (quedan guardados y salen cuando la cargues, si todavía sirven). |
+| `RESERVAS_MAIL_CLAVE` | La *API key* de Resend (paso 7) | Secreta, como las de Mercado Pago. |
+| `RESERVAS_MAIL_REMITENTE` | `Aparecé Reservas <reservas@avisos.aparece.com.ar>` (con tu dominio del paso 7), o `Aparecé Reservas <onboarding@resend.dev>` para probar sin dominio | Quién manda los mails. Con el de prueba (`@resend.dev`), Resend entrega solo al mail con el que creaste la cuenta: Aparecé manda entonces solo a `RESERVAS_DEMO_EMAIL`. |
+| `RESERVAS_DEMO_EMAIL` | Tu mail (el de la cuenta de Resend, si usás el remitente de prueba) | Adónde van los mails del Consultorio Demo: los del negocio, y los de la persona solo si reservás con ese mismo mail. El demo lo puede usar cualquiera: así no sirve para mandarle mails a otro. Sin esta variable, el demo no manda mails. |
+| `RESERVAS_WEB_URL` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | La web del paso 8: de acá salen el link «ver o cancelar el turno» de los mails y la vuelta de Mercado Pago después de pagar. Tiene que ser `https://`: si no, los mails van sin link (con el número y el código escritos) y Mercado Pago no vuelve solo a la web. |
+| `CORS_ORIGINS` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | Le dice al navegador que la web del paso 8 puede llamar a esta API. Si no coincide letra por letra, la página dice «No pudimos cargar los turnos». |
+
+**Para probar con cuentas de prueba** (paso 9) sumá además:
 
 | Variable | Valor | Para qué |
 | --- | --- | --- |
@@ -89,7 +102,7 @@ Opcionales, solo si hace falta:
 | `RESERVAS_MP_SEGUNDOS_AVISO` | Cuántos segundos de diferencia se aceptan entre la hora de un aviso y la nuestra. 300 por defecto. |
 | `RESERVAS_MP_MINUTOS_TAREA` | Cada cuántos minutos se buscan pagos sin aviso y se renuevan permisos. 2 por defecto. |
 | `RESERVAS_MINUTOS_RETENCION`, `RESERVAS_ANTICIPACION_MINUTOS`, `RESERVAS_DIAS_ADELANTE` | Cuánto se retiene un turno con seña (15; si ponés menos de 5, se usa 5), con cuánta anticipación se reserva (60) y hasta cuántos días adelante (30). |
-| `CORS_ORIGINS` | Solo si una web va a llamar a esta API desde el navegador. |
+| `RESERVAS_MAIL_TOPE_DIARIO` | Cuántos mails por día, como mucho, se mandan a personas (sumando todas). 60 por defecto, para dejar lugar a los avisos al negocio en los 100 por día del plan gratis de Resend. Además, nunca más de 5 por día a una misma dirección. |
 
 Cada vez que guardes variables, Render vuelve a publicar el servicio (elegí *Save and deploy*).
 
@@ -108,7 +121,7 @@ Todo con la **cuenta real** de Mercado Pago que va a ser dueña de la aplicació
    - Eventos: *Pagos*. Si aparece *Vinculación de aplicaciones*, también.
    - *Guardar configuración*. Ahí aparece la **clave secreta**: copiala a `MP_RESERVAS_WEBHOOK_SECRET` en Render.
    - Si ofrece una *URL de modo pruebas*, poné la misma.
-5. **Probá la dirección de avisos** (opcional): en la misma pantalla, *Simular*, URL de producción, evento *Pagos*, cualquier número como *Data ID*, *Enviar prueba*. Si responde 200, la dirección y la clave andan; ese aviso no confirma nada, porque Aparecé le pregunta el pago a Mercado Pago y no existe. Si responde 503, falta `MP_RESERVAS_WEBHOOK_SECRET` en Render (o Render todavía está publicando). Si responde 401, la clave no coincide, o el simulador no firma con ella: la doc no aclara si lo hace, así que la prueba que vale es la del paso 7.
+5. **Probá la dirección de avisos** (opcional): en la misma pantalla, *Simular*, URL de producción, evento *Pagos*, cualquier número como *Data ID*, *Enviar prueba*. Si responde 200, la dirección y la clave andan; ese aviso no confirma nada, porque Aparecé le pregunta el pago a Mercado Pago y no existe. Si responde 503, falta `MP_RESERVAS_WEBHOOK_SECRET` en Render (o Render todavía está publicando). Si responde 401, la clave no coincide, o el simulador no firma con ella: la doc no aclara si lo hace, así que la prueba que vale es la del paso 9.
 
 Cada link de pago le dice a Mercado Pago adónde mandar su aviso; el panel de Webhooks hace falta igual, porque la clave secreta sale de ahí.
 
@@ -122,7 +135,11 @@ Lo hace el dueño del negocio, con **su** cuenta. Vos le mandás un link:
 4. El dueño lo abre, entra a su Mercado Pago y acepta. Vuelve a una página que dice «Mercado Pago conectado».
 5. Para comprobarlo: **GET `/api/reservas/admin/negocios/{negocio_id}/mercadopago`** con la misma clave. Tiene que decir `"toma_senas": true` y `"aviso": "Toma señas con su Mercado Pago."`. Si dice que falta una variable, cargala en Render. Si dice otra cosa, `aviso` explica qué pasa (ver «Si algo falla»). En el demo sin `RESERVAS_DEMO_COBRA=1` dice que la seña es simulada: está bien.
 
-Para desconectar un negocio: **DELETE** en la misma dirección (borra su permiso de nuestro lado; en Mercado Pago lo quita el dueño desde su cuenta). Los avisos para los negocios (pagos para devolver, señas devueltas, permiso que hay que volver a conectar, permiso vencido) se ven en **GET `/api/reservas/admin/avisos`**. Mirálos de vez en cuando: hasta que estén los avisos por mail, es la única forma de enterarse.
+Para desconectar un negocio: **DELETE** en la misma dirección (borra su permiso de nuestro lado; en Mercado Pago lo quita el dueño desde su cuenta). Los avisos para los negocios (pagos para devolver, señas devueltas, permiso que hay que volver a conectar, permiso vencido) se ven en **GET `/api/reservas/admin/avisos`**. Desde el día 4 también le llegan por mail al negocio (al email que tenga cargado; los del demo, a `RESERVAS_DEMO_EMAIL`), junto con un mail por cada turno confirmado o cancelado. Si los mails no andan, el panel es la única forma de enterarse.
+
+**Cancelar un turno a pedido del negocio** (por ejemplo, alguien que reservó por Claude sin dejar email y llamó para cancelar): en `/docs`, **POST `/api/reservas/admin/reservas/{reserva_id}/cancelacion`** con el número de reserva y tu `ADMIN_CLAVE`. No pide el código: le avisa por mail al negocio y a la persona, si dejó email.
+
+**Cargar el email de un negocio real** (para que le lleguen los avisos): hoy los negocios se cargan en la base. En Neon, *SQL Editor*, sobre la base `aparece-reservas`: `UPDATE res_negocios SET email = 'turnos@ejemplo.com' WHERE id = 'el-id-del-negocio';`.
 
 Si preferís la terminal, el paso 2 es:
 
@@ -138,7 +155,56 @@ curl -X POST -H "X-Clave: TU_ADMIN_CLAVE" https://aparece-reservas-api.onrender.
 
 Cualquiera que tenga la dirección `/mcp` puede ver horarios y reservar: es lo esperado para un agente de reservas. El panel (`/admin`) queda aparte, con `ADMIN_CLAVE`.
 
-## 7. Probar el cobro
+## 7. Mails con Resend
+
+Los mails (turno confirmado y cancelado, a la persona y al negocio, y los avisos de plata y Mercado Pago al negocio) salen por Resend, un servicio para mandar mails desde una aplicación. El plan gratis alcanza para probar y para los primeros negocios: 100 mails por día y 3.000 por mes, sin vencimiento.
+
+1. **Cuenta.** Entrá a [resend.com](https://resend.com) y creá una cuenta con el mail de Aparecé. Prendé la verificación en dos pasos en la configuración de tu cuenta: en Resend queda una copia de cada mail, con el link para cancelar el turno.
+2. **Para probar enseguida (sin dominio):** no hace falta nada más. El remitente de prueba es `Aparecé Reservas <onboarding@resend.dev>`, y Resend entrega esos mails **solo al mail con el que creaste la cuenta**. Poné ese mismo mail en `RESERVAS_DEMO_EMAIL`: con este remitente, Aparecé manda solo a esa dirección (a las demás no lo intenta; en el panel quedan `sin_destino`).
+3. **Para mandarle a cualquiera (negocios de verdad):** *Domains > Add Domain*. Conviene un subdominio, por ejemplo `avisos.aparece.com.ar`: si algún mail cae en spam, no afecta a los mails de `aparece.com.ar`. Resend te muestra unos registros (TXT y MX): cargalos donde manejás el DNS de `aparece.com.ar` y tocá *Verify* (puede tardar desde minutos hasta unas horas).
+4. **Apagá el seguimiento de clics:** en el dominio, *Configuration*, apagá *Click tracking* (y *Open tracking*). Con el seguimiento prendido, Resend cambia cada link del mail por uno suyo, y el código para ver y cancelar el turno pasaría por sus servidores. (Con el remitente de prueba no hay dominio que configurar.)
+5. **La clave:** *API Keys > Create API Key*. Nombre: `aparece-reservas`. Permiso: *Sending access* (solo mandar). Si ya verificaste el dominio, elegilo en *Domain* para que la clave sirva solo para ese. Copiala (se ve una sola vez) a `RESERVAS_MAIL_CLAVE` en Render.
+6. **En Render** (paso 3): `RESERVAS_MAIL_PROVEEDOR=resend`, `RESERVAS_MAIL_CLAVE`, `RESERVAS_MAIL_REMITENTE` (el de prueba, o `Aparecé Reservas <reservas@avisos.aparece.com.ar>` con tu dominio) y `RESERVAS_DEMO_EMAIL`. *Save and deploy*.
+7. **Comprobalo:** en `/docs`, **GET `/api/reservas/admin/envios`** con tu `ADMIN_CLAVE`. Tiene que decir `"aviso": "Los mails salen."`. Si dice «falta configurar …», nombra la variable; si dice «sin link», falta `RESERVAS_WEB_URL` (paso 8). Ahí también ves cada mail que salió (o no) y por qué.
+
+## 8. La web del puente (Static Site en Render)
+
+Es una copia de la web armada desde la rama `puente`, para usar `/reservar` y `/turnos` con la API del puente. La web de `main` (`aparece-web`) no se toca.
+
+1. En Render tocá *New > Static Site* (no *Blueprint*).
+2. Elegí el repositorio `aparece` y completá:
+
+| Campo | Valor |
+| --- | --- |
+| Name | `aparece-reservas-web` (nunca `aparece-web`) |
+| Branch | `puente` |
+| Root Directory | `web` |
+| Build Command | `npm ci && npm run build` |
+| Publish Directory | `out` |
+
+3. En *Environment*, una sola variable: `NEXT_PUBLIC_RESERVAS_API_URL` = `https://aparece-reservas-api.onrender.com` (la dirección de la API del paso 2, sin barra al final). Se lee al armar la web: si la cambiás, Render la tiene que volver a armar (*Save, rebuild and deploy*). No hace falta `NEXT_PUBLIC_API_URL`: de esta copia solo se usan `/reservar` y `/turnos`.
+4. Crealo. Después, en *Settings*:
+   - *Headers*: agregá Path `/*`, Name `X-Robots-Tag`, Value `noindex`. Esta copia tiene también la portada y el resto de la web: así los buscadores no la muestran ni compite con `aparece.com.ar`. (Además, `/reservar` y `/turnos` ya dicen `noindex` adentro.)
+   - *Auto-Deploy*: *On Commit*, como la API.
+5. Copiá la dirección que te dio Render. Si no es `aparece-reservas-web.onrender.com`, usá la tuya en lo que sigue.
+6. En el servicio **`aparece-reservas-api`** (paso 3): `RESERVAS_WEB_URL` y `CORS_ORIGINS` con esa dirección, `https://` y sin barra al final. *Save and deploy*.
+7. Abrí `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` en el celular. Si la API estaba dormida, la primera carga puede tardar cerca de un minuto. Para otro negocio, cambiá `consultorio-demo` por su id.
+
+Un Static Site no se duerme y es gratis. Cada merge a `puente` lo vuelve a armar solo.
+
+## 9. Probar el cobro
+
+### Desde el celular, sin Mercado Pago (para empezar)
+
+Con los pasos 7 y 8 hechos y sin `RESERVAS_DEMO_COBRA`, el Consultorio Demo no cobra:
+
+1. Abrí `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` en el celular. Arriba dice que es un negocio de demostración.
+2. Elegí *Limpieza* (sin seña), un día y un horario, y completá nombre, teléfono y **el mismo mail que pusiste en `RESERVAS_DEMO_EMAIL`**. *Reservar*: la pantalla dice «Turno confirmado».
+3. En un minuto te llegan dos mails «[Prueba]…»: el del negocio y el tuyo, con el botón «Ver o cancelar el turno».
+4. Abrí ese botón desde el celular: muestra el turno. *Cancelar el turno* > *Sí, cancelar*: dice «Turno cancelado» y te llegan dos mails más.
+5. Si algo no llegó, **GET `/api/reservas/admin/envios`** (paso 7) dice qué pasó con cada mail.
+
+Con *Consulta* (seña de $5.000) la reserva queda retenida sin link de pago: la seña del demo es simulada. Para probar el pago, seguí abajo.
 
 ### Con cuentas de prueba de Mercado Pago (sin plata real)
 
@@ -147,8 +213,8 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
 1. En la aplicación, *Cuentas de prueba > Crear cuenta de prueba*: una **Vendedor** y una **Comprador**, las dos de Argentina. Anotá usuario, contraseña y el código de verificación de cada una (lo pide al entrar).
 2. En Render, `MP_RESERVAS_TOKENS_DE_PRUEBA=1` y `RESERVAS_DEMO_COBRA=1`.
 3. Pedí el link de conexión del demo (paso 5) y abrilo en una **ventana de incógnito**, entrando con la cuenta **Vendedor** de prueba. Aceptá.
-4. En Claude (paso 6), reservá una *Consulta* del Consultorio Demo (seña de $5.000). Claude te da el link de pago y te dice hasta qué hora está retenido el turno.
-5. Abrí el link en **otra ventana de incógnito**, entrá con la cuenta **Comprador** de prueba y pagá con una tarjeta de prueba de la doc de Mercado Pago, con titular `APRO` y DNI `12345678`. A los 2 minutos como mucho, pedile a Claude que te muestre la reserva: tiene que decir `confirmada` y que la seña está paga.
+4. En Claude (paso 6), reservá una *Consulta* del Consultorio Demo (seña de $5.000). Claude te da el link de pago y te dice hasta qué hora está retenido el turno. (O reservala desde la web del paso 8: el botón «Pagar la seña» abre el mismo link.)
+5. Abrí el link en **otra ventana de incógnito**, entrá con la cuenta **Comprador** de prueba y pagá con una tarjeta de prueba de la doc de Mercado Pago, con titular `APRO` y DNI `12345678`. A los 2 minutos como mucho, pedile a Claude que te muestre la reserva: tiene que decir `confirmada` y que la seña está paga. Si reservaste desde la web, la pantalla del turno pasa sola de «Esperando el pago» a «Turno confirmado», y te llega el mail con el código.
 
 ### Con un pago real chico (si las cuentas de prueba no andan)
 
@@ -160,7 +226,22 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
    (Mercado Pago puede tener un monto mínimo: si rechaza el pago, subilo un poco.)
 3. Desconectá cualquier conexión anterior de prueba (DELETE del paso 5), cuando no haya reservas con seña esperando pago (un link ya entregado sigue cobrando en la cuenta anterior unos minutos). Después conectá el demo (paso 5) con **una cuenta real que no sea la de Aparecé ni la dueña de la aplicación** (por ejemplo, tu cuenta personal).
 4. Reservá desde Claude y pagá con **otra** cuenta o tarjeta (Mercado Pago no deja pagarse a uno mismo). El aviso de Mercado Pago tendría que confirmar la reserva en segundos; si no, la búsqueda la confirma en 2 minutos. En el log de Render (*Logs*) fijate si dice «aviso de Mercado Pago con firma inválida»: si aparece, avisá (ver «Si algo falla»).
+   Si reservaste desde la web, al pagar Mercado Pago vuelve solo a la pantalla del turno (con tarjeta de crédito; con otros medios, tocá «Volver al sitio»). Esa pantalla nunca confirma por lo que diga la dirección: espera a que la API diga «confirmada».
 5. Devolvé la plata desde la cuenta que cobró (en Mercado Pago, la operación > *Devolver*). Aparecé no devuelve nada solo. Al terminar, volvé a poner la seña en `5000` y desconectá esa cuenta.
+
+### Desde la compu, con el script de prueba (opcional)
+
+Si tenés el repositorio en la compu, con Python 3.13 y las dependencias de `api/` instaladas, un script hace la reserva por vos y espera el pago:
+
+```bash
+cd api
+```
+
+```bash
+python scripts/prueba_reserva.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas-web.onrender.com --email TU_MAIL
+```
+
+Reserva el primer horario libre del primer servicio con seña del demo (`--negocio` para otro), imprime el número de reserva, el link para ver y cancelar y el link de Mercado Pago, y espera hasta 15 minutos (`--minutos`) a que pagues desde el celular. Termina con «OK: Mercado Pago avisó el pago y el turno quedó confirmado.» si el aviso de Mercado Pago llegó y se verificó. **Nunca confirma nada por su cuenta.** `python scripts/prueba_reserva.py --local` hace el recorrido entero en la compu, con Mercado Pago y el mail simulados, sin tocar Render.
 
 ## El plan gratis
 
@@ -184,3 +265,8 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
 - **El pago se hizo pero la reserva no se confirma:** esperá 2 minutos y volvé a mirarla (eso también despierta al servicio). Si sigue igual, mirá en *Logs* de Render las líneas que empiezan con «Reservas:». Un pago de prueba con `MP_RESERVAS_TOKENS_DE_PRUEBA` apagada no confirma (a propósito); tampoco uno de otro monto o de otra cuenta.
 - **En el log aparece «aviso de Mercado Pago con firma inválida»:** revisá que `MP_RESERVAS_WEBHOOK_SECRET` sea la clave de *Webhooks* de **esta** aplicación. Si está bien y sigue pasando con pagos reales, puede ser que Mercado Pago no firme con esa clave los avisos de los links de pago (la doc no lo aclara): los pagos se confirman igual con la búsqueda cada 2 minutos. Avisá para decidir qué hacer.
 - **La API no arranca y el log dice algo de la base:** revisá `DATABASE_URL` (la de Neon, entera).
+- **La página `/reservar` dice «No pudimos cargar los turnos»:** la API puede estar dormida (esperá un minuto y recargá). Si sigue: `CORS_ORIGINS` en la API tiene que ser la dirección de la web, letra por letra, con `https://` y sin barra al final; y `NEXT_PUBLIC_RESERVAS_API_URL` en la web, la de la API (si la cambiaste, la web se tiene que volver a armar).
+- **No llega ningún mail:** **GET `/api/reservas/admin/envios`**. El `aviso` dice si falta una variable. En cada envío, `estado` dice qué pasó: `sin_destino` (no hay dirección: el negocio no tiene email, la persona no dejó el suyo, o es el demo o el remitente de prueba y la dirección no es `RESERVAS_DEMO_EMAIL`), `pendiente` con `error` (`http_401`/`http_403`: revisá `RESERVAS_MAIL_CLAVE` y que el dominio del remitente esté verificado en Resend; `remitente`: `RESERVAS_MAIL_REMITENTE` mal escrito; `cuota_diaria`: se pasó de los 100 del día, sale más tarde), `limitado` (el tope de mails a personas del día) o `enviado` (Resend lo aceptó: buscalo en su panel, *Emails*, con el `proveedor_id`, y mirá en spam).
+- **Los mails llegan sin el botón «Ver o cancelar el turno»:** falta `RESERVAS_WEB_URL`, o no empieza con `https://`. Van con el número y el código escritos.
+- **Después de pagar, Mercado Pago no vuelve a la página:** vuelve solo con tarjeta de crédito; con otros medios hay que tocar «Volver al sitio». Si tampoco aparece ese botón, revisá `RESERVAS_WEB_URL` (y el log de Render: «Mercado Pago rechazó la vuelta a la web»). El turno se confirma igual: abrí el link del mail o volvé a la página.
+- **La pantalla del turno pide el teléfono:** se abrió en otro navegador (por ejemplo, la vuelta desde la app de Mercado Pago), que no tiene el código. Con el teléfono se ve; para cancelar, abrí el link del mail.
