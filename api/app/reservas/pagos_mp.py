@@ -1030,9 +1030,9 @@ def _conciliar(reloj) -> int:
                 sin_token.add(negocio_id)
                 continue
             pedidos.add(negocio_id)
-            try:
-                hechos += _buscar_pagos_de(reserva_id, token, reloj)
-            except SinCobro:  # Mercado Pago rechazó el token y no se pudo renovar
+            anotados, sin_permiso = _buscar_pagos_de(reserva_id, token, reloj)
+            hechos += anotados
+            if sin_permiso:  # Mercado Pago rechazó el token y no se pudo renovar
                 sin_token.add(negocio_id)
         except Exception as error:  # noqa: BLE001  la base ocupada, por ejemplo: sigue con la próxima reserva
             registro.warning("Reservas: no se buscaron los pagos de la reserva %s (%s)", reserva_id,
@@ -1065,15 +1065,17 @@ def _por_turnos(lista: list, cupo: int, vuelta: int) -> list:
     return list(lista[:fijas]) + list((resto + resto)[inicio:inicio + lugares])
 
 
-def _buscar_pagos_de(reserva_id: str, token: TokenDelNegocio, reloj) -> int:
-    """Los pagos aprobados de una reserva que todavía no están anotados. SinCobro si Mercado Pago rechazó el token y no
-    se pudo renovar (quien llama saltea al negocio en esa vuelta)."""
+def _buscar_pagos_de(reserva_id: str, token: TokenDelNegocio, reloj) -> tuple[int, bool]:
+    """Anota los pagos aprobados de una reserva que todavía no están anotados. Devuelve cuántos anotó y si Mercado Pago
+    rechazó el token y no se pudo renovar (quien llama saltea al negocio en esa vuelta)."""
     usado = [token]  # si Mercado Pago rechaza el token y se renueva, se sigue con el renovado (una renovación)
     try:
         encontrados = _con_token(token, _anotando(usado, lambda t: mp_api.buscar_pagos(t, reserva_id)),
                                  ahora=reloj())
+    except SinCobro:
+        return 0, True
     except ErrorMercadoPago:
-        return 0  # la búsqueda falló (Mercado Pago caído): se intenta en la vuelta que viene
+        return 0, False  # la búsqueda falló (Mercado Pago caído): se intenta en la vuelta que viene
     with reservas.errores_de_la_base(), sesion() as s:
         anotados = set(s.scalars(select(Pago.mp_payment_id).where(Pago.reserva_id == reserva_id,
                                                                   Pago.mp_payment_id.is_not(None))))
@@ -1089,8 +1091,8 @@ def _buscar_pagos_de(reserva_id: str, token: TokenDelNegocio, reloj) -> int:
                     "confirmada", "pago_sin_turno", "pago_doble"):
                 hechos += 1
         except SinCobro:
-            raise  # Mercado Pago rechazó el token y no se pudo renovar: quien llama saltea al negocio
+            return hechos, True  # con los que ya se anotaron; quien llama saltea al negocio
         except (_Reintentar, ErrorDeConsulta) as error:  # la base ocupada, Mercado Pago sin responder
             registro.warning("Reservas: no se anotó el pago %s de la reserva %s (%s): se reintenta en la vuelta que "
                              "viene", pago_id, reserva_id, type(error).__name__)
-    return hechos
+    return hechos, False

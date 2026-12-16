@@ -815,3 +815,21 @@ def test_el_panel_da_la_fecha_en_que_deja_de_tomar_senas(c, monkeypatch):
     with pytest.raises(SinCobro):
         reservar(c, ahora=mas(5))
     assert reservar(c, ahora=mas(4)).link_pago  # un minuto antes del corte, sí
+
+
+def test_si_el_permiso_se_quita_a_mitad_de_una_reserva_se_cuentan_los_pagos_ya_anotados(c, monkeypatch):
+    """Dos pagos sin aviso; el dueño quita el permiso después de que se anotó el primero. El primero queda anotado (y
+    contado), el segundo se busca en otra vuelta y el negocio se saltea en esta."""
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    aplicar = pagos_mp._aplicar_pago
+
+    def y_quita_el_permiso(*args, **kwargs):
+        resultado = aplicar(*args, **kwargs)
+        c.mp.quitar_permiso(USUARIO)
+        return resultado
+
+    monkeypatch.setattr(pagos_mp, "_aplicar_pago", y_quita_el_permiso)
+    assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 1
+    assert pagos_de(publica.reserva_id) == [("aprobado", primero)]
