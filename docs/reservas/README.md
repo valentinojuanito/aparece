@@ -1,0 +1,112 @@
+# Puente de reservas
+
+«Te encuentran y te reservan»: el módulo de turnos y señas de Aparecé. Vive en la rama `puente` y todavía no está en `main`.
+
+## Qué hace
+
+1. Un negocio con turnos carga sus servicios, sus profesionales y su horario. Un agente de IA (Claude, ChatGPT, Gemini, por MCP) o una persona desde la web ve los horarios libres que salen de la base y reserva con esos ids.
+2. Si el servicio pide seña, el link de pago se crea con el Mercado Pago **del negocio**, conectado por OAuth y con `marketplace_fee = 0`: la plata nunca pasa por Aparecé.
+3. La reserva queda retenida 15 minutos y se confirma sola cuando el pago se comprueba. Lo comprueba el aviso de Mercado Pago (con la firma verificada y el pago consultado con el permiso del negocio) o una búsqueda de pagos cada 2 minutos.
+4. Nunca hay dos reservas en el mismo horario: cada reserva ocupa bloques de 5 minutos con `UNIQUE(recurso_id, inicio)` en la base, en la misma transacción.
+5. A quien reservó le llega por mail un código para ver y cancelar el turno, y al negocio un mail por cada turno y por cada cosa que tiene que resolver. Del cliente se guarda solo nombre, teléfono y email: nunca datos de salud.
+
+Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
+
+## Correrlo en tu compu
+
+Necesitás Python 3.11 o más nuevo (en producción, 3.13) y Node 22.
+
+```bash
+cd api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+```
+
+```bash
+python -m app.reservas.semilla
+```
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+La semilla carga el **Consultorio Demo**, un negocio inventado. Con eso ya andan:
+- la API en `http://localhost:8000/docs`;
+- el servidor MCP en `http://localhost:8000/mcp`, para probarlo con `npx @modelcontextprotocol/inspector`.
+
+Sin variables de Mercado Pago la seña del demo es simulada: se reserva sin link de pago. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail.
+
+La web, en otra terminal:
+
+```bash
+cd web && npm ci && NEXT_PUBLIC_RESERVAS_API_URL=http://localhost:8000 npm run dev
+```
+
+Abrí `http://localhost:3000/reservar/?n=consultorio-demo`.
+
+## Pruebas
+
+Tests de la API (el puente y el resto de Aparecé). Tienen que pasar antes de cualquier PR:
+
+```bash
+cd api && pytest
+```
+
+Los del puente también contra Postgres (borra y vuelve a crear las tablas `res_*` de esa base; el nombre tiene que llevar «prueba» o «test»):
+
+```bash
+cd api && RESERVAS_TESTS_DB=postgresql://usuario:clave@localhost:5432/aparece_prueba pytest tests/reservas -q
+```
+
+**Punta a punta, en tu compu.** Usa una base temporal, Mercado Pago y mail simulados, y no lee `api/.env`. Conecta el Mercado Pago del demo, reserva con seña, paga, manda el aviso firmado, espera la confirmación, lee el mail con el código y cancela con él. Termina con «OK» o dice en qué paso falló.
+
+```bash
+cd api && python scripts/prueba_reserva.py --local
+```
+
+**Las pantallas `/reservar` y `/turnos`**, en un Chromium de celular con la API interceptada:
+
+```bash
+cd web && npm run build && npm i --no-save playwright && node scripts/probar-reservas.mjs
+```
+
+**Contra la API publicada en Render**, con un pago de verdad: los pasos están en [`deploy.md`](deploy.md) (paso 9).
+
+El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16, `npm run build` y la prueba de las pantallas en cada PR a `puente`.
+
+## Mapa de archivos
+
+**API, `api/app/reservas/`**
+
+| Archivo | Qué hace |
+| --- | --- |
+| `__init__.py` | Registra el router y `/mcp` en la app de Aparecé, y arranca la tarea periódica (pagos sin aviso, permisos, mails pendientes). |
+| `modelos.py` | Las tablas `res_*` (ver [`modelo-de-datos.md`](modelo-de-datos.md)). |
+| `disponibilidad.py` | Horarios libres: reglas semanales menos excepciones menos bloques ocupados. |
+| `reservas.py` | La máquina de estados (retener, confirmar, cancelar, vencer) y `ocupar_bloques()`. |
+| `catalogo.py` | Buscar negocios y ver sus servicios. |
+| `clientes.py` | Nombre, teléfono y email del cliente, y el canal por el que llegó la reserva. |
+| `accesos.py` | El código para ver y cancelar: solo se guarda su huella. |
+| `pagos_mp.py` | La seña: conexión OAuth del negocio, link de pago, avisos de Mercado Pago y búsqueda de pagos. |
+| `mp_api.py` | Cliente HTTP de Mercado Pago. Solo acepta el token del negocio. |
+| `cifrado.py` | Cifra los tokens de Mercado Pago de cada negocio y firma el `state` de OAuth. |
+| `avisos.py` | La bandeja de salida (`res_envios`): qué mail sale, a quién y cuándo. |
+| `canales.py`, `mail.py` | El canal de mail (Resend). WhatsApp se suma como otro canal. |
+| `mensajes.py` | Los textos de los mails. |
+| `mcp_server.py` | Las tools MCP que usan los agentes (ver [`contrato-mcp.md`](contrato-mcp.md)). |
+| `rutas.py` | La API REST `/api/reservas/...`: la web, el panel con `X-Clave` y los avisos de Mercado Pago. |
+| `limites.py` | Pedidos por minuto por IP y teléfonos equivocados por reserva. |
+| `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
+| `ajustes.py` | Las variables de entorno del puente. |
+| `semilla.py` | Carga el Consultorio Demo. |
+
+**Lo demás**
+
+| Dónde | Qué hay |
+| --- | --- |
+| `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
+| `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
+| `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
+| `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
+| `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador. |
+| `docs/reservas/` | Este README, `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
+
+Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.
