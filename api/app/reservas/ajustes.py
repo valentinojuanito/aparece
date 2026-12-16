@@ -1,7 +1,7 @@
 """Ajustes del puente de reservas, leídos del entorno en cada llamada."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
 
@@ -45,3 +45,82 @@ def ajustes() -> AjustesReservas:
         minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, 1, 24 * 60),
         mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
     )
+
+
+def _texto(nombre: str) -> str:
+    return (os.getenv(nombre, "") or "").strip()
+
+
+def _si(nombre: str) -> bool:
+    return _texto(nombre).lower() in ("1", "si", "sí", "true")
+
+
+@dataclass(frozen=True)
+class AjustesMP:
+    """Mercado Pago de los negocios (la seña). Los secretos no salen en el repr: así no terminan en un log."""
+    # La aplicación de Aparecé en Mercado Pago Developers (modelo marketplace). Con ella cada negocio conecta SU cuenta.
+    client_id: str
+    client_secret: str = field(repr=False)
+    # Adonde vuelve el dueño del negocio después de autorizar: https://<la API>/api/reservas/mp/oauth/vuelta.
+    redirect_uri: str
+    # La clave secreta de los avisos (Webhooks) de esa aplicación: valida la firma x-signature.
+    webhook_secret: str = field(repr=False)
+    # La clave anterior, solo mientras se cambia por una nueva («Restablecer» en Mercado Pago): los avisos firmados con
+    # la vieja que todavía estén en camino también valen. Vacía el resto del tiempo.
+    webhook_secret_anterior: str = field(repr=False)
+    # Pide a Mercado Pago tokens de prueba al conectar (test_token): solo para probar con cuentas de prueba.
+    tokens_de_prueba: bool
+    # PKCE en la conexión (hay que activarlo también en la aplicación de Mercado Pago). Sí, salvo MP_RESERVAS_PKCE=0.
+    pkce: bool
+    # El demo cobra la seña de verdad solo si se pide (RESERVAS_DEMO_COBRA=1) y tiene Mercado Pago conectado: sirve
+    # para probar el cobro de punta a punta. Si no, su seña es simulada, como el resto del demo.
+    demo_cobra: bool
+    # Adonde se manda al dueño a autorizar (ver mp_api.AUTORIZACION). Vacío: el de la doc de OAuth.
+    autorizacion: str
+    # Cuántos segundos de diferencia se aceptan entre el ts de la firma de un aviso y nuestro reloj.
+    segundos_aviso: int
+    # Cada cuántos minutos corre la tarea periódica (renovar tokens, reintentar avisos, buscar pagos sin aviso). Corto:
+    # si un aviso no llega (o es un pago de prueba, que no avisa), el pago se encuentra igual antes de que venza la
+    # retención de 15 minutos.
+    minutos_tarea: int
+
+    @property
+    def avisos_url(self) -> str:
+        """Adonde manda Mercado Pago los avisos de pago: la misma API que recibe la vuelta del OAuth."""
+        if not self.redirect_uri.startswith("https://"):
+            return ""
+        origen = self.redirect_uri.split("/", 3)[:3]
+        return "/".join(origen) + "/api/reservas/mp/avisos"
+
+
+def ajustes_mp() -> AjustesMP:
+    return AjustesMP(
+        client_id=_texto("MP_RESERVAS_CLIENT_ID"),
+        client_secret=_texto("MP_RESERVAS_CLIENT_SECRET"),
+        redirect_uri=_texto("MP_RESERVAS_REDIRECT_URI"),
+        webhook_secret=_texto("MP_RESERVAS_WEBHOOK_SECRET"),
+        webhook_secret_anterior=_texto("MP_RESERVAS_WEBHOOK_SECRET_ANTERIOR"),
+        tokens_de_prueba=_si("MP_RESERVAS_TOKENS_DE_PRUEBA"),
+        pkce=_texto("MP_RESERVAS_PKCE").lower() not in ("0", "no", "false"),
+        demo_cobra=_si("RESERVAS_DEMO_COBRA"),
+        autorizacion=_texto("MP_RESERVAS_AUTORIZACION"),
+        segundos_aviso=_entero("RESERVAS_MP_SEGUNDOS_AVISO", 300, 30, 24 * 3600),
+        minutos_tarea=_entero("RESERVAS_MP_MINUTOS_TAREA", 2, 1, 24 * 60),
+    )
+
+
+def faltan_para_cobrar() -> list[str]:
+    """Las variables que faltan para tomar señas (vacío = está todo). Solo los nombres, nunca los valores."""
+    from .cifrado import hay_clave
+
+    a = ajustes_mp()
+    faltan = [nombre for nombre, valor in (("MP_RESERVAS_CLIENT_ID", a.client_id),
+                                           ("MP_RESERVAS_CLIENT_SECRET", a.client_secret),
+                                           ("MP_RESERVAS_REDIRECT_URI", a.avisos_url),
+                                           ("MP_RESERVAS_WEBHOOK_SECRET", a.webhook_secret)) if not valor]
+    return faltan + ([] if hay_clave() else ["RESERVAS_CLAVE_CIFRADO"])
+
+
+def clave_admin() -> str:
+    """La misma ADMIN_CLAVE del panel de Aparecé (el módulo no importa config: regla 6)."""
+    return _texto("ADMIN_CLAVE")

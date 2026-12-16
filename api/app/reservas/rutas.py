@@ -3,17 +3,30 @@
 Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y el mismo
 límite por IP para lo que escribe. El canal de origen de una reserva hecha desde acá es «web».
 El teléfono viaja siempre en el cuerpo de un POST, nunca en la dirección: así no queda en logs ni en el historial.
+
+Además, en routers aparte:
+- /api/reservas/mp/...: lo que llama Mercado Pago (los avisos de pago) y adonde vuelve el dueño de un negocio después
+  de conectar su cuenta. Sin _Ruta: Mercado Pago manda sus propios parámetros en la dirección.
+- /api/reservas/admin/...: el panel (conectar y desconectar el Mercado Pago de un negocio, ver los avisos). Con la
+  misma ADMIN_CLAVE del panel de Aparecé, en el encabezado X-Clave. Si ADMIN_CLAVE no está configurada, responde 503:
+  nunca queda abierto (con el link de conexión, alguien podría conectar SU cuenta a un negocio ajeno y quedarse con
+  las señas).
 """
 
+import hmac
+import html
 import math
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import catalogo, limites, reservas
+from . import avisos, catalogo, limites, pagos_mp, reservas
+from .ajustes import clave_admin
+from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
@@ -92,10 +105,12 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
-    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas)):
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, SinCobro)):
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})
+    if isinstance(error, ErrorDePago):
+        return HTTPException(503, str(error), headers={"Retry-After": "60"})
     if isinstance(error, ErrorInterno):
         return HTTPException(500, str(error))
     return HTTPException(400, str(error))
@@ -172,12 +187,13 @@ def horarios(negocio_id: str, servicio_id: str, desde: str | None = None, hasta:
 def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
-    Con seña queda retenida hasta «vence»; sin seña, confirmada. Errores: 404, 409 (ocupado o tope de 3 retenidas
-    por teléfono), 422 (datos), 429 (muchos pedidos), 503 (probá de nuevo).
+    Con seña queda retenida hasta «vence» y trae link_pago (Mercado Pago del negocio); sin seña, confirmada. Errores:
+    404, 409 (ocupado, tope de 3 retenidas por teléfono o el negocio no toma señas), 422 (datos), 429 (muchos
+    pedidos), 503 (probá de nuevo: la base o Mercado Pago).
     """
     _sin_campos_de_mas(pedido)
     try:
-        publica = reservas.retener(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web")
+        publica = pagos_mp.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web")
     except ErrorDeConsulta as error:
         raise _http(error) from None
     if publica.ya_existia:
@@ -205,3 +221,106 @@ def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
         return reservas.cancelar(reserva_id, telefono=cuerpo.telefono)
     except ErrorDeConsulta as error:
         raise _http(error) from None
+
+
+# --- Lo que llama Mercado Pago ---
+
+
+mp_router = APIRouter(prefix="/api/reservas/mp", tags=["reservas"])
+
+
+@mp_router.post("/avisos", include_in_schema=False)
+async def aviso_de_mercado_pago(request: Request, tareas: BackgroundTasks) -> Response:
+    """Aviso (webhook) de Mercado Pago. Valida la firma y guarda el aviso; responde enseguida y lo procesa después
+    (consultar el pago a Mercado Pago puede tardar, y Mercado Pago espera la respuesta 22 segundos como mucho)."""
+    largo = request.headers.get("content-length", "")
+    if largo.isdigit() and int(largo) > pagos_mp._LARGO_MAXIMO_AVISO:
+        return Response(status_code=413)
+    cuerpo = b""
+    async for parte in request.stream():
+        cuerpo += parte
+        if len(cuerpo) > pagos_mp._LARGO_MAXIMO_AVISO:
+            return Response(status_code=413)
+    try:
+        estado, evento = await run_in_threadpool(
+            lambda: pagos_mp.recibir_aviso(query=dict(request.query_params), encabezados=dict(request.headers),
+                                           cuerpo=cuerpo))
+    except reservas.ErrorDeConsulta:
+        return Response(status_code=503)  # la base no respondió: Mercado Pago reintenta
+    if evento is not None:
+        tareas.add_task(pagos_mp.procesar_evento, evento)
+    return Response(status_code=estado)
+
+
+_PAGINA = """<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>{titulo} · Aparecé</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5}}</style>
+</head><body><h1>{titulo}</h1><p>{texto}</p></body></html>"""
+
+
+@mp_router.get("/oauth/vuelta", include_in_schema=False)
+def vuelta_de_mercado_pago(code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
+    """Adonde vuelve el dueño del negocio después de autorizar en Mercado Pago (MP_RESERVAS_REDIRECT_URI)."""
+    try:
+        vuelta = pagos_mp.recibir_vuelta(code=code, state=state, error=error)
+    except reservas.ErrorDeConsulta as falla:
+        vuelta = pagos_mp.Vuelta(503, "Probá de nuevo", str(falla))
+    pagina = _PAGINA.format(titulo=html.escape(vuelta.titulo), texto=html.escape(vuelta.texto))
+    # Sin guardar en caché ni pasar la dirección (con el code) a otro sitio.
+    return HTMLResponse(pagina, status_code=vuelta.estado_http,
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+# --- Panel (con ADMIN_CLAVE) ---
+
+
+def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
+    clave = clave_admin()
+    if not clave:
+        raise HTTPException(503, "Falta configurar ADMIN_CLAVE: sin ella el panel de reservas no se abre.")
+    if not x_clave or not hmac.compare_digest(x_clave.encode(), clave.encode()):
+        raise HTTPException(401, "Clave incorrecta.")
+
+
+admin_router = APIRouter(prefix="/api/reservas/admin", tags=["reservas"], route_class=_Ruta,
+                         dependencies=[Depends(_limite), Depends(_solo_admin)])
+
+
+@admin_router.post("/negocios/{negocio_id}/mercadopago/conexion", response_model=LinkDeConexion)
+def conectar_mercado_pago(negocio_id: str):
+    """Un link para que el dueño del negocio conecte SU Mercado Pago (vence en una hora, sirve una vez)."""
+    try:
+        return pagos_mp.link_de_conexion(negocio_id)
+    except FaltaConfigurar as falla:
+        raise HTTPException(503, str(falla)) from None
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/negocios/{negocio_id}/mercadopago", response_model=EstadoDeCobro)
+def ver_mercado_pago(negocio_id: str):
+    """Si el negocio toma señas, con qué cuenta de Mercado Pago y qué falta configurar."""
+    try:
+        return pagos_mp.estado_de_cobro(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.delete("/negocios/{negocio_id}/mercadopago", response_model=EstadoDeCobro)
+def desconectar_mercado_pago(negocio_id: str):
+    """Borra los tokens del negocio: deja de tomar señas. El permiso en Mercado Pago lo quita el dueño desde su cuenta."""
+    try:
+        return pagos_mp.desconectar(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/avisos", response_model=list[avisos.AvisoAlNegocio])
+def ver_avisos(negocio_id: str | None = None):
+    """Los últimos 100 avisos para los negocios (pagos para devolver, Mercado Pago desconectado…)."""
+    try:
+        with reservas.errores_de_la_base():
+            return avisos.ultimos(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None

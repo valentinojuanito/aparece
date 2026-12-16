@@ -7,15 +7,16 @@ import pytest
 
 @pytest.fixture()
 def base(tmp_path, monkeypatch):
-    """Base vacía y variables RESERVAS_* en sus valores por defecto.
+    """Base vacía y variables RESERVAS_*, MP_* y ADMIN_CLAVE en sus valores por defecto (sin Mercado Pago).
 
     Corre con SQLite en una carpeta temporal. Para correr los mismos tests contra Postgres (así es producción):
     RESERVAS_TESTS_DB=postgresql://…/algo_prueba pytest tests/reservas. Ojo: borra y vuelve a crear las tablas res_*.
     """
     url = os.environ.get("RESERVAS_TESTS_DB") or f"sqlite:///{tmp_path / 'test.db'}"
     monkeypatch.setenv("DATABASE_URL", url)
-    for variable in [v for v in os.environ if v.startswith("RESERVAS_") and v != "RESERVAS_TESTS_DB"]:
+    for variable in [v for v in os.environ if v.startswith(("RESERVAS_", "MP_")) and v != "RESERVAS_TESTS_DB"]:
         monkeypatch.delenv(variable)
+    monkeypatch.delenv("ADMIN_CLAVE", raising=False)
     monkeypatch.delenv("RENDER", raising=False)  # fuera de Render: la IP de cada pedido es la de la conexión
     from sqlalchemy import event
     from sqlalchemy.engine import Engine
@@ -73,3 +74,20 @@ def cliente(base):
 
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture()
+def mp(base, monkeypatch):
+    """Mercado Pago simulado (httpx.MockTransport: nunca se llama al de verdad) y las variables de la aplicación de
+    reservas cargadas con valores de prueba. Devuelve el MercadoPagoFalso para mirar qué se le pidió."""
+    import httpx
+
+    from app.reservas import mp_api
+
+    from .mp_falso import CONFIG, MercadoPagoFalso
+
+    for nombre, valor in CONFIG.items():
+        monkeypatch.setenv(nombre, valor)
+    falso = MercadoPagoFalso()
+    monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(falso.atender))
+    return falso

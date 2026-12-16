@@ -15,7 +15,7 @@ from app.reservas import modelos
 
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
-          "res_pagos", "res_eventos_mp"}
+          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -86,6 +86,9 @@ TEXTOS = {
     "res_bloques": {"reserva_id", "recurso_id"},
     "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
     "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado"},
+    # Día 3: el id es el nonce del link de conexión; resultado y tipo son códigos fijos. Ningún texto libre.
+    "res_conexiones_mp": {"id", "negocio_id", "resultado"},
+    "res_avisos": {"id", "negocio_id", "tipo", "reserva_id", "mp_payment_id"},
 }
 # Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),
@@ -129,9 +132,12 @@ def _nombre(llamada: ast.Call) -> str:
 
 
 def test_regla_1_ni_una_tool_ni_una_ruta_publica_confirman_sin_pago():
-    """confirmar() la llama solo el aviso de pago: desde afuera se confirmaría una reserva sin cobrar la seña."""
+    """confirmar() y registrar_pago() los llama solo el aviso de pago, después de consultar el pago a Mercado Pago:
+    desde afuera se confirmaría una reserva sin cobrar la seña."""
     for archivo in ("mcp_server.py", "rutas.py"):
-        assert not [ll for ll in _llamadas(archivo) if _nombre(ll) == "confirmar"], archivo
+        prohibidas = {"confirmar", "registrar_pago", "procesar_pago", "_aplicar_pago", "publicar_por_id",
+                      "guardar_link"}
+        assert not [ll for ll in _llamadas(archivo) if _nombre(ll) in prohibidas], archivo
 
 
 def test_cancelar_desde_afuera_siempre_lleva_el_telefono_de_quien_llama():

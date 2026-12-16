@@ -233,7 +233,9 @@ class Pago(Base):
     reserva_id: Mapped[str] = mapped_column(ForeignKey("res_reservas.id"), index=True)
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
     monto: Mapped[int] = mapped_column(Integer)  # en pesos
-    # pendiente | aprobado | rechazado | devuelto | pago_sin_turno (llegó tarde y el horario ya no estaba)
+    # pendiente (link creado, sin pagar) | aprobado (confirmó la reserva) | pago_sin_turno (llegó cuando el horario ya
+    # no estaba: el negocio lo devuelve o reprograma) | pago_doble (segundo pago de una reserva ya pagada: el negocio
+    # lo devuelve). Aparecé nunca devuelve plata: solo lo anota y avisa.
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
     mp_preference_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     # Id del pago en Mercado Pago: evita registrar dos veces el mismo pago.
@@ -258,3 +260,36 @@ class EventoMP(Base):
     mp_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     procesado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     resultado: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class ConexionMP(Base):
+    """Un link para que un negocio conecte su Mercado Pago (OAuth). Vence y se usa una sola vez.
+
+    El «state» que viaja a Mercado Pago lleva este id (al azar) y una firma que lo ata al negocio y al vencimiento.
+    """
+    __tablename__ = "res_conexiones_mp"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # uuid4().hex: no se adivina
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    vence: Mapped[datetime] = mapped_column(FechaUTC)
+    usado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # null hasta que vuelve de Mercado Pago
+    # conectada | rechazada (el dueño no aceptó) | error (Mercado Pago no canjeó el code) | reemplazada (se pidió otro)
+    resultado: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+
+class Aviso(Base):
+    """Algo que el negocio tiene que saber (un pago que tiene que devolver, Mercado Pago desconectado).
+
+    Solo un tipo fijo y los ids: el texto sale del tipo al mostrarlo. Hoy se ve en el panel; el mail va con los avisos.
+    """
+    __tablename__ = "res_avisos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    # mp_conectado | mp_sin_cobro | pago_sin_turno | pago_doble | pago_no_coincide (ver avisos.TEXTOS)
+    tipo: Mapped[str] = mapped_column(String(40))
+    reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
+    mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    enviado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # cuando salga por mail o WhatsApp

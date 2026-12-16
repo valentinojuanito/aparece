@@ -93,7 +93,10 @@ def test_las_tools_nuevas_con_sus_anotaciones(demo):
     assert "No ofrezcas negocios que no vengan de esta tool" in tools["buscar_negocios"].description
     assert "No inventes servicios" in tools["ver_servicios"].description
     assert "nunca el motivo de la consulta" in tools["reservar"].description
-    assert "link de pago llega en el paso siguiente" in tools["reservar"].description
+    assert "trae link_pago" in tools["reservar"].description
+    assert "no inventes un link" in tools["reservar"].description
+    assert "no ofrezcas ese servicio como reservable" in tools["ver_servicios"].description
+    assert "sena_pagada" in tools["ver_reserva"].description
     assert "buscar_negocios" in tools["ver_servicios"].input_schema["properties"]["negocio_id"]["description"]
     assert "ver_horarios" in tools["reservar"].input_schema["properties"]["horario_id"]["description"]
     assert "confirmá con la persona" in tools["cancelar_reserva"].description
@@ -140,8 +143,10 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
     assert reserva["estado"] == "retenida" and reserva["falta_pagar_sena"] is True and reserva["link_pago"] is None
     assert reserva["inicio"] == elegido["inicio"] == "2026-12-15T11:00:00-03:00"
     assert reserva["vence"] == "2026-12-15T10:15:00-03:00"  # 15 minutos, en hora argentina
-    assert "falta pagar la seña; el link llega en el paso siguiente" in reserva["proximo_paso"].lower()
-    assert "10:15 (hora de Argentina)" in reserva["proximo_paso"]
+    # El demo no cobra: su seña es simulada y lo dice (lo simulado se dice).
+    assert "en este negocio de demostración no se cobra: no hay link de pago" in reserva["proximo_paso"]
+    assert "retenido 15 minutos, hasta las 10:15 (hora de Argentina)" in reserva["proximo_paso"]
+    assert pasos["servicios"].structured_content["toma_senas"] is True
     assert reserva["cliente"] == {"nombre": "Ana Pérez", "telefono": "+549******1234", "email": "a***@ejemplo.com"}
     assert "5491155551234" not in pasos["reservar"].content[0].text  # el teléfono entero no sale nunca
 
