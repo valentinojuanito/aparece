@@ -8,6 +8,8 @@
 //
 // Lo central: la pantalla de vuelta de Mercado Pago NUNCA confirma por lo que diga la dirección (status=approved…),
 // solo por lo que contesta la API.
+//
+// Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
 import { readFile, stat } from "node:fs/promises";
 import http from "node:http";
@@ -62,6 +64,10 @@ const copia = (x) => JSON.parse(JSON.stringify(x));
 const ahora = Date.now();
 const MINUTO = 60 * 1000;
 const CODIGO = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
+
+async function capturar(pagina, nombre) {
+  if (process.env.CAPTURAS) await pagina.screenshot({ path: path.join(process.env.CAPTURAS, nombre), fullPage: true });
+}
 
 function reservaEn(estado, cambios = {}) {
   const r = copia(EJEMPLO.reserva);
@@ -423,6 +429,7 @@ prueba("si el negocio dejó de cobrar, no dice «Falta pagar la seña» y no sig
   await pagina.goto(`${base}/turnos/?r=${id}`);
   await pagina.getByText("Este turno ya no se puede confirmar").waitFor();
   controlar(!(await pagina.getByText("Falta pagar la seña").count()), "dice «Falta pagar la seña»");
+  await capturar(pagina, "15-ya-no-se-puede-confirmar.png");
   const antes = pedidos.length;
   await pagina.waitForTimeout(1500);
   controlar(pedidos.length === antes, "sigue consultando");
@@ -444,6 +451,7 @@ prueba("si no se puede copiar el link, lo muestra para guardarlo", async ({ cont
   await pagina.getByText("No pudimos copiarlo").waitFor();
   const valor = await pagina.locator("input[readonly]").inputValue();
   controlar(valor.endsWith(`/turnos/#r=${id}&c=${CODIGO}`), `el link que muestra no sirve: ${valor}`);
+  await capturar(pagina, "16-link-sin-portapapeles.png");
 });
 
 // --- Correr ---
