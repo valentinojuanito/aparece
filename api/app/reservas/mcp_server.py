@@ -124,7 +124,8 @@ def _atender(ctx: Context, permitidos: tuple[str, ...], hacer) -> CallToolResult
         nombres = ", ".join(f"«{limpiar(nombre, 40)}»" for nombre in de_mas[:5])
         return _error(f"Esta tool no acepta {nombres}: acepta solo {', '.join(permitidos)}. {_SIN_SALUD} No se hizo nada.")
     try:
-        respuesta: BaseModel = hacer()
+        with reservas.errores_de_la_base():  # las consultas no pasan por la transacción de reservas.py
+            respuesta: BaseModel = hacer()
     except ErrorDeConsulta as error:
         return _error(str(error))
     return CallToolResult(content=[TextContent(type="text", text=respuesta.model_dump_json())],

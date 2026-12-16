@@ -43,7 +43,7 @@ def test_buscar_el_consultorio_demo_por_su_nombre(guia):
     ({"zona": "caba", "rubro": "odontologia"}, ["sonrisas"]),
     ({"texto": "dental pinamar"}, ["dental-pinamar"]),  # todas las palabras, en cualquier campo
     ({"texto": "lumiere"}, ["lumiere"]),
-    ({"texto": "consultorio"}, ["consultorio-demo"]),  # el dado de baja no aparece
+    ({"texto": "consultorio"}, []),  # el dado de baja no aparece, y el demo solo si se lo nombra
     ({"texto": "peluquería"}, []),
     ({"rubro": "", "zona": "  ", "texto": ""}, ["dental-pinamar", "lumiere", "sonrisas"]),  # vacío = sin filtro
     ({}, ["dental-pinamar", "lumiere", "sonrisas"]),  # sin filtros, todos los activos (reales) por nombre
@@ -80,6 +80,19 @@ def test_el_demo_no_se_mezcla_con_negocios_reales(guia):
     assert "consultorio-demo" not in ids(buscar_negocios(texto="caba"))
     assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
     assert ids(buscar_negocios(texto="consultorio demo", zona="CABA")) == ["consultorio-demo"]
+
+
+def test_el_demo_no_sale_por_un_pedazo_de_su_nombre(guia):
+    """«Consultorio» o «de» son palabras de cualquier negocio: el demo sale solo si se pide «demo»."""
+    with sesion() as s:
+        A.negocio(s, "Consultorio Odontológico Belgrano", zona="CABA", id="belgrano")
+        s.commit()
+    for filtros in ({"texto": "consultorio"}, {"texto": "consultorio", "zona": "CABA"}, {"texto": "consul"},
+                    {"texto": "de"}, {"texto": "consultorio", "rubro": "dentista"}):
+        assert "consultorio-demo" not in ids(buscar_negocios(**filtros)), filtros
+    assert ids(buscar_negocios(texto="consultorio", zona="CABA")) == ["belgrano"]
+    assert ids(buscar_negocios(texto="Consultorio Demo")) == ["consultorio-demo"]
+    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
 
 
 def test_en_una_base_solo_con_el_demo_el_demo_sale_en_cualquier_busqueda(base):

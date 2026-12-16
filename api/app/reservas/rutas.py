@@ -137,7 +137,8 @@ class TelefonoDeLaReserva(_Cuerpo):
 def negocios(rubro: str | None = None, zona: str | None = None, texto: str | None = None):
     """Negocios activos, como la tool buscar_negocios. Todos los filtros son opcionales."""
     try:
-        return catalogo.buscar_negocios(rubro, zona, texto)
+        with reservas.errores_de_la_base():
+            return catalogo.buscar_negocios(rubro, zona, texto)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
@@ -146,7 +147,8 @@ def negocios(rubro: str | None = None, zona: str | None = None, texto: str | Non
 def servicios(negocio_id: str):
     """Los servicios que se pueden reservar en un negocio, como la tool ver_servicios."""
     try:
-        return catalogo.ver_servicios(negocio_id)
+        with reservas.errores_de_la_base():
+            return catalogo.ver_servicios(negocio_id)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
@@ -158,11 +160,10 @@ def horarios(negocio_id: str, servicio_id: str, desde: str | None = None, hasta:
     «desde» y «hasta» son días de Argentina (AAAA-MM-DD), los dos incluidos. Sin fechas, los próximos 7 días.
     """
     try:
-        return consultar_horarios(negocio_id, servicio_id, desde, hasta)
-    except NoExiste as error:
-        raise HTTPException(404, str(error)) from None
-    except DatoInvalido as error:
-        raise HTTPException(422, str(error)) from None
+        with reservas.errores_de_la_base():
+            return consultar_horarios(negocio_id, servicio_id, desde, hasta)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
 
 
 @router.post("/reservas", response_model=ReservaPublica, status_code=201, dependencies=[Depends(_limite)])

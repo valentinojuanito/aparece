@@ -265,6 +265,35 @@ def test_los_telefonos_equivocados_cierran_la_reserva_solo_para_esa_conexion(dem
     assert duena.is_error is False and duena.structured_content["estado"] == "cancelada"
 
 
+@pytest.mark.parametrize("tool, argumentos, funcion", [
+    ("buscar_negocios", {"texto": "demo"}, "app.reservas.catalogo.buscar_negocios"),
+    ("ver_servicios", {"negocio_id": "consultorio-demo"}, "app.reservas.catalogo.ver_servicios"),
+    ("ver_horarios", {"negocio_id": "consultorio-demo", "servicio_id": "demo-consulta"},
+     "app.reservas.mcp_server.consultar_horarios"),
+])
+def test_las_consultas_con_la_base_ocupada_piden_reintentar(demo, monkeypatch, tool, argumentos, funcion):
+    """Las consultas no pasan por la transacción de reservas.py: igual dan los mismos errores que reservar."""
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    def falla(codigo):
+        def lanzar(*_, **__):
+            error = sqlite3.OperationalError("database is locked: SELECT … 'Ana Pérez'")
+            error.sqlite_errorcode, error.sqlite_errorname = codigo, "SQLITE_BUSY"
+            raise OperationalError("SELECT …", {}, error)
+        return lanzar
+
+    monkeypatch.setattr(funcion, falla(5))
+    resultado = llamar(tool, argumentos)
+    assert resultado.is_error and resultado.content[0].text == \
+        "La base está ocupada en este momento: probá de nuevo en unos segundos."
+    monkeypatch.setattr(funcion, falla(1))
+    resultado = llamar(tool, argumentos)
+    assert resultado.is_error and resultado.content[0].text.startswith("No pudimos completar el pedido")
+    assert "Ana" not in resultado.content[0].text
+
+
 # --- Canal de origen ---
 
 

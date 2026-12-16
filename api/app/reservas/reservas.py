@@ -302,18 +302,32 @@ def _transaccion(telefono: str | None = None, *, escribe: bool = True):
             if escribe:
                 _empezar_escritura(s, telefono)
             yield s
-        except PoolAgotado:
-            raise BaseOcupada(_BASE_OCUPADA) from None
-        except DBAPIError as error:
-            try:
-                s.rollback()
-            except DBAPIError:
-                pass
-            if _es_espera(error):
-                raise BaseOcupada(_BASE_OCUPADA) from None
-            registro.warning("Reservas: error de la base %s (%s)", type(error.orig).__name__,
-                             getattr(error.orig, "sqlstate", None) or getattr(error.orig, "sqlite_errorname", "?"))
-            raise ErrorInterno(_ERROR_INTERNO) from None
+        except (PoolAgotado, DBAPIError) as error:
+            if isinstance(error, DBAPIError):
+                try:
+                    s.rollback()
+                except DBAPIError:
+                    pass
+            raise _traducido(error) from None
+
+
+def _traducido(error: PoolAgotado | DBAPIError) -> ErrorDeConsulta:
+    """BaseOcupada si se arregla reintentando; si no, ErrorInterno. Al log va solo el tipo de error, nunca su texto."""
+    if isinstance(error, PoolAgotado) or _es_espera(error):
+        return BaseOcupada(_BASE_OCUPADA)
+    registro.warning("Reservas: error de la base %s (%s)", type(error.orig).__name__,
+                     getattr(error.orig, "sqlstate", None) or getattr(error.orig, "sqlite_errorname", "?"))
+    return ErrorInterno(_ERROR_INTERNO)
+
+
+@contextmanager
+def errores_de_la_base():
+    """Para las consultas que no pasan por _transaccion (buscar negocios, ver servicios, ver horarios): los mismos
+    errores que reservar, para que el agente y la web sepan si conviene reintentar. Lo usan mcp_server y rutas."""
+    try:
+        yield
+    except (PoolAgotado, DBAPIError) as error:
+        raise _traducido(error) from None
 
 
 def _viva(momento: datetime):

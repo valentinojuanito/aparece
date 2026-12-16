@@ -106,14 +106,15 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
 
     rubro: con sinónimos (dentista → odontologia). zona: en la zona o la dirección del negocio. texto: cada palabra
     tiene que aparecer en el nombre, el rubro, la zona o la dirección.
-    Los negocios de demostración salen solo si el texto nombra al negocio, o si en la base no hay ninguno real: así
-    nunca se mezclan con negocios de verdad en una búsqueda por rubro o zona.
+    Los negocios de demostración salen solo si el texto dice «demo», o si en la base no hay ninguno real: así nunca
+    se mezclan con negocios de verdad (tampoco buscando «consultorio», que es parte del nombre del demo).
     """
     rubro, zona = _canonico(_filtro(rubro, "rubro", 60), RUBROS), _filtro(zona, "zona", 60)
     palabras = _filtro(texto, "texto", 100).split()
     with sesion() as s:
         activos = s.scalars(select(Negocio).where(Negocio.activo.is_(True))).all()
     solo_demo = all(n.demo for n in activos)
+    pide_demo = "demo" in palabras
     # Se filtra acá y no en la base: hoy son pocos negocios y así «odontología» encuentra a «odontologia» en SQLite y
     # en Postgres por igual. Con muchos negocios, esto pasa a la base.
     elegidos = []
@@ -125,7 +126,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
             continue
         if any(palabra not in " ".join(campos) for palabra in palabras):
             continue
-        if negocio.demo and not solo_demo and not (palabras and all(p in campos[0] for p in palabras)):
+        if negocio.demo and not solo_demo and not pide_demo:
             continue
         elegidos.append(negocio)
     elegidos.sort(key=lambda n: (_normal(n.nombre), n.id))

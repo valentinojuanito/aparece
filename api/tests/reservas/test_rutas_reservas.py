@@ -229,3 +229,30 @@ def test_los_parametros_que_si_van_en_la_direccion_siguen_andando(demo):
     assert demo.get("/api/reservas/negocios/consultorio-demo/horarios",
                     params={"servicio_id": "demo-consulta", "desde": "2026-12-16", "hasta": "2026-12-16"}) \
         .status_code == 200
+
+
+@pytest.mark.parametrize("ruta, funcion", [
+    ("/api/reservas/negocios", "app.reservas.catalogo.buscar_negocios"),
+    ("/api/reservas/negocios/consultorio-demo/servicios", "app.reservas.catalogo.ver_servicios"),
+    ("/api/reservas/negocios/consultorio-demo/horarios?servicio_id=demo-consulta",
+     "app.reservas.rutas.consultar_horarios"),
+])
+def test_las_consultas_con_la_base_ocupada_dan_503_y_los_errores_nuestros_500(demo, monkeypatch, ruta, funcion):
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    def falla(codigo):
+        def lanzar(*_, **__):
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode, error.sqlite_errorname = codigo, "SQLITE_BUSY"
+            raise OperationalError("SELECT …", {}, error)
+        return lanzar
+
+    monkeypatch.setattr(funcion, falla(5))
+    respuesta = demo.get(ruta)
+    assert respuesta.status_code == 503 and respuesta.headers["retry-after"] == "2"
+    assert respuesta.json() == {"detail": "La base está ocupada en este momento: probá de nuevo en unos segundos."}
+    monkeypatch.setattr(funcion, falla(1))
+    respuesta = demo.get(ruta)
+    assert respuesta.status_code == 500 and respuesta.json()["detail"].startswith("No pudimos completar el pedido")
