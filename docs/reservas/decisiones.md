@@ -230,6 +230,21 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
 - `--local`: arma un entorno limpio (base temporal, variables propias, sin leer `api/.env`), levanta la API con Mercado Pago y el mail simulados, y hace el recorrido entero: conectar, buscar, servicios, horarios, reservar con seña y código de web, ver, pagar en el simulado, mandar el aviso firmado como Mercado Pago, esperar la confirmación, leer el código del mail, ver con ese código, cancelar con él y comprobar el mail de cancelación. Dice «OK» o en qué paso falló.
 - `--url https://…`: contra la API publicada. Reserva el primer horario del primer servicio con seña, imprime el link de Mercado Pago y espera (hasta `--minutos`, 15) a que se pague de verdad. **Nunca confirma nada por su cuenta:** no hay ningún endpoint ni modo que confirme sin el aviso de Mercado Pago verificado, ni siquiera «de prueba».
 
+## Antes de la prueba real en Render (día 5)
+
+- **Ningún negocio real recibe mails ni cobra seña hasta la prueba real (decisión de Valentino).** Hasta que Valentino pruebe Resend, Mercado Pago y la web en Render con los pasos de `deploy.md`, solo el Consultorio Demo manda mails y cobra seña. Hoy se cumple sin código nuevo, porque hacen falta tres pasos a mano para que pase otra cosa:
+  1. No hay negocios reales en la base: la semilla carga solo el Consultorio Demo (`demo = true`) y ningún endpoint crea negocios. Uno real se carga a mano, con SQL en Neon.
+  2. Para cobrar, el negocio tiene que conectar su Mercado Pago con un link que se pide solo con `ADMIN_CLAVE`.
+  3. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail. Con el remitente de prueba de Resend (`@resend.dev`) solo le llegan a `RESERVAS_DEMO_EMAIL`, y el demo le escribe solo a esa dirección.
+
+  Lo que lo rompería es uno de esos pasos hecho antes de tiempo: cargar un negocio real y mandarle su link de conexión, o poner un remitente con dominio verificado.
+- **Propuesta, sin activar: un interruptor `RESERVAS_SOLO_DEMO`.** Con `RESERVAS_SOLO_DEMO=1`, un negocio que no es demo:
+  - No cobra seña: un servicio con seña responde «todavía no toma reservas con seña» y no se crea ningún link de pago, como cuando no está conectado.
+  - No puede pedir el link de conexión de Mercado Pago: el panel responde 409.
+  - No manda mails: sus envíos quedan `sin_destino` y `reservar` no le promete el código por mail.
+
+  Son unas 20 líneas en `pagos_mp.py`, `avisos.py` y `rutas.py`, con sus tests. No se suma hoy porque el día 5 no agrega funciones. Si Valentino lo quiere, se agrega con la variable en `1` en Render hasta la prueba, y se saca después.
+
 ## Para el día de los pagos: lo que ya se sabe
 
 *(17/12/2026: hecho el día 3, ver la sección de arriba. Se deja como estaba.)*
