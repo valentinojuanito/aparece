@@ -13,7 +13,7 @@ res_negocios ─┬─ res_recursos ──── res_reglas
 res_eventos_mp (avisos de Mercado Pago)
 ```
 
-`res_conexiones_mp` y `res_avisos` son del día 3. `create_all` las crea solas en una base que ya tiene las demás: no hace falta migración (el día 3 no le agregó columnas a ninguna tabla que ya existía).
+`res_conexiones_mp` y `res_avisos` son del día 3. `create_all` las crea solas en una base que ya tiene las demás: no hace falta migración (el día 3 no le agregó columnas a ninguna tabla que ya existía). Como no hay nada desplegado, `res_conexiones_mp` nace con su columna `pkce`; si alguien ya la hubiera creado sin ella, hay que agregarla a mano (ver decisiones.md, «Límites conocidos»).
 
 ## Cómo se leen las horas
 
@@ -34,7 +34,7 @@ res_eventos_mp (avisos de Mercado Pago)
 | `activo` | Si está dado de baja, no se muestra. |
 | `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
 | `mp_user_id` | La cuenta de Mercado Pago del negocio (su número de usuario). Se guarda al conectar y es el cobrador que tiene que figurar en cada pago para confirmar una reserva. Desconectar no la borra: sirve para reconocer pagos que entren después. |
-| `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso, los borra. |
+| `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso cuando el token ya venció, los borra. Si Mercado Pago no deja renovar pero el access token todavía vale, se borra solo el refresh (queda vacío) y se sigue cobrando hasta `mp_token_vence`: el negocio tiene que volver a conectar antes. Para cobrar alcanza con el access token y el `mp_user_id`; además tiene que poder leerse con la `RESERVAS_CLAVE_CIFRADO` de ahora y no estar vencido. |
 | `mp_token_vence` | Cuándo vence el access token (Mercado Pago lo da por 180 días). Se renueva solo cuando le quedan menos de 30. |
 
 ### res_recursos: lo que se reserva
@@ -95,6 +95,7 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 | `aprobado` | Mercado Pago lo aprobó y coincide todo: confirmó la reserva. Una reserva tiene como mucho uno. |
 | `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado). El negocio lo devuelve o acuerda otro horario. |
 | `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale el primero; este lo devuelve el negocio. |
+| `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). |
 
 Los que no confirman nada (rechazados, de otro monto, moneda o cobrador) no se guardan acá: quedan en el `resultado` del aviso en `res_eventos_mp`. La plata va directo al Mercado Pago del negocio; acá solo queda el registro. Aparecé nunca devuelve plata: anota el pago y le avisa al negocio (`res_avisos`).
 
@@ -102,15 +103,15 @@ Los que no confirman nada (rechazados, de otro monto, moneda o cobrador) no se g
 
 Cada aviso (webhook) con la firma válida se guarda con su `evento_id` único (`uq_res_eventos_mp_evento`), así procesarlo dos veces no cambia nada. El `evento_id` es `tipo:id` del aviso (por ejemplo `payment:123456`); si el aviso no trae id, el `x-request-id`. También guarda `tipo`, `accion`, `recurso_mp_id` (el `data.id` de la dirección, que es la parte firmada: el pago del que habla), `mp_user_id` (de qué cuenta dice que es: solo una pista, porque el cuerpo no está firmado), `recibido`, `procesado` y `resultado`. Del cuerpo no se guarda nada más.
 
-`resultado` dice qué pasó al procesarlo: `confirmada`, `pago_sin_turno`, `pago_doble` o `ya_registrado` si el pago valía; si no, por qué no confirmó: `no_aprobado:<estado>`, `monto_distinto`, `moneda_distinta`, `cobrador_distinto`, `referencia_desconocida`, `referencia_distinta`, `pago_no_encontrado`, `pago_de_prueba`, `negocio_desconocido`, `sin_token`, `pago_invalido`, `pago_distinto` o `tipo_ignorado` (un aviso que no es de un pago). Vacío = todavía sin procesar (Mercado Pago no respondió): lo vuelve a intentar la tarea periódica.
+`resultado` dice qué pasó al procesarlo: `confirmada`, `pago_sin_turno`, `pago_doble` o `ya_registrado` si el pago valía; `devuelto` si era un pago ya anotado que se devolvió o tuvo un contracargo; si no, por qué no confirmó: `no_aprobado:<estado>`, `monto_distinto`, `moneda_distinta`, `cobrador_distinto`, `referencia_desconocida`, `referencia_distinta`, `pago_no_encontrado`, `pago_de_prueba`, `negocio_desconocido`, `sin_token`, `pago_invalido`, `pago_distinto` o `tipo_ignorado` (un aviso que no es de un pago). Vacío = todavía sin procesar (Mercado Pago no respondió): lo vuelve a intentar la tarea periódica.
 
 ### res_conexiones_mp: links para conectar Mercado Pago
 
-Uno por cada link de conexión que se pide desde el panel. `id` (32 caracteres al azar), `negocio_id`, `vence` (60 minutos), `usado` (cuándo volvió el dueño de Mercado Pago; vacío hasta entonces) y `resultado`: `conectada`, `rechazada` (el dueño no dio el permiso), `error` (Mercado Pago no canjeó el código) o `reemplazada` (se pidió un link más nuevo). El `state` que viaja a Mercado Pago lleva el `id` y una firma que lo ata al negocio y al vencimiento; el `id` es lo que hace que se use una sola vez. El verificador PKCE no se guarda: sale del `id` y de `RESERVAS_CLAVE_CIFRADO` cada vez que hace falta.
+Uno por cada link de conexión que se pide desde el panel. `id` (32 caracteres al azar), `negocio_id`, `vence` (60 minutos), `usado` (cuándo volvió el dueño de Mercado Pago; vacío hasta entonces) y `resultado`: `conectada`, `rechazada` (el dueño no dio el permiso), `error` (Mercado Pago no canjeó el código) o `reemplazada` (se pidió un link más nuevo). `pkce` dice si el link se pidió con PKCE (`MP_RESERVAS_PKCE` en ese momento): la vuelta canjea igual que se pidió, aunque la variable haya cambiado en el medio. El `state` que viaja a Mercado Pago lleva el `id` y una firma que lo ata al negocio y al vencimiento; el `id` es lo que hace que se use una sola vez. El verificador PKCE no se guarda: sale del `id` y de `RESERVAS_CLAVE_CIFRADO` cada vez que hace falta.
 
 ### res_avisos: lo que el negocio tiene que saber o hacer
 
-`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (vacío hasta que salgan por mail o WhatsApp, el día de los avisos). Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `mp_conectado` y `mp_sin_cobro` (Mercado Pago no renovó el permiso: dejó de tomar señas). Hoy se leen en el panel: `GET /api/reservas/admin/avisos`.
+`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (vacío hasta que salgan por mail o WhatsApp, el día de los avisos). Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `sena_devuelta` (se devolvió la seña de una reserva confirmada, o tuvo un contracargo), `mp_conectado`, `mp_reconectar` (Mercado Pago no deja renovar el permiso: sigue tomando señas hasta que vence el token de ahora, y tiene que volver a conectar antes) y `mp_sin_cobro` (el permiso venció o Mercado Pago lo rechazó: dejó de tomar señas). Hoy se leen en el panel: `GET /api/reservas/admin/avisos`.
 
 ## Cómo sale un horario libre
 

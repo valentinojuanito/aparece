@@ -62,7 +62,7 @@ El Start Command carga primero el **Consultorio Demo** (un negocio inventado, pa
 | `DATABASE_URL` | La de Neon del paso 1 | Sin ella, la API usa una base local y la pierde en cada deploy. |
 | `ADMIN_CLAVE` | La que inventaste | Protege el panel de reservas (conectar Mercado Pago, ver avisos). Sin ella, el panel queda cerrado. |
 | `RESERVAS_MCP_HOSTS` | `aparece-reservas-api.onrender.com` | El dominio solo, sin `https://` y sin barra. Si no coincide, `/mcp` responde 421 y Claude no se conecta. |
-| `RESERVAS_CLAVE_CIFRADO` | La que inventaste (32 caracteres o más) | Cifra los permisos de Mercado Pago de los negocios. |
+| `RESERVAS_CLAVE_CIFRADO` | La que inventaste (32 caracteres o más) | Cifra los permisos de Mercado Pago de los negocios. Guardala en un lugar seguro y no la cambies: con otra clave, los negocios conectados dejan de tomar señas hasta que vuelvas a poner esta o se vuelvan a conectar. |
 | `MP_RESERVAS_CLIENT_ID` | El *Client ID* de la aplicación de Mercado Pago (paso 4) | |
 | `MP_RESERVAS_CLIENT_SECRET` | El *Client Secret* de esa aplicación (paso 4) | |
 | `MP_RESERVAS_REDIRECT_URI` | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` | Tiene que ser **idéntica** a la que cargues en Mercado Pago. De su dominio sale también la dirección de los avisos. |
@@ -70,7 +70,7 @@ El Start Command carga primero el **Consultorio Demo** (un negocio inventado, pa
 
 **No cargues** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` ni `GEMINI_API_KEY`: esta copia no necesita hacer diagnósticos, y sin ellas no gasta créditos. Tampoco `MP_ACCESS_TOKEN` ni ninguna credencial de cobros de Aparecé: las señas se cobran con el Mercado Pago de cada negocio, nunca con el de Aparecé.
 
-Las variables de Mercado Pago las vas a tener después del paso 4. Mientras falten, la API anda igual: los servicios con seña no se pueden reservar y el panel dice qué variable falta (nunca su valor).
+Las variables de Mercado Pago las vas a tener después del paso 4. Mientras falten, la API anda igual: los servicios con seña no se pueden reservar (salvo en el Consultorio Demo, donde la seña es simulada) y el panel dice qué variable falta (nunca su valor).
 
 **Para probar con cuentas de prueba** (paso 7) sumá además:
 
@@ -83,12 +83,12 @@ Opcionales, solo si hace falta:
 
 | Variable | Para qué |
 | --- | --- |
-| `MP_RESERVAS_PKCE` | `0` si en la aplicación de Mercado Pago no prendiste PKCE (paso 4). Por defecto está prendido. |
+| `MP_RESERVAS_PKCE` | `0` si en la aplicación de Mercado Pago no prendiste PKCE (paso 4). Por defecto está prendido. Si la cambiás, los links de conexión que ya mandaste siguen como se pidieron; si PKCE en Mercado Pago ya no coincide con ellos, pedí links nuevos. |
 | `MP_RESERVAS_AUTORIZACION` | Si Mercado Pago no abre la página para autorizar: `https://auth.mercadopago.com.ar/authorization` (por defecto, la de la doc: `https://auth.mercadopago.com/authorization`). |
 | `MP_RESERVAS_WEBHOOK_SECRET_ANTERIOR` | Cuando cambiás la clave de Webhooks en Mercado Pago (*Restablecer*): poné acá la vieja unos días, para que los avisos que Mercado Pago reintenta con la vieja sigan valiendo. |
 | `RESERVAS_MP_SEGUNDOS_AVISO` | Cuántos segundos de diferencia se aceptan entre la hora de un aviso y la nuestra. 300 por defecto. |
 | `RESERVAS_MP_MINUTOS_TAREA` | Cada cuántos minutos se buscan pagos sin aviso y se renuevan permisos. 2 por defecto. |
-| `RESERVAS_MINUTOS_RETENCION`, `RESERVAS_ANTICIPACION_MINUTOS`, `RESERVAS_DIAS_ADELANTE` | Cuánto se retiene un turno con seña (15), con cuánta anticipación se reserva (60) y hasta cuántos días adelante (30). |
+| `RESERVAS_MINUTOS_RETENCION`, `RESERVAS_ANTICIPACION_MINUTOS`, `RESERVAS_DIAS_ADELANTE` | Cuánto se retiene un turno con seña (15; si ponés menos de 5, se usa 5), con cuánta anticipación se reserva (60) y hasta cuántos días adelante (30). |
 | `CORS_ORIGINS` | Solo si una web va a llamar a esta API desde el navegador. |
 
 Cada vez que guardes variables, Render vuelve a publicar el servicio (elegí *Save and deploy*).
@@ -102,7 +102,7 @@ Todo con la **cuenta real** de Mercado Pago que va a ser dueña de la aplicació
 3. **Configuración avanzada.** *Editar* la aplicación, *Configuración avanzada*:
    - *URLs de redireccionamiento*: `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta`, idéntica a `MP_RESERVAS_REDIRECT_URI`.
    - *Usar el flujo de código de autorización con PKCE*: prendido. (Si no lo prendés, poné `MP_RESERVAS_PKCE=0` en Render.)
-   - *Permisos*: lectura, acceso offline y escritura, los tres. Sin «acceso offline» la conexión de un negocio no se puede renovar y Aparecé la rechaza.
+   - *Permisos*: lectura, acceso offline y escritura, los tres. Sin «acceso offline» el permiso de un negocio no se puede renovar: si Mercado Pago no da con qué renovarlo, la conexión falla («No se pudo conectar»); si conecta igual, la página le avisa al dueño que en unos meses va a tener que volver a conectar.
 4. **Webhooks.** En el menú de la aplicación: *Webhooks > Configurar notificaciones*, pestaña *Modo productivo*:
    - URL: `https://aparece-reservas-api.onrender.com/api/reservas/mp/avisos`.
    - Eventos: *Pagos*. Si aparece *Vinculación de aplicaciones*, también.
@@ -120,9 +120,9 @@ Lo hace el dueño del negocio, con **su** cuenta. Vos le mandás un link:
 2. Buscá **POST `/api/reservas/admin/negocios/{negocio_id}/mercadopago/conexion`**, tocá *Try it out*, escribí el `negocio_id` (para el demo: `consultorio-demo`) y en `X-Clave` tu `ADMIN_CLAVE`. *Execute*.
 3. En la respuesta está `link`. Mandáselo al dueño del negocio. **Vence en 60 minutos y sirve una sola vez**; si pedís otro, el anterior deja de servir.
 4. El dueño lo abre, entra a su Mercado Pago y acepta. Vuelve a una página que dice «Mercado Pago conectado».
-5. Para comprobarlo: **GET `/api/reservas/admin/negocios/{negocio_id}/mercadopago`** con la misma clave. Tiene que decir `"toma_senas": true` y `"aviso": "Toma señas con su Mercado Pago."`. Si dice que falta una variable, cargala en Render.
+5. Para comprobarlo: **GET `/api/reservas/admin/negocios/{negocio_id}/mercadopago`** con la misma clave. Tiene que decir `"toma_senas": true` y `"aviso": "Toma señas con su Mercado Pago."`. Si dice que falta una variable, cargala en Render. Si dice otra cosa, `aviso` explica qué pasa (ver «Si algo falla»). En el demo sin `RESERVAS_DEMO_COBRA=1` dice que la seña es simulada: está bien.
 
-Para desconectar un negocio: **DELETE** en la misma dirección (borra su permiso de nuestro lado; en Mercado Pago lo quita el dueño desde su cuenta). Los avisos para los negocios (pagos para devolver, permiso vencido) se ven en **GET `/api/reservas/admin/avisos`**.
+Para desconectar un negocio: **DELETE** en la misma dirección (borra su permiso de nuestro lado; en Mercado Pago lo quita el dueño desde su cuenta). Los avisos para los negocios (pagos para devolver, señas devueltas, permiso que hay que volver a conectar, permiso vencido) se ven en **GET `/api/reservas/admin/avisos`**. Mirálos de vez en cuando: hasta que estén los avisos por mail, es la única forma de enterarse.
 
 Si preferís la terminal, el paso 2 es:
 
@@ -158,7 +158,7 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
    UPDATE res_servicios SET sena = 500 WHERE id = 'demo-consulta';
    ```
    (Mercado Pago puede tener un monto mínimo: si rechaza el pago, subilo un poco.)
-3. Conectá el demo (paso 5) con **una cuenta real que no sea la de Aparecé ni la dueña de la aplicación** (por ejemplo, tu cuenta personal), y desconectá cualquier conexión anterior de prueba (DELETE del paso 5).
+3. Desconectá cualquier conexión anterior de prueba (DELETE del paso 5), cuando no haya reservas con seña esperando pago (un link ya entregado sigue cobrando en la cuenta anterior unos minutos). Después conectá el demo (paso 5) con **una cuenta real que no sea la de Aparecé ni la dueña de la aplicación** (por ejemplo, tu cuenta personal).
 4. Reservá desde Claude y pagá con **otra** cuenta o tarjeta (Mercado Pago no deja pagarse a uno mismo). El aviso de Mercado Pago tendría que confirmar la reserva en segundos; si no, la búsqueda la confirma en 2 minutos. En el log de Render (*Logs*) fijate si dice «aviso de Mercado Pago con firma inválida»: si aparece, avisá (ver «Si algo falla»).
 5. Devolvé la plata desde la cuenta que cobró (en Mercado Pago, la operación > *Devolver*). Aparecé no devuelve nada solo. Al terminar, volvé a poner la seña en `5000` y desconectá esa cuenta.
 
@@ -173,9 +173,14 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
 
 - **Claude no se conecta o `/mcp` responde 421:** `RESERVAS_MCP_HOSTS` no coincide con el dominio. Va sin `https://`, sin `/mcp` y sin barra al final.
 - **Mercado Pago dice que la URL de redirección no coincide:** la de *Configuración avanzada* y `MP_RESERVAS_REDIRECT_URI` tienen que ser idénticas, letra por letra, con `https://`.
-- **La página de vuelta dice «No se pudo conectar»:** si en Mercado Pago está prendido PKCE, `MP_RESERVAS_PKCE` no puede ser `0` (y al revés). Si es con cuentas de prueba, revisá `MP_RESERVAS_TOKENS_DE_PRUEBA=1`. Si falta el permiso «acceso offline», prendelo y pedí un link nuevo.
+- **La página de vuelta dice «No se pudo conectar»:** si en Mercado Pago está prendido PKCE, `MP_RESERVAS_PKCE` no puede ser `0` (y al revés). Si es con cuentas de prueba, revisá `MP_RESERVAS_TOKENS_DE_PRUEBA=1`. Si falta el permiso «acceso offline», prendelo y pedí un link nuevo. Si dice «Mercado Pago dio el permiso, pero no pudimos guardarlo», la base no respondió: esperá unos minutos y pedí un link nuevo.
 - **«Este link ya se usó» o «Este link venció»:** pedí otro (paso 5). Cada link sirve una vez y dura 60 minutos.
-- **`reservar` dice «Este negocio todavía no toma reservas con seña»:** el negocio no está conectado, o falta una variable. El GET del paso 5 dice cuál. Para el demo, además, `RESERVAS_DEMO_COBRA=1`.
+- **`reservar` dice «Este negocio todavía no toma reservas con seña»:** el negocio no está conectado, falta una variable o su permiso no anda. El `aviso` del GET del paso 5 dice cuál.
+- **En el demo la reserva sale sin link de pago (`link_pago: null`, «en este negocio de demostración no se cobra»):** sin `RESERVAS_DEMO_COBRA=1` la seña del demo es simulada; con `RESERVAS_DEMO_COBRA=1`, sigue simulada hasta que el demo tenga su Mercado Pago conectado y todo configurado. El `aviso` del GET del paso 5 dice qué falta.
+- **El panel dice «Toma señas, pero Mercado Pago no dejó renovar el permiso…»:** el dueño quitó el permiso desde su Mercado Pago, o venció el de renovar. Sigue cobrando hasta la fecha que dice: antes de esa fecha, mandale un link de conexión nuevo (paso 5).
+- **El panel dice «el permiso de Mercado Pago venció y no se pudo renovar»:** Mercado Pago no responde o rechaza las credenciales de la aplicación. Se reintenta solo cada 2 minutos; si sigue, revisá `MP_RESERVAS_CLIENT_ID` y `MP_RESERVAS_CLIENT_SECRET`, o mandale al negocio un link nuevo.
+- **El panel dice «no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora»:** cambió esa variable. Volvé a poner la de antes, o mandale un link nuevo a cada negocio.
+- **El panel dice «falta configurar RESERVAS_CLAVE_CIFRADO (tiene que tener al menos 32 caracteres)»:** la variable está, pero es corta. Poné una de 32 caracteres o más.
 - **El pago se hizo pero la reserva no se confirma:** esperá 2 minutos y volvé a mirarla (eso también despierta al servicio). Si sigue igual, mirá en *Logs* de Render las líneas que empiezan con «Reservas:». Un pago de prueba con `MP_RESERVAS_TOKENS_DE_PRUEBA` apagada no confirma (a propósito); tampoco uno de otro monto o de otra cuenta.
 - **En el log aparece «aviso de Mercado Pago con firma inválida»:** revisá que `MP_RESERVAS_WEBHOOK_SECRET` sea la clave de *Webhooks* de **esta** aplicación. Si está bien y sigue pasando con pagos reales, puede ser que Mercado Pago no firme con esa clave los avisos de los links de pago (la doc no lo aclara): los pagos se confirman igual con la búsqueda cada 2 minutos. Avisá para decidir qué hacer.
 - **La API no arranca y el log dice algo de la base:** revisá `DATABASE_URL` (la de Neon, entera).
