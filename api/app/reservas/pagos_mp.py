@@ -19,26 +19,27 @@ import json
 import logging
 import re
 import threading
+import time
 import uuid
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import and_, case, or_, select, text, update
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..db import sesion
 from . import avisos, cifrado, mp_api, reservas
-from .ajustes import ajustes_mp, faltan_para_cobrar
-from .catalogo import cobra_de_verdad, mp_conectado
+from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
+from .catalogo import cobra_de_verdad, mp_conectado, permiso_legible, permiso_vencido, toma_senas
 from .cifrado import ClaveDistinta, SinClave
 from .disponibilidad import ErrorDeConsulta, HorarioInvalido, NoExiste, es_id, leer_horario_id
 from .modelos import ZONA_HORARIA, ConexionMP, EventoMP, Negocio, Pago, Reserva, Servicio
 from .mp_api import ErrorMercadoPago, TokenDelNegocio
-from .reservas import MARGEN_DEL_LINK, ReservaPublica
+from .reservas import MARGEN_DEL_LINK, PoolAgotado, ReservaPublica
 from .textos import limpiar
 
 registro = logging.getLogger(__name__)
@@ -92,12 +93,21 @@ _candados: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 def _candado_del_negocio(negocio_id: str):
     """De a uno por negocio al tocar sus tokens: el refresh token es de un solo uso, y dos renovaciones a la vez harían
     que la segunda falle y lo deje sin cobro. En el proceso, un Lock; entre procesos (Postgres), la fila del negocio
-    tomada hasta el commit (FOR NO KEY UPDATE: no frena a quien guarda reservas de ese negocio)."""
+    tomada hasta el commit (FOR NO KEY UPDATE: no frena a quien guarda reservas de ese negocio).
+
+    Un error de la base sale como BaseOcupada o ErrorInterno, sin el error original: su texto traería el UPDATE con
+    los tokens cifrados y terminaría en el log."""
     with _candados[negocio_id], sesion() as s:
-        if _es_postgres(s):
-            s.execute(text("SET LOCAL lock_timeout = '10s'"))
-            s.execute(select(Negocio.id).where(Negocio.id == negocio_id).with_for_update(key_share=True))
-        yield s
+        try:
+            if _es_postgres(s):
+                s.execute(text("SET LOCAL lock_timeout = '10s'"))
+                s.execute(select(Negocio.id).where(Negocio.id == negocio_id).with_for_update(key_share=True))
+            yield s
+        except (PoolAgotado, DBAPIError) as error:
+            if isinstance(error, DBAPIError):
+                with suppress(DBAPIError):
+                    s.rollback()
+            raise reservas._traducido(error) from None
 
 
 def _token(negocio: Negocio) -> TokenDelNegocio:
@@ -118,12 +128,49 @@ def _sin_permiso(s, negocio: Negocio) -> None:
     avisos.anotar(s, negocio.id, "mp_sin_cobro")
 
 
-def renovar_token(negocio_id: str, *, forzar: bool = False, ahora: datetime | None = None) -> bool:
-    """Renueva el access token si vence en menos de RENOVAR_ANTES (o siempre, con forzar). Devuelve si quedó un token.
+def _sin_renovacion(s, negocio: Negocio) -> None:
+    """Mercado Pago no deja renovar, pero el access token todavía vale (por ejemplo, la respuesta de una renovación
+    se perdió después de que Mercado Pago gastó el refresh token). Se sigue cobrando con el token de ahora hasta que
+    vence, sin el refresh, y se avisa al negocio que vuelva a conectar antes de esa fecha."""
+    negocio.mp_refresh_token_cifrado = None
+    avisos.anotar(s, negocio.id, "mp_reconectar")
 
-    - El permiso ya no vale (invalid_grant, expired_grant): borra los tokens y avisa. Sin cobro hasta reconectar.
+
+# Si la base falla al guardar un par de tokens recién renovado, se reintenta: el refresh token viejo ya se gastó, y
+# perder el par nuevo obliga al negocio a volver a conectar.
+_INTENTOS_DE_GUARDAR = 3
+
+
+def _guardar_renovacion(negocio_id: str, access: str, refresh: str, vence: datetime) -> None:
+    """Guarda el par nuevo en una sesión nueva (la del candado ya falló). Si no se puede, ErrorInterno o BaseOcupada,
+    y queda en el log que se perdió (sin los tokens)."""
+    valores = {"mp_access_token_cifrado": cifrado.cifrar(access), "mp_refresh_token_cifrado": cifrado.cifrar(refresh),
+               "mp_token_vence": vence}
+    for intento in range(_INTENTOS_DE_GUARDAR):
+        time.sleep(0.2 * intento)
+        try:
+            with sesion() as s:
+                s.execute(update(Negocio).where(Negocio.id == negocio_id).values(**valores))
+                s.commit()
+            return
+        except (PoolAgotado, DBAPIError) as error:
+            ultimo = error
+    registro.error("Reservas: no se pudo guardar el token renovado del negocio %s: se perdió. Seguirá cobrando con el "
+                   "anterior mientras valga y va a tener que volver a conectar Mercado Pago", negocio_id)
+    raise reservas._traducido(ultimo) from None
+
+
+def renovar_token(negocio_id: str, *, forzar: bool = False, ahora: datetime | None = None) -> bool:
+    """Renueva el access token si vence en menos de RENOVAR_ANTES (o siempre, con forzar: Mercado Pago lo rechazó).
+    Devuelve si quedó un token para cobrar.
+
+    - Mercado Pago no deja renovar (invalid_grant, expired_grant, o el refresh token ya no está): si el access token
+      todavía vale y no lo rechazó, se sigue con él hasta que vence y se avisa que hay que volver a conectar
+      (mp_reconectar). Si ya venció o lo rechazó, se borran los tokens y se avisa (mp_sin_cobro): sin cobro hasta
+      reconectar.
     - Mercado Pago no respondió, o rechazó nuestras credenciales (es un error de configuración, no del negocio): no
       borra nada y levanta ErrorMercadoPago; quien llama sigue con el token actual si todavía vale.
+    - La base no responde: BaseOcupada o ErrorInterno. Si falla justo al guardar el par nuevo, se reintenta.
     """
     momento = ahora or _ahora()
     a = ajustes_mp()
@@ -133,36 +180,70 @@ def renovar_token(negocio_id: str, *, forzar: bool = False, ahora: datetime | No
         if negocio is None or not mp_conectado(negocio):
             return False
         vence = negocio.mp_token_vence
+        todavia_vale = not forzar and vence is not None and vence > momento
         if not forzar and vence is not None and vence - momento > RENOVAR_ANTES:
             return True  # otro ya lo renovó (o no hacía falta)
+        if not negocio.mp_refresh_token_cifrado:
+            # Ya se sabe que no se puede renovar (mp_reconectar): vale hasta que vence.
+            if todavia_vale:
+                return True
+            registro.warning("Reservas: venció el permiso de Mercado Pago del negocio %s sin poder renovarlo: queda "
+                             "sin cobro", negocio_id)
+            _sin_permiso(s, negocio)
+            s.commit()
+            return False
         try:
             refresh = cifrado.descifrar(negocio.mp_refresh_token_cifrado)
-        except (SinClave, ClaveDistinta):
+        except (SinClave, ClaveDistinta) as error:
+            registro.warning("Reservas: no se pudo leer el refresh token del negocio %s: %s", negocio_id, error)
             return False
         if not (a.client_id and a.client_secret):
             raise ErrorMercadoPago(None, "falta_configurar")
         try:
             datos = mp_api.renovar(client_id=a.client_id, client_secret=a.client_secret, refresh_token=refresh)
         except ErrorMercadoPago as error:
-            if error.permiso_vencido:
-                registro.warning("Reservas: Mercado Pago no renovó el permiso del negocio %s (%s): queda sin cobro",
-                                 negocio_id, error)
-                _sin_permiso(s, negocio)
+            if not error.permiso_vencido:
+                registro.warning("Reservas: no se pudo renovar el token del negocio %s (%s)", negocio_id, error)
+                raise
+            if todavia_vale:
+                registro.warning("Reservas: Mercado Pago no renovó el permiso del negocio %s (%s): sigue cobrando con "
+                                 "el token de ahora hasta que vence y tiene que volver a conectar", negocio_id, error)
+                _sin_renovacion(s, negocio)
                 s.commit()
-                return False
-            registro.warning("Reservas: no se pudo renovar el token del negocio %s (%s)", negocio_id, error)
-            raise
+                return True
+            registro.warning("Reservas: Mercado Pago no renovó el permiso del negocio %s (%s): queda sin cobro",
+                             negocio_id, error)
+            _sin_permiso(s, negocio)
+            s.commit()
+            return False
         tokens = _tokens_de(datos)
         if tokens is None:
             registro.warning("Reservas: Mercado Pago renovó el token del negocio %s con una respuesta incompleta",
                              negocio_id)
             raise ErrorMercadoPago(200, "respuesta_invalida")
-        access, nuevo_refresh, _user_id, expira, _scope = tokens
-        # El refresh token viejo ya se gastó: el par nuevo se guarda enseguida.
+        access, nuevo_refresh, user_id, expira, _scope = tokens
+        if user_id != negocio.mp_user_id:
+            # Nunca debería pasar: el permiso es de una sola cuenta. Por las dudas, el token nuevo no se usa (cobraría
+            # en otra cuenta) y se trata como un permiso que no se puede renovar.
+            registro.error("Reservas: la renovación del negocio %s volvió con otra cuenta de Mercado Pago: no se usa",
+                           negocio_id)
+            if todavia_vale:
+                _sin_renovacion(s, negocio)
+                s.commit()
+                return True
+            _sin_permiso(s, negocio)
+            s.commit()
+            return False
+        # El refresh token viejo ya se gastó: el par nuevo se guarda enseguida (y se reintenta si la base falla).
         negocio.mp_access_token_cifrado = cifrado.cifrar(access)
         negocio.mp_refresh_token_cifrado = cifrado.cifrar(nuevo_refresh)
         negocio.mp_token_vence = momento + expira
-        s.commit()
+        try:
+            s.commit()
+        except (PoolAgotado, DBAPIError):
+            with suppress(DBAPIError):
+                s.rollback()
+            _guardar_renovacion(negocio_id, access, nuevo_refresh, momento + expira)
     return True
 
 
@@ -190,6 +271,15 @@ def token_para_cobrar(negocio_id: str, *, ahora: datetime | None = None) -> Toke
             negocio = s.get(Negocio, negocio.id)
         token = _token(negocio)
     return token
+
+
+def _token_guardado(negocio_id: str) -> TokenDelNegocio:
+    """El token que está guardado ahora, sin renovarlo. SinCobro si no hay."""
+    with reservas.errores_de_la_base(), sesion() as s:
+        negocio = s.get(Negocio, negocio_id)
+    if negocio is None:
+        raise SinCobro(SIN_COBRO)
+    return _token(negocio)
 
 
 def _con_token(token: TokenDelNegocio, pedir, *, ahora: datetime | None = None):
@@ -271,8 +361,9 @@ def link_de_conexion(negocio_id: object, *, ahora: datetime | None = None) -> Li
     """
     faltan = _faltan_para_conectar()
     if faltan:
-        raise FaltaConfigurar("Para conectar Mercado Pago falta configurar: " + ", ".join(faltan) + ".")
+        raise FaltaConfigurar("Para conectar Mercado Pago falta configurar: " + nombrar_faltantes(faltan) + ".")
     momento = ahora or _ahora()
+    a = ajustes_mp()
     nonce = uuid.uuid4().hex
     vence = (momento + timedelta(minutes=MINUTOS_LINK_DE_CONEXION)).replace(microsecond=0)
     with reservas._transaccion() as s:
@@ -281,10 +372,9 @@ def link_de_conexion(negocio_id: object, *, ahora: datetime | None = None) -> Li
             raise NoExiste("No existe ese negocio.")
         s.execute(update(ConexionMP).where(ConexionMP.negocio_id == negocio.id, ConexionMP.usado.is_(None))
                   .values(usado=momento, resultado="reemplazada"))
-        s.add(ConexionMP(id=nonce, negocio_id=negocio.id, creado=momento, vence=vence))
+        s.add(ConexionMP(id=nonce, negocio_id=negocio.id, creado=momento, vence=vence, pkce=a.pkce))
         s.commit()
         negocio_id = negocio.id
-    a = ajustes_mp()
     epoch = int(vence.timestamp())
     state = f"{nonce}.{epoch}.{_firma_del_state(nonce, negocio_id, epoch)}"
     desafio = cifrado.desafio_pkce(cifrado.verificador_pkce(nonce)) if a.pkce else None
@@ -335,7 +425,7 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
                                                       ConexionMP.vence > momento)
                              .values(usado=momento, resultado=resultado)).rowcount
         s.commit()
-        negocio_id = conexion.negocio_id
+        negocio_id, con_pkce = conexion.negocio_id, conexion.pkce
     if marcadas != 1:
         return _LINK_USADO
     if error or not code or len(code) > 512:
@@ -346,7 +436,7 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
     try:
         datos = mp_api.canjear_code(client_id=a.client_id, client_secret=a.client_secret, code=code,
                                     redirect_uri=a.redirect_uri, de_prueba=a.tokens_de_prueba,
-                                    code_verifier=cifrado.verificador_pkce(nonce) if a.pkce else None)
+                                    code_verifier=cifrado.verificador_pkce(nonce) if con_pkce else None)
     except (ErrorMercadoPago, SinClave) as falla:
         registro.warning("Reservas: Mercado Pago no canjeó el code del negocio %s (%s)", negocio_id, falla)
         return Vuelta(502, "No se pudo conectar", "Mercado Pago no confirmó la conexión. Pedile a Aparecé un link "
@@ -357,17 +447,23 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
         return Vuelta(502, "No se pudo conectar", "Mercado Pago no confirmó la conexión. Pedile a Aparecé un link "
                                                   "nuevo y probá otra vez.")
     access, refresh, user_id, expira, scope = tokens
-    with _candado_del_negocio(negocio_id) as s:
-        negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id)
-                            .execution_options(populate_existing=True)).one()
-        negocio.mp_access_token_cifrado = cifrado.cifrar(access)
-        negocio.mp_refresh_token_cifrado = cifrado.cifrar(refresh)
-        negocio.mp_user_id = user_id
-        negocio.mp_token_vence = momento + expira
-        s.execute(update(ConexionMP).where(ConexionMP.id == nonce).values(resultado="conectada"))
-        avisos.anotar(s, negocio.id, "mp_conectado")
-        s.commit()
-        nombre = limpiar(negocio.nombre)
+    try:
+        with _candado_del_negocio(negocio_id) as s:
+            negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id)
+                                .execution_options(populate_existing=True)).one()
+            negocio.mp_access_token_cifrado = cifrado.cifrar(access)
+            negocio.mp_refresh_token_cifrado = cifrado.cifrar(refresh)
+            negocio.mp_user_id = user_id
+            negocio.mp_token_vence = momento + expira
+            s.execute(update(ConexionMP).where(ConexionMP.id == nonce).values(resultado="conectada"))
+            avisos.anotar(s, negocio.id, "mp_conectado")
+            s.commit()
+            nombre = limpiar(negocio.nombre)
+    except ErrorDeConsulta:
+        # El code ya se canjeó y el link ya se usó: no sirve recargar la página, hace falta un link nuevo.
+        registro.warning("Reservas: no se pudo guardar la conexión de Mercado Pago del negocio %s", negocio_id)
+        return Vuelta(503, "No se pudo conectar", "Mercado Pago dio el permiso, pero no pudimos guardarlo. Pedile a "
+                                                  "Aparecé un link nuevo y probá otra vez en unos minutos.")
     sin_renovar = "" if "offline_access" in scope.split() else (
         " Ojo: no se dio el permiso para renovar el acceso (offline_access), así que en unos meses vas a tener que "
         "volver a conectar.")
@@ -383,19 +479,34 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
         raise NoExiste("No existe ese negocio.")
     faltan = faltan_para_cobrar()
     conectado = mp_conectado(negocio)
+    vence = negocio.mp_token_vence.astimezone(ZONA_HORARIA) if negocio.mp_token_vence else None
     if negocio.demo and not ajustes_mp().demo_cobra:
         aviso = "Negocio de demostración: su seña es simulada (para cobrar de verdad, RESERVAS_DEMO_COBRA=1)."
+    elif negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True):
+        # Con RESERVAS_DEMO_COBRA=1 el demo cobra cuando está conectado y configurado; mientras tanto, simulada.
+        aviso = "Negocio de demostración: su seña sigue simulada (no hay link de pago) hasta que " + (
+            "se configure " + nombrar_faltantes(faltan) if faltan else "conecte su Mercado Pago" if not conectado
+            else "su permiso de Mercado Pago vuelva a andar") + "."
     elif faltan:
-        aviso = "No toma señas: falta configurar " + ", ".join(faltan) + "."
+        aviso = "No toma señas: falta configurar " + nombrar_faltantes(faltan) + "."
     elif not conectado:
         aviso = "No toma señas: el negocio todavía no conectó su Mercado Pago."
+    elif permiso_vencido(negocio):
+        aviso = ("No toma señas: el permiso de Mercado Pago venció y no se pudo renovar (Mercado Pago no respondió o "
+                 "rechazó las credenciales de la aplicación). Se reintenta solo cada pocos minutos; si sigue, revisá "
+                 "MP_RESERVAS_CLIENT_ID y MP_RESERVAS_CLIENT_SECRET o pedile al negocio que vuelva a conectar.")
+    elif not permiso_legible(negocio):
+        aviso = ("No toma señas: su permiso de Mercado Pago no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora "
+                 "(¿cambió?). Volvé a poner la de antes o pedile al negocio que vuelva a conectar.")
+    elif not negocio.mp_refresh_token_cifrado:
+        hasta = f" antes del {vence:%d/%m/%Y a las %H:%M}" if vence else ""
+        aviso = ("Toma señas, pero Mercado Pago no dejó renovar el permiso: el negocio tiene que volver a conectar su "
+                 f"Mercado Pago{hasta} o deja de tomar señas.")
     else:
         aviso = "Toma señas con su Mercado Pago."
     return EstadoDeCobro(
-        negocio_id=negocio.id, conectado=conectado, toma_senas=cobra_de_verdad(negocio) or negocio.demo,
-        mp_user_id=negocio.mp_user_id,
-        token_vence=negocio.mp_token_vence.astimezone(ZONA_HORARIA) if negocio.mp_token_vence else None,
-        faltan_variables=faltan, aviso=aviso)
+        negocio_id=negocio.id, conectado=conectado, toma_senas=toma_senas(negocio),
+        mp_user_id=negocio.mp_user_id, token_vence=vence, faltan_variables=faltan, aviso=aviso)
 
 
 def desconectar(negocio_id: object) -> EstadoDeCobro:
@@ -441,21 +552,30 @@ def reservar(horario_id: object, nombre: object, telefono: object, email: object
     - Si Mercado Pago no puede crear el link: ErrorDePago y se suelta el horario.
     - El demo, si no cobra de verdad, retiene sin link (seña simulada).
     """
-    momento = ahora or _ahora()
-    token = None
+    with reservas.errores_de_la_base():
+        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora())
+
+
+def _reservar(horario_id: object, nombre: object, telefono: object, email: object, *, canal: str,
+              momento: datetime) -> ReservaPublica:
+    token, sin_cobro = None, None
     pedido = _servicio_del_horario(horario_id)
     if pedido is not None:
         servicio, negocio = pedido
         if servicio.sena > 0 and servicio.activo and negocio.activo:
-            if cobra_de_verdad(negocio):
-                token = token_para_cobrar(negocio.id, ahora=momento)
+            if cobra_de_verdad(negocio, aunque_haya_vencido=True):
+                try:
+                    token = token_para_cobrar(negocio.id, ahora=momento)
+                except SinCobro as error:
+                    sin_cobro = error
             elif not negocio.demo:
                 faltan = faltan_para_cobrar()
                 if faltan and mp_conectado(negocio):
                     registro.warning("Reservas: el negocio %s no puede cobrar señas: falta %s", negocio.id,
                                      ", ".join(faltan))
-                raise SinCobro(SIN_COBRO)
-    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento)
+                sin_cobro = SinCobro(SIN_COBRO)
+    # Sin cobro no se retiene nada nuevo; pero si es el mismo pedido repetido, se devuelve la reserva que ya existe.
+    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro)
     if token is None or publica.estado != "retenida":
         return publica
     return _con_link(publica, token, momento)
@@ -489,17 +609,19 @@ def _fecha_mp(momento: datetime) -> str:
 
 
 def _link_valido(preferencia: dict, token: TokenDelNegocio) -> tuple[str, str] | None:
-    """(id, init_point) si la preferencia es de la cuenta del negocio y el link es de Mercado Pago. Si no, None."""
+    """(id, init_point) si la preferencia dice que cobra la cuenta del negocio y el link es de Mercado Pago. Si no,
+    None."""
     pref_id, link = preferencia.get("id"), preferencia.get("init_point")
     if not (isinstance(pref_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", pref_id)):
         return None
     if not (isinstance(link, str) and len(link) <= 2000
             and re.fullmatch(r"https://(?:[a-z0-9-]+\.)*mercadopago\.com(?:\.ar)?/[^\s]*", link)):
         return None
-    cobrador = preferencia.get("collector_id")
-    if cobrador is not None and not _mismo_usuario(cobrador, token.mp_user_id):
-        # La plata iría a otra cuenta: nunca se entrega ese link (regla 1).
-        registro.error("Reservas: la preferencia de una seña del negocio %s volvió con otro cobrador", token.negocio_id)
+    if not _mismo_usuario(preferencia.get("collector_id"), token.mp_user_id):
+        # La plata iría a otra cuenta, o no se sabe a cuál: nunca se entrega ese link (regla 1). La doc incluye
+        # collector_id en la respuesta de crear la preferencia.
+        registro.error("Reservas: la preferencia de una seña del negocio %s volvió con otro cobrador o sin cobrador",
+                       token.negocio_id)
         return None
     return pref_id, link
 
@@ -621,7 +743,11 @@ def recibir_aviso(*, query: dict, encabezados: dict, cuerpo: bytes, ahora: datet
 
 def procesar_evento(evento_id: str, *, ahora: datetime | None = None) -> str | None:
     """Procesa un aviso guardado. Devuelve el resultado (o None si queda para reintentar). Procesarlo de nuevo no
-    cambia nada: registrar_pago reconoce un pago ya anotado."""
+    cambia nada: registrar_pago reconoce un pago ya anotado.
+
+    Corre en segundo plano y en la tarea periódica: nunca levanta. Si algo falla, el aviso queda sin procesar y lo
+    reintenta la tarea periódica; al log va solo el tipo de error (su texto podría traer datos de la consulta).
+    """
     momento = ahora or _ahora()
     try:
         with reservas.errores_de_la_base(), sesion() as s:
@@ -643,6 +769,10 @@ def procesar_evento(evento_id: str, *, ahora: datetime | None = None) -> str | N
     except ErrorDeConsulta as error:
         # La base no respondió: queda sin procesar y lo toma la tarea periódica.
         registro.warning("Reservas: no se pudo procesar el aviso %s (%s)", evento_id, type(error).__name__)
+        return None
+    except Exception as error:  # noqa: BLE001
+        registro.error("Reservas: falló el aviso %s (%s); lo reintenta la tarea periódica", evento_id,
+                       type(error).__name__)
         return None
 
 
@@ -705,6 +835,9 @@ def _aplicar_pago(pago_id: str, pago: dict, token: TokenDelNegocio, momento: dat
     with reservas.errores_de_la_base(), sesion() as s:
         duenio = s.get(Negocio, reserva.negocio_id)
     estado = pago.get("status")
+    if estado in ("refunded", "charged_back") and str(pago.get("id")) == pago_id and \
+            reservas.anotar_devolucion(reserva.id, pago_id):
+        return "devuelto"  # un pago ya anotado que el negocio devolvió (o un contracargo)
     if estado != "approved":
         return f"no_aprobado:{_codigo(estado, 25, r'[a-z_]+') or '?'}"
     if str(pago.get("id")) != pago_id:
@@ -746,9 +879,12 @@ def _fecha(valor: object) -> datetime | None:
 
 
 def _avisar_una_vez(reserva: Reserva, tipo: str, pago_id: str) -> None:
+    """Un aviso por pago: con la fila de la reserva tomada, así dos procesos con el mismo pago no avisan dos veces."""
     from .modelos import Aviso
 
     with reservas._transaccion() as s:
+        if reservas._tomar(s, reserva.id) is None:
+            return
         if s.scalar(select(Aviso.id).where(Aviso.tipo == tipo, Aviso.mp_payment_id == pago_id)) is None:
             avisos.anotar(s, reserva.negocio_id, tipo, reserva_id=reserva.id, mp_payment_id=pago_id)
             s.commit()
@@ -757,60 +893,119 @@ def _avisar_una_vez(reserva: Reserva, tipo: str, pago_id: str) -> None:
 # --- Tarea periódica ---
 
 
+# Cuánto después de que vence la retención se siguen buscando pagos de una reserva. El link deja de cobrar 2 minutos
+# antes de que venza (y con binary_mode un pago se aprueba o se rechaza en el momento), así que un pago de ese link ya
+# existe: este margen es para el aviso que no llegó o no se pudo procesar.
+BUSCAR_HASTA = timedelta(minutes=60)
+# Cuántas reservas se miran por vuelta, como mucho (primero las que esperan su seña, de la más nueva a la más vieja).
+TOPE_POR_VUELTA = 50
+
+
 def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
     """Cada tanto (la arranca el ciclo de la app): renueva los tokens que vencen pronto, reintenta los avisos que
-    quedaron sin procesar y busca en Mercado Pago los pagos de reservas retenidas cuyo aviso no llegó."""
-    momento = ahora or _ahora()
-    return {"renovados": _renovar_los_que_vencen(momento), "avisos": _reintentar_avisos(momento),
-            "conciliados": _conciliar(momento)}
+    quedaron sin procesar y busca en Mercado Pago los pagos cuyo aviso no llegó.
+
+    Cada parte corre aunque otra falle. Cada aviso y cada reserva se decide con la hora del momento en que se procesa
+    (una vuelta con Mercado Pago lento puede durar minutos), salvo que se pase ahora (los tests).
+    """
+    reloj = (lambda: ahora) if ahora is not None else _ahora
+    hecho = {}
+    for nombre, parte in (("renovados", _renovar_los_que_vencen), ("avisos", _reintentar_avisos),
+                          ("conciliados", _conciliar)):
+        try:
+            hecho[nombre] = parte(reloj)
+        except Exception as error:  # noqa: BLE001  la vuelta sigue con la parte que viene
+            registro.warning("Reservas: falló la parte «%s» de la tarea periódica (%s)", nombre, type(error).__name__)
+            hecho[nombre] = 0
+    return hecho
 
 
-def _renovar_los_que_vencen(momento: datetime) -> int:
+def _renovar_los_que_vencen(reloj) -> int:
+    """Renueva los que vencen pronto, y deja sin cobro a los que vencieron sin poder renovar (mp_reconectar)."""
+    momento = reloj()
     with reservas.errores_de_la_base(), sesion() as s:
-        ids = s.scalars(select(Negocio.id).where(Negocio.mp_refresh_token_cifrado.is_not(None),
-                                                 Negocio.mp_token_vence < momento + RENOVAR_ANTES)).all()
+        ids = s.scalars(select(Negocio.id).where(
+            Negocio.mp_access_token_cifrado.is_not(None),
+            or_(and_(Negocio.mp_refresh_token_cifrado.is_not(None), Negocio.mp_token_vence < momento + RENOVAR_ANTES),
+                and_(Negocio.mp_refresh_token_cifrado.is_(None), Negocio.mp_token_vence <= momento)))).all()
     renovados = 0
     for negocio_id in ids:
         try:
-            renovados += renovar_token(negocio_id, ahora=momento)
-        except (ErrorMercadoPago, ErrorDeConsulta):
-            continue
+            renovados += renovar_token(negocio_id, ahora=reloj())
+        except Exception as error:  # noqa: BLE001  sigue con el próximo negocio
+            registro.warning("Reservas: no se renovó el token del negocio %s (%s)", negocio_id, type(error).__name__)
     return renovados
 
 
-def _reintentar_avisos(momento: datetime) -> int:
+def _reintentar_avisos(reloj) -> int:
+    """Los avisos guardados que quedaron sin procesar. Los del último minuto no: los está procesando la ruta."""
+    momento = reloj()
     with reservas.errores_de_la_base(), sesion() as s:
         ids = s.scalars(select(EventoMP.id).where(
-            EventoMP.procesado.is_(None), EventoMP.recibido > momento - timedelta(days=DIAS_PARA_REINTENTAR))
+            EventoMP.procesado.is_(None), EventoMP.recibido > momento - timedelta(days=DIAS_PARA_REINTENTAR),
+            EventoMP.recibido <= momento - timedelta(minutes=1))
             .order_by(EventoMP.recibido).limit(100)).all()
-    return sum(1 for evento_id in ids if procesar_evento(evento_id, ahora=momento) is not None)
+    return sum(1 for evento_id in ids if procesar_evento(evento_id, ahora=reloj()) is not None)
 
 
-def _conciliar(momento: datetime) -> int:
-    """Pagos aprobados de reservas que siguen esperando su seña (el aviso no llegó o no se pudo validar)."""
+def _conciliar(reloj) -> int:
+    """Busca en Mercado Pago, con el token de cada negocio, los pagos de las reservas cuyo link pudo cobrar hace poco
+    (hasta BUSCAR_HASTA después de que vence la retención), en cualquier estado: así se encuentra el pago cuyo aviso no
+    llegó (también los de cuentas de prueba, que no avisan), el de una reserva cancelada o vencida (pago_sin_turno) y
+    un segundo pago (pago_doble). Primero las que esperan su seña, de la más nueva a la más vieja."""
+    momento = reloj()
     with reservas.errores_de_la_base(), sesion() as s:
-        pendientes = s.execute(
+        candidatas = s.execute(
             select(Reserva.id, Reserva.negocio_id).join(Pago, Pago.reserva_id == Reserva.id)
-            .where(Pago.estado == "pendiente", Pago.mp_payment_id.is_(None), Reserva.estado.in_(("retenida", "vencida")),
-                   Reserva.creado > momento - timedelta(days=DIAS_PARA_REINTENTAR))
-            .order_by(Reserva.creado).limit(50)).all()
+            .where(Pago.mp_preference_id.is_not(None), Reserva.vence > momento - BUSCAR_HASTA)
+            .order_by(case((Pago.mp_payment_id.is_(None), 0), else_=1), Reserva.vence.desc(), Reserva.id)
+            .limit(TOPE_POR_VUELTA + 1)).all()
+    if len(candidatas) > TOPE_POR_VUELTA:
+        registro.warning("Reservas: hay más de %s reservas para buscar pagos; esta vuelta mira las %s primeras",
+                         TOPE_POR_VUELTA, TOPE_POR_VUELTA)
+        candidatas = candidatas[:TOPE_POR_VUELTA]
+    # Una renovación por negocio en cada vuelta, como mucho: la primera vez se pide el token con token_para_cobrar
+    # (que renueva si hace falta) y las siguientes se lee el guardado. Un negocio sin token no se reintenta.
+    pedidos: set[str] = set()
+    sin_token: set[str] = set()
     hechos = 0
-    for reserva_id, negocio_id in pendientes:
-        try:
-            token = token_para_cobrar(negocio_id, ahora=momento)
-            encontrados = _con_token(token, lambda t: mp_api.buscar_pagos(t, reserva_id), ahora=momento)
-        except (ErrorMercadoPago, SinCobro, ErrorDeConsulta):
+    for reserva_id, negocio_id in candidatas:
+        if negocio_id in sin_token:
             continue
-        for encontrado in encontrados:
-            pago_id = _codigo(encontrado.get("id"), 20, r"[0-9]+")
-            if pago_id is None or encontrado.get("status") != "approved":
-                continue
+        try:
             try:
-                pago = _ver_pago(token, pago_id, momento)
-                if pago is not None and _aplicar_pago(pago_id, pago, token, momento) in ("confirmada", "pago_sin_turno",
-                                                                                       "pago_doble"):
-                    hechos += 1
-            except (_Reintentar, ErrorDeConsulta):
+                token = (_token_guardado(negocio_id) if negocio_id in pedidos
+                         else token_para_cobrar(negocio_id, ahora=reloj()))
+            except (ErrorMercadoPago, ErrorDeConsulta):
+                sin_token.add(negocio_id)
                 continue
+            pedidos.add(negocio_id)
+            hechos += _buscar_pagos_de(reserva_id, token, reloj)
+        except Exception as error:  # noqa: BLE001  sigue con la próxima reserva
+            registro.warning("Reservas: no se buscaron los pagos de la reserva %s (%s)", reserva_id,
+                             type(error).__name__)
     return hechos
 
+
+def _buscar_pagos_de(reserva_id: str, token: TokenDelNegocio, reloj) -> int:
+    try:
+        encontrados = _con_token(token, lambda t: mp_api.buscar_pagos(t, reserva_id), ahora=reloj())
+    except (ErrorMercadoPago, SinCobro):
+        return 0
+    with reservas.errores_de_la_base(), sesion() as s:
+        anotados = set(s.scalars(select(Pago.mp_payment_id).where(Pago.reserva_id == reserva_id,
+                                                                  Pago.mp_payment_id.is_not(None))))
+    hechos = 0
+    for encontrado in encontrados:
+        pago_id = _codigo(encontrado.get("id"), 20, r"[0-9]+")
+        if pago_id is None or pago_id in anotados or encontrado.get("status") != "approved":
+            continue
+        try:
+            momento = reloj()
+            pago = _ver_pago(token, pago_id, momento)  # el pago entero, consultado por su id (como con un aviso)
+            if pago is not None and _aplicar_pago(pago_id, pago, token, momento) in ("confirmada", "pago_sin_turno",
+                                                                                   "pago_doble"):
+                hechos += 1
+        except (_Reintentar, ErrorDeConsulta):
+            continue
+    return hechos

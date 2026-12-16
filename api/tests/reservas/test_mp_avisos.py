@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from app.db import sesion
 from app.reservas import mp_api, pagos_mp, reservas
-from app.reservas.modelos import Aviso, Bloque, EventoMP, Pago, Reserva
+from app.reservas.modelos import Aviso, Bloque, EventoMP, Pago
 
 from . import ayudas as A
 from .ayudas import AHORA, LUNES, bsas
@@ -574,10 +574,13 @@ def test_pago_sin_aviso_se_encuentra_con_la_busqueda(c):
     assert sorted(b.url.params["external_reference"] for b in busquedas) == sorted(
         [publica.reserva_id, sin_pagar.reserva_id])
     assert pagos_de(publica.reserva_id) == [("aprobado", pago)]
-    # La vuelta siguiente ya no busca la confirmada.
-    pagos_mp.tarea_periodica(ahora=mas(5))
+    # La vuelta siguiente busca las dos (en la confirmada puede entrar un segundo pago con el mismo link), primero la
+    # que espera su seña, pero no vuelve a consultar el pago que ya está anotado.
+    consultas = len(c.mp.pedidos_a("GET", "/v1/payments/9"))
+    assert pagos_mp.tarea_periodica(ahora=mas(5))["conciliados"] == 0
     assert [b.url.params["external_reference"] for b in c.mp.pedidos_a("GET", "/v1/payments/search")[2:]] == [
-        sin_pagar.reserva_id]
+        sin_pagar.reserva_id, publica.reserva_id]
+    assert len(c.mp.pedidos_a("GET", "/v1/payments/9")) == consultas
 
 
 def test_la_busqueda_no_confirma_con_un_pago_de_otra_referencia(c, monkeypatch):

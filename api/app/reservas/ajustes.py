@@ -11,6 +11,9 @@ load_dotenv()
 HOSTS_LOCALES = "localhost:*,127.0.0.1:*,[::1]:*"
 
 
+MINIMO_RETENCION = 5
+
+
 def _entero(nombre: str, defecto: int, minimo: int, maximo: int) -> int:
     try:
         valor = int(os.getenv(nombre, "") or defecto)
@@ -31,7 +34,8 @@ class AjustesReservas:
     dias_adelante: int
     # Hosts permitidos para el servidor MCP (protección contra DNS rebinding). En producción, el dominio de la API.
     mcp_hosts: list[str]
-    # Cuántos minutos se guarda el lugar de una reserva que espera el pago de la seña.
+    # Cuántos minutos se guarda el lugar de una reserva que espera el pago de la seña. Al menos 5: el link de pago deja
+    # de cobrar 2 minutos antes, y con menos casi no queda tiempo para pagar.
     minutos_retencion: int
     # Cuántos pedidos por minuto acepta /mcp de una misma IP.
     mcp_llamadas_por_minuto: int
@@ -42,7 +46,7 @@ def ajustes() -> AjustesReservas:
         anticipacion_minutos=_entero("RESERVAS_ANTICIPACION_MINUTOS", 60, 0, 60 * 24 * 30),
         dias_adelante=_entero("RESERVAS_DIAS_ADELANTE", 30, 0, 365),
         mcp_hosts=_lista(os.getenv("RESERVAS_MCP_HOSTS", "") or HOSTS_LOCALES),
-        minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, 1, 24 * 60),
+        minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, MINIMO_RETENCION, 24 * 60),
         mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
     )
 
@@ -119,6 +123,15 @@ def faltan_para_cobrar() -> list[str]:
                                            ("MP_RESERVAS_REDIRECT_URI", a.avisos_url),
                                            ("MP_RESERVAS_WEBHOOK_SECRET", a.webhook_secret)) if not valor]
     return faltan + ([] if hay_clave() else ["RESERVAS_CLAVE_CIFRADO"])
+
+
+def nombrar_faltantes(faltan: list[str]) -> str:
+    """Las variables que faltan, para un texto. Si RESERVAS_CLAVE_CIFRADO está cargada pero es corta, lo dice (no
+    falta: le faltan caracteres)."""
+    from .cifrado import LARGO_MINIMO, VARIABLE
+
+    return ", ".join(f"{nombre} (tiene que tener al menos {LARGO_MINIMO} caracteres)"
+                     if nombre == VARIABLE and _texto(VARIABLE) else nombre for nombre in faltan)
 
 
 def clave_admin() -> str:

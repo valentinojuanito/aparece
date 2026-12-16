@@ -21,11 +21,17 @@ TEXTOS = {
     "mp_conectado": "Se conectó una cuenta de Mercado Pago al negocio: desde ahora las señas se cobran en esa cuenta.",
     "mp_sin_cobro": "Mercado Pago no renovó el permiso de cobro: el negocio dejó de tomar reservas con seña hasta que "
                     "vuelva a conectar su cuenta.",
+    "mp_reconectar": "Mercado Pago no dejó renovar el permiso de cobro. El negocio sigue tomando señas hasta que vence "
+                     "el permiso de ahora (la fecha está en el panel), pero tiene que volver a conectar su Mercado Pago "
+                     "antes de esa fecha.",
     "pago_sin_turno": "Entró el pago de una seña cuando el horario ya no estaba disponible (venció la retención y otra "
                       "persona lo tomó, o la reserva estaba cancelada). La plata está en la cuenta de Mercado Pago del "
                       "negocio: tiene que devolverla desde ahí o acordar otro horario con la persona.",
     "pago_doble": "Entró un segundo pago para una reserva que ya tenía la seña paga. La reserva quedó confirmada con el "
                   "primero; el segundo hay que devolverlo desde la cuenta de Mercado Pago del negocio.",
+    "sena_devuelta": "Se devolvió la seña de una reserva confirmada, o tuvo un contracargo: la plata ya no está en la "
+                     "cuenta de Mercado Pago del negocio. La reserva sigue confirmada: decidí si la mantenés o la "
+                     "cancelás.",
     "pago_no_coincide": "Entró un pago en la cuenta de Mercado Pago del negocio con la referencia de una reserva, pero "
                         "el monto o la moneda no coinciden con la seña: la reserva NO se confirmó. Revisalo en Mercado "
                         "Pago y devolvelo si corresponde.",

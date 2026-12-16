@@ -244,7 +244,19 @@ def test_token_vencido_y_mercado_pago_caido_no_retiene_pero_no_desconecta(c):
     c.mp.fallas[("POST", "/oauth/token")] = 503
     with pytest.raises(SinCobro):
         reservar(c)
-    assert cuantas(Reserva) == 0 and catalogo.ver_servicios(c.negocio).toma_senas is True
+    assert cuantas(Reserva) == 0 and catalogo.mp_conectado(negocio_guardado(c))
+    # Mientras no se pueda renovar, no se ofrece la seña (reservar fallaría) y el panel dice por qué.
+    assert catalogo.ver_servicios(c.negocio).toma_senas is False
+    estado = pagos_mp.estado_de_cobro(c.negocio)
+    assert estado.conectado is True and estado.toma_senas is False and "venció y no se pudo renovar" in estado.aviso
+    # Cuando Mercado Pago vuelve, reservar renueva y cobra.
+    del c.mp.fallas[("POST", "/oauth/token")]
+    assert reservar(c).link_pago and catalogo.ver_servicios(c.negocio).toma_senas is True
+
+
+def negocio_guardado(c) -> Negocio:
+    with sesion() as s:
+        return s.get(Negocio, c.negocio)
 
 
 def test_token_por_vencer_se_renueva_antes_de_cobrar(c):

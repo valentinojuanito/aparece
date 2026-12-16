@@ -76,6 +76,11 @@ class MercadoPagoFalso:
                 "user_id": int(user_id), "refresh_token": refresh, "public_key": f"APP_USR-{secrets.token_hex(8)}",
                 "live_mode": True}
 
+    def quitar_permiso(self, user_id: str) -> None:
+        """El dueño quita la aplicación desde su cuenta: sus access y refresh tokens dejan de valer."""
+        self.tokens = {token: usuario for token, usuario in self.tokens.items() if usuario != user_id}
+        self._refresh = {token: usuario for token, usuario in self._refresh.items() if usuario != user_id}
+
     def nuevo_pago(self, *, cobrador: str, referencia: str, monto: object = 5000, moneda: str = "ARS",
                    estado: str = "approved", pago_id: str | None = None, visible_para: str | None = None) -> str:
         """Un pago en la cuenta del cobrador. Lo ven con su token el cobrador y, si se dice, otra cuenta (la que pagó)."""

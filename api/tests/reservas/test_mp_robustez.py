@@ -1,0 +1,561 @@
+"""Día 3, después de la revisión: la seña sigue andando cuando algo sale mal a mitad de camino.
+
+- Renovar el permiso: si se pierde la respuesta o la base no guarda el token nuevo, el negocio no queda sin cobro.
+- La base que falla: nunca un error crudo (su texto traería el UPDATE con los tokens cifrados) ni un 500.
+- La búsqueda periódica de pagos: mira las reservas cuyo link pudo cobrar hace poco, en cualquier estado, primero las
+  que esperan su seña; encuentra el pago de una reserva cancelada y el segundo pago; una renovación por negocio.
+- La tarea periódica: una parte que falla no corta las otras, y cada reserva se decide con la hora de ese momento.
+
+Mercado Pago está simulado (mp_falso.py). La guardia de la regla 1 de test_mp_sena.py corre también acá.
+"""
+
+import logging
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import timedelta
+
+import httpx
+import pytest
+from sqlalchemy import event, select
+from sqlalchemy.exc import DBAPIError, OperationalError
+
+from app import db
+from app.db import sesion
+from app.reservas import catalogo, cifrado, mp_api, pagos_mp, reservas
+from app.reservas.modelos import Aviso, ConexionMP, EventoMP, Negocio
+from app.reservas.pagos_mp import ErrorDePago, SinCobro
+
+from .ayudas import AHORA
+from .mp_falso import CLAVE_CIFRADO
+from .test_mp_avisos import avisar, avisos_al_negocio, mas, pagos_de
+from .test_mp_sena import (  # noqa: F401  (c es la fixture, con la guardia de la regla 1)
+    TEL, USUARIO, c, cuantas, en_base, libres, preferencias, reservar, token_del_negocio,
+)
+
+POR_VENCER = AHORA + timedelta(days=151)  # al token le quedan 29 días: se renueva al usarlo
+
+
+def negocio(c) -> Negocio:
+    with sesion() as s:
+        return s.get(Negocio, c.negocio)
+
+
+def avisos_del_negocio(c) -> list[str]:
+    with sesion() as s:
+        return list(s.scalars(select(Aviso.tipo).where(Aviso.negocio_id == c.negocio).order_by(Aviso.creado)))
+
+
+def renovaciones(c) -> list[httpx.Request]:
+    return [p for p in c.mp.pedidos_a("POST", "/oauth/token") if b'"refresh_token"' in p.content]
+
+
+@contextmanager
+def base_que_no_guarda_tokens(veces: int):
+    """Las próximas `veces` escrituras de tokens en res_negocios fallan como una base ocupada, con el texto que trae
+    un error de verdad: el UPDATE y sus parámetros (los tokens cifrados)."""
+    quedan = {"veces": veces}
+
+    def antes(_conexion, _cursor, sentencia, parametros, _contexto, _varias):
+        if quedan["veces"] > 0 and sentencia.lstrip().upper().startswith("UPDATE RES_NEGOCIOS") and \
+                "mp_access_token_cifrado" in sentencia:
+            quedan["veces"] -= 1
+            original = sqlite3.OperationalError("database is locked")
+            original.sqlite_errorcode = 5  # SQLITE_BUSY
+            raise OperationalError(sentencia, parametros, original)
+
+    event.listen(db._engine, "before_cursor_execute", antes)
+    try:
+        yield quedan
+    finally:
+        event.remove(db._engine, "before_cursor_execute", antes)
+
+
+# --- Renovar el permiso ---
+
+
+def test_si_se_pierde_la_respuesta_de_la_renovacion_sigue_cobrando(c, monkeypatch):
+    """Mercado Pago renovó (y gastó el refresh token) pero la respuesta no llegó. La renovación siguiente da
+    invalid_grant: antes eso borraba un access token que todavía valía y dejaba al negocio sin cobro."""
+    vigente = token_del_negocio(c.negocio)
+    atender, perder = c.mp.atender, {"una_vez": True}
+
+    def renovar_y_perder(pedido):
+        respuesta = atender(pedido)
+        if pedido.url.path == "/oauth/token" and b'"refresh_token"' in pedido.content and perder["una_vez"]:
+            perder["una_vez"] = False
+            raise httpx.ReadTimeout("se cortó", request=pedido)
+        return respuesta
+
+    monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(renovar_y_perder))
+    assert pagos_mp.token_para_cobrar(c.negocio, ahora=POR_VENCER).valor == vigente  # el de ahora todavía vale
+    pagos_mp.tarea_periodica(ahora=POR_VENCER + timedelta(minutes=2))  # invalid_grant
+
+    assert catalogo.cobra_de_verdad(negocio(c)) and token_del_negocio(c.negocio) == vigente
+    assert avisos_del_negocio(c) == ["mp_conectado", "mp_reconectar"]
+    assert pagos_mp.token_para_cobrar(c.negocio, ahora=POR_VENCER + timedelta(minutes=4)).valor == vigente
+
+
+def test_permiso_quitado_queda_sin_cobro_en_el_primer_uso(c):
+    """El dueño quitó la aplicación desde su cuenta: el refresh da invalid_grant y el access token ya no vale. Se
+    sigue con el token hasta que Mercado Pago lo rechaza; ahí queda sin cobro y el horario no queda retenido."""
+    c.mp.quitar_permiso(USUARIO)
+    with sesion() as s:
+        s.get(Negocio, c.negocio).mp_token_vence = AHORA + timedelta(days=10)
+        s.commit()
+
+    with pytest.raises(SinCobro) as error:
+        reservar(c)
+
+    assert str(error.value) == pagos_mp.SIN_COBRO
+    assert "09:00" in libres(c) and c.mp.preferencias == {}  # Mercado Pago rechazó el token: no se creó nada
+    assert not catalogo.mp_conectado(negocio(c)) and catalogo.ver_servicios(c.negocio).toma_senas is False
+    assert avisos_del_negocio(c) == ["mp_conectado", "mp_reconectar", "mp_sin_cobro"]
+
+
+def test_si_la_base_falla_al_guardar_el_token_renovado_se_reintenta(c):
+    viejo = token_del_negocio(c.negocio)
+    with base_que_no_guarda_tokens(1) as falla:
+        token = pagos_mp.token_para_cobrar(c.negocio, ahora=POR_VENCER)
+    assert falla["veces"] == 0  # falló una vez y se guardó al reintentar
+    assert token.valor != viejo and token.valor == token_del_negocio(c.negocio)
+    assert negocio(c).mp_token_vence > POR_VENCER + timedelta(days=170)
+    # El refresh guardado es el nuevo: la renovación siguiente anda.
+    assert pagos_mp.renovar_token(c.negocio, forzar=True, ahora=POR_VENCER + timedelta(days=1))
+    assert avisos_del_negocio(c) == ["mp_conectado"]
+
+
+def test_si_la_base_no_guarda_el_token_renovado_no_hay_error_crudo_ni_queda_sin_cobro(c, caplog):
+    viejo = token_del_negocio(c.negocio)
+    with caplog.at_level(logging.WARNING), base_que_no_guarda_tokens(10):
+        with pytest.raises(reservas.ErrorDeConsulta) as error:
+            pagos_mp.renovar_token(c.negocio, ahora=POR_VENCER)
+    assert not isinstance(error.value, DBAPIError) and error.value.__cause__ is None
+    assert "gAAAA" not in str(error.value) and "gAAAA" not in caplog.text and "UPDATE" not in caplog.text
+    assert "se perdió" in caplog.text
+    # El refresh guardado ya está gastado en Mercado Pago: la renovación siguiente da invalid_grant, pero el token de
+    # ahora sigue valiendo y el negocio sigue cobrando (le pide que vuelva a conectar).
+    assert pagos_mp.token_para_cobrar(c.negocio, ahora=POR_VENCER + timedelta(minutes=2)).valor == viejo
+    assert catalogo.cobra_de_verdad(negocio(c)) and avisos_del_negocio(c) == ["mp_conectado", "mp_reconectar"]
+    publica = reservar(c, ahora=AHORA)
+    assert publica.link_pago
+
+
+def test_la_vuelta_del_oauth_con_la_base_caida_da_una_pagina_clara(c, caplog):
+    link = pagos_mp.link_de_conexion(c.negocio, ahora=AHORA).link
+    code, state = c.mp.autorizar(link, USUARIO)
+    with caplog.at_level(logging.WARNING), base_que_no_guarda_tokens(1):
+        vuelta = pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA)
+    assert (vuelta.estado_http, vuelta.titulo) == (503, "No se pudo conectar") and "link nuevo" in vuelta.texto
+    assert "gAAAA" not in caplog.text and "UPDATE" not in caplog.text
+
+
+def test_la_vuelta_del_oauth_con_la_base_caida_por_la_api(c, cliente):
+    link = pagos_mp.link_de_conexion(c.negocio, ahora=AHORA).link
+    code, state = c.mp.autorizar(link, USUARIO)
+    with base_que_no_guarda_tokens(1):
+        pagina = cliente.get("/api/reservas/mp/oauth/vuelta", params={"code": code, "state": state})
+    assert pagina.status_code == 503 and "No se pudo conectar" in pagina.text and "gAAAA" not in pagina.text
+
+
+def test_reservar_con_la_base_caida_al_renovar_da_un_error_de_consulta(c, cliente):
+    with sesion() as s:
+        s.get(Negocio, c.negocio).mp_token_vence = AHORA + timedelta(days=10)
+        s.commit()
+    with base_que_no_guarda_tokens(10):
+        respuesta = cliente.post("/api/reservas/reservas", json={
+            "horario_id": reservar.__globals__["hid"](c), "nombre": "Ana Pérez", "telefono": TEL})
+    assert respuesta.status_code == 503 and "gAAAA" not in respuesta.text
+    assert cuantas(reservas.Reserva) == 0
+
+
+def test_renovacion_que_vuelve_con_otra_cuenta_no_se_usa(c, monkeypatch, caplog):
+    vigente = token_del_negocio(c.negocio)
+    monkeypatch.setattr(mp_api, "renovar", lambda **_: c.mp.emitir_tokens("555555555"))
+    with caplog.at_level(logging.ERROR):
+        assert pagos_mp.token_para_cobrar(c.negocio, ahora=POR_VENCER).valor == vigente
+    guardado = negocio(c)
+    assert guardado.mp_user_id == USUARIO and token_del_negocio(c.negocio) == vigente
+    assert guardado.mp_refresh_token_cifrado is None and avisos_del_negocio(c) == ["mp_conectado", "mp_reconectar"]
+    assert "otra cuenta" in caplog.text
+
+
+# --- La clave de cifrado cambió ---
+
+
+def test_si_cambia_la_clave_de_cifrado_no_dice_que_toma_senas(c, monkeypatch):
+    monkeypatch.setenv("RESERVAS_CLAVE_CIFRADO", "otra-clave-larga-de-prueba-para-cifrar-tokens-98765")
+    estado = pagos_mp.estado_de_cobro(c.negocio)
+    assert estado.conectado is True and estado.toma_senas is False
+    assert "RESERVAS_CLAVE_CIFRADO" in estado.aviso and "vuelva a conectar" in estado.aviso
+    assert catalogo.ver_servicios(c.negocio).toma_senas is False
+    with pytest.raises(SinCobro):
+        reservar(c)
+    assert cuantas(reservas.Reserva) == 0
+    # Con la clave de antes, todo vuelve.
+    monkeypatch.setenv("RESERVAS_CLAVE_CIFRADO", CLAVE_CIFRADO)
+    assert pagos_mp.estado_de_cobro(c.negocio).toma_senas is True
+
+
+# --- PKCE y la preferencia ---
+
+
+@pytest.mark.parametrize("al_pedir, al_volver", [("1", "0"), ("0", "1")])
+def test_la_vuelta_usa_pkce_si_el_link_lo_llevo(c, monkeypatch, al_pedir, al_volver):
+    """Si MP_RESERVAS_PKCE cambia entre que se pide el link y vuelve el dueño, manda lo que el link prometió."""
+    monkeypatch.setenv("MP_RESERVAS_PKCE", al_pedir)
+    link = pagos_mp.link_de_conexion(c.negocio, ahora=AHORA).link
+    code, state = c.mp.autorizar(link, USUARIO)
+    monkeypatch.setenv("MP_RESERVAS_PKCE", al_volver)
+    assert pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA).titulo == "Mercado Pago conectado"
+    canje = c.mp.cuerpo(c.mp.pedidos_a("POST", "/oauth/token")[-1])
+    assert ("code_verifier" in canje) is (al_pedir == "1")
+    with sesion() as s:
+        assert s.get(ConexionMP, state.split(".")[0]).pkce is (al_pedir == "1")
+
+
+def test_preferencia_sin_cobrador_no_se_entrega(c, monkeypatch):
+    """Si Mercado Pago no dice de qué cuenta es la preferencia, no se sabe adónde va la plata: no se entrega."""
+    atender = c.mp.atender
+
+    def sin_cobrador(pedido):
+        respuesta = atender(pedido)
+        if pedido.method == "POST" and pedido.url.path == "/checkout/preferences":
+            datos = respuesta.json()
+            del datos["collector_id"]
+            return httpx.Response(201, json=datos)
+        return respuesta
+
+    monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(sin_cobrador))
+    with pytest.raises(ErrorDePago):
+        reservar(c)
+    assert "09:00" in libres(c)
+
+
+# --- La búsqueda periódica de pagos ---
+
+
+def busquedas(c) -> list[str]:
+    return [b.url.params["external_reference"] for b in c.mp.pedidos_a("GET", "/v1/payments/search")]
+
+
+def test_la_busqueda_no_se_queda_con_las_viejas(c):
+    """Muchas reservas que nadie pagó no tapan a una nueva: se buscan solo las que pudieron cobrar hace poco."""
+    viejas = [reservar(c, hora=h, telefono=f"11 5555-00{i:02d}", nombre=nombre) for i, (h, nombre) in enumerate(
+        [("9:00", "Ana Pérez"), ("9:30", "Bea Díaz"), ("10:00", "Carla Gómez"), ("10:30", "Dora Ruiz"),
+         ("11:00", "Eva Sosa")])]
+    pagos_mp.tarea_periodica(ahora=mas(3))
+    assert sorted(busquedas(c)) == sorted(v.reserva_id for v in viejas)
+
+    # Vencieron hace más de una hora: no se buscan más.
+    tarde = mas(15 + 61)
+    nueva = reservar(c, hora="11:30", telefono="11 5555-0099", nombre="Nueva Persona", ahora=tarde)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=nueva.reserva_id)
+    antes = len(busquedas(c))
+    assert pagos_mp.tarea_periodica(ahora=tarde + timedelta(minutes=2))["conciliados"] == 1
+    assert busquedas(c)[antes:] == [nueva.reserva_id]
+    assert pagos_de(nueva.reserva_id) == [("aprobado", pago)]
+
+
+def test_la_busqueda_mira_primero_las_que_esperan_su_sena_y_las_mas_nuevas(c, monkeypatch, caplog):
+    primera = reservar(c, hora="9:00")
+    segunda = reservar(c, hora="9:30", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(1))
+    tercera = reservar(c, hora="10:00", telefono="11 5555-0003", nombre="Tercera Persona", ahora=mas(2))
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=primera.reserva_id)
+    assert avisar(c.mp.nuevo_pago(cobrador=USUARIO, referencia=tercera.reserva_id), mas(3))[1] == "confirmada"
+
+    monkeypatch.setattr(pagos_mp, "TOPE_POR_VUELTA", 2)
+    with caplog.at_level(logging.WARNING):
+        pagos_mp.tarea_periodica(ahora=mas(4))
+    # Las dos que esperan, de la más nueva a la más vieja; la confirmada queda para cuando haya lugar.
+    assert busquedas(c) == [segunda.reserva_id, primera.reserva_id]
+    assert "más de 2 reservas" in caplog.text
+    assert en_base(primera.reserva_id).estado == "confirmada"
+
+
+def test_la_busqueda_encuentra_el_pago_de_una_reserva_cancelada(c):
+    """Cancelada, pero el link seguía vivo y la persona pagó; el aviso no llegó. El negocio tiene que saberlo."""
+    publica = reservar(c)
+    reservas.cancelar(publica.reserva_id, telefono=TEL, ahora=mas(2))
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+
+    assert pagos_mp.tarea_periodica(ahora=mas(4))["conciliados"] == 1
+
+    assert en_base(publica.reserva_id).estado == "cancelada"
+    assert pagos_de(publica.reserva_id) == [("pago_sin_turno", pago)]
+    assert avisos_al_negocio() == [("pago_sin_turno", pago)]
+
+
+def test_la_busqueda_encuentra_un_segundo_pago(c):
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 1
+    segundo = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)  # con el mismo link, sin aviso
+
+    assert pagos_mp.tarea_periodica(ahora=mas(5))["conciliados"] == 1
+    assert pagos_mp.tarea_periodica(ahora=mas(7))["conciliados"] == 0  # ya anotado: no se consulta de nuevo
+
+    assert sorted(pagos_de(publica.reserva_id)) == [("aprobado", primero), ("pago_doble", segundo)]
+    assert avisos_al_negocio() == [("pago_doble", segundo)]
+    assert len(c.mp.pedidos_a("GET", f"/v1/payments/{segundo}")) == 1
+
+
+def test_una_renovacion_por_negocio_en_cada_vuelta(c):
+    """Con Mercado Pago fallando en /oauth/token, cada reserva no dispara otra renovación."""
+    for i, (hora, nombre) in enumerate([("9:00", "Ana Pérez"), ("9:30", "Bea Díaz"), ("10:00", "Carla Gómez")]):
+        reservar(c, hora=hora, telefono=f"11 5555-00{i:02d}", nombre=nombre)
+    with sesion() as s:
+        s.get(Negocio, c.negocio).mp_token_vence = AHORA + timedelta(days=10)
+        s.commit()
+    c.mp.fallas[("POST", "/oauth/token")] = 500
+    antes = len(renovaciones(c))
+    pagos_mp.tarea_periodica(ahora=mas(3))
+    assert len(renovaciones(c)) - antes == 2  # una de _renovar_los_que_vencen y una de la búsqueda
+    assert len(busquedas(c)) == 3
+
+
+# --- La tarea periódica no se corta ---
+
+
+def test_una_parte_que_falla_no_corta_la_tarea(c, monkeypatch, caplog):
+    publica = reservar(c)
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+
+    def rota(_reloj):
+        raise RuntimeError("algo con un token APP_USR-que-no-va-al-log")
+
+    monkeypatch.setattr(pagos_mp, "_renovar_los_que_vencen", rota)
+    with caplog.at_level(logging.WARNING):
+        assert pagos_mp.tarea_periodica(ahora=mas(3)) == {"renovados": 0, "avisos": 0, "conciliados": 1}
+    assert "RuntimeError" in caplog.text and "APP_USR" not in caplog.text
+
+
+def test_procesar_un_aviso_nunca_levanta_y_se_reintenta(c, monkeypatch, caplog):
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    procesar = pagos_mp.procesar_pago
+
+    def rota(*_args, **_kwargs):
+        raise DBAPIError("UPDATE res_reservas SET telefono=?", ("+5491155550001",), Exception("se cortó"))
+
+    monkeypatch.setattr(pagos_mp, "procesar_pago", rota)
+    with caplog.at_level(logging.WARNING):
+        assert avisar(pago, mas(2)) == (200, None)
+    assert "+5491155550001" not in caplog.text and "UPDATE" not in caplog.text
+    [evento] = cuantos_eventos()
+    assert evento.procesado is None
+
+    monkeypatch.setattr(pagos_mp, "procesar_pago", procesar)
+    assert pagos_mp.tarea_periodica(ahora=mas(4))["avisos"] == 1
+    assert en_base(publica.reserva_id).estado == "confirmada"
+
+
+def cuantos_eventos() -> list[EventoMP]:
+    with sesion() as s:
+        return s.scalars(select(EventoMP)).all()
+
+
+def test_la_tarea_no_reintenta_un_aviso_que_se_esta_procesando(c):
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    from .test_mp_avisos import armar_aviso
+
+    query, encabezados, cuerpo = armar_aviso(pago, momento=mas(2))
+    assert pagos_mp.recibir_aviso(query=query, encabezados=encabezados, cuerpo=cuerpo, ahora=mas(2))[0] == 200
+    # Recién llegado (la ruta lo procesa en segundo plano): la tarea no lo toma.
+    assert pagos_mp.tarea_periodica(ahora=mas(2) + timedelta(seconds=30))["avisos"] == 0
+    assert pagos_mp.tarea_periodica(ahora=mas(4))["avisos"] == 1
+
+
+def test_cada_reserva_se_decide_con_la_hora_de_ese_momento(c, monkeypatch):
+    """Una vuelta con Mercado Pago lento: la búsqueda empieza 20:33 y llega a la reserva pagada 20:38. A esa hora la
+    retención que tapaba el horario (vence 20:35) ya venció: el pago tardío confirma, no queda pago_sin_turno."""
+    primera = reservar(c)  # vence 20:15
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=primera.reserva_id)  # pagó, y el aviso no llegó
+    c.mp.fallas[("GET", "/v1/payments/search")] = 503  # Mercado Pago caído un rato
+    pagos_mp.tarea_periodica(ahora=mas(12))
+    segunda = reservar(c, telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(20))  # vence 20:35, no paga
+    del c.mp.fallas[("GET", "/v1/payments/search")]
+
+    reloj = {"ahora": mas(33)}
+    atender = c.mp.atender
+
+    def lento(pedido):
+        if pedido.url.path == "/v1/payments/search" and pedido.url.params["external_reference"] == primera.reserva_id:
+            reloj["ahora"] = mas(38)  # la búsqueda tardó
+        return atender(pedido)
+
+    monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(lento))
+    monkeypatch.setattr(pagos_mp, "_ahora", lambda: reloj["ahora"])
+    pagos_mp.tarea_periodica()
+
+    assert en_base(primera.reserva_id).estado == "confirmada"
+    assert en_base(segunda.reserva_id).estado == "vencida"  # venció 20:35 y soltó el horario
+    assert [estado for estado, _ in pagos_de(primera.reserva_id)] == ["aprobado"]
+
+
+def test_un_solo_aviso_por_pago_aunque_lleguen_dos_a_la_vez(c):
+    publica = reservar(c)
+    reserva = en_base(publica.reserva_id)
+    barrera, errores = threading.Barrier(4), []
+
+    def avisar_a_la_vez():
+        barrera.wait()
+        try:
+            pagos_mp._avisar_una_vez(reserva, "pago_no_coincide", "90000000777")
+        except Exception as error:  # noqa: BLE001
+            errores.append(error)
+
+    hilos = [threading.Thread(target=avisar_a_la_vez) for _ in range(4)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+    assert errores == [] or all(isinstance(e, reservas.BaseOcupada) for e in errores)
+    assert avisos_al_negocio() == [("pago_no_coincide", "90000000777")]
+
+
+def test_reservar_nunca_deja_salir_un_error_crudo_de_la_base(c, monkeypatch):
+    def rota(_negocio, **_opciones):
+        raise OperationalError("SELECT res_negocios.mp_access_token_cifrado", ("gAAAA-secreto",),
+                               Exception("se cortó"))
+
+    monkeypatch.setattr(pagos_mp, "cobra_de_verdad", rota)
+    with pytest.raises(reservas.ErrorDeConsulta) as error:
+        reservar(c)
+    assert not isinstance(error.value, DBAPIError) and "gAAAA" not in str(error.value)
+
+
+def test_el_token_en_el_log_de_la_renovacion_nunca(c, caplog):
+    """Los caminos nuevos (reconectar, reintentar el guardado) tampoco escriben tokens ni claves en el log."""
+    with caplog.at_level(logging.DEBUG):
+        with base_que_no_guarda_tokens(1):
+            pagos_mp.token_para_cobrar(c.negocio, ahora=POR_VENCER)
+        c.mp.fallas[("POST", "/oauth/token")] = (400, "invalid_grant")
+        pagos_mp.renovar_token(c.negocio, forzar=False, ahora=POR_VENCER + timedelta(days=150))
+    for secreto in [*c.mp.emitidos, cifrado.cifrar("x")[:10]]:
+        assert secreto not in caplog.text
+
+
+# --- Devoluciones y contracargos ---
+
+
+@pytest.mark.parametrize("estado", ["refunded", "charged_back"])
+def test_una_devolucion_despues_de_confirmar_ya_no_dice_que_la_sena_esta_paga(c, estado):
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(2)) == (200, "confirmada")
+    assert reservas.publicar_por_id(publica.reserva_id, ahora=mas(3)).sena_pagada is True
+
+    c.mp.pagos[pago]["status"] = estado  # el negocio la devolvió desde su cuenta, o hubo un contracargo
+    assert avisar(pago, mas(30), accion="payment.updated") == (200, "devuelto")
+    assert avisar(pago, mas(31), accion="payment.updated") == (200, f"no_aprobado:{estado}")  # otra vez: nada
+
+    vista = reservas.publicar_por_id(publica.reserva_id, ahora=mas(32))
+    assert vista.estado == "confirmada" and vista.sena_pagada is False  # la reserva la decide el negocio
+    assert vista.proximo_paso.startswith("Turno confirmado.") and "seña está paga" not in vista.proximo_paso
+    assert pagos_de(publica.reserva_id) == [("devuelto", pago)]
+    assert avisos_al_negocio() == [("sena_devuelta", pago)]
+
+
+def test_devolver_el_pago_doble_no_genera_otro_aviso(c):
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    segundo = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(primero, mas(2))[1] == "confirmada" and avisar(segundo, mas(3))[1] == "pago_doble"
+
+    c.mp.pagos[segundo]["status"] = "refunded"  # el negocio hizo lo que se le pidió
+    assert avisar(segundo, mas(30), accion="payment.updated") == (200, "devuelto")
+
+    assert sorted(pagos_de(publica.reserva_id)) == [("aprobado", primero), ("devuelto", segundo)]
+    assert avisos_al_negocio() == [("pago_doble", segundo)]
+    assert reservas.publicar_por_id(publica.reserva_id, ahora=mas(31)).sena_pagada is True
+
+
+def test_una_devolucion_de_un_pago_que_no_se_anoto_no_cambia_nada(c):
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id, estado="refunded")
+    assert avisar(pago, mas(2)) == (200, "no_aprobado:refunded")
+    assert pagos_de(publica.reserva_id) == [("pendiente", None)] and avisos_al_negocio() == []
+
+
+# --- Lo que dice el contrato ---
+
+
+def test_el_mismo_pedido_repetido_devuelve_la_reserva_aunque_el_negocio_haya_dejado_de_cobrar(c):
+    """La idempotencia va antes que «no toma señas»: si la reserva ya existe, se devuelve, no «no se reservó nada»."""
+    retenida = reservar(c)
+    confirmada = reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona")
+    assert avisar(c.mp.nuevo_pago(cobrador=USUARIO, referencia=confirmada.reserva_id), mas(2))[1] == "confirmada"
+    pagos_mp.desconectar(c.negocio)
+
+    otra_vez = reservar(c, ahora=mas(3))
+    assert otra_vez.ya_existia and otra_vez.reserva_id == retenida.reserva_id
+    assert otra_vez.estado == "retenida" and otra_vez.link_pago == retenida.link_pago  # el link vivo, tal cual
+    paga = reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(3))
+    assert paga.ya_existia and paga.estado == "confirmada" and paga.sena_pagada
+    # Un pedido nuevo, en cambio, no retiene nada.
+    with pytest.raises(SinCobro):
+        reservar(c, hora="11:00", telefono="11 5555-0003", nombre="Tercera Persona", ahora=mas(3))
+    assert cuantas(reservas.Reserva) == 2
+
+
+def test_cancelar_con_el_link_vivo_avisa_que_no_lo_pague(c):
+    publica = reservar(c)
+    cancelada = reservas.cancelar(publica.reserva_id, telefono=TEL, ahora=mas(2))
+    assert cancelada.estado == "cancelada" and cancelada.link_pago is None
+    assert "No pagues el link de la seña: sigue cobrando hasta las 20:13" in cancelada.proximo_paso
+    # Pasado el horario del link, ya no hace falta decirlo.
+    vista = reservas.publicar_por_id(publica.reserva_id, ahora=mas(14))
+    assert vista.proximo_paso == "La reserva está cancelada y el horario quedó libre."
+
+
+@pytest.mark.parametrize("minutos", ["1", "2", "4"])
+def test_la_retencion_dura_al_menos_5_minutos(c, monkeypatch, minutos):
+    """El link deja de cobrar 2 minutos antes de que venza la retención: con menos de 5, casi no habría tiempo."""
+    monkeypatch.setenv("RESERVAS_MINUTOS_RETENCION", minutos)
+    publica = reservar(c)
+    assert publica.vence == AHORA + timedelta(minutes=5) and publica.pago_hasta == AHORA + timedelta(minutes=3)
+
+
+def test_una_clave_de_cifrado_corta_no_se_informa_como_que_falta(c, monkeypatch):
+    monkeypatch.setenv("RESERVAS_CLAVE_CIFRADO", "corta-de-19-letras!")
+    estado = pagos_mp.estado_de_cobro(c.negocio)
+    assert estado.faltan_variables == ["RESERVAS_CLAVE_CIFRADO"]
+    assert estado.aviso == ("No toma señas: falta configurar RESERVAS_CLAVE_CIFRADO (tiene que tener al menos 32 "
+                            "caracteres).")
+    with pytest.raises(pagos_mp.FaltaConfigurar, match="al menos 32 caracteres"):
+        pagos_mp.link_de_conexion(c.negocio, ahora=AHORA)
+
+
+def test_el_panel_del_demo_no_se_contradice(c, monkeypatch):
+    with sesion() as s:
+        s.get(Negocio, c.negocio).demo = True
+        s.commit()
+    pagos_mp.desconectar(c.negocio)
+    monkeypatch.setenv("RESERVAS_DEMO_COBRA", "1")
+    estado = pagos_mp.estado_de_cobro(c.negocio)
+    assert estado.toma_senas is True and estado.aviso == (
+        "Negocio de demostración: su seña sigue simulada (no hay link de pago) hasta que conecte su Mercado Pago.")
+    publica = reservar(c)
+    assert publica.estado == "retenida" and publica.link_pago is None
+
+
+def test_el_demo_que_cobra_de_verdad_con_el_permiso_vencido_dice_que_no_toma_senas(c, monkeypatch):
+    """Con RESERVAS_DEMO_COBRA=1 y su Mercado Pago conectado, el demo cobra como uno real: si el permiso venció y no se
+    puede renovar, reservar con seña da error, así que ver_servicios y el panel no pueden decir que toma señas."""
+    monkeypatch.setenv("RESERVAS_DEMO_COBRA", "1")
+    with sesion() as s:
+        guardado = s.get(Negocio, c.negocio)
+        guardado.demo, guardado.mp_token_vence = True, AHORA - timedelta(days=1)
+        s.commit()
+    c.mp.fallas[("POST", "/oauth/token")] = 503
+    with pytest.raises(SinCobro):
+        reservar(c)
+    assert catalogo.ver_servicios(c.negocio).toma_senas is False
+    estado = pagos_mp.estado_de_cobro(c.negocio)
+    assert estado.toma_senas is False and "venció y no se pudo renovar" in estado.aviso
+    # Cuando Mercado Pago vuelve, cobra de verdad, con link.
+    del c.mp.fallas[("POST", "/oauth/token")]
+    assert reservar(c).link_pago and catalogo.ver_servicios(c.negocio).toma_senas is True
+    assert pagos_mp.estado_de_cobro(c.negocio).toma_senas is True

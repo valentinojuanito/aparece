@@ -342,13 +342,39 @@ def test_token_vencido_y_renovacion_fallida_deja_al_negocio_sin_cobro(n, permiso
     assert pagos_mp.estado_de_cobro(n.uno).aviso == "No toma señas: el negocio todavía no conectó su Mercado Pago."
 
 
-def test_permiso_quitado_aunque_el_token_todavia_valga(n):
-    """Si Mercado Pago dice que el permiso ya no existe, no sirve seguir con el token viejo: queda sin cobro."""
+def test_si_no_deja_renovar_pero_el_token_vale_sigue_cobrando_y_pide_reconectar(n):
+    """invalid_grant con el access token todavía vigente: puede ser que la respuesta de una renovación anterior se
+    perdió (Mercado Pago ya gastó el refresh token). Se sigue con el token de ahora hasta que vence y se le pide al
+    negocio que vuelva a conectar; si el permiso de verdad se quitó, Mercado Pago rechaza ese token en el primer uso
+    y ahí queda sin cobro (test_mp_sena: test_permiso_quitado_queda_sin_cobro_en_el_primer_uso)."""
     conectar(n.mp, n.uno, USUARIO, ahora=AHORA)
+    vigente = token_guardado(n.uno)
     n.mp.fallas[("POST", "/oauth/token")] = (400, "invalid_grant")
-    with pytest.raises(SinCobro):
-        pagos_mp.token_para_cobrar(n.uno, ahora=AHORA + timedelta(days=160))
+
+    assert pagos_mp.token_para_cobrar(n.uno, ahora=AHORA + timedelta(days=160)).valor == vigente
+
+    guardado = negocio(n.uno)
+    assert guardado.mp_refresh_token_cifrado is None and catalogo.mp_conectado(guardado)
+    assert avisos_de(n.uno) == ["mp_conectado", "mp_reconectar"]
+    estado = pagos_mp.estado_de_cobro(n.uno)
+    assert estado.toma_senas is True and estado.aviso == (
+        "Toma señas, pero Mercado Pago no dejó renovar el permiso: el negocio tiene que volver a conectar su Mercado "
+        "Pago antes del 11/06/2027 a las 20:00 o deja de tomar señas.")
+    # Ya sin refresh, no se vuelve a pedir a Mercado Pago (ni se repite el aviso) mientras vale.
+    pedidos = len(pedidos_de_token(n.mp))
+    assert pagos_mp.token_para_cobrar(n.uno, ahora=AHORA + timedelta(days=170)).valor == vigente
+    assert len(pedidos_de_token(n.mp)) == pedidos and avisos_de(n.uno) == ["mp_conectado", "mp_reconectar"]
+    # Cuando vence, la tarea periódica lo deja sin cobro y avisa.
+    pagos_mp.tarea_periodica(ahora=AHORA + timedelta(days=181))
     assert not catalogo.mp_conectado(negocio(n.uno))
+    assert avisos_de(n.uno) == ["mp_conectado", "mp_reconectar", "mp_sin_cobro"]
+    with pytest.raises(SinCobro):
+        pagos_mp.token_para_cobrar(n.uno, ahora=AHORA + timedelta(days=181))
+    # Volver a conectar lo deja como nuevo.
+    del n.mp.fallas[("POST", "/oauth/token")]
+    conectar(n.mp, n.uno, USUARIO, ahora=AHORA + timedelta(days=182))
+    assert negocio(n.uno).mp_refresh_token_cifrado and pagos_mp.estado_de_cobro(n.uno).aviso == (
+        "Toma señas con su Mercado Pago.")
 
 
 @pytest.mark.parametrize("falla", [500, 429, "red", (400, "invalid_client"), (401, "unauthorized_client")])

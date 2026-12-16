@@ -235,7 +235,8 @@ class Pago(Base):
     monto: Mapped[int] = mapped_column(Integer)  # en pesos
     # pendiente (link creado, sin pagar) | aprobado (confirmó la reserva) | pago_sin_turno (llegó cuando el horario ya
     # no estaba: el negocio lo devuelve o reprograma) | pago_doble (segundo pago de una reserva ya pagada: el negocio
-    # lo devuelve). Aparecé nunca devuelve plata: solo lo anota y avisa.
+    # lo devuelve) | devuelto (Mercado Pago dice que se devolvió o tuvo un contracargo). Aparecé nunca devuelve plata:
+    # solo lo anota y avisa.
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
     mp_preference_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     # Id del pago en Mercado Pago: evita registrar dos veces el mismo pago.
@@ -274,6 +275,9 @@ class ConexionMP(Base):
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
     vence: Mapped[datetime] = mapped_column(FechaUTC)
     usado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # null hasta que vuelve de Mercado Pago
+    # Si el link se pidió con PKCE: la vuelta manda el code_verifier solo si el link llevó el desafío (aunque
+    # MP_RESERVAS_PKCE cambie en el medio).
+    pkce: Mapped[bool] = mapped_column(Boolean, default=False)
     # conectada | rechazada (el dueño no aceptó) | error (Mercado Pago no canjeó el code) | reemplazada (se pidió otro)
     resultado: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
@@ -288,7 +292,8 @@ class Aviso(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
-    # mp_conectado | mp_sin_cobro | pago_sin_turno | pago_doble | pago_no_coincide (ver avisos.TEXTOS)
+    # mp_conectado | mp_reconectar | mp_sin_cobro | pago_sin_turno | pago_doble | sena_devuelta | pago_no_coincide
+    # (el texto de cada uno está en avisos.TEXTOS)
     tipo: Mapped[str] = mapped_column(String(40))
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
     mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)

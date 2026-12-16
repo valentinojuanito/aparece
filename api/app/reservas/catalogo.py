@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
+from . import cifrado, disponibilidad
 from .ajustes import ajustes_mp, faltan_para_cobrar
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
 from .modelos import Negocio, Servicio
@@ -68,8 +69,8 @@ class ServiciosDelNegocio(BaseModel):
     negocio: NegocioDeLaConsulta
     toma_senas: bool = Field(description="true si el negocio cobra señas (con su Mercado Pago). Si es false, solo se "
                                          "pueden reservar los servicios sin seña.")
-    servicios: list[ServicioOfrecido] = Field(description="Los servicios que hoy se pueden reservar, en el orden "
-                                                          "del negocio.")
+    servicios: list[ServicioOfrecido] = Field(description="Los servicios activos del negocio, en su orden. Mirá "
+                                                          "se_puede_reservar en cada uno.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
 
 
@@ -153,23 +154,55 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
 
 
 def mp_conectado(negocio: Negocio) -> bool:
-    """¿Tiene guardado el permiso de su Mercado Pago? (No pregunta a Mercado Pago si sigue valiendo.)"""
-    return bool(negocio.mp_access_token_cifrado and negocio.mp_refresh_token_cifrado and negocio.mp_user_id)
+    """¿Tiene guardado el permiso de su Mercado Pago? (No pregunta a Mercado Pago si sigue valiendo.)
+
+    Alcanza con el access token y la cuenta: el refresh token puede faltar si Mercado Pago no dejó renovarlo. En ese
+    caso el permiso vale hasta que vence el access token y el negocio tiene que volver a conectar antes.
+    """
+    return bool(negocio.mp_access_token_cifrado and negocio.mp_user_id)
 
 
-def cobra_de_verdad(negocio: Negocio) -> bool:
-    """¿Las señas de este negocio se cobran con Mercado Pago? Un negocio real, conectado y con todo configurado.
+def permiso_legible(negocio: Negocio) -> bool:
+    """¿Se puede leer el token guardado con la clave de ahora? Si cambió RESERVAS_CLAVE_CIFRADO, no: el negocio no
+    cobra hasta que vuelve la clave de antes o vuelve a conectar."""
+    if not negocio.mp_access_token_cifrado:
+        return False
+    try:
+        cifrado.descifrar(negocio.mp_access_token_cifrado)
+    except (cifrado.SinClave, cifrado.ClaveDistinta):
+        return False
+    return True
 
-    El demo cobra solo si se pide (RESERVAS_DEMO_COBRA) y está conectado; si no, su seña es simulada.
+
+def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> bool:
+    """¿Las señas de este negocio se cobran con Mercado Pago? Un negocio real, conectado, con todo configurado y con un
+    permiso que se puede leer y no venció.
+
+    El demo cobra solo si se pide (RESERVAS_DEMO_COBRA) y está conectado; si no, su seña es simulada. Reservar pasa
+    aunque_haya_vencido: con el permiso vencido igual intenta renovarlo antes de decir que no (el catálogo no llama a
+    Mercado Pago).
     """
     if negocio.demo and not ajustes_mp().demo_cobra:
         return False
-    return mp_conectado(negocio) and not faltan_para_cobrar()
+    return (mp_conectado(negocio) and not faltan_para_cobrar() and permiso_legible(negocio)
+            and (aunque_haya_vencido or not permiso_vencido(negocio)))
+
+
+def permiso_vencido(negocio: Negocio) -> bool:
+    """¿Venció el access token guardado? Se renueva 30 días antes: si venció, la renovación viene fallando (Mercado
+    Pago no responde o rechaza las credenciales de la aplicación) y no se puede cobrar hasta que ande."""
+    return negocio.mp_token_vence is not None and negocio.mp_token_vence <= disponibilidad._ahora()
 
 
 def toma_senas(negocio: Negocio) -> bool:
-    """¿Se pueden reservar sus servicios con seña? Si cobra de verdad, o si es el demo (seña simulada)."""
-    return negocio.demo or cobra_de_verdad(negocio)
+    """¿Se pueden reservar sus servicios con seña? Si cobra de verdad, o si es el demo con la seña simulada.
+
+    El demo que cobra de verdad (RESERVAS_DEMO_COBRA, conectado y configurado) se mira como uno real: con el permiso
+    vencido, reservar con seña da error, así que no toma señas.
+    """
+    if cobra_de_verdad(negocio):
+        return True
+    return negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True)
 
 
 def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
