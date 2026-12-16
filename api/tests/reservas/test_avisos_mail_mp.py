@@ -200,3 +200,27 @@ def test_si_volvio_a_conectar_el_aviso_de_corte_atrasado_no_sale(cm, monkeypatch
     # Y el corte que venga (si otra vez no deja renovar) se avisa de nuevo.
     corte = sin_renovacion(cm, corte + timedelta(days=2))
     assert pagos_mp.tarea_periodica(ahora=corte)["cortes"] == 1
+
+
+def test_si_volvio_a_conectar_el_aviso_de_sin_cobro_atrasado_no_sale(cm, monkeypatch):
+    """«Dejaste de tomar reservas con seña… volvé a conectar» no sale si, mientras el mail no andaba, ya volvió a
+    conectar: llegaría después de «Mercado Pago conectado»."""
+    vence = AHORA + timedelta(hours=1)
+    sin_renovacion(cm, vence)
+    monkeypatch.delenv("RESERVAS_MAIL_CLAVE")  # el mail no anda justo ahora
+    pagos_mp.tarea_periodica(ahora=vence + timedelta(minutes=1))
+    assert [e.estado for e in envios_de("mp_sin_cobro")] == ["pendiente"]
+    conectar(cm.mp, cm.negocio, USUARIO, ahora=vence + timedelta(minutes=5))
+    monkeypatch.setenv("RESERVAS_MAIL_CLAVE", "re_clave_de_prueba_0001")
+
+    assert avisos.despachar(ahora=vence + timedelta(minutes=6)) == {"sin_efecto": 1, "enviado": 1}
+    assert [e.estado for e in envios_de("mp_sin_cobro")] == ["sin_efecto"]
+    assert [e.asunto for e in cm.resend.entregados] == ["Mercado Pago conectado (Consultorio Sonrisas)"]
+
+
+def test_sin_cobro_sale_si_todavia_no_volvio_a_conectar(cm):
+    vence = AHORA + timedelta(hours=1)
+    sin_renovacion(cm, vence)
+    pagos_mp.tarea_periodica(ahora=vence + timedelta(minutes=1))
+    assert avisos.despachar(ahora=vence + timedelta(minutes=2)) == {"enviado": 1}
+    assert [e.asunto for e in cm.resend.entregados] == ["Dejaste de tomar reservas con seña (Consultorio Sonrisas)"]

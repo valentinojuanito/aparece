@@ -102,7 +102,7 @@ def test_url_se_confirma_solo_con_el_aviso_firmado_de_mercado_pago(demo_que_cobr
     monkeypatch.setattr(script.time, "sleep", pagar_en_vez_de_esperar)
     assert script.modo_url(_args(minutos=1), cliente=demo_que_cobra) == 0
     assert pagado
-    assert "OK: Mercado Pago avisó el pago y el turno quedó confirmado." in capsys.readouterr().out
+    assert "OK: el pago se verificó con Mercado Pago y el turno quedó confirmado." in capsys.readouterr().out
 
 
 def test_url_con_un_aviso_mal_firmado_no_se_confirma(demo_que_cobra, mp, capsys, monkeypatch):

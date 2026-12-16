@@ -134,7 +134,7 @@ def test_el_codigo_despues_de_cancelar_no_abre_la_reserva_nueva_de_ese_horario(c
     assert en_base(nueva.reserva_id).estado == "retenida"
 
 
-@pytest.mark.parametrize("codigo", ["", "corto", COD + "x", COD[:-1] + "+", COD[:-1] + "/", COD[:-1] + " ",
+@pytest.mark.parametrize("codigo", ["corto", COD + "x", COD[:-1] + "+", COD[:-1] + "/", COD[:-1] + " ",
                                     COD[:-1] + "ñ", 12345, ["lista"]])
 def test_un_codigo_con_mala_forma_es_un_dato_invalido_y_no_dice_nada_de_la_reserva(c, codigo):
     r = reservar(c)
@@ -148,6 +148,18 @@ def test_un_codigo_con_mala_forma_es_un_dato_invalido_y_no_dice_nada_de_la_reser
         reservar(c, "10:00", codigo=codigo)
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(Reserva)) == 1
+
+
+def test_el_numero_como_codigo_da_la_misma_explicacion_exista_o_no_la_reserva(c):
+    """Si solo lo dijera cuando la reserva existe, con un número viejo se sabría si existe sin código ni teléfono."""
+    r = reservar(c)
+    inexistente = "f" * 32
+    for numero in (r.reserva_id, inexistente):
+        for intento in (lambda: ver_reserva(numero, codigo=numero, ahora=mas(1)),
+                        lambda: cancelar(numero, codigo=numero, ahora=mas(1))):
+            with pytest.raises(DatoInvalido, match="Eso es el número de reserva"):
+                intento()
+    assert en_base(r.reserva_id).estado == "retenida"
 
 
 def test_ver_sin_codigo_ni_telefono_pide_uno_de_los_dos(c):
@@ -270,3 +282,19 @@ def test_los_codigos_nuevos_no_se_repiten_y_sirven_para_registrar():
     codigos = {accesos.nuevo() for _ in range(10_000)}
     assert len(codigos) == 10_000
     assert all(accesos.validar_para_registrar(codigo) == codigo for codigo in codigos)
+
+
+@pytest.mark.parametrize("vacio", ["", "   "])
+def test_un_codigo_vacio_al_ver_es_como_no_mandarlo(c, vacio):
+    """Como dice el contrato: en los opcionales, un texto vacío es lo mismo que no mandarlo (los agentes suelen
+    llenarlos con «»). Con el teléfono, se ve; sin teléfono, pide uno de los dos."""
+    r = reservar(c)
+    assert ver_reserva(r.reserva_id, TEL, codigo=vacio, ahora=mas(1)).reserva_id == r.reserva_id
+    assert ver_reserva(r.reserva_id, vacio, codigo=COD, ahora=mas(1)).reserva_id == r.reserva_id
+    with pytest.raises(DatoInvalido, match="hace falta el código"):
+        ver_reserva(r.reserva_id, vacio, codigo=vacio, ahora=mas(1))
+    # Para cancelar, el código es obligatorio: vacío no alcanza. Al reservar desde la web, tampoco se acepta.
+    with pytest.raises(DatoInvalido):
+        cancelar(r.reserva_id, codigo=vacio, ahora=mas(1))
+    with pytest.raises(DatoInvalido, match="32 letras"):
+        reservar(c, "10:00", codigo=vacio)

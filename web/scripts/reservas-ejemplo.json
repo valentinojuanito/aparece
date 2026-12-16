@@ -33,6 +33,7 @@
         "se_puede_reservar": true
       }
     ],
+    "avisa_por_mail": true,
     "avisos": []
   },
   "servicios_demo": {
@@ -58,6 +59,7 @@
         "se_puede_reservar": true
       }
     ],
+    "avisa_por_mail": false,
     "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
   },
   "horarios": {

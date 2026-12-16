@@ -80,6 +80,9 @@ class ServiciosDelNegocio(BaseModel):
                                          "pueden reservar los servicios sin seña.")
     servicios: list[ServicioOfrecido] = Field(description="Los servicios activos del negocio, en su orden. Mirá "
                                                           "se_puede_reservar en cada uno.")
+    avisa_por_mail: bool = Field(description="true si a quien deja su email al reservar le llega por mail la "
+                                             "confirmación con el código para ver y cancelar. false en el negocio de "
+                                             "demostración o si los mails no están andando: no lo prometas.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
 
 
@@ -274,5 +277,11 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
                                 rubro=limpiar(negocio.rubro, 40), zona=limpiar(negocio.zona),
                                 direccion=limpiar(negocio.direccion, 200) or None,
                                 telefono=limpiar(negocio.telefono, 40) or None),
-        toma_senas=senas, servicios=ofrecidos, avisos=avisos,
+        toma_senas=senas, servicios=ofrecidos, avisa_por_mail=_avisa_por_mail(negocio), avisos=avisos,
     )
+
+
+def _avisa_por_mail(negocio: Negocio) -> bool:
+    from . import avisos  # avisos importa este módulo: se importa recién acá
+
+    return avisos.avisa_por_mail(negocio)

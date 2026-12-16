@@ -196,7 +196,7 @@ _CODIGO = ("El código para ver y cancelar: 32 letras, números, guiones o guion
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     description=(
         "Reserva el horario que eligió la persona, con un horario_id que devolvió ver_horarios. Vuelve a mirar en la "
-        "base que el horario siga libre. Devuelve la reserva: reserva_id (el código de reserva), estado, negocio, "
+        "base que el horario siga libre. Devuelve la reserva: reserva_id (el número de reserva), estado, negocio, "
         "servicio, profesional, inicio y fin en hora de Argentina, el cliente con el teléfono enmascarado, "
         "proximo_paso y avisos. Si el servicio no pide seña, queda confirmada. Si pide seña, queda retenida hasta "
         "«vence» y trae link_pago: el link de Mercado Pago para pagar la seña, que cobra en la cuenta del negocio "

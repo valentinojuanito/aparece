@@ -23,10 +23,11 @@ import logging
 import threading
 import time
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, func, or_, select, update
+from sqlalchemy import and_, event, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..db import _id, sesion
@@ -75,10 +76,14 @@ MAX_INTENTOS = 8
 CADUCA_AVISO = timedelta(days=7)
 # Un envío tomado hace más de esto sin resultado (se cortó el proceso en el medio) se vuelve a tomar.
 TOMADO_VENCE = timedelta(minutes=10)
-# Contra quien use las reservas para mandarle mails a otra persona: como mucho 5 mails por día a una misma dirección,
-# y un tope por día para todos los mails a personas (RESERVAS_MAIL_TOPE_DIARIO, 60 si no se dice), que deja lugar en
-# los 100 por día del plan gratis de Resend para los avisos al negocio, que no tienen tope.
+# Contra quien use las reservas para mandarle mails a otra persona: como mucho 5 mails por día a una misma casilla
+# (con «+algo» o, en Gmail, con puntos, es la misma: ver buzon), y un tope por día para todos los mails a personas
+# (RESERVAS_MAIL_TOPE_DIARIO, 60 si no se dice), que deja lugar en los 100 por día del plan gratis de Resend para los
+# avisos al negocio, que no tienen tope. El que pasa un tope no se pierde: espera (sin gastar intentos) y se vuelve a
+# mirar cada hora, hasta que haya lugar o caduque. Así, si alguien gasta el tope del día a propósito, los mails con
+# el código salen tarde, pero salen.
 TOPE_POR_DIRECCION = 5
+ESPERA_POR_TOPE = timedelta(hours=1)
 
 # Mandar enseguida, en un hilo aparte, después de cada commit que anota envíos. Los tests lo apagan y llaman a
 # despachar() a mano; si el hilo no corre, la tarea periódica los manda igual (cada RESERVAS_MP_MINUTOS_TAREA).
@@ -178,9 +183,13 @@ def _direccion(canal: Canal, envio: Envio, negocio: Negocio, reserva: Reserva | 
     if negocio.demo:
         if not demo:
             return None
+        # Los de una reserva, solo si la hizo quien prueba (con RESERVAS_DEMO_EMAIL): las de otros no le llenan la
+        # casilla ni gastan la cuota del día.
+        if reserva is not None and (not cliente_email or cliente_email.lower() != demo):
+            return None
         if envio.destinatario == "negocio":
             return demo if canal.nombre == "mail" else None
-        return cliente_email if cliente_email and cliente_email.lower() == demo else None
+        return cliente_email
     para = canal.direccion(negocio_email=_email_valido(negocio.email), negocio_telefono=negocio.telefono,
                            cliente_email=cliente_email,
                            cliente_telefono=reserva.cliente_telefono if reserva is not None else None,
@@ -196,29 +205,46 @@ def _email_valido(email: str | None) -> str | None:
     return email if email and len(email) <= 200 and _EMAIL.fullmatch(email) and ".." not in email else None
 
 
+def avisa_por_mail(negocio: Negocio) -> bool:
+    """¿A quien deja su email le llega la confirmación con el código? Si el mail está configurado, con un remitente de
+    verdad, y no es el negocio de demostración. En el demo y con el remitente de prueba de Resend nunca se promete
+    (solo le llega a RESERVAS_DEMO_EMAIL, el de quien prueba): si se prometiera solo a esa dirección, la respuesta
+    serviría para adivinarla."""
+    return not negocio.demo and not remitente_de_prueba() and CANALES["mail"].configurado()
+
+
 def recibe_codigo(reserva: Reserva, negocio: Negocio) -> bool:
     """¿Le va a llegar a la persona el código para ver y cancelar cuando el turno quede confirmado? Si dejó email y
     hay un canal andando que le escribe (hoy, el mail). Lo que dice reservar al agente sale de acá: nunca promete un
-    mail que no va a salir. (Puede no llegar igual si pasa el tope de mails del día: queda anotado en decisiones.md.)"""
-    if not reserva.cliente_email:
-        return False
-    if negocio.demo or remitente_de_prueba():
-        demo = _email_del_demo()
-        return bool(demo) and reserva.cliente_email.lower() == demo and CANALES["mail"].configurado()
-    return any(canal.configurado() and canal.direccion(
-        negocio_email=None, negocio_telefono=None, cliente_email=reserva.cliente_email,
-        cliente_telefono=reserva.cliente_telefono, destinatario="persona") for canal in CANALES.values())
+    mail que no va a salir. (Si alguien gastó el tope del día, sale más tarde: ver TOPE_POR_DIRECCION.)"""
+    return bool(reserva.cliente_email) and avisa_por_mail(negocio)
 
 
-def _limitado(s, para: str, momento: datetime) -> bool:
-    """¿Pasa el tope de mails a personas? (Solo cuenta los que salieron en las últimas 24 horas.)"""
+_GMAIL = ("gmail.com", "googlemail.com")
+
+
+def buzon(email: str) -> str:
+    """La casilla a la que llega un email, para contar el tope: sin mayúsculas, sin «+algo» y, en Gmail, sin puntos
+    (Gmail los ignora): «Ana.Perez+turnos@GMail.com» y «anaperez@gmail.com» son la misma."""
+    local, _, dominio = email.strip().lower().rpartition("@")
+    local = local.split("+", 1)[0]
+    if dominio in _GMAIL:
+        local, dominio = local.replace(".", ""), "gmail.com"
+    return f"{local}@{dominio}"
+
+
+def _limitado(s, para: str, momento: datetime) -> str | None:
+    """¿Pasa el tope de mails a personas? Devuelve cuál (tope_direccion o tope_del_dia), o None. Solo cuenta los que
+    salieron en las últimas 24 horas (como mucho el tope del día: se comparan en Python, con la casilla)."""
     desde = momento - timedelta(days=1)
-    salieron = and_(Envio.destinatario == "persona", Envio.estado == "enviado", Envio.enviado > desde)
-    a_esa = s.scalar(select(func.count()).select_from(Envio).join(Reserva, Reserva.id == Envio.reserva_id)
-                     .where(salieron, func.lower(Reserva.cliente_email) == para.lower()))
-    if a_esa >= TOPE_POR_DIRECCION:
-        return True
-    return s.scalar(select(func.count()).select_from(Envio).where(salieron)) >= tope_diario()
+    direcciones = s.scalars(select(Reserva.cliente_email).select_from(Envio)
+                            .join(Reserva, Reserva.id == Envio.reserva_id)
+                            .where(Envio.destinatario == "persona", Envio.estado == "enviado",
+                                   Envio.enviado > desde)).all()
+    casilla = buzon(para)
+    if sum(1 for d in direcciones if d and buzon(d) == casilla) >= TOPE_POR_DIRECCION:
+        return "tope_direccion"
+    return "tope_del_dia" if len(direcciones) >= tope_diario() else None
 
 
 # --- Despachar (después del commit) ---
@@ -285,6 +311,14 @@ def _despachar_uno(envio_id: str, momento: datetime) -> str:
             intento = envio.intentos
             # Un envío que se retomó por viejo también respeta el tope de intentos.
             preparado = "fallido" if intento > MAX_INTENTOS else _preparar(s, envio, momento)
+            if isinstance(preparado, Limitado):
+                # Espera sin gastar un intento: no es una falla.
+                envio.estado, envio.tomado, envio.intentos = "pendiente", None, intento - 1
+                envio.proximo, envio.error = momento + ESPERA_POR_TOPE, preparado.tope
+                s.commit()
+                registro.info("Reservas: envío %s (%s, %s): espera por %s", envio_id, envio.tipo, envio.destinatario,
+                              preparado.tope)
+                return "limitado"
             if isinstance(preparado, str):
                 envio.estado, envio.tomado = preparado, None
                 s.commit()
@@ -322,11 +356,20 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
         # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque
         # el permiso ya haya vencido: sigue sin tomar señas y tiene que saberlo.
         return bool(negocio.mp_access_token_cifrado and not negocio.mp_refresh_token_cifrado)
+    if envio.tipo == "mp_sin_cobro":
+        # Sigue siendo cierto mientras no vuelva a conectar (eso trae tokens nuevos).
+        return not negocio.mp_access_token_cifrado
     return True
 
 
+@dataclass(frozen=True)
+class Limitado:
+    """Pasó un tope de mails: el envío espera (ver TOPE_POR_DIRECCION)."""
+    tope: str
+
+
 def _preparar(s, envio: Envio, momento: datetime):
-    """El mensaje y la dirección; o el estado final si no hay que mandarlo."""
+    """El mensaje y la dirección; Limitado si tiene que esperar; o el estado final si no hay que mandarlo."""
     if envio.caduca <= momento:
         return "caducado"
     negocio = s.get(Negocio, envio.negocio_id)
@@ -339,8 +382,9 @@ def _preparar(s, envio: Envio, momento: datetime):
     para = _direccion(canal, envio, negocio, reserva)
     if not para:
         return "sin_destino"
-    if envio.destinatario == "persona" and _limitado(s, para, momento):
-        return "limitado"
+    tope = _limitado(s, para, momento) if envio.destinatario == "persona" else None
+    if tope:
+        return Limitado(tope)
     turno = _turno(s, reserva, negocio) if reserva is not None else None
     responder_a = _email_valido(negocio.email) if envio.destinatario == "persona" and not negocio.demo else None
     if envio.tipo == "reserva_confirmada" and envio.destinatario == "persona":
@@ -545,8 +589,8 @@ class EnvioDelPanel(BaseModel):
     negocio_id: str
     reserva_id: str | None
     estado: str = Field(description="pendiente, enviando, enviado, fallido, sin_destino (no hay dirección), caducado "
-                                    "(ya no servía), sin_efecto (la reserva ya no estaba así) o limitado (tope de "
-                                    "mails).")
+                                    "(ya no servía) o sin_efecto (la reserva ya no estaba así). Un pendiente con "
+                                    "error tope_direccion o tope_del_dia espera a que haya lugar en el tope de mails.")
     intentos: int
     proximo: datetime | None = Field(description="Cuándo se vuelve a intentar, si está pendiente.")
     enviado: datetime | None

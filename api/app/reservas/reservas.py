@@ -656,7 +656,7 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime) -> Rese
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if codigo is not None:
-            reserva = _con_el_codigo(s, reserva, codigo, momento)
+            reserva = _con_el_codigo(s, reserva_id, reserva, codigo, momento)
         elif reserva is None:
             raise NoExiste("No existe esa reserva.")
         estado = _estado_visible(reserva, momento)
@@ -715,8 +715,10 @@ def ver_reserva(reserva_id: object, telefono: object = None, *, codigo: object =
     - Con el código: hasta que termina el turno; después, CodigoVencido. Un código equivocado no traba nada.
     - Con el teléfono: también solo hasta que termina el turno, y con el límite de 5 teléfonos equivocados por día.
       Pasado el turno da el mismo «no encontramos» que un teléfono equivocado, y no cuenta como intento.
-    Si no coincide, el mismo NoExiste que si no existiera.
+    Si no coincide, el mismo NoExiste que si no existiera. Un código o un teléfono vacío (o con solo espacios) es lo
+    mismo que no mandarlo, como en todos los opcionales: los agentes suelen llenarlos con «».
     """
+    codigo, telefono = _o_nada(codigo), _o_nada(telefono)
     if codigo is not None:
         codigo = accesos.validar_formato(codigo)
     elif telefono is None:
@@ -728,7 +730,7 @@ def ver_reserva(reserva_id: object, telefono: object = None, *, codigo: object =
     with _transaccion(escribe=False) as s:
         reserva = s.get(Reserva, reserva_id) if es_id(reserva_id) else None
         if codigo is not None:
-            reserva = _con_el_codigo(s, reserva, codigo, momento)
+            reserva = _con_el_codigo(s, reserva_id, reserva, codigo, momento)
         else:
             if reserva is not None and reserva.fin <= momento:
                 reserva = None  # pasado el turno, con el teléfono ya no se ve (y no se cuenta como intento)
@@ -738,15 +740,20 @@ def ver_reserva(reserva_id: object, telefono: object = None, *, codigo: object =
         return _publicar(s, reserva, momento, ya_existia=False)
 
 
+def _o_nada(valor: object) -> object:
+    return None if isinstance(valor, str) and not valor.strip() else valor
+
+
 _NUMERO_EN_VEZ_DEL_CODIGO = ("Eso es el número de reserva, no el código para ver y cancelar: el código está en el link o "
                              "en el mail de confirmación, debajo del número.")
 
 
-def _con_el_codigo(s, reserva: Reserva | None, codigo: str, momento: datetime) -> Reserva:
+def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, momento: datetime) -> Reserva:
     """La reserva, si el código es suyo y no venció. Si no es suyo (o la reserva no existe), el mismo NoExiste; si
     venció, CodigoVencido. Nunca mira ni suma intentos_fallidos: un código no se adivina (192 bits) y así nadie le
-    puede trabar la reserva a quien tiene el suyo."""
-    if reserva is not None and codigo == reserva.id:
+    puede trabar la reserva a quien tiene el suyo. El número pasado como código se explica exista o no la reserva:
+    si no, la respuesta diría si existe."""
+    if codigo == reserva_id:
         raise DatoInvalido(_NUMERO_EN_VEZ_DEL_CODIGO)
     resultado = accesos.verificar(s, reserva, codigo, momento) if reserva is not None else "no"
     if resultado == "vencido":

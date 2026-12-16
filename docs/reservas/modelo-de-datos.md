@@ -132,7 +132,7 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | `tipo` | `reserva_confirmada`, `reserva_cancelada` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). |
 | `destinatario`, `canal` | `negocio` o `persona`; `mail`. **La dirección no se guarda acá:** se lee al mandar, del negocio o de la reserva. |
 | `negocio_id`, `reserva_id`, `aviso_id` | De qué es. |
-| `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio), `sin_efecto` (la reserva ya no estaba como decía el aviso) o `limitado` (pasó el tope de mails). |
+| `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio) o `sin_efecto` (la reserva ya no estaba como decía el aviso). Un mail que pasó el tope de mails queda `pendiente`, con `error` `tope_direccion` o `tope_del_dia`. |
 | `intentos`, `proximo`, `tomado`, `enviado`, `caduca` | Cuántas veces se intentó, desde cuándo se puede volver a intentar, cuándo lo tomó un envío (si pasan 10 minutos sin resultado, se vuelve a tomar), cuándo salió y hasta cuándo sirve. |
 | `error` | Un código fijo (`http_422`, `red`, `timeout`, `cuota_diaria`…): nunca el texto del proveedor, que puede repetir la dirección. |
 | `proveedor_id` | El id que le dio Resend al aceptarlo, para buscarlo en su panel (si llegó o rebotó). |

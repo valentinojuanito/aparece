@@ -100,6 +100,7 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
     {"servicio_id": "demo-blanqueamiento", "nombre": "Blanqueamiento", "descripcion": null, "duracion_minutos": 60,
      "precio": null, "sena": 0, "pide_sena": false, "se_puede_reservar": true}
   ],
+  "avisa_por_mail": false,
   "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
 }
 ```
@@ -109,6 +110,7 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 - `se_puede_reservar` = se puede reservar hoy. Es `false` solo en un servicio que pide seña de un negocio que no toma señas. Entonces `avisos` trae «Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.». Los servicios sin seña de ese negocio se reservan igual.
 - Solo servicios activos, en el orden que eligió el negocio.
 - `negocio` trae además (día 4) los datos comerciales que publica el negocio: `rubro`, `zona`, `direccion` y `telefono` (`null` si no los cargó: no los inventes). Con ellos arma la página `/reservar` su cabecera y su JSON-LD.
+- `avisa_por_mail` (día 4) = a quien deja su email al reservar le llega por mail la confirmación con el código para ver y cancelar: los mails están configurados, con un remitente de verdad, y no es el negocio de demostración (ahí nunca se promete). Si es `false`, no le digas a la persona que le va a llegar un mail.
 
 Un negocio real que no conectó su Mercado Pago (o lo desconectó, o Mercado Pago no le renovó el permiso):
 
@@ -123,6 +125,7 @@ Un negocio real que no conectó su Mercado Pago (o lo desconectó, o Mercado Pag
     {"servicio_id": "control", "nombre": "Control", "descripcion": null, "duracion_minutos": 30,
      "precio": 10000, "sena": 0, "pide_sena": false, "se_puede_reservar": true}
   ],
+  "avisa_por_mail": true,
   "avisos": ["Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí."]
 }
 ```
@@ -384,8 +387,8 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | `GET /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Si toma señas: `{"negocio_id", "conectado", "toma_senas", "mp_user_id", "token_vence", "faltan_variables", "aviso"}`. Nunca devuelve tokens. |
 | `DELETE /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Desconecta: borra los tokens del negocio y deja de tomar señas. Lo mismo que el GET. El permiso en Mercado Pago lo quita el dueño desde su cuenta. |
 | `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`), que llegó esa fecha de corte (`mp_corte`, día 4) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. Desde el día 4, cada uno sale además por mail al negocio. |
-| `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado`, `sin_efecto` o `limitado`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
-| `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Les avisa por mail al negocio y a la persona (si dejó email). Mismos errores que `cancelar_reserva`, salvo los del código. |
+| `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado` o `sin_efecto`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`, `tope_direccion`, `tope_del_dia`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
+| `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Si el turno estaba confirmado, les avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails. Mismos errores que `cancelar_reserva`, salvo los del código. |
 
 Ejemplo de `GET …/mercadopago` con el negocio conectado:
 

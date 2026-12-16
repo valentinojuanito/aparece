@@ -345,7 +345,8 @@ class Envio(Base):
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True, index=True)
     aviso_id: Mapped[str | None] = mapped_column(ForeignKey("res_avisos.id"), nullable=True)
     # pendiente | enviando | enviado | fallido (no se reintenta más) | sin_destino (no hay dirección) | caducado (ya no
-    # sirve: empezó el turno) | sin_efecto (la reserva ya no está como decía el aviso) | limitado (tope de mails)
+    # sirve: empezó el turno) | sin_efecto (la reserva ya no está como decía el aviso). Uno que pasó el tope de mails
+    # queda pendiente, con error tope_direccion o tope_del_dia (ver avisos.TOPE_POR_DIRECCION).
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
     intentos: Mapped[int] = mapped_column(Integer, default=0)
     proximo: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)  # desde cuándo se puede intentar

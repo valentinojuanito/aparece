@@ -506,6 +506,33 @@ def test_como_mucho_cinco_mails_por_dia_a_la_misma_direccion(c):
         reservar(c, hora, telefono=f"11 5555-00{10 + n}")
     assert avisos.despachar(ahora=mas(1)) == {"enviado": 11, "limitado": 1}
     assert len(c.resend.a(PERSONA)) == 5 and len(c.resend.a(NEGOCIO_EMAIL)) == 6  # al negocio, sin tope
+    # El que pasó el tope no se pierde: espera, sin gastar intentos, hasta que haya lugar o empiece el turno.
+    [esperando] = [e for e in envios() if e.estado != "enviado"]
+    assert (esperando.estado, esperando.error, esperando.intentos) == ("pendiente", "tope_direccion", 0)
+    assert esperando.proximo == mas(61)
+    assert avisos.despachar(ahora=mas(61)) == {"limitado": 1}
+    assert avisos.despachar(ahora=bsas(LUNES, "12:00")) == {"caducado": 1}  # empezó su turno
+    assert len(c.resend.a(PERSONA)) == 5
+
+
+@pytest.mark.parametrize("variantes", [
+    ["victima@gmail.com", "victima+1@gmail.com", "Vic.Ti.Ma+2@GMAIL.com", "victima@googlemail.com",
+     "v.ictima+tres@gmail.com", "victima+4@gmail.com"],
+    ["ana@correo.com.ar", "ana+1@correo.com.ar", "ANA+2@Correo.com.ar", "ana+3@correo.com.ar", "ana+4@correo.com.ar",
+     "ana+5@correo.com.ar"],
+])
+def test_el_tope_por_direccion_cuenta_la_casilla_y_no_como_se_escribio(c, variantes):
+    """Con «+algo» (y en Gmail, con puntos) llega a la misma casilla: no sirve para esquivar el tope."""
+    for n, (hora, email) in enumerate(zip(["9:00", "9:30", "10:00", "10:30", "11:00", "11:30"], variantes)):
+        reservar(c, hora, telefono=f"11 5555-00{10 + n}", email=email)
+    assert avisos.despachar(ahora=mas(1)) == {"enviado": 11, "limitado": 1}
+
+
+def test_otra_casilla_con_un_punto_de_mas_fuera_de_gmail_es_otra(c):
+    for n, (hora, email) in enumerate(zip(["9:00", "9:30"], ["ana.perez@correo.com.ar", "anaperez@correo.com.ar"])):
+        reservar(c, hora, telefono=f"11 5555-00{10 + n}", email=email)
+    assert avisos.buzon("ana.perez@correo.com.ar") != avisos.buzon("anaperez@correo.com.ar")
+    assert avisos.buzon("Ana.Perez+turnos@GMail.com") == avisos.buzon("anaperez@gmail.com")
 
 
 def test_tope_del_dia_para_los_mails_a_personas(c, monkeypatch):
@@ -514,10 +541,17 @@ def test_tope_del_dia_para_los_mails_a_personas(c, monkeypatch):
         reservar(c, hora, telefono=f"11 5555-00{10 + n}", email=f"persona{n}@correo.com.ar")
     assert avisos.despachar(ahora=mas(1)) == {"enviado": 5, "limitado": 1}
     assert len(c.resend.a(NEGOCIO_EMAIL)) == 3
+    [esperando] = [e for e in envios() if e.estado != "enviado"]
+    assert (esperando.estado, esperando.error) == ("pendiente", "tope_del_dia")
+    # Si alguien gastó el tope del día, el mail con el código no se pierde: sale cuando hay lugar.
+    monkeypatch.setenv("RESERVAS_MAIL_TOPE_DIARIO", "3")
+    assert avisos.despachar(ahora=mas(61)) == {"enviado": 1}
+    assert len(c.resend.a("persona2@correo.com.ar")) == 1
 
 
 def test_el_negocio_de_demostracion_solo_le_escribe_a_reservas_demo_email(c, monkeypatch):
-    """El demo lo puede usar cualquiera: no sirve para mandarle mails a otra persona."""
+    """El demo lo puede usar cualquiera: no sirve para mandarle mails a otra persona, ni para llenarle la casilla al
+    que lo prueba (ni gastar la cuota del día) con reservas ajenas."""
     with sesion() as s:
         s.get(Negocio, c.negocio).demo = True
         s.commit()
@@ -526,15 +560,18 @@ def test_el_negocio_de_demostracion_solo_le_escribe_a_reservas_demo_email(c, mon
 
     monkeypatch.setenv("RESERVAS_DEMO_EMAIL", DEMO)
     ajena = reservar(c, "9:30", nombre="Beto Gómez", telefono="11 5555-0002")  # con un email que no es el del demo
-    propia = reservar(c, "10:00", nombre="Vale Prueba", telefono="11 5555-0003", email=DEMO)
-    assert (ajena.recibe_codigo, propia.recibe_codigo) == (False, True)
-    assert avisos.despachar(ahora=mas(2)) == {"enviado": 3, "sin_destino": 1}
-    assert {e.para for e in c.resend.entregados} == {DEMO}
-    assert all(e.asunto.startswith("[Prueba] ") for e in c.resend.entregados)
+    propia = reservar(c, "10:00", nombre="Vale Prueba", telefono="11 5555-0003", email=DEMO.upper())
+    # En el demo nunca se promete el mail: así la respuesta no dice cuál es RESERVAS_DEMO_EMAIL.
+    assert (ajena.recibe_codigo, propia.recibe_codigo) == (False, False)
+    assert avisos.despachar(ahora=mas(2)) == {"enviado": 2, "sin_destino": 2}
+    assert {e.para.lower() for e in c.resend.entregados} == {DEMO}
+    assert sorted(e.asunto.split(":")[0] for e in c.resend.entregados) == ["[Prueba] Tu turno del lunes 14/12 a las 10",
+                                                                           "[Prueba] Turno confirmado"]
     assert all("Es una prueba con un negocio inventado: no hay ningún turno real." in e.texto
                for e in c.resend.entregados)
-    del_negocio = [e for e in c.resend.entregados if "Nombre: Beto Gómez" in e.texto]
-    assert len(del_negocio) == 1 and "Teléfono: +549******0002" in del_negocio[0].texto  # enmascarado
+    assert not any("Beto" in e.texto for e in c.resend.entregados)
+    [al_negocio] = [e for e in c.resend.entregados if e.asunto.startswith("[Prueba] Turno confirmado")]
+    assert "Teléfono: +549******0003" in al_negocio.texto  # enmascarado
 
 
 def test_con_el_remitente_de_prueba_de_resend_solo_sale_a_reservas_demo_email(c, monkeypatch):
@@ -545,6 +582,27 @@ def test_con_el_remitente_de_prueba_de_resend_solo_sale_a_reservas_demo_email(c,
     assert publica.recibe_codigo is False
     assert avisos.despachar(ahora=mas(1)) == {"enviado": 1, "sin_destino": 1}
     assert [e.para for e in c.resend.entregados] == [NEGOCIO_EMAIL]
+
+
+def test_la_ficha_dice_si_se_puede_prometer_el_mail(c, monkeypatch, cliente):
+    """La página promete «te llega la confirmación por mail» solo si va a salir."""
+    def avisa() -> bool:
+        respuesta = cliente.get(f"/api/reservas/negocios/{c.negocio}/servicios")
+        assert respuesta.status_code == 200
+        return respuesta.json()["avisa_por_mail"]
+
+    assert avisa() is True
+    monkeypatch.setenv("RESERVAS_MAIL_REMITENTE", "Aparecé <onboarding@resend.dev>")
+    assert avisa() is False
+    monkeypatch.setenv("RESERVAS_MAIL_REMITENTE", "Aparecé <avisos@ejemplo.com.ar>")
+    monkeypatch.delenv("RESERVAS_MAIL_CLAVE")
+    assert avisa() is False
+    monkeypatch.setenv("RESERVAS_MAIL_CLAVE", "re_clave_de_prueba_0001")
+    with sesion() as s:
+        s.get(Negocio, c.negocio).demo = True
+        s.commit()
+    monkeypatch.setenv("RESERVAS_DEMO_EMAIL", DEMO)
+    assert avisa() is False
 
 
 # --- Después del commit, nunca adentro ---

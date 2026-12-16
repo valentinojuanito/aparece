@@ -10,8 +10,9 @@ Uso, desde la carpeta api/ y con el entorno virtual activado:
 
     python scripts/prueba_reserva.py --url https://aparece-reservas-api.onrender.com --email vos@ejemplo.com
         Contra la API publicada: reserva el primer horario libre del primer servicio con seña, imprime el link
-        de Mercado Pago y espera (hasta --minutos) a que pagues de verdad desde el celular. La confirmación llega
-        solo por el aviso de Mercado Pago: este script nunca confirma nada por su cuenta.
+        de Mercado Pago y espera (hasta --minutos) a que pagues de verdad desde el celular. Este script nunca
+        confirma nada por su cuenta: confirma la API, cuando verifica el pago con Mercado Pago (por su aviso o por
+        la búsqueda de pagos cada 2 minutos). Si llegó el aviso, se ve en el log de Render.
 
 Opciones del modo --url: --negocio (por defecto consultorio-demo), --nombre, --telefono, --email, --web (la URL de
 la página, para imprimir el link de /turnos/) y --minutos (15).
@@ -337,7 +338,7 @@ def modo_url(args, cliente=None) -> int:
         print(f"\nFALLÓ consultando la reserva: {error}")
         return 1
     if final["estado"] == "confirmada":
-        print("\nOK: Mercado Pago avisó el pago y el turno quedó confirmado.")
+        print("\nOK: el pago se verificó con Mercado Pago y el turno quedó confirmado.")
         return 0
     print(f"\nNo se confirmó: la reserva está {final['estado']}.\n{final['proximo_paso']}")
     return 2
