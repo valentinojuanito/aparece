@@ -15,6 +15,7 @@ Partes:
   cuyo aviso no llegó.
 """
 
+import ipaddress
 import itertools
 import json
 import logging
@@ -28,13 +29,14 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, exists, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..db import sesion
-from . import accesos, avisos, cifrado, mp_api, reservas
+from . import accesos, avisos, cifrado, mensajes, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
 from .catalogo import (
     alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible, permiso_vencido,
@@ -631,7 +633,41 @@ def _cuerpo_de_preferencia(reserva: Reserva, servicio: Servicio, negocio: Negoci
         # de 15 minutos. Sin efectivo (ticket: Rapipago, Pago Fácil), el único tipo offline que la doc lista.
         "binary_mode": True,
         "payment_methods": {"excluded_payment_types": [{"id": "ticket"}]},
-    }
+    } | _vuelta_a_la_web(reserva)
+
+
+def vuelta_de_la_web(reserva_id: str) -> str | None:
+    """Adonde vuelve la persona después de pagar en Mercado Pago: la pantalla del turno de la web de Aparecé
+    (/turnos/?r=<reserva>), que consulta el estado a la API y nunca confirma por lo que diga la dirección.
+
+    Solo con RESERVAS_WEB_URL en https y un host público: Mercado Pago descarta las http (y con auto_return y sin
+    success responde 400), y su guía pide no usar localhost. Si no, None: la persona vuelve con «atrás» o desde el
+    mail."""
+    base = mensajes.web_url()
+    if base is None:
+        return None
+    host = urlsplit(base).hostname or ""
+    if not base.startswith("https://") or "." not in host or host.endswith(".local") or _es_ip(host):
+        return None
+    return f"{base}/turnos/?r={reserva_id}"
+
+
+def _es_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _vuelta_a_la_web(reserva: Reserva) -> dict:
+    """back_urls y auto_return, solo para lo que se reservó desde la web (a un agente no lo devuelve nadie)."""
+    url = vuelta_de_la_web(reserva.id) if reserva.origen == "web" else None
+    if url is None:
+        return {}
+    # auto_return: Mercado Pago vuelve solo cuando el pago se aprueba (según su doc, con tarjeta de crédito; con otros
+    # medios muestra el botón «Volver al sitio»).
+    return {"back_urls": {"success": url, "pending": url, "failure": url}, "auto_return": "approved"}
 
 
 def _fecha_mp(momento: datetime) -> str:
@@ -659,18 +695,30 @@ def _link_valido(preferencia: dict, token: TokenDelNegocio) -> tuple[str, str] |
 
 
 def _crear_preferencia(token: TokenDelNegocio, cuerpo: dict, momento: datetime) -> dict:
-    """Crea la preferencia con el token del negocio. La doc dice que marketplace_fee «solo se puede enviar si también se
-    ha definido un marketplace válido» y no aclara si con el token de un vendedor alcanza. Si Mercado Pago lo rechaza
-    por eso, se crea sin el campo: su valor por defecto es 0, así que Aparecé tampoco se queda con nada (regla 1)."""
-    try:
-        return _con_token(token, lambda t: mp_api.crear_preferencia(t, cuerpo), ahora=momento)
-    except ErrorMercadoPago as error:
-        if error.estado != 400 or "marketplace" not in error.codigo or cuerpo.get("marketplace_fee") != 0:
-            raise
-    registro.warning("Reservas: Mercado Pago rechazó marketplace_fee 0 para el negocio %s; se crea sin el campo (vale "
-                     "0 por defecto)", token.negocio_id)
-    sin_campo = {clave: valor for clave, valor in cuerpo.items() if clave != "marketplace_fee"}
-    return _con_token(token, lambda t: mp_api.crear_preferencia(t, sin_campo), ahora=momento)
+    """Crea la preferencia con el token del negocio. Si Mercado Pago rechaza un campo que no hace falta, se crea sin él:
+
+    - marketplace_fee: la doc dice que «solo se puede enviar si también se ha definido un marketplace válido» y no
+      aclara si con el token de un vendedor alcanza. Su valor por defecto es 0: Aparecé tampoco se queda con nada.
+    - back_urls y auto_return (la vuelta a la web): una RESERVAS_WEB_URL que Mercado Pago no acepta no puede dejar a
+      la web sin señas. Sin ellas, la persona vuelve con «atrás» o desde el mail.
+    """
+    for _ in range(3):
+        try:
+            return _con_token(token, lambda t, c=cuerpo: mp_api.crear_preferencia(t, c), ahora=momento)
+        except ErrorMercadoPago as error:
+            if error.estado != 400:
+                raise
+            if "back_urls" in cuerpo and ("back_url" in error.codigo or "auto_return" in error.codigo):
+                registro.warning("Reservas: Mercado Pago rechazó la vuelta a la web (%s): revisá RESERVAS_WEB_URL; se "
+                                 "crea sin ella", error.codigo)
+                cuerpo = {clave: valor for clave, valor in cuerpo.items() if clave not in ("back_urls", "auto_return")}
+            elif "marketplace" in error.codigo and cuerpo.get("marketplace_fee") == 0:
+                registro.warning("Reservas: Mercado Pago rechazó marketplace_fee 0 para el negocio %s; se crea sin el "
+                                 "campo (vale 0 por defecto)", token.negocio_id)
+                cuerpo = {clave: valor for clave, valor in cuerpo.items() if clave != "marketplace_fee"}
+            else:
+                raise
+    raise ErrorMercadoPago(400, "preferencia_rechazada")
 
 
 def _mismo_usuario(valor: object, mp_user_id: str | None) -> bool:

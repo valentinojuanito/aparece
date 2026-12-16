@@ -66,8 +66,16 @@ class ServicioOfrecido(BaseModel):
                                                 "(no tiene Mercado Pago conectado): no lo ofrezcas como reservable.")
 
 
+class FichaDelNegocio(NegocioDeLaConsulta):
+    """Los datos comerciales que publica el negocio: los muestra la página de reservas y van en su JSON-LD."""
+    rubro: str = Field(description="odontologia, estetica, peluqueria, kinesiologia… (como lo cargó Aparecé).")
+    zona: str = Field(description="Barrio o ciudad.")
+    direccion: str | None = Field(description="Como la cargó el negocio. null si no la cargó: no la inventes.")
+    telefono: str | None = Field(description="El teléfono público del negocio. null si no lo cargó: no lo inventes.")
+
+
 class ServiciosDelNegocio(BaseModel):
-    negocio: NegocioDeLaConsulta
+    negocio: FichaDelNegocio
     toma_senas: bool = Field(description="true si el negocio cobra señas (con su Mercado Pago). Si es false, solo se "
                                          "pueden reservar los servicios sin seña.")
     servicios: list[ServicioOfrecido] = Field(description="Los servicios activos del negocio, en su orden. Mirá "
@@ -262,6 +270,9 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
     if not all(o.se_puede_reservar for o in ofrecidos):
         avisos.append(SIN_SENAS)
     return ServiciosDelNegocio(
-        negocio=NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo),
+        negocio=FichaDelNegocio(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo,
+                                rubro=limpiar(negocio.rubro, 40), zona=limpiar(negocio.zona),
+                                direccion=limpiar(negocio.direccion, 200) or None,
+                                telefono=limpiar(negocio.telefono, 40) or None),
         toma_senas=senas, servicios=ofrecidos, avisos=avisos,
     )
