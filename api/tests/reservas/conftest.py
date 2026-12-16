@@ -22,7 +22,16 @@ def base(tmp_path, monkeypatch):
     from sqlalchemy.engine import Engine
 
     from app import db
-    from app.reservas import modelos  # noqa: F401  (registra las tablas res_*)
+    from app.reservas import avisos, mail, modelos  # noqa: F401  (modelos registra las tablas res_*)
+
+    # Los mails no salen solos en un hilo: cada test llama a avisos.despachar() cuando quiere, y nunca a Resend.
+    # Si un test intenta mandar un mail sin el fixture «resend», el pedido queda anotado y el test falla al terminar
+    # (avisos atrapa los errores del envío, así que una excepción sola pasaría desapercibida).
+    import httpx
+
+    llamadas_a_la_red = []
+    monkeypatch.setattr(avisos, "EN_SEGUNDO_PLANO", False)
+    monkeypatch.setattr(mail, "transporte", httpx.MockTransport(_sin_red_de_verdad(llamadas_a_la_red)))
 
     # Cada arranque de la app vuelve a llamar a db.iniciar(), que arma un motor nuevo: se anotan todos para cerrarlos.
     motores, iniciar = [], db.iniciar
@@ -36,10 +45,22 @@ def base(tmp_path, monkeypatch):
     if not url.startswith("sqlite"):
         _vaciar_postgres_de_prueba(url)
     db.iniciar(url)
-    yield
+    yield llamadas_a_la_red
     for motor in motores:
         motor.dispose()
     event.remove(Engine, "connect", _validar_claves_foraneas)
+    assert not llamadas_a_la_red, f"Un test intentó mandar un mail de verdad a {llamadas_a_la_red}: usá el fixture «resend»."
+
+
+def _sin_red_de_verdad(anotadas: list):
+    """Transporte de mail por defecto: anota a qué host se quiso llamar y no llama a nadie."""
+    import httpx
+
+    def atender(pedido: httpx.Request) -> httpx.Response:
+        anotadas.append(pedido.url.host)
+        raise httpx.ConnectError("Los tests no llaman de verdad a Resend: usá el fixture «resend».", request=pedido)
+
+    return atender
 
 
 def _validar_claves_foraneas(conexion, _registro) -> None:
@@ -90,4 +111,21 @@ def mp(base, monkeypatch):
         monkeypatch.setenv(nombre, valor)
     falso = MercadoPagoFalso()
     monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(falso.atender))
+    return falso
+
+
+@pytest.fixture()
+def resend(base, monkeypatch):
+    """Resend simulado (httpx.MockTransport) y las variables RESERVAS_MAIL_* cargadas. Devuelve el ResendFalso para
+    mirar qué mails «salieron»."""
+    import httpx
+
+    from app.reservas import mail
+
+    from .mail_falso import CONFIG, ResendFalso
+
+    for nombre, valor in CONFIG.items():
+        monkeypatch.setenv(nombre, valor)
+    falso = ResendFalso()
+    monkeypatch.setattr(mail, "transporte", httpx.MockTransport(falso.atender))
     return falso

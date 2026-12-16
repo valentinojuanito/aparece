@@ -16,12 +16,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db import sesion
-from app.reservas import limites, reservas
+from app.reservas import accesos, limites, reservas
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id, horarios_libres
 from app.reservas.modelos import ZONA_HORARIA, Bloque, Reserva, Servicio
 from app.reservas.reservas import (
-    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, TransicionInvalida, cancelar, confirmar, retener,
-    vencer_retenidas, ver_reserva,
+    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, TransicionInvalida, cancelar, cancelar_por_el_negocio,
+    confirmar, retener, vencer_retenidas, ver_reserva,
 )
 
 from . import ayudas as A
@@ -30,6 +30,10 @@ from .ayudas import AHORA, LUN, LUNES, MARTES, bsas
 TEL = "11 5555-0001"
 TEL_NORMAL = "+5491155550001"
 OTRO_TEL = "11 5555-0002"
+# El código para ver y cancelar (día 4). Cada reserva de estos tests lo registra al reservar, como hace la web: la huella
+# está atada a la reserva, así que el mismo código no abre otra.
+COD = "codigo-de-prueba-ver-y-cancelar0"
+OTRO_COD = "otro-codigo-de-prueba-0123456789"
 
 
 def mas(minutos: int):
@@ -52,8 +56,9 @@ def hid(c, hora="9:00", servicio=None, dia=LUNES):
     return armar_horario_id((servicio or c.con_sena).id, c.ana.id, bsas(dia, hora))
 
 
-def reservar(c, hora="9:00", telefono=TEL, servicio=None, ahora=AHORA, nombre="Ana Pérez", email=None, canal="claude"):
-    return retener(hid(c, hora, servicio), nombre, telefono, email, canal=canal, ahora=ahora)
+def reservar(c, hora="9:00", telefono=TEL, servicio=None, ahora=AHORA, nombre="Ana Pérez", email=None, canal="claude",
+             codigo=COD):
+    return retener(hid(c, hora, servicio), nombre, telefono, email, canal=canal, ahora=ahora, codigo=codigo)
 
 
 def libres(c, ahora=AHORA, servicio=None):
@@ -99,7 +104,10 @@ def test_con_sena_queda_retenida_15_minutos_y_ocupa_el_horario(c):
     # retener solo no crea el link (lo hace pagos_mp.reservar): lo dice, sin inventar uno.
     assert r.proximo_paso.startswith("Falta pagar la seña y todavía no hay link de pago")
     assert "retenido 15 minutos, hasta las 20:15 (hora de Argentina)" in r.proximo_paso
-    assert "Guardá el código de reserva" in r.proximo_paso
+    # Reservó con un código de la web (el helper lo manda): se le dice que con ese link ve o cancela. Sin mail
+    # configurado, no le llega otro por mail.
+    assert "Con el link que te mostramos al reservar ves o cancelás el turno" in r.proximo_paso
+    assert r.recibe_codigo is False
     assert r.link_pago is None and r.pago_hasta is None and r.sena_pagada is False
     assert "09:00" not in libres(c)
     assert bloques(r.reserva_id) == 6
@@ -218,7 +226,9 @@ def test_si_el_horario_ya_paso_o_quedo_cerca_se_dice_el_motivo(c, dia, ahora, mo
 def test_otra_persona_en_el_mismo_horario_recibe_horario_ocupado(c):
     reservar(c)
     with pytest.raises(HorarioOcupado):
-        reservar(c, telefono=OTRO_TEL)
+        reservar(c, telefono=OTRO_TEL, codigo=OTRO_COD)  # otra persona, desde su navegador
+    with pytest.raises(HorarioOcupado):
+        reservar(c, telefono=OTRO_TEL, codigo=None)  # o por un agente
     assert reservas_guardadas() == 1
 
 
@@ -240,22 +250,25 @@ def test_con_el_telefono_de_otra_persona_no_se_averigua_su_reserva(c):
     """La idempotencia no es un oráculo: con otro nombre se recibe lo mismo que cualquiera, sin id ni datos."""
     de_ana = reservar(c)
     with pytest.raises(HorarioOcupado) as error:
-        reservar(c, nombre="Alguien Más", ahora=mas(1))
+        reservar(c, nombre="Alguien Más", ahora=mas(1), codigo=OTRO_COD)
     assert de_ana.reserva_id not in str(error.value) and "Ana" not in str(error.value)
     with pytest.raises(HorarioOcupado) as de_un_desconocido:
-        reservar(c, telefono=OTRO_TEL, ahora=mas(1))
+        reservar(c, telefono=OTRO_TEL, ahora=mas(1), codigo=OTRO_COD)
     assert str(error.value) == str(de_un_desconocido.value)
     assert reservas_guardadas() == 1
 
 
 def test_la_idempotencia_es_solo_para_reintentos_de_hace_minutos(c):
+    """Con el nombre y el teléfono (sin el código de la reserva, como un agente). Con el código, la dueña la recibe
+    siempre: test_accesos.py."""
     confirmada = reservar(c, servicio=c.sin_sena)
-    assert reservar(c, servicio=c.sin_sena, ahora=mas(14)).reserva_id == confirmada.reserva_id
+    assert reservar(c, servicio=c.sin_sena, ahora=mas(14), codigo=None).reserva_id == confirmada.reserva_id
     # Pasados los minutos de retención, el mismo pedido ya no devuelve la reserva (una de hace horas tampoco).
-    with pytest.raises(HorarioOcupado):
-        reservar(c, servicio=c.sin_sena, ahora=mas(15))
-    with pytest.raises(HorarioOcupado):
-        reservar(c, servicio=c.sin_sena, ahora=mas(60 * 8))
+    for codigo in (None, OTRO_COD):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, servicio=c.sin_sena, ahora=mas(15), codigo=codigo)
+        with pytest.raises(HorarioOcupado):
+            reservar(c, servicio=c.sin_sena, ahora=mas(60 * 8), codigo=codigo)
 
 
 def test_la_idempotencia_tambien_vale_sin_sena(c):
@@ -267,7 +280,7 @@ def test_la_idempotencia_tambien_vale_sin_sena(c):
 
 def test_despues_de_cancelar_o_vencer_se_puede_reservar_de_nuevo(c):
     cancelada = reservar(c)
-    cancelar(cancelada.reserva_id, telefono=TEL, ahora=mas(1))
+    cancelar(cancelada.reserva_id, codigo=COD, ahora=mas(1))
     vencida = reservar(c, ahora=mas(2))
     nueva = reservar(c, ahora=mas(20))  # la anterior venció a los 17 minutos
 
@@ -340,7 +353,7 @@ def test_confirmar_una_reserva_que_no_existe(c):
 
 def test_cancelar_una_confirmada_libera_el_horario(c):
     r = reservar(c, servicio=c.sin_sena)
-    cancelada = cancelar(r.reserva_id, telefono=TEL, ahora=mas(5))
+    cancelada = cancelar(r.reserva_id, codigo=COD, ahora=mas(5))
 
     assert cancelada.estado == "cancelada"
     assert en_base(r.reserva_id).estado == "cancelada"
@@ -351,15 +364,17 @@ def test_cancelar_una_confirmada_libera_el_horario(c):
 
 def test_cancelar_una_retenida_libera_el_horario(c):
     r = reservar(c)
-    assert cancelar(r.reserva_id, telefono="+54 9 11 5555-0001", ahora=mas(1)).estado == "cancelada"
+    assert cancelar(r.reserva_id, codigo=COD, ahora=mas(1)).estado == "cancelada"
     assert bloques() == 0 and "09:00" in libres(c, ahora=mas(1))
 
 
-def test_cancelar_sin_telefono_es_para_el_negocio_y_hay_que_decirlo(c):
+def test_el_negocio_cancela_con_su_propia_funcion(c):
     r = reservar(c)
     with pytest.raises(TypeError):
-        cancelar(r.reserva_id, ahora=mas(1))  # olvidarse el teléfono no cancela nada
-    assert cancelar(r.reserva_id, telefono=None, ahora=mas(1)).estado == "cancelada"
+        cancelar(r.reserva_id, ahora=mas(1))  # olvidarse el código no cancela nada
+    with pytest.raises(DatoInvalido):
+        cancelar(r.reserva_id, codigo=None, ahora=mas(1))  # y None no quiere decir «el negocio»
+    assert cancelar_por_el_negocio(r.reserva_id, ahora=mas(1)).estado == "cancelada"
 
 
 # --- Vencer ---
@@ -398,28 +413,28 @@ def test_vencer_retenidas_suelta_solo_las_vencidas(c):
 def test_no_se_cancela_una_vencida(c):
     r = reservar(c)
     with pytest.raises(TransicionInvalida, match="venció"):
-        cancelar(r.reserva_id, telefono=TEL, ahora=mas(20))  # vencida por la hora
+        cancelar(r.reserva_id, codigo=COD, ahora=mas(20))  # vencida por la hora
     vencer_retenidas(ahora=mas(20))
     with pytest.raises(TransicionInvalida, match="venció"):
-        cancelar(r.reserva_id, telefono=TEL, ahora=mas(20))  # vencida en la base
+        cancelar(r.reserva_id, codigo=COD, ahora=mas(20))  # vencida en la base
 
 
 def test_cancelar_dos_veces_no_es_un_error(c):
     """Un reintento (por ejemplo, si se cortó la respuesta) recibe la reserva cancelada y un aviso, no un error."""
     r = reservar(c)
-    primera = cancelar(r.reserva_id, telefono=TEL, ahora=mas(1))
-    segunda = cancelar(r.reserva_id, telefono=TEL, ahora=mas(2))
+    primera = cancelar(r.reserva_id, codigo=COD, ahora=mas(1))
+    segunda = cancelar(r.reserva_id, codigo=COD, ahora=mas(2))
     assert (primera.estado, segunda.estado) == ("cancelada", "cancelada")
     assert primera.avisos == [] and segunda.avisos == ["Esa reserva ya estaba cancelada: no cambió nada."]
     assert en_base(r.reserva_id).estado == "cancelada" and bloques() == 0
     with pytest.raises(NoExiste):
-        cancelar(r.reserva_id, telefono=OTRO_TEL, ahora=mas(3))  # el teléfono se sigue pidiendo
+        cancelar(r.reserva_id, codigo=OTRO_COD, ahora=mas(3))  # el código se sigue pidiendo
 
 
 def test_no_se_cancela_un_turno_que_ya_empezo(c):
     r = reservar(c, servicio=c.sin_sena)
     with pytest.raises(TransicionInvalida, match="ya empezó"):
-        cancelar(r.reserva_id, telefono=TEL, ahora=bsas(LUNES, "9:00"))
+        cancelar(r.reserva_id, codigo=COD, ahora=bsas(LUNES, "9:00"))
     assert en_base(r.reserva_id).estado == "confirmada" and bloques(r.reserva_id) == 6
 
 
@@ -428,7 +443,7 @@ def test_un_turno_que_ya_paso_no_se_cancela_ni_se_confirma(c, estado):
     r = reservar(c, servicio=c.sin_sena)
     poner_estado(r.reserva_id, estado)
     with pytest.raises(TransicionInvalida):
-        cancelar(r.reserva_id, telefono=TEL, ahora=mas(1))
+        cancelar(r.reserva_id, codigo=COD, ahora=mas(1))
     with pytest.raises(TransicionInvalida):
         confirmar(r.reserva_id, ahora=mas(1))
     assert en_base(r.reserva_id).estado == estado
@@ -436,7 +451,7 @@ def test_un_turno_que_ya_paso_no_se_cancela_ni_se_confirma(c, estado):
 
 def test_una_cancelada_no_se_confirma(c):
     r = reservar(c)
-    cancelar(r.reserva_id, telefono=TEL, ahora=mas(1))
+    cancelar(r.reserva_id, codigo=COD, ahora=mas(1))
     with pytest.raises(TransicionInvalida, match="cancelada"):
         confirmar(r.reserva_id, ahora=mas(2))
     assert en_base(r.reserva_id).estado == "cancelada" and bloques() == 0
@@ -445,19 +460,21 @@ def test_una_cancelada_no_se_confirma(c):
 # --- Teléfono que no coincide ---
 
 
-def test_con_otro_telefono_la_reserva_no_existe(c):
+def test_con_otro_telefono_o_codigo_la_reserva_no_existe(c):
     r = reservar(c)
     with pytest.raises(NoExiste) as no_existe:
         ver_reserva("f" * 32, TEL, ahora=mas(1))
+    with pytest.raises(NoExiste) as no_existe_con_codigo:
+        cancelar("f" * 32, codigo=COD, ahora=mas(1))
 
-    for intento in (lambda: ver_reserva(r.reserva_id, OTRO_TEL, ahora=mas(1)),
-                    lambda: cancelar(r.reserva_id, telefono=OTRO_TEL, ahora=mas(1)),
-                    lambda: cancelar("f" * 32, telefono=TEL, ahora=mas(1)),
-                    lambda: ver_reserva("../../etc", TEL, ahora=mas(1)),
-                    lambda: cancelar("", telefono=TEL, ahora=mas(1))):
+    for intento, igual_a in ((lambda: ver_reserva(r.reserva_id, OTRO_TEL, ahora=mas(1)), no_existe),
+                             (lambda: ver_reserva("../../etc", TEL, ahora=mas(1)), no_existe),
+                             (lambda: cancelar(r.reserva_id, codigo=OTRO_COD, ahora=mas(1)), no_existe_con_codigo),
+                             (lambda: ver_reserva(r.reserva_id, codigo=OTRO_COD, ahora=mas(1)), no_existe_con_codigo),
+                             (lambda: cancelar("", codigo=COD, ahora=mas(1)), no_existe_con_codigo)):
         with pytest.raises(NoExiste) as error:
             intento()
-        assert str(error.value) == str(no_existe.value)  # el mismo texto: no confirma que la reserva exista
+        assert str(error.value) == str(igual_a.value)  # el mismo texto: no confirma que la reserva exista
     assert en_base(r.reserva_id).estado == "retenida" and bloques(r.reserva_id) == 6
 
 
@@ -470,13 +487,12 @@ def test_con_5_telefonos_equivocados_la_reserva_se_cierra_un_dia(c, monkeypatch)
         with pytest.raises(NoExiste):
             ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1))
     # Ahora tampoco con el teléfono correcto, y con el mismo texto de siempre.
-    with pytest.raises(NoExiste, match="No encontramos una reserva con ese id y ese teléfono."):
+    with pytest.raises(NoExiste, match="No encontramos una reserva con ese número y ese teléfono."):
         ver_reserva(r.reserva_id, TEL, ahora=mas(1))
-    with pytest.raises(NoExiste):
-        cancelar(r.reserva_id, telefono=TEL, ahora=mas(1))
+    # Con el código, la dueña ve igual (test_accesos.py lo mira entero).
+    assert ver_reserva(r.reserva_id, codigo=COD, ahora=mas(1)).reserva_id == r.reserva_id
     reloj[0] = 3600 + 24 * 3600 + 1  # el primero de los 5 cumplió 24 horas
     assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
-    assert cancelar(r.reserva_id, telefono=TEL, ahora=mas(2)).estado == "cancelada"
 
 
 def test_reservar_no_sirve_para_adivinar_el_telefono(c, monkeypatch):
@@ -486,11 +502,29 @@ def test_reservar_no_sirve_para_adivinar_el_telefono(c, monkeypatch):
     r = reservar(c)
     for n in range(5):
         with pytest.raises(HorarioOcupado):
-            reservar(c, telefono=f"11 5555-{9000 + n}", ahora=mas(1))
-    with pytest.raises(HorarioOcupado):  # el correcto ya no devuelve la reserva
-        reservar(c, ahora=mas(2))
-    with pytest.raises(NoExiste):  # y ver queda cerrado igual que con 5 equivocados en ver
+            reservar(c, telefono=f"11 5555-{9000 + n}", ahora=mas(1), codigo=None)
+    with pytest.raises(HorarioOcupado):  # el correcto, sin el código, ya no devuelve la reserva
+        reservar(c, ahora=mas(2), codigo=None)
+    with pytest.raises(NoExiste):  # y ver con el teléfono queda cerrado igual que con 5 equivocados en ver
         ver_reserva(r.reserva_id, TEL, ahora=mas(2))
+
+
+def test_los_telefonos_equivocados_no_le_traban_el_reintento_a_la_duena(c, monkeypatch):
+    """Día 4: quien repite su pedido con el código que ya es de esa reserva (la web reintenta con el mismo) recibe su
+    reserva aunque alguien haya gastado los 5 teléfonos equivocados con su nombre y su horario, y sigue viéndola y
+    pudiendo cancelarla con el código."""
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos())
+    r = reservar(c)
+    for n in range(5):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, telefono=f"11 5555-{9000 + n}", ahora=mas(1), codigo=None)
+    otra = reservar(c, ahora=mas(2))  # la dueña, con su teléfono y su código
+    assert (otra.reserva_id, otra.ya_existia) == (r.reserva_id, True)
+    assert ver_reserva(r.reserva_id, codigo=COD, ahora=mas(2)).reserva_id == r.reserva_id
+    # Con el código de otra persona (aunque tenga el teléfono correcto) no pasa: sigue el límite.
+    with pytest.raises(HorarioOcupado):
+        reservar(c, ahora=mas(2), codigo=OTRO_COD)
+    assert cancelar(r.reserva_id, codigo=COD, ahora=mas(3)).estado == "cancelada"
 
 
 def test_otro_nombre_en_el_mismo_horario_no_cuenta_como_intento(c, monkeypatch):
@@ -499,7 +533,8 @@ def test_otro_nombre_en_el_mismo_horario_no_cuenta_como_intento(c, monkeypatch):
     r = reservar(c)
     for n in range(6):
         with pytest.raises(HorarioOcupado):
-            reservar(c, telefono=f"11 5555-{9000 + n}", nombre=f"Otra Persona {chr(65 + n)}", ahora=mas(1))
+            reservar(c, telefono=f"11 5555-{9000 + n}", nombre=f"Otra Persona {chr(65 + n)}", ahora=mas(1),
+                     codigo=OTRO_COD)
     assert reservar(c, ahora=mas(2)).reserva_id == r.reserva_id
     assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
 
@@ -530,7 +565,7 @@ def test_un_telefono_tiene_hasta_3_retenidas_vivas(c):
 
 def test_el_limite_libera_lugar_al_cancelar_al_confirmar_y_al_vencer(c):
     primera, segunda, _ = (reservar(c, hora, ahora=mas(i)) for i, hora in enumerate(("9:00", "9:30", "10:00")))
-    cancelar(primera.reserva_id, telefono=TEL, ahora=mas(3))
+    cancelar(primera.reserva_id, codigo=COD, ahora=mas(3))
     assert reservar(c, "10:30", ahora=mas(3)).estado == "retenida"
     confirmar(segunda.reserva_id, ahora=mas(4))
     assert reservar(c, "11:00", ahora=mas(4)).estado == "retenida"
@@ -684,7 +719,7 @@ def _a_la_vez(intentos):
 
 def test_20_hilos_quieren_el_mismo_horario_gana_exactamente_uno(c):
     telefonos = [f"11 5555-{n:04d}" for n in range(100, 120)]
-    salidas = _a_la_vez([lambda t=t: reservar(c, telefono=t) for t in telefonos])
+    salidas = _a_la_vez([lambda t=t: reservar(c, telefono=t, codigo=accesos.nuevo()) for t in telefonos])
 
     ganadoras = [r for r in salidas if not isinstance(r, str)]
     assert len(ganadoras) == 1

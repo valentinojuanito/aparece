@@ -1,12 +1,13 @@
 """Tablas del puente de reservas. Todas empiezan con res_ y se crean solas con db.iniciar() (create_all), como las demás."""
 
+import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
 from ..db import Base as BaseDeApareceEntera
@@ -298,3 +299,64 @@ class Aviso(Base):
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
     mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     enviado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # cuando salga por mail o WhatsApp
+
+
+class Acceso(Base):
+    """La huella de un código para ver y cancelar una reserva (ver accesos.py). El código nunca se guarda en claro.
+
+    Una reserva puede tener varios: el que generó la web al reservar y el de cada mail de confirmación. Vencen cuando
+    termina el turno.
+    """
+    __tablename__ = "res_accesos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    reserva_id: Mapped[str] = mapped_column(ForeignKey("res_reservas.id"), index=True)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
+    # sha256 en hexadecimal de «res_acceso|negocio|reserva|código».
+    huella: Mapped[str] = mapped_column(String(64))
+    origen: Mapped[str] = mapped_column(String(10))  # web | mail
+    vence: Mapped[datetime] = mapped_column(FechaUTC)
+
+
+class Envio(Base):
+    """Un mail (o, más adelante, un WhatsApp) que hay que mandar: la bandeja de salida de los avisos (ver avisos.py).
+
+    Se anota en la misma transacción que el evento que lo causa y se manda después del commit, nunca adentro. La clave
+    (UNIQUE) dice qué evento es y para quién: así cada aviso sale una sola vez aunque el aviso de Mercado Pago llegue
+    repetido o en paralelo. La dirección no se guarda acá: se lee al mandar, de la reserva o del negocio.
+    """
+    __tablename__ = "res_envios"
+    __table_args__ = (
+        UniqueConstraint("clave", name="uq_res_envios_clave"),
+        Index("ix_res_envios_pendientes", "estado", "proximo"),
+    )
+
+    # Al azar y largo (uuid4): es la clave de idempotencia en Resend, y no puede repetirse entre una base de prueba y
+    # la de producción que usen la misma cuenta (Resend tomaría el segundo como «ya salió»).
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid.uuid4().hex)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    # «<tipo>:<id del evento>:<destinatario>:<canal>», por ejemplo «reserva_confirmada:<reserva_id>:persona:mail».
+    clave: Mapped[str] = mapped_column(String(160))
+    tipo: Mapped[str] = mapped_column(String(40))  # el del aviso (avisos.TEXTOS) o reserva_confirmada/reserva_cancelada
+    destinatario: Mapped[str] = mapped_column(String(10))  # negocio | persona
+    canal: Mapped[str] = mapped_column(String(20), default="mail")
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True, index=True)
+    aviso_id: Mapped[str | None] = mapped_column(ForeignKey("res_avisos.id"), nullable=True)
+    # pendiente | enviando | enviado | fallido (no se reintenta más) | sin_destino (no hay dirección) | caducado (ya no
+    # sirve: empezó el turno) | sin_efecto (la reserva ya no está como decía el aviso). Uno que pasó el tope de mails
+    # queda pendiente, con error tope_direccion o tope_del_dia (ver avisos.TOPE_POR_DIRECCION).
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")
+    intentos: Mapped[int] = mapped_column(Integer, default=0)
+    proximo: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)  # desde cuándo se puede intentar
+    tomado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # cuándo lo tomó un envío en curso
+    enviado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    caduca: Mapped[datetime] = mapped_column(FechaUTC)
+    # Un código fijo (http_422, red, timeout, cuota_diaria…): nunca el texto del proveedor.
+    error: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # El id que le dio el proveedor al aceptarlo (en Resend, para buscar en su panel si llegó o rebotó).
+    proveedor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    # Solo para que el aviso se guarde antes que su envío en el mismo commit (sin esto, el orden no está garantizado).
+    aviso: Mapped["Aviso | None"] = relationship()

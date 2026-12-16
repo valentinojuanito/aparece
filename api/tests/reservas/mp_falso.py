@@ -166,6 +166,11 @@ class MercadoPagoFalso:
 
     def _preferencia(self, pedido: httpx.Request, usuario: str) -> httpx.Response:
         cuerpo = json.loads(pedido.content)
+        # Como el de verdad (doc de back_urls): las que no son https se descartan, y auto_return sin success da 400.
+        vuelta = {clave: url for clave, url in (cuerpo.get("back_urls") or {}).items()
+                  if isinstance(url, str) and url.startswith("https://")}
+        if cuerpo.get("auto_return") and not vuelta.get("success"):
+            return _error(400, "invalid_auto_return", "auto_return invalid. back_url.success must be defined")
         pref_id = f"{usuario}-{secrets.token_hex(8)}"
         self.preferencias[pref_id] = {"usuario": usuario, "cuerpo": cuerpo, "token": self.token_de(pedido)}
         return _json({

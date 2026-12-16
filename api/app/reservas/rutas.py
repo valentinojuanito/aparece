@@ -117,8 +117,18 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
 
 
 def _limite(request: Request) -> None:
-    """El mismo límite por IP que /mcp, en un balde aparte, para los POST (reservar, consultar, cancelar)."""
-    espera = limites.actuales().rest.pasar(limites.ip_del_pedido(request.scope))
+    """El mismo límite por IP que /mcp (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en un balde aparte, para lo que escribe:
+    reservar, cancelar y el panel."""
+    _pasar(limites.actuales().rest, request)
+
+
+def _limite_lectura(request: Request) -> None:
+    """El mismo límite por IP, en otro balde, para lo que solo lee: negocios, servicios, horarios y ver una reserva."""
+    _pasar(limites.actuales().lectura, request)
+
+
+def _pasar(balde: limites.PorMinuto, request: Request) -> None:
+    espera = balde.pasar(limites.ip_del_pedido(request.scope))
     if espera:
         segundos = math.ceil(espera)
         raise HTTPException(429, f"Llegaron muchos pedidos seguidos: esperá {segundos} segundos y probá de nuevo.",
@@ -139,18 +149,30 @@ def _sin_campos_de_mas(cuerpo: _Cuerpo) -> None:
         raise HTTPException(422, f"{que}: solo {permitidos}. {_SIN_SALUD}")
 
 
+_CODIGO = ("El código para ver y cancelar: 32 letras, números, «-» o «_». Lo genera el navegador al reservar (la API "
+           "guarda solo su huella y nunca lo devuelve) o llega por mail cuando el turno queda confirmado.")
+
+
 class PedidoDeReserva(_Cuerpo):
     horario_id: str = Field(description="El horario_id que devolvió la lista de horarios, tal cual.")
     nombre: str = Field(description="Nombre y apellido de la persona que va al turno.")
     telefono: str = Field(description="Teléfono de Argentina, con característica.")
     email: str | None = Field(None, description="Opcional.")
+    codigo: str | None = Field(None, description="Opcional. " + _CODIGO + " Mandá el mismo en los reintentos del "
+                                                 "mismo pedido: un pedido repetido no registra un código nuevo.")
 
 
-class TelefonoDeLaReserva(_Cuerpo):
-    telefono: str = Field(description="El teléfono con el que se reservó.")
+class ConsultaDeReserva(_Cuerpo):
+    codigo: str | None = Field(None, description=_CODIGO + " Si viene, vale el código y no se mira el teléfono.")
+    telefono: str | None = Field(None, description="El teléfono con el que se reservó, si no se tiene el código. "
+                                                   "Sirve solo para ver, y solo hasta que termina el turno.")
 
 
-@router.get("/negocios", response_model=NegociosEncontrados)
+class CodigoDeLaReserva(_Cuerpo):
+    codigo: str = Field(description=_CODIGO)
+
+
+@router.get("/negocios", response_model=NegociosEncontrados, dependencies=[Depends(_limite_lectura)])
 def negocios(rubro: str | None = None, zona: str | None = None, texto: str | None = None):
     """Negocios activos, como la tool buscar_negocios. Todos los filtros son opcionales."""
     try:
@@ -160,7 +182,8 @@ def negocios(rubro: str | None = None, zona: str | None = None, texto: str | Non
         raise _http(error) from None
 
 
-@router.get("/negocios/{negocio_id}/servicios", response_model=ServiciosDelNegocio)
+@router.get("/negocios/{negocio_id}/servicios", response_model=ServiciosDelNegocio,
+            dependencies=[Depends(_limite_lectura)])
 def servicios(negocio_id: str):
     """Los servicios que se pueden reservar en un negocio, como la tool ver_servicios."""
     try:
@@ -170,7 +193,7 @@ def servicios(negocio_id: str):
         raise _http(error) from None
 
 
-@router.get("/negocios/{negocio_id}/horarios", response_model=HorariosLibres)
+@router.get("/negocios/{negocio_id}/horarios", response_model=HorariosLibres, dependencies=[Depends(_limite_lectura)])
 def horarios(negocio_id: str, servicio_id: str, desde: str | None = None, hasta: str | None = None):
     """Horarios libres de un servicio. Público, como la tool: es lo mismo que va a mostrar la web para reservar.
 
@@ -183,7 +206,14 @@ def horarios(negocio_id: str, servicio_id: str, desde: str | None = None, hasta:
         raise _http(error) from None
 
 
-@router.post("/reservas", response_model=ReservaPublica, status_code=201, dependencies=[Depends(_limite)])
+class ReservaDeLaWeb(ReservaPublica):
+    codigo_vale: bool | None = Field(description="Si vino un código: true si sirve para ver y cancelar esta reserva. "
+                                                 "Puede ser false si la reserva ya existía (ya_existia) y se hizo "
+                                                 "con otro código o por un agente: el código solo se registra al "
+                                                 "crearla. null si no vino código.")
+
+
+@router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201, dependencies=[Depends(_limite)])
 def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
@@ -193,32 +223,42 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     """
     _sin_campos_de_mas(pedido)
     try:
-        publica = pagos_mp.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web")
+        publica = pagos_mp.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web",
+                                    codigo=pedido.codigo)
     except ErrorDeConsulta as error:
         raise _http(error) from None
     if publica.ya_existia:
         response.status_code = 200
-    return publica
+    vale = None
+    if pedido.codigo is not None:
+        try:
+            vale = True if not publica.ya_existia else reservas.codigo_vale(publica.reserva_id, pedido.codigo)
+        except ErrorDeConsulta:
+            vale = False  # la reserva está hecha: si no se pudo mirar, la página dice que use el mail o el número
+    return ReservaDeLaWeb(**publica.model_dump(), codigo_vale=vale)
 
 
-@router.post("/reservas/{reserva_id}/consulta", response_model=ReservaPublica, dependencies=[Depends(_limite)])
-def ver_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
-    """Una reserva, como la tool ver_reserva: con el código y el teléfono. Si no coinciden, 404 (igual que si no
-    existiera). Es POST para que el teléfono no viaje en la dirección."""
+@router.post("/reservas/{reserva_id}/consulta", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_lectura)])
+def ver_reserva(reserva_id: str, cuerpo: ConsultaDeReserva):
+    """Una reserva, como la tool ver_reserva: con el número de reserva y el código para ver y cancelar, o el teléfono.
+    Si no coinciden, 404 (igual que si no existiera). Es POST para que el código y el teléfono no viajen en la
+    dirección."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return reservas.ver_reserva(reserva_id, cuerpo.telefono)
+        return reservas.ver_reserva(reserva_id, cuerpo.telefono, codigo=cuerpo.codigo)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
 
 @router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica, dependencies=[Depends(_limite)])
-def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
-    """Cancela una reserva, como la tool cancelar_reserva: con el código y el teléfono. Cancelar de nuevo devuelve la
-    reserva con un aviso. 404 si no coinciden; 409 si ya venció o el turno ya empezó."""
+def cancelar_reserva(reserva_id: str, cuerpo: CodigoDeLaReserva):
+    """Cancela una reserva, como la tool cancelar_reserva: con el número de reserva y el código para ver y cancelar (el
+    teléfono no alcanza). Cancelar de nuevo devuelve la reserva con un aviso. 404 si no coinciden o el código venció;
+    409 si ya venció o el turno ya empezó."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return reservas.cancelar(reserva_id, telefono=cuerpo.telefono)
+        return reservas.cancelar(reserva_id, codigo=cuerpo.codigo)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
@@ -322,5 +362,25 @@ def ver_avisos(negocio_id: str | None = None):
     try:
         with reservas.errores_de_la_base():
             return avisos.ultimos(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/envios", response_model=avisos.EstadoDeLosAvisos)
+def ver_envios(negocio_id: str | None = None):
+    """Si los mails salen (y qué variable falta si no), y los últimos 100 envíos con su estado. Sin direcciones."""
+    try:
+        with reservas.errores_de_la_base():
+            return avisos.estado(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica)
+def cancelar_como_negocio(reserva_id: str):
+    """Cancela un turno cuando el negocio lo pide (por ejemplo, alguien que reservó sin email y llamó al negocio). No
+    pide código: la llave es ADMIN_CLAVE. Le avisa a la persona por mail, si dejó el suyo, y al negocio."""
+    try:
+        return reservas.cancelar_por_el_negocio(reserva_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None

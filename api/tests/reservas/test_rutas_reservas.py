@@ -12,7 +12,9 @@ from .ayudas import MARTES, MIERCOLES, bsas
 
 AHORA = bsas(MARTES, "10:00")
 TEL = "11 5555-1234"
-NO_ENCONTRADA = "No encontramos una reserva con ese id y ese teléfono."
+COD = "codigo-de-la-web-para-ver-y-canc"  # el que genera el navegador al reservar (32 caracteres)
+NO_ENCONTRADA = "No encontramos una reserva con ese número y ese teléfono."
+NO_ENCONTRADA_CON_CODIGO = "No encontramos una reserva con ese número y ese código."
 
 
 @pytest.fixture()
@@ -53,20 +55,26 @@ def test_buscar_y_ver_servicios_es_lo_mismo_que_las_tools(demo):
 
 
 def test_reservar_ver_y_cancelar_desde_la_web(demo):
-    respuesta = reservar(demo, email="ana@ejemplo.com")
+    respuesta = reservar(demo, email="ana@ejemplo.com", codigo=COD)
     assert respuesta.status_code == 201
     reserva = respuesta.json()
     assert reserva["estado"] == "retenida" and reserva["vence"] == "2026-12-15T10:15:00-03:00"
     assert reserva["cliente"]["telefono"] == "+549******1234" and "5491155551234" not in respuesta.text
+    assert COD not in respuesta.text  # el código lo tiene el navegador; la API nunca lo devuelve
     assert [r.origen for r in guardadas()] == ["web"]
 
-    codigo = reserva["reserva_id"]
-    vista = demo.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": "+54 9 11 5555-1234"})
-    assert vista.status_code == 200 and vista.json()["reserva_id"] == codigo
+    numero = reserva["reserva_id"]
+    vista = demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": COD})
+    assert vista.status_code == 200 and vista.json()["reserva_id"] == numero and COD not in vista.text
+    # Con el teléfono también se ve (hasta que termina el turno), pero no se cancela.
+    vista = demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"telefono": "+54 9 11 5555-1234"})
+    assert vista.status_code == 200 and vista.json()["reserva_id"] == numero
+    con_telefono = demo.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"telefono": TEL})
+    assert con_telefono.status_code == 422 and "«codigo»" in con_telefono.json()["detail"]
 
-    cancelada = demo.post(f"/api/reservas/reservas/{codigo}/cancelacion", json={"telefono": TEL})
+    cancelada = demo.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"codigo": COD})
     assert cancelada.status_code == 200 and cancelada.json()["estado"] == "cancelada"
-    otra_vez = demo.post(f"/api/reservas/reservas/{codigo}/cancelacion", json={"telefono": TEL})
+    otra_vez = demo.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"codigo": COD})
     assert otra_vez.status_code == 200 and "Esa reserva ya estaba cancelada: no cambió nada." in otra_vez.json()["avisos"]
     # El horario volvió a estar libre.
     libres = demo.get("/api/reservas/negocios/consultorio-demo/horarios",
@@ -94,11 +102,47 @@ def test_los_errores_con_su_codigo_y_el_mismo_texto_que_por_mcp(demo):
     inventado = reservar(demo, horario_id="h1_inventado")
     assert inventado.status_code == 422
 
-    codigo = guardadas()[0].id
-    ajeno = demo.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": "11 5555-9999"})
+    numero = guardadas()[0].id
+    ajeno = demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"telefono": "11 5555-9999"})
     no_existe = demo.post(f"/api/reservas/reservas/{'0' * 32}/consulta", json={"telefono": TEL})
     assert (ajeno.status_code, no_existe.status_code) == (404, 404)
     assert ajeno.json() == no_existe.json() == {"detail": NO_ENCONTRADA}
+    for ruta in ("consulta", "cancelacion"):
+        otro_codigo = demo.post(f"/api/reservas/reservas/{numero}/{ruta}", json={"codigo": "x" * 32})
+        assert otro_codigo.status_code == 404 and otro_codigo.json() == {"detail": NO_ENCONTRADA_CON_CODIGO}
+        mal_formado = demo.post(f"/api/reservas/reservas/{numero}/{ruta}", json={"codigo": "abc"})
+        assert mal_formado.status_code == 422 and "32 letras" in mal_formado.json()["detail"]
+    sin_nada = demo.post(f"/api/reservas/reservas/{numero}/consulta", json={})
+    assert sin_nada.status_code == 422 and "teléfono" in sin_nada.json()["detail"]
+
+
+@pytest.mark.parametrize("cuerpo", [{}, {"codigo": None}, {"codigo": ""}, {"telefono": TEL},
+                                    {"codigo": None, "telefono": TEL}])
+def test_cancelar_desde_la_web_sin_codigo_no_cancela(demo, cuerpo):
+    """Sin el código no se cancela: ni con el cuerpo vacío, ni con null, ni con el teléfono (aunque sea el correcto)."""
+    numero = reservar(demo, horario_id=horario("demo-limpieza")).json()["reserva_id"]
+    respuesta = demo.post(f"/api/reservas/reservas/{numero}/cancelacion", json=cuerpo)
+    assert respuesta.status_code == 422
+    assert guardadas()[0].estado == "confirmada"
+
+
+def test_codigo_vale_dice_si_el_link_de_la_pagina_sirve(demo):
+    """La web genera el código antes de mandar el pedido. Si el pedido vuelve como ya_existia (un reintento, o la misma
+    reserva desde otra pestaña con otro código), el código nuevo no se registró: codigo_vale se lo dice a la página."""
+    otro = "otro-codigo-de-la-web-0123456789"
+    primera = reservar(demo, codigo=COD)
+    assert (primera.status_code, primera.json()["codigo_vale"]) == (201, True)
+    reintento = reservar(demo, codigo=COD)  # el mismo pedido otra vez (se cortó la respuesta)
+    assert (reintento.status_code, reintento.json()["ya_existia"], reintento.json()["codigo_vale"]) == (200, True, True)
+    otra_pestana = reservar(demo, codigo=otro)
+    assert (otra_pestana.status_code, otra_pestana.json()["codigo_vale"]) == (200, False)
+    sin_codigo = reservar(demo)
+    assert (sin_codigo.status_code, sin_codigo.json()["codigo_vale"]) == (200, None)
+    numero = primera.json()["reserva_id"]
+    # El que vale abre la reserva; el otro, no (no quedó registrado).
+    assert demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": COD}).status_code == 200
+    assert demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": otro}).status_code == 404
+    assert otro not in otra_pestana.text and COD not in primera.text
 
 
 def test_tres_retenidas_por_telefono(demo):
@@ -112,7 +156,7 @@ def test_tres_retenidas_por_telefono(demo):
     ("/api/reservas/reservas", {"horario_id": "h", "nombre": "Ana Pérez", "telefono": TEL, "motivo": "dolor de muela"}),
     ("/api/reservas/reservas", {"horario_id": "h", "nombre": "Ana Pérez", "telefono": TEL, "notas": "alergia"}),
     ("/api/reservas/reservas/abc/consulta", {"telefono": TEL, "sintomas": "fiebre"}),
-    ("/api/reservas/reservas/abc/cancelacion", {"telefono": TEL, "motivo": "fiebre"}),
+    ("/api/reservas/reservas/abc/cancelacion", {"codigo": COD, "motivo": "fiebre"}),
 ])
 def test_no_se_aceptan_campos_de_mas_ni_se_repiten(demo, ruta, cuerpo):
     if "horario_id" in cuerpo:
@@ -125,20 +169,29 @@ def test_no_se_aceptan_campos_de_mas_ni_se_repiten(demo, ruta, cuerpo):
     assert guardadas() == []
 
 
-def test_el_limite_por_ip_frena_los_post_y_no_las_consultas(base, monkeypatch):
+def test_el_limite_por_ip_frena_lo_que_escribe_y_lo_que_lee_en_baldes_separados(base, monkeypatch):
+    """Día 4: el mismo límite por IP que /mcp (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en dos baldes: lo que escribe
+    (reservar, cancelar) y lo que lee (negocios, servicios, horarios, ver una reserva). Así la pantalla que espera el
+    pago, que consulta seguido, no le gasta el balde a reservar."""
     monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "2")
     from fastapi.testclient import TestClient
 
     from app.main import app
 
     with TestClient(app) as web:  # un arranque nuevo, ya con el límite en 2
-        estados = [web.post("/api/reservas/reservas/abc/consulta", json={"telefono": TEL}).status_code
-                   for _ in range(3)]
-        assert estados == [404, 404, 429]
-        demasiados = web.post("/api/reservas/reservas", json={"horario_id": "h", "nombre": "Ana", "telefono": TEL})
-        assert demasiados.status_code == 429 and int(demasiados.headers["retry-after"]) >= 1
+        escrituras = [web.post("/api/reservas/reservas", json={"horario_id": "h", "nombre": "Ana", "telefono": TEL})
+                      for _ in range(3)]
+        assert [r.status_code for r in escrituras] == [422, 422, 429]
+        demasiados = escrituras[-1]
+        assert int(demasiados.headers["retry-after"]) >= 1
         assert demasiados.json()["detail"].startswith("Llegaron muchos pedidos seguidos")
-        assert all(web.get("/api/reservas/negocios").status_code == 200 for _ in range(5))
+        assert web.post("/api/reservas/reservas/abc/cancelacion", json={"codigo": COD}).status_code == 429
+        lecturas = [web.post("/api/reservas/reservas/abc/consulta", json={"telefono": TEL}).status_code,
+                    web.get("/api/reservas/negocios").status_code,
+                    web.get("/api/reservas/negocios").status_code]
+        assert lecturas == [404, 200, 429]
+        assert web.get("/api/reservas/negocios/x/servicios").status_code == 429
+        assert web.get("/api/reservas/negocios/x/horarios", params={"servicio_id": "y"}).status_code == 429
 
 
 def test_si_la_base_esta_ocupada_se_pide_reintentar(demo, monkeypatch):
@@ -174,13 +227,28 @@ def test_los_telefonos_equivocados_cierran_la_reserva_para_todas_las_conexiones(
     assert cerrada.status_code == 404 and cerrada.json() == {"detail": NO_ENCONTRADA}
 
 
+def test_los_telefonos_equivocados_no_le_cierran_la_reserva_a_quien_tiene_el_codigo(demo):
+    """Día 4: el camino del teléfono ya solo sirve para ver. Con el código, la dueña ve y cancela igual."""
+    from fastapi.testclient import TestClient
+
+    numero = reservar(demo, codigo=COD).json()["reserva_id"]
+    for n in range(5):
+        otro = TestClient(demo.app, client=(f"200.1.1.{n}", 50000))
+        assert otro.post(f"/api/reservas/reservas/{numero}/consulta", json={"telefono": f"11 5555-{9000 + n}"}) \
+            .status_code == 404
+    duena = TestClient(demo.app, client=("200.2.2.2", 50000))
+    assert duena.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": COD}).status_code == 200
+    cancelada = duena.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"codigo": COD})
+    assert cancelada.status_code == 200 and cancelada.json()["estado"] == "cancelada"
+
+
 @pytest.mark.parametrize("ruta, cuerpo, falta", [
     ("/api/reservas/reservas", {"horario_id": "h", "nombre": "Ana Pérez", "motivo": "dolor de muela, embarazada"},
      "telefono"),
     ("/api/reservas/reservas", {"horario_id": "h", "nombre": "Ana Pérez", "telefono": 1155551234,
                                 "sintomas": "fiebre"}, "telefono"),
-    ("/api/reservas/reservas/abc/consulta", {"sintomas": "fiebre y vómitos"}, "telefono"),
-    ("/api/reservas/reservas/abc/cancelacion", {"motivo": "dolor de muela"}, "telefono"),
+    ("/api/reservas/reservas/abc/consulta", {"telefono": 1155551234, "sintomas": "fiebre y vómitos"}, "telefono"),
+    ("/api/reservas/reservas/abc/cancelacion", {"motivo": "dolor de muela"}, "codigo"),
 ])
 def test_un_pedido_mal_armado_no_repite_lo_que_se_mando(demo, ruta, cuerpo, falta):
     """El 422 de validación dice qué campo está mal, en castellano, sin devolver lo que vino (podría ser de salud)."""

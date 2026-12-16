@@ -1,0 +1,387 @@
+// Cliente de la API de reservas para /reservar y /turnos. Vive dentro del módulo (regla 6): no usa web/lib/api.ts.
+// La URL es la del servicio aparece-reservas-api, fija al compilar con NEXT_PUBLIC_RESERVAS_API_URL.
+export const API_RESERVAS = (
+  process.env.NEXT_PUBLIC_RESERVAS_API_URL ??
+  process.env.NEXT_PUBLIC_API_URL ??
+  "http://localhost:8000"
+).replace(/\/+$/, "");
+
+// --- Tipos: espejo de lo que devuelve la API (api/app/reservas) ---
+
+export type FichaDelNegocio = {
+  id: string;
+  nombre: string;
+  demo: boolean;
+  rubro: string;
+  zona: string;
+  direccion: string | null;
+  telefono: string | null;
+};
+
+export type ServicioOfrecido = {
+  servicio_id: string;
+  nombre: string;
+  descripcion: string | null;
+  duracion_minutos: number;
+  precio: number | null;
+  sena: number;
+  pide_sena: boolean;
+  se_puede_reservar: boolean;
+};
+
+export type ServiciosDelNegocio = {
+  negocio: FichaDelNegocio;
+  toma_senas: boolean;
+  servicios: ServicioOfrecido[];
+  // Si a quien deja su email le llega la confirmación con el link: si es false, la página no lo promete.
+  avisa_por_mail: boolean;
+  avisos: string[];
+};
+
+export type Recurso = { id: string; nombre: string };
+
+export type HorarioLibre = {
+  horario_id: string;
+  inicio: string;
+  fin: string;
+  dia_semana: string;
+  recurso: Recurso;
+};
+
+export type HorariosLibres = {
+  negocio: { id: string; nombre: string; demo: boolean };
+  servicio: { id: string; nombre: string; duracion_minutos: number; precio: number | null; sena: number };
+  zona_horaria: string;
+  hoy: string;
+  desde: string;
+  hasta: string;
+  reservable_hasta: string;
+  hay_mas: boolean;
+  avisos: string[];
+  horarios: HorarioLibre[];
+};
+
+export type ReservaPublica = {
+  reserva_id: string;
+  estado: "retenida" | "confirmada" | "vencida" | "cancelada" | "asistio" | "ausente";
+  ya_existia: boolean;
+  negocio: { id: string; nombre: string; direccion: string | null; zona: string; telefono: string | null; demo: boolean };
+  servicio: { id: string; nombre: string; duracion_minutos: number; precio: number | null; sena: number };
+  recurso: Recurso;
+  inicio: string;
+  fin: string;
+  dia_semana: string;
+  cliente: { nombre: string; telefono: string; email: string | null };
+  vence: string | null;
+  falta_pagar_sena: boolean;
+  link_pago: string | null;
+  pago_hasta: string | null;
+  sena_pagada: boolean;
+  pago_sin_turno: boolean;
+  // El negocio dejó de tomar señas mientras la reserva esperaba el pago: ya no se confirma, no hay que pagar.
+  sin_cobro: boolean;
+  recibe_codigo: boolean;
+  proximo_paso: string;
+  avisos: string[];
+};
+
+export type ReservaDeLaWeb = ReservaPublica & { codigo_vale: boolean | null };
+
+// --- Pedidos ---
+
+export class ErrorApi extends Error {
+  constructor(
+    public estado: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+  }
+}
+
+// Sin conexión, o una respuesta que el navegador no deja leer (un 502 de Render mientras despierta llega sin CORS).
+// No se sabe si el pedido llegó: quien reserva tiene que reintentar con el mismo código.
+export class SinRespuesta extends Error {}
+
+async function pedir<T>(ruta: string, cuerpo?: unknown): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${API_RESERVAS}/api/reservas${ruta}`, {
+      // GET sin content-type: no hace falta preflight. Nunca va la clave del panel.
+      method: cuerpo === undefined ? "GET" : "POST",
+      headers: cuerpo === undefined ? undefined : { "Content-Type": "application/json" },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+  } catch {
+    throw new SinRespuesta("Sin respuesta de la API");
+  }
+  if (!r.ok) {
+    let mensaje = "No pudimos completar el pedido. Probá de nuevo en un minuto.";
+    try {
+      const datos = await r.json();
+      if (typeof datos?.detail === "string") mensaje = datos.detail;
+    } catch {
+      // sin cuerpo legible: queda el mensaje general
+    }
+    throw new ErrorApi(r.status, mensaje);
+  }
+  return (await r.json()) as T;
+}
+
+const enc = encodeURIComponent;
+
+export const apiReservas = {
+  servicios: (negocio: string) => pedir<ServiciosDelNegocio>(`/negocios/${enc(negocio)}/servicios`),
+  horarios: (negocio: string, servicio: string, desde?: string) =>
+    pedir<HorariosLibres>(
+      `/negocios/${enc(negocio)}/horarios?servicio_id=${enc(servicio)}${desde ? `&desde=${enc(desde)}` : ""}`,
+    ),
+  reservar: (pedido: { horario_id: string; nombre: string; telefono: string; email: string | null; codigo: string }) =>
+    pedir<ReservaDeLaWeb>("/reservas", pedido),
+  // POST para que el código y el teléfono no viajen en la dirección.
+  ver: (reserva: string, dato: { codigo: string } | { telefono: string }) =>
+    pedir<ReservaPublica>(`/reservas/${enc(reserva)}/consulta`, dato),
+  cancelar: (reserva: string, codigo: string) =>
+    pedir<ReservaPublica>(`/reservas/${enc(reserva)}/cancelacion`, { codigo }),
+};
+
+// Un GET que tarda: el plan gratis de Render tarda cerca de un minuto en despertar.
+export async function conDemora<T>(pedido: Promise<T>, avisar: (lento: boolean) => void, ms = 5000): Promise<T> {
+  const t = setTimeout(() => avisar(true), ms);
+  try {
+    return await pedido;
+  } finally {
+    clearTimeout(t);
+    avisar(false);
+  }
+}
+
+// --- Ids y código para ver y cancelar ---
+
+export const FORMA_ID = /^[A-Za-z0-9_-]{1,32}$/;
+export const FORMA_CODIGO = /^[A-Za-z0-9_-]{32}$/;
+
+// El mismo formato que accesos.nuevo() de la API: 24 bytes al azar en base64 para URL (32 caracteres).
+// Un código al azar casi nunca tiene menos de 12 caracteres distintos; la API rechaza los que sí, así que se sortea otro.
+export function codigoNuevo(): string {
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    let binario = "";
+    bytes.forEach((b) => (binario += String.fromCharCode(b)));
+    const codigo = btoa(binario).replace(/\+/g, "-").replace(/\//g, "_");
+    if (new Set(codigo).size >= 12) return codigo;
+  }
+}
+
+// El link para ver y cancelar: el código va en el fragmento (#), que no llega a ningún servidor ni sale en el Referer.
+export function linkDelTurno(reserva: string, codigo: string): string {
+  return `${window.location.origin}/turnos/#r=${reserva}&c=${codigo}`;
+}
+
+// Lee «#r=…&c=…» (el link del mail o el de esta página). Nada más: ni la dirección ni lo que agrega Mercado Pago.
+export function leerFragmento(fragmento: string): { reserva: string; codigo: string } | null {
+  const m = /^#r=([A-Za-z0-9_-]{1,32})&c=([A-Za-z0-9_-]{32})$/.exec(fragmento);
+  return m ? { reserva: m[1], codigo: m[2] } : null;
+}
+
+// --- Lo que guarda el navegador ---
+// localStorage: el código de las reservas hechas desde este navegador, hasta que termina el turno, y el del pedido en
+// curso (para reintentar con el mismo). sessionStorage: el código que llegó por el link del mail, solo en esta pestaña.
+// Todo con try/catch: Safari con el almacenamiento bloqueado tira SecurityError.
+
+const CLAVE = "aparece-reservas";
+const CLAVE_PESTANA = "aparece-reservas-codigo:";
+const CLAVE_NUEVA = "aparece-reservas-nueva:";
+const CLAVE_AVISO = "aparece-reservas-aviso:";
+const VIDA_PEDIDO_MS = 30 * 60 * 1000;
+
+// conLink: si este navegador vio un link de pago de esta reserva. Sin link (el demo, o un negocio que dejó de cobrar),
+// al vencer no hay ningún pago que esperar.
+type Guardada = { codigo: string; fin: string; vence: string | null; conLink?: boolean };
+type Pedido = { codigo: string; creado: number };
+type Guardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
+
+// Si el navegador no deja guardar, queda en memoria mientras no se recargue la página (la navegación de /reservar a
+// /turnos/ no la recarga).
+const memoria: Guardado = { reservas: {}, pedidos: {} };
+// El teléfono para ver sin código no se guarda nunca: queda en memoria. Si el navegador no deja usar sessionStorage,
+// lo de la pestaña también queda en memoria.
+const telefonos = new Map<string, string>();
+const enLaPestana = new Map<string, string>();
+
+function dePestana(clave: string, sacar = false): string | null {
+  let valor: string | null = enLaPestana.get(clave) ?? null;
+  try {
+    valor = window.sessionStorage.getItem(clave) ?? valor;
+    if (sacar) window.sessionStorage.removeItem(clave);
+  } catch {
+    // sin almacenamiento: queda lo de memoria
+  }
+  if (sacar) enLaPestana.delete(clave);
+  return valor;
+}
+
+function aPestana(clave: string, valor: string) {
+  enLaPestana.set(clave, valor);
+  try {
+    window.sessionStorage.setItem(clave, valor);
+  } catch {
+    // queda en memoria
+  }
+}
+
+function leer(): Guardado {
+  try {
+    const texto = window.localStorage.getItem(CLAVE);
+    const datos = texto ? (JSON.parse(texto) as Partial<Guardado>) : {};
+    return {
+      reservas: { ...memoria.reservas, ...(datos.reservas ?? {}) },
+      pedidos: { ...memoria.pedidos, ...(datos.pedidos ?? {}) },
+    };
+  } catch {
+    return { reservas: { ...memoria.reservas }, pedidos: { ...memoria.pedidos } };
+  }
+}
+
+function escribir(datos: Guardado) {
+  memoria.reservas = datos.reservas;
+  memoria.pedidos = datos.pedidos;
+  try {
+    window.localStorage.setItem(CLAVE, JSON.stringify(datos));
+  } catch {
+    // queda en memoria
+  }
+}
+
+// Borra lo vencido: el código de un turno que ya terminó no sirve, y en un celular compartido no tiene que quedar.
+export function limpiarGuardado(ahora = Date.now()) {
+  const datos = leer();
+  for (const [id, r] of Object.entries(datos.reservas)) {
+    if (!(Date.parse(r.fin) > ahora)) delete datos.reservas[id];
+  }
+  for (const [id, p] of Object.entries(datos.pedidos)) {
+    if (!(ahora - p.creado < VIDA_PEDIDO_MS)) delete datos.pedidos[id];
+  }
+  escribir(datos);
+}
+
+// El código del pedido para este horario: el mismo si se reintenta (la API lo resuelve con ya_existia), uno nuevo si no.
+export function codigoDelPedido(horario: string): string {
+  const datos = leer();
+  const previo = datos.pedidos[horario];
+  if (previo && Date.now() - previo.creado < VIDA_PEDIDO_MS && FORMA_CODIGO.test(previo.codigo)) return previo.codigo;
+  const codigo = codigoNuevo();
+  datos.pedidos[horario] = { codigo, creado: Date.now() };
+  escribir(datos);
+  return codigo;
+}
+
+export function olvidarPedido(horario: string) {
+  const datos = leer();
+  delete datos.pedidos[horario];
+  escribir(datos);
+}
+
+export function guardarReserva(r: ReservaPublica, codigo: string) {
+  const datos = leer();
+  const previa = datos.reservas[r.reserva_id];
+  const conLink = Boolean(previa?.conLink || r.link_pago);
+  datos.reservas[r.reserva_id] = { ...previa, codigo, fin: r.fin, vence: r.vence, conLink };
+  escribir(datos);
+  aPestana(CLAVE_NUEVA + r.reserva_id, "1");
+}
+
+export function reservaGuardada(reserva: string): Guardada | null {
+  const r = leer().reservas[reserva];
+  return r && FORMA_CODIGO.test(r.codigo) && Date.parse(r.fin) > Date.now() ? r : null;
+}
+
+export function anotarVence(reserva: string, vence: string) {
+  const datos = leer();
+  const r = datos.reservas[reserva];
+  if (r && r.vence !== vence) {
+    r.vence = vence;
+    escribir(datos);
+  }
+}
+
+export function anotarLink(reserva: string) {
+  const datos = leer();
+  const r = datos.reservas[reserva];
+  if (r && !r.conLink) {
+    r.conLink = true;
+    escribir(datos);
+  }
+}
+
+// Se tocó «Pagar la seña»: a la vuelta, el link de pago va como acción secundaria, con el aviso de no pagar dos veces.
+export function anotarPago(reserva: string) {
+  dePestana(CLAVE_NUEVA + reserva, true);
+}
+
+export function codigoDeLaPestana(reserva: string): string | null {
+  const codigo = dePestana(CLAVE_PESTANA + reserva);
+  return codigo && FORMA_CODIGO.test(codigo) ? codigo : null;
+}
+
+export function guardarEnLaPestana(reserva: string, codigo: string) {
+  aPestana(CLAVE_PESTANA + reserva, codigo);
+}
+
+// Recién reservada en esta pestaña, sin haber ido a pagar: el botón de pago es el principal. En sessionStorage (no en
+// memoria) por si el paso de /reservar a /turnos/ recarga la página.
+export const recienReservada = (reserva: string) => dePestana(CLAVE_NUEVA + reserva) === "1";
+
+export const telefonoEnMemoria = {
+  poner: (reserva: string, telefono: string) => telefonos.set(reserva, telefono),
+  leer: (reserva: string) => telefonos.get(reserva) ?? null,
+};
+
+// Un texto para la pantalla siguiente (por ejemplo, «esta reserva ya estaba hecha desde otro navegador»).
+export const avisoDePaso = {
+  poner: (reserva: string, texto: string) => aPestana(CLAVE_AVISO + reserva, texto),
+  tomar: (reserva: string) => dePestana(CLAVE_AVISO + reserva, true),
+};
+
+// --- Formatos ---
+// La API manda las horas en hora de Argentina con su desfase (2026-12-21T09:00:00-03:00): se muestran tal cual llegan,
+// sin pasarlas por la zona horaria del teléfono.
+
+export const fechaDe = (iso: string) => iso.slice(0, 10);
+export const horaDe = (iso: string) => iso.slice(11, 16);
+
+export function diaCorto(iso: string): string {
+  const [, mes, dia] = fechaDe(iso).split("-");
+  return `${Number(dia)}/${Number(mes)}`;
+}
+
+export function cuando(r: { inicio: string; dia_semana: string }): string {
+  return `${r.dia_semana} ${diaCorto(r.inicio)} a las ${horaDe(r.inicio)}`;
+}
+
+export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+
+export const pesos = (n: number) => "$" + n.toLocaleString("es-AR");
+
+export function duracion(minutos: number): string {
+  if (minutos < 60) return `${minutos} min`;
+  const h = Math.floor(minutos / 60);
+  const m = minutos % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+// El día siguiente a una fecha AAAA-MM-DD, contado en UTC para que el horario de verano del teléfono no lo corra.
+export function diaSiguiente(fecha: string): string {
+  const d = new Date(`${fecha}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export const RUBROS: Record<string, string> = {
+  odontologia: "Odontología",
+  estetica: "Estética",
+  peluqueria: "Peluquería",
+  kinesiologia: "Kinesiología",
+};

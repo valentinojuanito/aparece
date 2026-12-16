@@ -349,7 +349,7 @@ def test_cuando_hay_mas_de_las_que_entran_se_miran_por_turnos_sin_olvidar_ningun
 def test_la_busqueda_encuentra_el_pago_de_una_reserva_cancelada(c):
     """Cancelada, pero el link seguía vivo y la persona pagó; el aviso no llegó. El negocio tiene que saberlo."""
     publica = reservar(c)
-    reservas.cancelar(publica.reserva_id, telefono=TEL, ahora=mas(2))
+    reservas.cancelar_por_el_negocio(publica.reserva_id, ahora=mas(2))
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
 
     assert pagos_mp.tarea_periodica(ahora=mas(4))["conciliados"] == 1
@@ -439,7 +439,7 @@ def test_una_parte_que_falla_no_corta_la_tarea(c, monkeypatch, caplog):
 
     monkeypatch.setattr(pagos_mp, "_renovar_los_que_vencen", rota)
     with caplog.at_level(logging.WARNING):
-        assert pagos_mp.tarea_periodica(ahora=mas(3)) == {"renovados": 0, "avisos": 0, "conciliados": 1}
+        assert pagos_mp.tarea_periodica(ahora=mas(3)) == {"renovados": 0, "cortes": 0, "avisos": 0, "conciliados": 1}
     assert "RuntimeError" in caplog.text and "APP_USR" not in caplog.text
 
 
@@ -606,6 +606,7 @@ def test_el_mismo_pedido_repetido_devuelve_la_reserva_aunque_el_negocio_haya_dej
     assert otra_vez.ya_existia and otra_vez.reserva_id == retenida.reserva_id and otra_vez.estado == "retenida"
     # Pero el link ya no se entrega: un pago ahí no se podría comprobar, y el turno no se confirmaría.
     assert otra_vez.link_pago is None and otra_vez.pago_hasta is None
+    assert (otra_vez.sin_cobro, retenida.sin_cobro, confirmada.sin_cobro) == (True, False, False)
     assert otra_vez.proximo_paso.startswith(
         "El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues "
         "el link de la seña.")
@@ -649,7 +650,7 @@ def test_con_el_permiso_vencido_y_sin_con_que_renovarlo_el_link_no_se_muestra(c)
 
 def test_cancelar_con_el_link_vivo_avisa_que_no_lo_pague(c):
     publica = reservar(c)
-    cancelada = reservas.cancelar(publica.reserva_id, telefono=TEL, ahora=mas(2))
+    cancelada = reservas.cancelar_por_el_negocio(publica.reserva_id, ahora=mas(2))
     assert cancelada.estado == "cancelada" and cancelada.link_pago is None
     assert "No pagues el link de la seña: sigue cobrando hasta las 20:13" in cancelada.proximo_paso
     # Pasado el horario del link, ya no hace falta decirlo.

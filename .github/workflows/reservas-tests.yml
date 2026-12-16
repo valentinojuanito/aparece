@@ -53,3 +53,30 @@ jobs:
         run: pip install -r requirements.txt
       - name: pytest (el resto de la API en SQLite; el puente de reservas en Postgres 16)
         run: python -m pytest -q
+
+  # La web del puente (/reservar y /turnos): que compile (npm run build incluye lint y tipos) y que las pantallas
+  # anden en un Chromium de celular, con la API interceptada (scripts/probar-reservas.mjs). Lo central de esa prueba:
+  # la pantalla de vuelta de Mercado Pago nunca confirma por lo que diga la dirección, solo por lo que contesta la API.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: npm run build
+        run: npm run build
+      - name: Instalar Playwright y Chromium (solo para la prueba; no va en package.json)
+        run: |
+          npm i --no-save playwright@1
+          npx playwright install --with-deps chromium
+      - name: Pantallas de reservas en un celular (API interceptada)
+        run: node scripts/probar-reservas.mjs

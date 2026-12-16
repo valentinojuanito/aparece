@@ -1,0 +1,80 @@
+"""Controles de las pantallas web del módulo (web/app/reservar y web/app/turnos) que corren con pytest.
+
+- La pantalla de vuelta de Mercado Pago no lee de la dirección nada más que el número de reserva: así no puede
+  confirmar por un «status=approved» que cualquiera escribe a mano. El recorrido en un navegador está en
+  web/scripts/probar-reservas.mjs.
+- Las respuestas de ejemplo que usa ese recorrido tienen exactamente los campos de los modelos de la API: si la API
+  cambia, este test avisa que hay que cambiar el ejemplo (y seguramente la pantalla).
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from app.reservas.catalogo import ServiciosDelNegocio
+from app.reservas.disponibilidad import HorariosLibres
+from app.reservas.rutas import ReservaDeLaWeb
+
+WEB = Path(__file__).resolve().parents[3] / "web"
+PANTALLAS = WEB / "app"
+MODULO = [*sorted((PANTALLAS / "reservar").rglob("*.ts*")), *sorted((PANTALLAS / "turnos").rglob("*.ts*"))]
+
+pytestmark = pytest.mark.skipif(not (PANTALLAS / "turnos" / "page.tsx").exists(), reason="sin la carpeta web")
+
+
+def _codigo(archivo: Path) -> str:
+    """El archivo sin comentarios, para que una explicación no cuente como uso."""
+    texto = archivo.read_text(encoding="utf-8")
+    texto = re.sub(r"/\*.*?\*/", "", texto, flags=re.S)
+    return re.sub(r"(?m)(^|[^:\"'])//.*$", r"\1", texto)
+
+
+def test_las_pantallas_estan_dentro_del_modulo():
+    assert {a.relative_to(PANTALLAS).parts[0] for a in MODULO} == {"reservar", "turnos"}
+    assert (PANTALLAS / "reservar" / "page.tsx") in MODULO and (PANTALLAS / "turnos" / "page.tsx") in MODULO
+    for archivo in MODULO:
+        codigo = _codigo(archivo)
+        # Regla 6: no usa el cliente ni los textos de la API de diagnósticos de Aparecé.
+        assert "@/lib/" not in codigo, archivo
+        # Nunca le manda la clave del panel a las rutas públicas.
+        assert "x-clave" not in codigo.lower() and "ADMIN_CLAVE" not in codigo, archivo
+
+
+@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}), ("reservar", {"n"})])
+def test_de_la_direccion_solo_se_lee_el_numero(pantalla, permitidos):
+    for archivo in sorted((PANTALLAS / pantalla).rglob("*.ts*")):
+        codigo = _codigo(archivo)
+        leidos = set(re.findall(r"""\.get\(\s*["'`]([^"'`]*)["'`]\s*\)""", codigo))
+        assert leidos <= permitidos, (archivo, leidos)
+
+
+@pytest.mark.parametrize("archivo", MODULO, ids=lambda a: str(a.relative_to(PANTALLAS)))
+def test_no_mira_lo_que_agrega_mercado_pago(archivo):
+    codigo = _codigo(archivo)
+    for prohibido in ("location.search", "location.href", "document.URL", "document.referrer", "URLSearchParams",
+                      ".entries()", "searchParams.toString", "searchParams.forEach",
+                      "collection_status", "collection_id", "payment_id", "payment_type", "preference_id",
+                      "merchant_order_id", "external_reference", "approved"):
+        assert prohibido not in codigo, (archivo.name, prohibido)
+    # useSearchParams solo en las dos páginas, una vez cada una.
+    usos = codigo.count("useSearchParams()")
+    assert usos == (1 if archivo.name == "page.tsx" else 0), archivo
+
+
+def test_el_fragmento_solo_se_lee_con_una_forma_fija():
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    assert "/^#r=([A-Za-z0-9_-]{1,32})&c=([A-Za-z0-9_-]{32})$/" in api
+    turnos = _codigo(PANTALLAS / "turnos" / "page.tsx")
+    assert turnos.count("window.location.hash") == 1 and "leerFragmento(window.location.hash)" in turnos
+    # Después de leer, la barra queda solo con el número: sin código y sin lo que agregó Mercado Pago.
+    assert 'window.history.replaceState(window.history.state, "", `/turnos/?r=${id}`)' in turnos
+
+
+def test_las_respuestas_de_ejemplo_son_las_de_la_api():
+    ejemplo = json.loads((WEB / "scripts" / "reservas-ejemplo.json").read_text(encoding="utf-8"))
+    for clave, modelo in [("servicios", ServiciosDelNegocio), ("servicios_demo", ServiciosDelNegocio),
+                          ("horarios", HorariosLibres), ("reserva", ReservaDeLaWeb)]:
+        # Ida y vuelta por el modelo: ni un campo de más ni uno de menos, y con los mismos valores.
+        assert modelo.model_validate(ejemplo[clave]).model_dump(mode="json") == ejemplo[clave], clave

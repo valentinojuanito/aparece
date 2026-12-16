@@ -10,7 +10,7 @@ from mcp.types import Implementation
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import disponibilidad, semilla
+from app.reservas import accesos, disponibilidad, semilla
 from app.reservas.disponibilidad import AVISO_DEMO, armar_horario_id
 from app.reservas.modelos import Reserva
 
@@ -18,7 +18,11 @@ from .ayudas import MARTES, MIERCOLES, bsas
 
 AHORA = bsas(MARTES, "10:00")  # martes 15/12/2026 a las 10:00 de Buenos Aires
 TEL = "11 5555-1234"
-NO_ENCONTRADA = "No encontramos una reserva con ese id y ese teléfono."
+NO_ENCONTRADA = "No encontramos una reserva con ese número y ese teléfono."
+NO_ENCONTRADA_CON_CODIGO = "No encontramos una reserva con ese número y ese código."
+# Por MCP el código nunca lo genera el agente: le llega a la persona por mail. Los tests lo registran como si hubiera
+# salido el mail (así no hace falta configurar uno).
+COD = "c0d1g0-PRUEBA_que-llego-x-mail-1"
 
 
 @pytest.fixture()
@@ -62,6 +66,14 @@ def guardadas():
         return s.scalars(select(Reserva).order_by(Reserva.creado)).all()
 
 
+def codigo_del_mail(reserva_id: str, codigo: str = COD) -> str:
+    """Registra un código para la reserva, como lo hace el mail de confirmación."""
+    with sesion() as s:
+        accesos.guardar(s, s.get(Reserva, reserva_id), codigo, "mail")
+        s.commit()
+    return codigo
+
+
 # --- Lo que ve el agente al conectarse ---
 
 
@@ -85,9 +97,13 @@ def test_las_tools_nuevas_con_sus_anotaciones(demo):
     assert tools["ver_servicios"].input_schema["required"] == ["negocio_id"]
     assert set(tools["reservar"].input_schema["properties"]) == {"horario_id", "nombre", "telefono", "email"}
     assert tools["reservar"].input_schema["required"] == ["horario_id", "nombre", "telefono"]
-    for nombre in ("ver_reserva", "cancelar_reserva"):
-        assert tools[nombre].input_schema["required"] == ["reserva_id", "telefono"]
-        assert set(tools[nombre].input_schema["properties"]) == {"reserva_id", "telefono"}
+    # Ver: con el código o con el teléfono. Cancelar: solo con el código (el teléfono no alcanza).
+    assert tools["ver_reserva"].input_schema["required"] == ["reserva_id"]
+    assert set(tools["ver_reserva"].input_schema["properties"]) == {"reserva_id", "codigo", "telefono"}
+    assert tools["cancelar_reserva"].input_schema["required"] == ["reserva_id", "codigo"]
+    assert set(tools["cancelar_reserva"].input_schema["properties"]) == {"reserva_id", "codigo"}
+    assert "Nunca inventes un código" in tools["reservar"].description
+    assert "recibe_codigo" in tools["reservar"].description
 
     # Cada descripción dice qué hace, qué devuelve y qué no hacer; los ids dicen de qué tool salen.
     assert "No ofrezcas negocios que no vengan de esta tool" in tools["buscar_negocios"].description
@@ -108,7 +124,7 @@ def test_ninguna_tool_tiene_campos_de_salud(demo):
     tools = con_cliente(lambda cliente: cliente.list_tools()).tools
     campos = {campo for tool in tools for campo in tool.input_schema["properties"]}
     assert campos == {"negocio_id", "servicio_id", "desde", "hasta", "rubro", "zona", "texto", "horario_id", "nombre",
-                      "telefono", "email", "reserva_id"}
+                      "telefono", "email", "reserva_id", "codigo"}
 
 
 # --- El recorrido entero, como lo va a probar Valentino en el inspector ---
@@ -127,9 +143,11 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
         elegido = pasos["horarios"].structured_content["horarios"][0]
         pasos["reservar"] = await c.call_tool("reservar", {"horario_id": elegido["horario_id"], "nombre": "Ana Pérez",
                                                            "telefono": TEL, "email": "ana@ejemplo.com"})
-        codigo = pasos["reservar"].structured_content["reserva_id"]
-        pasos["ver"] = await c.call_tool("ver_reserva", {"reserva_id": codigo, "telefono": "+54 9 11 5555 1234"})
-        pasos["cancelar"] = await c.call_tool("cancelar_reserva", {"reserva_id": codigo, "telefono": TEL})
+        numero = pasos["reservar"].structured_content["reserva_id"]
+        pasos["ver"] = await c.call_tool("ver_reserva", {"reserva_id": numero, "telefono": "+54 9 11 5555 1234"})
+        codigo = codigo_del_mail(numero)  # el que le llegó por mail a la persona
+        pasos["ver_con_codigo"] = await c.call_tool("ver_reserva", {"reserva_id": numero, "codigo": codigo})
+        pasos["cancelar"] = await c.call_tool("cancelar_reserva", {"reserva_id": numero, "codigo": codigo})
         pasos["horarios_despues"] = await c.call_tool("ver_horarios", {"negocio_id": negocio_id,
                                                                        "servicio_id": consulta["servicio_id"]})
         return pasos, elegido
@@ -150,13 +168,16 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
     assert reserva["cliente"] == {"nombre": "Ana Pérez", "telefono": "+549******1234", "email": "a***@ejemplo.com"}
     assert "5491155551234" not in pasos["reservar"].content[0].text  # el teléfono entero no sale nunca
 
+    # Sin mail configurado (y en el demo, sin RESERVAS_DEMO_EMAIL), no le llega el código: se lo dice al agente.
+    assert reserva["recibe_codigo"] is False and "comunicate con el negocio" in reserva["proximo_paso"]
     assert pasos["ver"].structured_content["reserva_id"] == reserva["reserva_id"]
     assert pasos["ver"].structured_content["estado"] == "retenida"
+    assert pasos["ver_con_codigo"].structured_content["reserva_id"] == reserva["reserva_id"]
     assert pasos["cancelar"].structured_content["estado"] == "cancelada"
     # Cancelar libera el horario: vuelve a aparecer en ver_horarios.
     assert elegido in pasos["horarios_despues"].structured_content["horarios"]
     # Todas las respuestas de un negocio demo lo dicen.
-    for nombre in ("buscar", "servicios", "horarios", "reservar", "ver", "cancelar"):
+    for nombre in ("buscar", "servicios", "horarios", "reservar", "ver", "ver_con_codigo", "cancelar"):
         assert AVISO_DEMO in pasos[nombre].structured_content["avisos"], nombre
     assert pasos["reservar"].structured_content["proximo_paso"].startswith("Reserva de prueba en un negocio inventado")
 
@@ -187,14 +208,40 @@ def test_otra_persona_en_el_mismo_horario(demo):
     assert resultado.content[0].text == "Ese horario ya no está libre: pedí los horarios de nuevo y elegí otro."
 
 
-def test_un_telefono_que_no_es_el_de_la_reserva_recibe_lo_mismo_que_un_codigo_inventado(demo):
-    codigo = reservar().structured_content["reserva_id"]
+def test_un_telefono_o_un_codigo_ajeno_recibe_lo_mismo_que_un_numero_inventado(demo):
+    numero = reservar().structured_content["reserva_id"]
+    codigo_del_mail(numero)
+    ajeno = llamar("ver_reserva", {"reserva_id": numero, "telefono": "11 5555-9999"})
+    inventado = llamar("ver_reserva", {"reserva_id": "0" * 32, "telefono": TEL})
+    assert ajeno.is_error and inventado.is_error
+    assert ajeno.content[0].text == inventado.content[0].text == NO_ENCONTRADA
     for tool in ("ver_reserva", "cancelar_reserva"):
-        ajeno = llamar(tool, {"reserva_id": codigo, "telefono": "11 5555-9999"})
-        inventado = llamar(tool, {"reserva_id": "0" * 32, "telefono": TEL})
+        ajeno = llamar(tool, {"reserva_id": numero, "codigo": "otro-codigo-de-prueba-0123456789"})
+        inventado = llamar(tool, {"reserva_id": "0" * 32, "codigo": COD})
         assert ajeno.is_error and inventado.is_error
-        assert ajeno.content[0].text == inventado.content[0].text == NO_ENCONTRADA
+        assert ajeno.content[0].text == inventado.content[0].text == NO_ENCONTRADA_CON_CODIGO
     assert guardadas()[0].estado == "retenida"  # nadie la canceló
+
+
+@pytest.mark.parametrize("argumentos", [
+    {"telefono": TEL},  # el teléfono ya no alcanza para cancelar
+    {"codigo": None},
+    {"codigo": ""},
+    {},
+])
+def test_cancelar_por_mcp_sin_codigo_no_cancela_nada(demo, argumentos):
+    numero = reservar().structured_content["reserva_id"]
+    resultado = llamar("cancelar_reserva", {"reserva_id": numero} | argumentos)
+    assert resultado.is_error is True
+    assert guardadas()[0].estado == "retenida"
+
+
+def test_el_agente_que_pasa_el_numero_como_codigo_recibe_una_explicacion(demo):
+    numero = reservar().structured_content["reserva_id"]
+    resultado = llamar("cancelar_reserva", {"reserva_id": numero, "codigo": numero})
+    assert resultado.is_error is True
+    assert resultado.content[0].text.startswith("Eso es el número de reserva, no el código para ver y cancelar")
+    assert guardadas()[0].estado == "retenida"
 
 
 def test_los_errores_de_datos_le_llegan_claros_al_agente(demo):

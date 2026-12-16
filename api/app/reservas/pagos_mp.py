@@ -15,6 +15,7 @@ Partes:
   cuyo aviso no llegó.
 """
 
+import ipaddress
 import itertools
 import json
 import logging
@@ -28,13 +29,14 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, exists, or_, select, text, update
+from sqlalchemy import and_, case, exists, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..db import sesion
-from . import avisos, cifrado, mp_api, reservas
+from . import accesos, avisos, cifrado, mensajes, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
 from .catalogo import (
     alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible, permiso_vencido,
@@ -42,7 +44,7 @@ from .catalogo import (
 )
 from .cifrado import ClaveDistinta, SinClave
 from .disponibilidad import ErrorDeConsulta, HorarioInvalido, NoExiste, es_id, leer_horario_id
-from .modelos import ZONA_HORARIA, ConexionMP, EventoMP, Negocio, Pago, Reserva, Servicio
+from .modelos import ZONA_HORARIA, Aviso, ConexionMP, EventoMP, Negocio, Pago, Reserva, Servicio
 from .mp_api import ErrorMercadoPago, TokenDelNegocio
 from .reservas import MARGEN_DEL_LINK, PoolAgotado, ReservaPublica
 from .textos import limpiar
@@ -558,7 +560,7 @@ def _servicio_del_horario(horario_id: object) -> tuple[Servicio, Negocio] | None
 
 
 def reservar(horario_id: object, nombre: object, telefono: object, email: object = None, *, canal: str,
-             ahora: datetime | None = None) -> ReservaPublica:
+             ahora: datetime | None = None, codigo: object = None) -> ReservaPublica:
     """Lo que hacen la tool reservar y POST /api/reservas/reservas.
 
     Sin seña: la reserva queda confirmada, como siempre. Con seña:
@@ -567,13 +569,16 @@ def reservar(horario_id: object, nombre: object, telefono: object, email: object
       la misma reserva con el mismo link (no crea otra preferencia).
     - Si Mercado Pago no puede crear el link: ErrorDePago y se suelta el horario.
     - El demo, si no cobra de verdad, retiene sin link (seña simulada).
+    codigo: el código para ver y cancelar que generó la web (ver reservas.retener).
     """
+    if codigo is not None:
+        accesos.validar_para_registrar(codigo)  # antes de pedirle nada a Mercado Pago
     with reservas.errores_de_la_base():
-        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora())
+        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora(), codigo=codigo)
 
 
 def _reservar(horario_id: object, nombre: object, telefono: object, email: object, *, canal: str,
-              momento: datetime) -> ReservaPublica:
+              momento: datetime, codigo: object = None) -> ReservaPublica:
     token, sin_cobro = None, None
     pedido = _servicio_del_horario(horario_id)
     if pedido is not None:
@@ -592,7 +597,8 @@ def _reservar(horario_id: object, nombre: object, telefono: object, email: objec
                                      ", ".join(faltan))
                 sin_cobro = SinCobro(SIN_COBRO)
     # Sin cobro no se retiene nada nuevo; pero si es el mismo pedido repetido, se devuelve la reserva que ya existe.
-    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro)
+    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro,
+                               codigo=codigo)
     if token is None or publica.estado != "retenida":
         return publica
     return _con_link(publica, token, momento)
@@ -627,7 +633,41 @@ def _cuerpo_de_preferencia(reserva: Reserva, servicio: Servicio, negocio: Negoci
         # de 15 minutos. Sin efectivo (ticket: Rapipago, Pago Fácil), el único tipo offline que la doc lista.
         "binary_mode": True,
         "payment_methods": {"excluded_payment_types": [{"id": "ticket"}]},
-    }
+    } | _vuelta_a_la_web(reserva)
+
+
+def vuelta_de_la_web(reserva_id: str) -> str | None:
+    """Adonde vuelve la persona después de pagar en Mercado Pago: la pantalla del turno de la web de Aparecé
+    (/turnos/?r=<reserva>), que consulta el estado a la API y nunca confirma por lo que diga la dirección.
+
+    Solo con RESERVAS_WEB_URL en https y un host público: Mercado Pago descarta las http (y con auto_return y sin
+    success responde 400), y su guía pide no usar localhost. Si no, None: la persona vuelve con «atrás» o desde el
+    mail."""
+    base = mensajes.web_url()
+    if base is None:
+        return None
+    host = urlsplit(base).hostname or ""
+    if not base.startswith("https://") or "." not in host or host.endswith(".local") or _es_ip(host):
+        return None
+    return f"{base}/turnos/?r={reserva_id}"
+
+
+def _es_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _vuelta_a_la_web(reserva: Reserva) -> dict:
+    """back_urls y auto_return, solo para lo que se reservó desde la web (a un agente no lo devuelve nadie)."""
+    url = vuelta_de_la_web(reserva.id) if reserva.origen == "web" else None
+    if url is None:
+        return {}
+    # auto_return: Mercado Pago vuelve solo cuando el pago se aprueba (según su doc, con tarjeta de crédito; con otros
+    # medios muestra el botón «Volver al sitio»).
+    return {"back_urls": {"success": url, "pending": url, "failure": url}, "auto_return": "approved"}
 
 
 def _fecha_mp(momento: datetime) -> str:
@@ -655,18 +695,30 @@ def _link_valido(preferencia: dict, token: TokenDelNegocio) -> tuple[str, str] |
 
 
 def _crear_preferencia(token: TokenDelNegocio, cuerpo: dict, momento: datetime) -> dict:
-    """Crea la preferencia con el token del negocio. La doc dice que marketplace_fee «solo se puede enviar si también se
-    ha definido un marketplace válido» y no aclara si con el token de un vendedor alcanza. Si Mercado Pago lo rechaza
-    por eso, se crea sin el campo: su valor por defecto es 0, así que Aparecé tampoco se queda con nada (regla 1)."""
-    try:
-        return _con_token(token, lambda t: mp_api.crear_preferencia(t, cuerpo), ahora=momento)
-    except ErrorMercadoPago as error:
-        if error.estado != 400 or "marketplace" not in error.codigo or cuerpo.get("marketplace_fee") != 0:
-            raise
-    registro.warning("Reservas: Mercado Pago rechazó marketplace_fee 0 para el negocio %s; se crea sin el campo (vale "
-                     "0 por defecto)", token.negocio_id)
-    sin_campo = {clave: valor for clave, valor in cuerpo.items() if clave != "marketplace_fee"}
-    return _con_token(token, lambda t: mp_api.crear_preferencia(t, sin_campo), ahora=momento)
+    """Crea la preferencia con el token del negocio. Si Mercado Pago rechaza un campo que no hace falta, se crea sin él:
+
+    - marketplace_fee: la doc dice que «solo se puede enviar si también se ha definido un marketplace válido» y no
+      aclara si con el token de un vendedor alcanza. Su valor por defecto es 0: Aparecé tampoco se queda con nada.
+    - back_urls y auto_return (la vuelta a la web): una RESERVAS_WEB_URL que Mercado Pago no acepta no puede dejar a
+      la web sin señas. Sin ellas, la persona vuelve con «atrás» o desde el mail.
+    """
+    for _ in range(3):
+        try:
+            return _con_token(token, lambda t, c=cuerpo: mp_api.crear_preferencia(t, c), ahora=momento)
+        except ErrorMercadoPago as error:
+            if error.estado != 400:
+                raise
+            if "back_urls" in cuerpo and ("back_url" in error.codigo or "auto_return" in error.codigo):
+                registro.warning("Reservas: Mercado Pago rechazó la vuelta a la web (%s): revisá RESERVAS_WEB_URL; se "
+                                 "crea sin ella", error.codigo)
+                cuerpo = {clave: valor for clave, valor in cuerpo.items() if clave not in ("back_urls", "auto_return")}
+            elif "marketplace" in error.codigo and cuerpo.get("marketplace_fee") == 0:
+                registro.warning("Reservas: Mercado Pago rechazó marketplace_fee 0 para el negocio %s; se crea sin el "
+                                 "campo (vale 0 por defecto)", token.negocio_id)
+                cuerpo = {clave: valor for clave, valor in cuerpo.items() if clave != "marketplace_fee"}
+            else:
+                raise
+    raise ErrorMercadoPago(400, "preferencia_rechazada")
 
 
 def _mismo_usuario(valor: object, mp_user_id: str | None) -> bool:
@@ -951,8 +1003,9 @@ def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
     """
     reloj = (lambda: ahora) if ahora is not None else _ahora
     hecho = {}
-    for nombre, parte in (("renovados", _renovar_los_que_vencen), ("avisos", _reintentar_avisos),
-                          ("conciliados", _conciliar)):
+    # «cortes» va después de «renovados»: si el permiso ya venció, renovados avisa mp_sin_cobro y el corte no se repite.
+    for nombre, parte in (("renovados", _renovar_los_que_vencen), ("cortes", _avisar_cortes),
+                          ("avisos", _reintentar_avisos), ("conciliados", _conciliar)):
         try:
             hecho[nombre] = parte(reloj)
         except Exception as error:  # noqa: BLE001  la vuelta sigue con la parte que viene
@@ -976,6 +1029,46 @@ def _renovar_los_que_vencen(reloj) -> int:
         except Exception as error:  # noqa: BLE001  sigue con el próximo negocio
             registro.warning("Reservas: no se renovó el token del negocio %s (%s)", negocio_id, type(error).__name__)
     return renovados
+
+
+def _avisar_cortes(reloj) -> int:
+    """Avisa al negocio cuando llega su fecha de corte: Mercado Pago no dejó renovar el permiso (mp_reconectar) y desde
+    ahora no le alcanza para una seña nueva (catalogo.corte_sin_renovacion), así que deja de tomar señas aunque el
+    permiso todavía no venció. Un aviso por corte: no se repite si ya hay un mp_corte después del último
+    mp_reconectar o mp_conectado de ese negocio. Se mira con el candado del negocio (dos procesos no lo anotan dos
+    veces)."""
+    momento = reloj()
+    with reservas.errores_de_la_base(), sesion() as s:
+        ids = s.scalars(select(Negocio.id).where(
+            Negocio.mp_access_token_cifrado.is_not(None), Negocio.mp_refresh_token_cifrado.is_(None),
+            Negocio.mp_token_vence > momento)).all()
+    avisados = 0
+    for negocio_id in ids:
+        try:
+            with reservas.errores_de_la_base(), _candado_del_negocio(negocio_id) as s:
+                negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id)
+                                    .execution_options(populate_existing=True)).first()
+                momento = reloj()
+                if (negocio is None or not mp_conectado(negocio) or negocio.mp_refresh_token_cifrado
+                        or negocio.mp_token_vence is None or negocio.mp_token_vence <= momento):
+                    continue
+                corte = corte_sin_renovacion(negocio)
+                if corte is None or corte > momento:
+                    continue
+                desde = s.scalar(select(func.max(Aviso.creado)).where(
+                    Aviso.negocio_id == negocio_id, Aviso.tipo.in_(("mp_reconectar", "mp_conectado"))))
+                consulta = select(Aviso.id).where(Aviso.negocio_id == negocio_id, Aviso.tipo == "mp_corte")
+                if desde is not None:
+                    consulta = consulta.where(Aviso.creado > desde)
+                if s.scalar(consulta.limit(1)) is not None:
+                    continue
+                avisos.anotar(s, negocio_id, "mp_corte", ahora=momento)
+                s.commit()
+                avisados += 1
+        except Exception as error:  # noqa: BLE001  sigue con el próximo negocio
+            registro.warning("Reservas: no se pudo avisar el corte del negocio %s (%s)", negocio_id,
+                             type(error).__name__)
+    return avisados
 
 
 def _reintentar_avisos(reloj) -> int:
