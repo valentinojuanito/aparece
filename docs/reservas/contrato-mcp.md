@@ -161,7 +161,7 @@ Las fechas van solo como `AAAA-MM-DD`: `16/12/2026`, `20261216` o una fecha con 
 
 ## reservar
 
-Reserva un horario que devolvió `ver_horarios`. No es de solo lectura ni destructiva; es idempotente (`idempotentHint`): repetir el mismo pedido enseguida no crea otra reserva, y devuelve la que ya estaba, aunque en el medio el negocio haya dejado de tomar señas (en ese caso, sin el link: ver `ver_reserva`).
+Reserva un horario que devolvió `ver_horarios`. No es de solo lectura ni destructiva; es idempotente (`idempotentHint`): repetir el mismo pedido enseguida no crea otra reserva, y devuelve la que ya estaba, aunque en el medio el negocio haya dejado de tomar señas (si eso impide comprobar el pago, sin el link: ver `ver_reserva`).
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
@@ -228,7 +228,7 @@ Errores:
 - Teléfono: «Falta el teléfono.», «Escribí el teléfono con solo números…», «Por ahora solo se puede reservar con un teléfono de Argentina.», y si falta la característica, un texto que la pide.
 - Nombre: «Falta el nombre de quien va al turno.», «En el nombre va solo el nombre de quien va al turno: no escribas el motivo de la consulta…», «El nombre no puede tener números.», y otros sobre el largo y los caracteres.
 - Email: «Ese email no parece válido…», «En el email va solo la dirección de la persona…».
-- «Este negocio todavía no toma reservas con seña: no tiene Mercado Pago conectado, así que no se reservó nada. Los servicios sin seña se pueden reservar igual.» (el servicio pide seña y el negocio no toma señas; no se retuvo el horario). Es el mismo texto si nunca conectó su Mercado Pago, si lo desconectó, si Mercado Pago no le renovó el permiso, o si el permiso venció o no se puede leer: el panel dice cuál es. Un pedido repetido de una reserva que ya existe no da este error: devuelve esa reserva (sin el link, si el negocio dejó de tomar señas).
+- «Este negocio todavía no toma reservas con seña: no tiene Mercado Pago conectado, así que no se reservó nada. Los servicios sin seña se pueden reservar igual.» (el servicio pide seña y el negocio no toma señas; no se retuvo el horario). Es el mismo texto si nunca conectó su Mercado Pago, si lo desconectó, si Mercado Pago no le renovó el permiso, o si el permiso venció o no se puede leer: el panel dice cuál es. Un pedido repetido de una reserva que ya existe no da este error: devuelve esa reserva (sin el link, si ya no se puede comprobar el pago).
 - «No pudimos generar el link de pago de Mercado Pago, así que no se reservó el horario. Probá de nuevo en unos minutos.» (Mercado Pago no respondió o devolvió un error al crear el link; el horario se soltó).
 - «No pudimos generar el link de pago de Mercado Pago. La reserva sigue retenida hasta que vence: probá de nuevo en unos minutos con los mismos datos y te llega el link.» (lo mismo, pero en un pedido repetido de una reserva que ya estaba retenida: esa reserva sigue en pie).
 
@@ -259,7 +259,7 @@ Ejemplo: `{"reserva_id": "8c568d05930a42f08f423216735675f2", "telefono": "+54 9 
 }
 ```
 
-Si el negocio dejó de tomar señas mientras la reserva estaba retenida (se desconectó, perdió el permiso, o falta configurar algo en el servidor), la reserva sigue `retenida` pero sin `link_pago` ni `pago_hasta`, y `proximo_paso` dice: «El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues el link de la seña. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después se libera sola. Si ya lo pagaste, comunicate con el negocio: la plata está en su cuenta de Mercado Pago.».
+Si el negocio dejó de tomar señas mientras la reserva estaba retenida, de una forma que impide consultar el pago (se desconectó, perdió el permiso, cambió la clave de cifrado del servidor, o el permiso venció sin poder renovarse), la reserva sigue `retenida` pero sin `link_pago` ni `pago_hasta`, y `proximo_paso` dice: «El negocio dejó de tomar señas con Mercado Pago, así que esta reserva ya no se puede confirmar: no pagues el link de la seña. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después se libera sola. Si ya lo pagaste, comunicate con el negocio: la plata está en su cuenta de Mercado Pago.».
 
 Si la seña se pagó cuando el horario ya no estaba disponible (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado), la reserva sigue `vencida` o `cancelada`, `sena_pagada` es `false` y `proximo_paso` dice: «La seña se pagó cuando el horario ya no estaba disponible, así que no hay turno. La plata está en la cuenta de Mercado Pago del negocio, que ya fue avisado para devolverla o acordar otro horario: comunicate con el negocio.». Si el horario seguía libre, el pago tardío confirma la reserva igual.
 

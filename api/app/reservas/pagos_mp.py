@@ -15,6 +15,7 @@ Partes:
   cuyo aviso no llegó.
 """
 
+import itertools
 import json
 import logging
 import re
@@ -975,7 +976,7 @@ def _conciliar(reloj) -> int:
                 con_link, ~con_pago, Reserva.vence <= momento - BUSCAR_HASTA,
                 Reserva.vence > momento - timedelta(days=DIAS_PARA_REINTENTAR))
             .order_by(Reserva.vence.desc(), Reserva.id)).all()
-    vuelta = int(momento.timestamp()) // (60 * ajustes_mp().minutos_tarea)
+    vuelta = next(_VUELTAS)
     elegidas = _por_turnos(recientes, TOPE_POR_VUELTA - min(len(viejas), CUPO_VIEJAS), vuelta)
     elegidas += _por_turnos(viejas, TOPE_POR_VUELTA - len(elegidas), vuelta)
     if len(recientes) + len(viejas) > len(elegidas):
@@ -993,19 +994,29 @@ def _conciliar(reloj) -> int:
             try:
                 token = (_token_guardado(negocio_id) if negocio_id in pedidos
                          else token_para_cobrar(negocio_id, ahora=reloj()))
-                pedidos.add(negocio_id)
-                hechos += _buscar_pagos_de(reserva_id, token, reloj)
-            except (ErrorMercadoPago, ErrorDeConsulta):  # sin token, o lo rechazó y no se pudo renovar (SinCobro)
+            except (ErrorMercadoPago, SinCobro):  # no hay token, o venció y no se pudo renovar
                 sin_token.add(negocio_id)
-        except Exception as error:  # noqa: BLE001  sigue con la próxima reserva
+                continue
+            pedidos.add(negocio_id)
+            try:
+                hechos += _buscar_pagos_de(reserva_id, token, reloj)
+            except SinCobro:  # Mercado Pago rechazó el token y no se pudo renovar
+                sin_token.add(negocio_id)
+        except Exception as error:  # noqa: BLE001  la base ocupada, por ejemplo: sigue con la próxima reserva
             registro.warning("Reservas: no se buscaron los pagos de la reserva %s (%s)", reserva_id,
                              type(error).__name__)
     return hechos
 
 
+# Cuenta las vueltas de la búsqueda en este proceso, para los turnos. No sale de la hora: si una vuelta tarda, la
+# siguiente arranca más tarde y con la hora se saltearían turnos (y algunas reservas no se mirarían nunca).
+_VUELTAS = itertools.count()
+
+
 def _por_turnos(lista: list, cupo: int, vuelta: int) -> list:
     """Hasta `cupo` de la lista: la mitad, siempre las primeras (las que más importan); la otra mitad, por turnos
-    entre las demás, según el número de vuelta. Así, con más de las que entran, todas se miran cada tanto."""
+    entre las demás, según el número de vuelta. Como cada vuelta sigue donde terminó la anterior, con más de las que
+    entran todas se miran cada tanto (si la lista cambia entre vueltas, puede tardar una vuelta más)."""
     if cupo <= 0:
         return []
     if len(lista) <= cupo:

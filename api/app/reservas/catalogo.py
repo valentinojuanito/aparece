@@ -5,6 +5,7 @@ Solo lectura. Todo lo que cargó el negocio se limpia y viaja en su campo (regla
 
 import re
 import unicodedata
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -188,10 +189,22 @@ def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> b
             and (aunque_haya_vencido or not permiso_vencido(negocio)))
 
 
-def permiso_vencido(negocio: Negocio) -> bool:
+def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
+    """¿Se puede consultar en Mercado Pago un pago de este negocio (y con eso confirmar el turno)? Hace falta su permiso
+    guardado y que se pueda leer; si venció, también con qué renovarlo. Las demás variables que faltan para cobrar (la
+    clave de los avisos, la dirección de vuelta) no lo impiden: la búsqueda periódica consulta igual."""
+    if not (mp_conectado(negocio) and permiso_legible(negocio)):
+        return False
+    if not permiso_vencido(negocio, ahora=ahora):
+        return True
+    a = ajustes_mp()
+    return bool(negocio.mp_refresh_token_cifrado and a.client_id and a.client_secret)
+
+
+def permiso_vencido(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
     """¿Venció el access token guardado? Se renueva 30 días antes: si venció, la renovación viene fallando (Mercado
     Pago no responde o rechaza las credenciales de la aplicación) y no se puede cobrar hasta que ande."""
-    return negocio.mp_token_vence is not None and negocio.mp_token_vence <= disponibilidad._ahora()
+    return negocio.mp_token_vence is not None and negocio.mp_token_vence <= (ahora or disponibilidad._ahora())
 
 
 def toma_senas(negocio: Negocio) -> bool:

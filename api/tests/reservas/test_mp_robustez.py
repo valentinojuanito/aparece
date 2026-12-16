@@ -71,6 +71,25 @@ def base_que_no_guarda_tokens(veces: int):
         event.remove(db._engine, "before_cursor_execute", antes)
 
 
+@contextmanager
+def base_ocupada_al_leer_pagos(veces: int):
+    """Las próximas `veces` lecturas de res_pagos.mp_payment_id (la de la búsqueda de pagos) fallan como base ocupada."""
+    quedan = {"veces": veces}
+
+    def antes(_conexion, _cursor, sentencia, parametros, _contexto, _varias):
+        if quedan["veces"] > 0 and sentencia.lstrip().upper().startswith("SELECT RES_PAGOS.MP_PAYMENT_ID"):
+            quedan["veces"] -= 1
+            original = sqlite3.OperationalError("database is locked")
+            original.sqlite_errorcode = 5  # SQLITE_BUSY
+            raise OperationalError(sentencia, parametros, original)
+
+    event.listen(db._engine, "before_cursor_execute", antes)
+    try:
+        yield quedan
+    finally:
+        event.remove(db._engine, "before_cursor_execute", antes)
+
+
 # --- Renovar el permiso ---
 
 
@@ -380,6 +399,33 @@ def test_una_renovacion_por_negocio_aunque_mercado_pago_rechace_el_token(c):
     assert catalogo.mp_conectado(negocio(c))  # un Mercado Pago caído no borra nada
 
 
+def test_un_error_de_la_base_en_una_reserva_no_saltea_al_negocio(c, caplog):
+    """La base ocupada un instante al buscar una reserva: va al log y se siguen buscando las demás del negocio (no es
+    un problema del token)."""
+    cinco = cinco_reservas(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=cinco[0].reserva_id)  # la más vieja; el aviso no llegó
+    with caplog.at_level(logging.WARNING), base_ocupada_al_leer_pagos(1) as falla:
+        assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 1
+    assert falla["veces"] == 0 and len(busquedas(c)) == 5
+    assert "no se buscaron los pagos de la reserva" in caplog.text and "BaseOcupada" in caplog.text
+    assert pagos_de(cinco[0].reserva_id) == [("aprobado", pago)]
+
+
+@pytest.mark.parametrize("cada", [2, 4, 6])
+def test_los_turnos_no_dependen_de_cuanto_tarde_cada_vuelta(c, monkeypatch, cada):
+    """Si una vuelta tarda (Mercado Pago lento), la siguiente arranca más tarde: los turnos siguen la cuenta de vueltas,
+    no la hora, así ninguna reserva queda afuera para siempre."""
+    monkeypatch.setattr(pagos_mp, "TOPE_POR_VUELTA", 2)
+    cinco = cinco_reservas(c)
+    ids = [r.reserva_id for r in cinco]
+    c.mp.nuevo_pago(cobrador=USUARIO, referencia=ids[0])
+    tarde = mas(15 + 61)  # todas viejas
+    for k in range(6):
+        pagos_mp.tarea_periodica(ahora=tarde + timedelta(minutes=cada * k))
+    assert set(ids) <= set(busquedas(c))
+    assert en_base(ids[0]).estado == "confirmada"
+
+
 # --- La tarea periódica no se corta ---
 
 
@@ -569,6 +615,35 @@ def test_el_mismo_pedido_repetido_devuelve_la_reserva_aunque_el_negocio_haya_dej
     with pytest.raises(SinCobro):
         reservar(c, hora="11:00", telefono="11 5555-0003", nombre="Tercera Persona", ahora=mas(3))
     assert cuantas(reservas.Reserva) == 2
+
+
+@pytest.mark.parametrize("variable", ["MP_RESERVAS_WEBHOOK_SECRET", "MP_RESERVAS_REDIRECT_URI",
+                                      "MP_RESERVAS_CLIENT_SECRET"])
+def test_si_falta_una_variable_el_link_que_ya_tenia_se_sigue_mostrando(c, monkeypatch, variable):
+    """Esas variables hacen falta para tomar reservas nuevas, pero no para consultar un pago: el link de una reserva
+    ya retenida se sigue mostrando, y si se paga, el turno se confirma."""
+    publica = reservar(c)
+    monkeypatch.delenv(variable)
+    vista = reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(2))
+    assert vista.link_pago == publica.link_pago and vista.proximo_paso.startswith("Para confirmar el turno")
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert pagos_mp.tarea_periodica(ahora=mas(4))["conciliados"] == 1
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)]
+
+
+def test_con_el_permiso_vencido_y_sin_con_que_renovarlo_el_link_no_se_muestra(c):
+    publica = reservar(c)
+    with sesion() as s:
+        guardado = s.get(Negocio, c.negocio)
+        guardado.mp_token_vence, guardado.mp_refresh_token_cifrado = mas(1), None  # mp_reconectar, y vence ya
+        s.commit()
+    vista = reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(2))
+    assert vista.link_pago is None and "no pagues el link de la seña" in vista.proximo_paso
+    # Con con qué renovarlo, en cambio, el link vale: el pago se consulta después de renovar.
+    with sesion() as s:
+        s.get(Negocio, c.negocio).mp_refresh_token_cifrado = cifrado.cifrar("TG-refresh-de-prueba")
+        s.commit()
+    assert reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(2)).link_pago == publica.link_pago
 
 
 def test_cancelar_con_el_link_vivo_avisa_que_no_lo_pague(c):

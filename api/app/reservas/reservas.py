@@ -273,9 +273,10 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     sin_turno = any(p.estado == "pago_sin_turno" for p in pagos)
     con_link = any(p.estado == "pendiente" and p.link_pago for p in pagos)
     link = next(p.link_pago for p in pagos if p.estado == "pendiente" and p.link_pago) if vence and con_link else None
-    # Si el negocio dejó de tomar señas (se desconectó, perdió el permiso, cambió la clave), un pago en ese link no se
-    # podría comprobar ni confirmaría el turno: el link no se entrega y se avisa que no lo pague.
-    sin_cobro = link is not None and not catalogo.cobra_de_verdad(negocio, aunque_haya_vencido=True)
+    # Si el negocio dejó de tomar señas de una forma que impide consultar el pago (se desconectó, perdió el permiso,
+    # cambió la clave, o venció sin con qué renovarlo), un pago en ese link no confirmaría el turno: el link no se
+    # entrega y se avisa que no lo pague.
+    sin_cobro = link is not None and not catalogo.puede_consultar_pagos(negocio, ahora=momento)
     if sin_cobro:
         link = None
     hasta = (reserva.vence - MARGEN_DEL_LINK).astimezone(ZONA_HORARIA).replace(microsecond=0) if con_link else None
