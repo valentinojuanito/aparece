@@ -679,6 +679,21 @@ def _es_pago_repetido(error: IntegrityError) -> bool:
     return "res_pagos.mp_payment_id" in str(original)
 
 
+class _PagoRepetido(Exception):
+    """Otro proceso anotó el mismo pago de Mercado Pago justo antes (el UNIQUE de res_pagos.mp_payment_id)."""
+
+
+def _guardar_pago(s) -> None:
+    """commit; si el UNIQUE de mp_payment_id lo rechaza, _PagoRepetido (antes de que _transaccion lo traduzca)."""
+    try:
+        s.commit()
+    except IntegrityError as error:
+        s.rollback()
+        if _es_pago_repetido(error):
+            raise _PagoRepetido() from None
+        raise
+
+
 def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: datetime,
                    ahora: datetime | None = None) -> str:
     """Anota un pago de la seña que pagos_mp ya verificó con Mercado Pago (aprobado, de esta reserva, por el monto y
@@ -697,11 +712,8 @@ def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: d
         resultado = _registrar(reserva_id, mp_payment_id, monto, pagado, momento)
         if resultado == "sin_lugar":
             resultado = _anotar_sin_turno(reserva_id, mp_payment_id, monto, pagado)
-    except IntegrityError as error:
-        # Otro proceso anotó el mismo pago justo antes (el UNIQUE de mp_payment_id).
-        if _es_pago_repetido(error):
-            return "ya_registrado"
-        raise
+    except _PagoRepetido:
+        return "ya_registrado"
     return resultado
 
 
@@ -717,7 +729,7 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             s.add(Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id, monto=monto, estado="pago_doble",
                        mp_payment_id=mp_payment_id, pagado=pagado))
             avisos.anotar(s, reserva.negocio_id, "pago_doble", reserva_id=reserva.id, mp_payment_id=mp_payment_id)
-            s.commit()
+            _guardar_pago(s)
             return "pago_doble"
         if reserva.estado not in ("retenida", "vencida", "confirmada") or reserva.inicio <= momento:
             return "sin_lugar"
@@ -733,7 +745,7 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             pago = Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id)
             s.add(pago)
         pago.estado, pago.mp_payment_id, pago.monto, pago.pagado = "aprobado", mp_payment_id, monto, pagado
-        s.commit()
+        _guardar_pago(s)
     return "confirmada"
 
 
@@ -752,5 +764,5 @@ def _anotar_sin_turno(reserva_id: str, mp_payment_id: str, monto: int, pagado: d
         pago.estado, pago.mp_payment_id, pago.monto, pago.pagado = "pago_sin_turno", mp_payment_id, monto, pagado
         s.flush()
         avisos.anotar(s, reserva.negocio_id, "pago_sin_turno", reserva_id=reserva.id, mp_payment_id=mp_payment_id)
-        s.commit()
+        _guardar_pago(s)
     return "pago_sin_turno"

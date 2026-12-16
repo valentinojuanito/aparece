@@ -10,6 +10,21 @@ import logging
 from contextlib import asynccontextmanager, suppress
 
 
+_VUELTA = "/api/reservas/mp/oauth/vuelta"
+
+
+class SinCodigoEnElLog(logging.Filter):
+    """El log de accesos de uvicorn escribe cada dirección con su query: en la vuelta del OAuth trae el code de Mercado
+    Pago y el state. Se tapan (regla 8). Solo cambia esa línea: el resto del log queda igual."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        datos = record.args
+        if isinstance(datos, tuple) and len(datos) >= 3 and isinstance(datos[2], str) and datos[2].startswith(
+                _VUELTA + "?"):
+            record.args = (*datos[:2], _VUELTA + "?(oculto)", *datos[3:])
+        return True
+
+
 def registrar(app) -> None:
     """Suma a la app las rutas /api/reservas (con los avisos de Mercado Pago y el panel) y el servidor MCP en /mcp
     (solo POST: Streamable HTTP, sin SSE)."""
@@ -20,6 +35,9 @@ def registrar(app) -> None:
     app.include_router(mp_router)
     app.include_router(admin_router)
     app.add_route("/mcp", montaje, methods=["POST"])
+    accesos = logging.getLogger("uvicorn.access")
+    if not any(isinstance(filtro, SinCodigoEnElLog) for filtro in accesos.filters):
+        accesos.addFilter(SinCodigoEnElLog())
 
 
 @asynccontextmanager

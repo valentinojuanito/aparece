@@ -608,12 +608,14 @@ def recibir_aviso(*, query: dict, encabezados: dict, cuerpo: bytes, ahora: datet
     evento = EventoMP(evento_id=evento_id, recibido=momento, tipo=tipo,
                       accion=_codigo(datos.get("action"), 60, r"[a-z_.-]+"),
                       recurso_mp_id=_codigo(data_id, 60), mp_user_id=_codigo(datos.get("user_id"), 40, r"[0-9]+"))
-    try:
-        with reservas.errores_de_la_base(), sesion() as s:
-            s.add(evento)
+    with reservas.errores_de_la_base(), sesion() as s:
+        s.add(evento)
+        try:
             s.commit()
-    except IntegrityError:
-        return 200, None  # ya había llegado: no se hace nada más
+        except IntegrityError:
+            # Ya había llegado (el UNIQUE de evento_id lo decide la base, también si llegan dos a la vez): nada más.
+            s.rollback()
+            return 200, None
     return 200, evento.id
 
 

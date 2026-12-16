@@ -51,6 +51,7 @@ class MercadoPagoFalso:
         self.cobrador_de_la_preferencia: str | None = None  # para simular una preferencia con otro cobrador
         self._numero = itertools.count(1)
         self._visible: dict[str, set[str]] = {}
+        self.emitidos: list[str] = []  # todo code, access token y refresh token que se entregó (para buscarlos en logs)
 
     # --- Lo que hace la gente en Mercado Pago ---
 
@@ -58,6 +59,7 @@ class MercadoPagoFalso:
         """El dueño abre el link y acepta con SU cuenta: Mercado Pago lo manda de vuelta con code y state."""
         parametros = parse_qs(urlparse(link).query)
         code = f"TG-{secrets.token_hex(12)}"
+        self.emitidos.append(code)
         self._codes[code] = {
             "user_id": user_id, "client_id": parametros["client_id"][0], "redirect_uri": parametros["redirect_uri"][0],
             "challenge": parametros.get("code_challenge", [None])[0], "usado": False,
@@ -69,6 +71,7 @@ class MercadoPagoFalso:
         refresh = f"TG-{secrets.token_hex(16)}-{user_id}"
         self.tokens[access] = user_id
         self._refresh[refresh] = user_id
+        self.emitidos += [access, refresh]
         return {"access_token": access, "token_type": "bearer", "expires_in": self.expires_in, "scope": self.scope,
                 "user_id": int(user_id), "refresh_token": refresh, "public_key": f"APP_USR-{secrets.token_hex(8)}",
                 "live_mode": True}
