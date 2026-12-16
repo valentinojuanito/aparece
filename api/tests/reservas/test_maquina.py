@@ -96,10 +96,11 @@ def test_con_sena_queda_retenida_15_minutos_y_ocupa_el_horario(c):
     assert r.vence == mas(15) and r.vence.tzinfo is not None
     assert r.vence.astimezone(ZONA_HORARIA).strftime("%H:%M") == "20:15"
     assert r.falta_pagar_sena is True
-    assert r.proximo_paso.startswith("Falta pagar la seña; el link llega en el paso siguiente.")
-    assert "20:15 (hora de Argentina)" in r.proximo_paso
+    # retener solo no crea el link (lo hace pagos_mp.reservar): lo dice, sin inventar uno.
+    assert r.proximo_paso.startswith("Falta pagar la seña y todavía no hay link de pago")
+    assert "retenido 15 minutos, hasta las 20:15 (hora de Argentina)" in r.proximo_paso
     assert "Guardá el código de reserva" in r.proximo_paso
-    assert r.link_pago is None  # el pago se conecta después: nada de links inventados
+    assert r.link_pago is None and r.pago_hasta is None and r.sena_pagada is False
     assert "09:00" not in libres(c)
     assert bloques(r.reserva_id) == 6
     guardada = en_base(r.reserva_id)

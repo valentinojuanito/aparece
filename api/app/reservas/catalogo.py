@@ -5,17 +5,22 @@ Solo lectura. Todo lo que cargó el negocio se limpia y viaja en su campo (regla
 
 import re
 import unicodedata
+from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
+from . import cifrado, disponibilidad
+from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
 from .modelos import Negocio, Servicio
 from .textos import limpiar
 
 # Cuántos negocios devuelve una búsqueda como mucho. Si hay más, se dice y se pide afinar.
 TOPE_NEGOCIOS = 20
+SIN_SENAS = ("Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se "
+             "pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.")
 SIN_RESULTADOS = ("No encontramos negocios activos con esos filtros. Probá con menos filtros (por ejemplo, sin zona o "
                   "sin texto) o con otras palabras. No ofrezcas negocios que no vengan de esta tool.")
 
@@ -57,12 +62,16 @@ class ServicioOfrecido(BaseModel):
     precio: int | None = Field(description="Precio en pesos argentinos. null si el negocio no lo publica.")
     sena: int = Field(description="Seña para reservar, en pesos argentinos. 0 si se reserva sin seña.")
     pide_sena: bool = Field(description="true si para confirmar el turno hay que pagar la seña.")
+    se_puede_reservar: bool = Field(description="false si pide seña y el negocio todavía no toma reservas con seña "
+                                                "(no tiene Mercado Pago conectado): no lo ofrezcas como reservable.")
 
 
 class ServiciosDelNegocio(BaseModel):
     negocio: NegocioDeLaConsulta
-    servicios: list[ServicioOfrecido] = Field(description="Los servicios que hoy se pueden reservar, en el orden "
-                                                          "del negocio.")
+    toma_senas: bool = Field(description="true si el negocio cobra señas (con su Mercado Pago). Si es false, solo se "
+                                         "pueden reservar los servicios sin seña.")
+    servicios: list[ServicioOfrecido] = Field(description="Los servicios activos del negocio, en su orden. Mirá "
+                                                          "se_puede_reservar en cada uno.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
 
 
@@ -145,6 +154,97 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
     return NegociosEncontrados(negocios=negocios, hay_mas=hay_mas, avisos=avisos)
 
 
+def mp_conectado(negocio: Negocio) -> bool:
+    """¿Tiene guardado el permiso de su Mercado Pago? (No pregunta a Mercado Pago si sigue valiendo.)
+
+    Alcanza con el access token y la cuenta: el refresh token puede faltar si Mercado Pago no dejó renovarlo. En ese
+    caso el permiso vale hasta que vence el access token y el negocio tiene que volver a conectar antes.
+    """
+    return bool(negocio.mp_access_token_cifrado and negocio.mp_user_id)
+
+
+def permiso_legible(negocio: Negocio) -> bool:
+    """¿Se puede leer el token guardado con la clave de ahora? Si cambió RESERVAS_CLAVE_CIFRADO, no: el negocio no
+    cobra hasta que vuelve la clave de antes o vuelve a conectar."""
+    if not negocio.mp_access_token_cifrado:
+        return False
+    try:
+        cifrado.descifrar(negocio.mp_access_token_cifrado)
+    except (cifrado.SinClave, cifrado.ClaveDistinta):
+        return False
+    return True
+
+
+def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> bool:
+    """¿Las señas de este negocio se cobran con Mercado Pago? Un negocio real, conectado, con todo configurado y con un
+    permiso que se puede leer y no venció.
+
+    El demo cobra solo si se pide (RESERVAS_DEMO_COBRA) y está conectado; si no, su seña es simulada. Reservar pasa
+    aunque_haya_vencido: con el permiso vencido igual intenta renovarlo antes de decir que no (el catálogo no llama a
+    Mercado Pago).
+    """
+    if negocio.demo and not ajustes_mp().demo_cobra:
+        return False
+    return (mp_conectado(negocio) and not faltan_para_cobrar() and permiso_legible(negocio)
+            and (aunque_haya_vencido or (not permiso_vencido(negocio) and alcanza_para_una_sena(negocio))))
+
+
+# Hasta cuándo hay que poder consultar el pago de una seña: hasta que vence la retención y este margen más (el aviso
+# o la búsqueda periódica llegan después de que el link deja de cobrar).
+MARGEN_PARA_CONSULTAR = timedelta(minutes=30)
+
+
+def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None, hasta: datetime | None = None) -> bool:
+    """¿Se puede consultar en Mercado Pago un pago de este negocio (y con eso confirmar el turno)? Hace falta su permiso
+    guardado y que se pueda leer; si vence antes de `hasta` (por defecto, ahora), también con qué renovarlo: el refresh
+    token y MP_RESERVAS_CLIENT_ID/SECRET. Las demás variables que faltan para cobrar (la clave de los avisos, la
+    dirección de vuelta) no lo impiden: la búsqueda periódica consulta igual.
+
+    Si hay con qué renovarlo pero Mercado Pago rechaza la renovación o no responde, da True: no se sabe hasta que se
+    intenta, y cuando la renovación vuelve a andar la búsqueda periódica encuentra el pago (hasta 3 días)."""
+    if not (mp_conectado(negocio) and permiso_legible(negocio)):
+        return False
+    momento = ahora or disponibilidad._ahora()
+    if not permiso_vencido(negocio, ahora=max(momento, hasta) if hasta is not None else momento):
+        return True
+    a = ajustes_mp()
+    return bool(negocio.mp_refresh_token_cifrado and a.client_id and a.client_secret)
+
+
+def corte_sin_renovacion(negocio: Negocio) -> datetime | None:
+    """Sin con qué renovar el permiso, desde cuándo deja de tomar señas nuevas: el vencimiento menos la retención y
+    MARGEN_PARA_CONSULTAR (ver alcanza_para_una_sena). None si no se sabe cuándo vence."""
+    if negocio.mp_token_vence is None:
+        return None
+    return negocio.mp_token_vence - timedelta(minutes=ajustes().minutos_retencion) - MARGEN_PARA_CONSULTAR
+
+
+def alcanza_para_una_sena(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
+    """¿Se puede comprobar el pago de una seña que se toma ahora? Sin con qué renovar el permiso (Mercado Pago no dejó
+    renovar), solo si dura hasta que vence la retención y MARGEN_PARA_CONSULTAR más: si no, el link cobraría y el pago
+    no se podría consultar."""
+    momento = ahora or disponibilidad._ahora()
+    return puede_consultar_pagos(negocio, ahora=momento, hasta=momento + timedelta(
+        minutes=ajustes().minutos_retencion) + MARGEN_PARA_CONSULTAR)
+
+
+def permiso_vencido(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
+    """¿Venció el access token guardado? Se renueva 30 días antes: si venció, la renovación viene fallando (Mercado
+    Pago no responde o rechaza las credenciales de la aplicación) y no se puede cobrar hasta que ande."""
+    return negocio.mp_token_vence is not None and negocio.mp_token_vence <= (ahora or disponibilidad._ahora())
+
+
+def toma_senas(negocio: Negocio) -> bool:
+    """¿Se pueden reservar sus servicios con seña? Si cobra de verdad, o si es el demo con la seña simulada.
+
+    El demo que cobra de verdad (RESERVAS_DEMO_COBRA, conectado y configurado) se mira como uno real: con el permiso
+    vencido, reservar con seña da error, así que no toma señas.
+    """
+    if cobra_de_verdad(negocio):
+        return True
+    return negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True)
+
+
 def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
     """Los servicios activos de un negocio activo, con duración, precio y seña."""
     with sesion() as s:
@@ -153,11 +253,15 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
             raise NoExiste("No existe ese negocio: buscalo con buscar_negocios y usá el negocio_id que devuelve.")
         servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
                               .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
+    senas = toma_senas(negocio)
+    ofrecidos = [ServicioOfrecido(servicio_id=sv.id, nombre=limpiar(sv.nombre), precio=sv.precio, sena=sv.sena,
+                                  descripcion=limpiar(sv.descripcion, 300) or None, pide_sena=sv.sena > 0,
+                                  se_puede_reservar=senas or sv.sena == 0, duracion_minutos=sv.duracion_minutos)
+                 for sv in servicios]
+    avisos = [AVISO_DEMO] if negocio.demo else []
+    if not all(o.se_puede_reservar for o in ofrecidos):
+        avisos.append(SIN_SENAS)
     return ServiciosDelNegocio(
         negocio=NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo),
-        servicios=[ServicioOfrecido(servicio_id=sv.id, nombre=limpiar(sv.nombre), precio=sv.precio, sena=sv.sena,
-                                    descripcion=limpiar(sv.descripcion, 300) or None, pide_sena=sv.sena > 0,
-                                    duracion_minutos=sv.duracion_minutos)
-                   for sv in servicios],
-        avisos=[AVISO_DEMO] if negocio.demo else [],
+        toma_senas=senas, servicios=ofrecidos, avisos=avisos,
     )
