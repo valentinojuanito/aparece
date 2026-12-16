@@ -445,7 +445,7 @@ function Reservar() {
                 {ficha.avisa_por_mail
                   ? "Si lo dejás, te llega la confirmación con un link para ver o cancelar el turno."
                   : n.demo
-                    ? "En el negocio de demostración no se mandan mails: guardá el link que te damos al reservar."
+                    ? "En el negocio de demostración, los mails le llegan solo al equipo de Aparecé: guardá el link que te damos al reservar."
                     : "Le llega al negocio con tu reserva. Guardá el link que te damos al reservar: con él ves o cancelás el turno."}
               </span>
             </label>

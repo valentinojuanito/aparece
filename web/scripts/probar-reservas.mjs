@@ -397,6 +397,7 @@ prueba("una respuesta de horarios que llega tarde no pisa la del servicio elegid
 
 prueba("el formulario promete el mail solo si la API dice que sale", async ({ contexto, base }) => {
   const sinMails = { ...copia(EJEMPLO.servicios), avisa_por_mail: false };
+  const demo = { ...copia(sinMails), negocio: { ...EJEMPLO.servicios.negocio, demo: true } };
   let ficha = EJEMPLO.servicios;
   await conApi(contexto, async (p) => {
     if (p.ruta.endsWith("/servicios")) return [200, ficha];
@@ -407,6 +408,7 @@ prueba("el formulario promete el mail solo si la API dice que sale", async ({ co
   for (const [datos, esperado, prohibido] of [
     [EJEMPLO.servicios, "te llega la confirmación", "Guardá el link que te damos"],
     [sinMails, "Guardá el link que te damos al reservar", "te llega la confirmación"],
+    [demo, "los mails le llegan solo al equipo de Aparecé", "te llega la confirmación"],
   ]) {
     ficha = datos;
     await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
