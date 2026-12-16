@@ -272,13 +272,16 @@ def _empezar_escritura(s, telefono: str | None) -> None:
         s.execute(select(func.pg_advisory_xact_lock(_clave_del_telefono(telefono))))
 
 
-# Postgres: no consiguió un bloqueo a tiempo, se trabó con otra transacción (deadlock), conflicto de serialización y
-# consulta cortada por tiempo. Los 08xxx son caídas de la conexión.
-_ESPERAS_POSTGRES = {"55P03", "40P01", "40001", "57014"}
+# Postgres: no consiguió un bloqueo a tiempo, se trabó con otra transacción (deadlock), conflicto de serialización,
+# consulta cortada por tiempo, y el servidor que cortó la conexión o está arrancando (reinicio, mantenimiento o
+# cambio de servidor en Render). Los 08xxx son caídas de la conexión.
+_ESPERAS_POSTGRES = {"55P03", "40P01", "40001", "57014", "57P01", "57P02", "57P03"}
 
 
 def _es_espera(error: DBAPIError) -> bool:
     """¿Es un error que se arregla reintentando (la base ocupada o caída un momento)? Lo demás es un error nuestro."""
+    if error.connection_invalidated:  # SQLAlchemy ya sabe que se perdió la conexión: el reintento usa otra
+        return True
     original = error.orig
     codigo_sqlite = getattr(original, "sqlite_errorcode", None)
     if codigo_sqlite is not None:
@@ -286,7 +289,7 @@ def _es_espera(error: DBAPIError) -> bool:
     estado = getattr(original, "sqlstate", None)
     if estado:
         return estado in _ESPERAS_POSTGRES or estado.startswith("08")
-    return bool(error.connection_invalidated)
+    return False
 
 
 @contextmanager

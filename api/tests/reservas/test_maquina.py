@@ -569,6 +569,39 @@ def test_un_error_de_la_base_que_no_es_de_espera_no_se_disfraza_de_ocupada(c, mo
         reservar(c)
 
 
+class _ErrorDePostgres(Exception):
+    def __init__(self, sqlstate):
+        super().__init__(f"error {sqlstate}")
+        self.sqlstate = sqlstate
+
+
+@pytest.mark.parametrize("sqlstate, conexion_cortada, esperado", [
+    ("57P01", True, BaseOcupada),  # el servidor cortó la conexión (reinicio, mantenimiento, failover)
+    ("57P01", False, BaseOcupada),
+    ("57P02", False, BaseOcupada),
+    ("57P03", False, BaseOcupada),  # la base está arrancando
+    ("08006", False, BaseOcupada),
+    ("42P01", True, BaseOcupada),  # con la conexión perdida, reintentar es lo que corresponde
+    ("42P01", False, ErrorInterno),  # una tabla que no existe es un error nuestro
+])
+def test_si_postgres_corta_la_conexion_se_pide_probar_de_nuevo(c, monkeypatch, sqlstate, conexion_cortada, esperado):
+    def falla(*_, **__):
+        raise OperationalError("SELECT …", {}, _ErrorDePostgres(sqlstate), connection_invalidated=conexion_cortada)
+
+    monkeypatch.setattr(reservas, "horarios_libres", falla)
+    with pytest.raises(esperado):
+        reservar(c)
+    assert reservas_guardadas() == 0
+
+
+def test_las_consultas_con_el_pool_lleno_piden_probar_de_nuevo():
+    from sqlalchemy.exc import TimeoutError as PoolLleno
+
+    with pytest.raises(BaseOcupada, match="probá de nuevo"):
+        with reservas.errores_de_la_base():
+            raise PoolLleno("QueuePool limit of size 5 overflow 10 reached")
+
+
 def test_los_datos_del_cliente_no_terminan_en_el_log_ni_en_el_error(c, monkeypatch, caplog):
     """Un error de la base trae en su texto los parámetros (nombre, teléfono, email). No sale de acá."""
     def falla(s, reserva, **_):
