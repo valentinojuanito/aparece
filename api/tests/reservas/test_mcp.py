@@ -53,7 +53,9 @@ def test_el_servidor_lista_ver_horarios(demo):
 
     instrucciones, tools = con_cliente(accion)
 
-    assert [t.name for t in tools] == ["ver_horarios"]
+    # Día 2: ver_horarios ya no está sola (las demás se prueban en test_mcp_reservas.py); su contrato no cambió.
+    assert [t.name for t in tools] == ["ver_horarios", "buscar_negocios", "ver_servicios", "reservar", "ver_reserva",
+                                       "cancelar_reserva"]
     tool = tools[0]
     # La descripción dice qué hace, qué devuelve y qué no hacer.
     assert "Usá solo estos horarios" in tool.description and "horario_id" in tool.description

@@ -1,0 +1,55 @@
+# Tests de la API en cada PR a «puente», con un Postgres 16 de verdad para el puente de reservas.
+#
+# Los tests del resto de la API usan SQLite (cada uno arma su base). Los del puente de reservas (api/tests/reservas)
+# usan la base de RESERVAS_TESTS_DB, que acá apunta al Postgres de servicio: así la concurrencia (20 hilos por el
+# mismo horario, tope de retenidas por teléfono) se prueba contra Postgres, que es lo que hay en producción.
+# Esa base tiene que llevar «prueba» o «test» en el nombre: los tests borran y vuelven a crear las tablas res_*.
+name: Tests del puente de reservas
+
+on:
+  pull_request:
+    branches: [puente]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reservas-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: puente
+          POSTGRES_PASSWORD: puente
+          POSTGRES_DB: puente_prueba
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U puente -d puente_prueba"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://puente:puente@localhost:5432/puente_prueba
+      RESERVAS_TESTS_DB: postgresql://puente:puente@localhost:5432/puente_prueba
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"  # la de producción (PYTHON_VERSION en render.yaml)
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+      - name: pytest (el resto de la API en SQLite; el puente de reservas en Postgres 16)
+        run: python -m pytest -q

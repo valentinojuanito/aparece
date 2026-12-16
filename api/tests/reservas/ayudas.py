@@ -26,7 +26,7 @@ AHORA = bsas(LUNES - timedelta(days=1), "20:00")
 
 
 def negocio(s, nombre: str = "Consultorio de prueba", grilla: int = 30, **datos) -> Negocio:
-    n = Negocio(nombre=nombre, rubro="odontologia", zona="CABA", grilla_minutos=grilla, **datos)
+    n = Negocio(nombre=nombre, grilla_minutos=grilla, **{"rubro": "odontologia", "zona": "CABA", **datos})
     s.add(n)
     s.flush()
     return n

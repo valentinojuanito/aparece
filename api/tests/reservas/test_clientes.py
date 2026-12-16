@@ -1,0 +1,248 @@
+"""Los datos del cliente final: teléfono argentino, nombre sin datos de salud, email y canal de origen."""
+
+import pytest
+
+from app.reservas.clientes import (
+    CANALES, canal_de_cliente_mcp, enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_email,
+    validar_nombre,
+)
+from app.reservas.disponibilidad import DatoInvalido
+
+# --- Teléfono (C) ---
+
+
+@pytest.mark.parametrize("escrito", [
+    "11 1234-5678",
+    "011 15 1234-5678",
+    "11-15-1234-5678",
+    "(011) 15 1234 5678",
+    "+54 9 11 1234 5678",
+    "+54 11 1234 5678",
+    "+54 (011) 15-1234-5678",
+    "5491112345678",
+    "541112345678",
+    "0054 9 11 1234 5678",
+    "1112345678",
+    "  +5491112345678  ",
+    "1.1.1234.5678",
+])
+def test_todas_las_formas_de_un_celular_de_caba_quedan_iguales(escrito):
+    assert normalizar_telefono(escrito) == "+5491112345678"
+
+
+@pytest.mark.parametrize("escrito, normalizado", [
+    ("0351 15 512-3456", "+5493515123456"),  # Córdoba: característica de 3 cifras
+    ("351 512 3456", "+5493515123456"),
+    ("+54 9 351 512-3456", "+5493515123456"),
+    ("0221 15 456 7890", "+5492214567890"),  # La Plata
+    ("2214567890", "+5492214567890"),
+    ("011 4567-8901", "+5491145678901"),  # escrito como fijo: también va con 9 (así llega por WhatsApp)
+])
+def test_otras_caracteristicas(escrito, normalizado):
+    assert normalizar_telefono(escrito) == normalizado
+
+
+@pytest.mark.parametrize("escrito, dice", [
+    ("+598 99 123 456", "Argentina"),  # Uruguay
+    ("+1 415 555 2671", "Argentina"),  # Estados Unidos
+    ("15 1234-5678", "característica"),  # sin característica
+    ("1234-5678", "característica"),
+    ("0800 333 1234", "característica"),  # un 0800 no es un celular
+    ("11 1234 567", "característica"),  # le falta un número
+    ("+54 9 11 1234 5678 9", "característica"),  # le sobra uno
+    ("11 1234-5678 int 22", "solo números"),
+    ("llamame al 11 1234 5678", "solo números"),
+    ("", "teléfono"),
+    ("   ", "teléfono"),
+    ("1" * 41, "largo"),
+])
+def test_telefonos_que_no_valen_dicen_por_que(escrito, dice):
+    with pytest.raises(DatoInvalido) as error:
+        normalizar_telefono(escrito)
+    assert dice in str(error.value)
+
+
+@pytest.mark.parametrize("valor", [None, 1155550000, ["11 1234 5678"]])
+def test_un_telefono_que_no_es_texto_no_vale(valor):
+    with pytest.raises(DatoInvalido):
+        normalizar_telefono(valor)
+
+
+def test_el_telefono_se_muestra_con_los_ultimos_4_digitos():
+    assert enmascarar_telefono("+5491112345678") == "+549******5678"
+    assert enmascarar_telefono("+5493515123456") == "+549******3456"
+
+
+# --- Nombre (regla 3: ni motivo de consulta ni datos de salud) ---
+
+
+@pytest.mark.parametrize("escrito, queda", [
+    ("Ana Pérez", "Ana Pérez"),
+    ("  María José   Fernández ", "María José Fernández"),
+    ("Juan P.", "Juan P."),
+    ("D'Angelo", "D'Angelo"),
+    ("O’Neil Smith", "O’Neil Smith"),
+    ("Ana-Lía Gómez", "Ana-Lía Gómez"),
+    ("Dolores Ramírez", "Dolores Ramírez"),  # «Dolores» es un nombre, no un síntoma
+    ("Ana\nPérez", "Ana Pérez"),
+    ("Zoë Müller", "Zoë Müller"),
+    # Nombres reales que se parecen a palabras de salud: tienen que pasar.
+    ("María Dolores Pérez", "María Dolores Pérez"),
+    ("Remedios Varo", "Remedios Varo"),
+    ("Consuelo", "Consuelo"),
+    ("Socorro Díaz", "Socorro Díaz"),
+    ("Pilar Luz", "Pilar Luz"),
+    ("Salud Gómez", "Salud Gómez"),
+    ("Angustias Ruiz", "Angustias Ruiz"),
+])
+def test_nombres_que_valen(escrito, queda):
+    assert validar_nombre(escrito) == queda
+
+
+@pytest.mark.parametrize("escrito", [
+    "Ana Pérez dolor de muela",
+    "Juan, me duele una muela",
+    "Carla (embarazada)",
+    "Pedro urgencia",
+    "Luis caries",
+    "Marta implante",
+    "Sofía - consulta por fiebre",
+    "Tratamiento de conducto",
+])
+def test_un_nombre_con_datos_de_salud_no_vale(escrito):
+    with pytest.raises(DatoInvalido) as error:
+        validar_nombre(escrito)
+    assert "salud" in str(error.value)
+
+
+@pytest.mark.parametrize("escrito", ["A", "", "   ", "Ana 2", "Ana_Pérez", "Ana <b>", "ana@mail.com", "@@@",
+                                     "x" * 81, "Ana: llega tarde"])
+def test_nombres_que_no_valen(escrito):
+    with pytest.raises(DatoInvalido):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("valor", [None, 123, ["Ana"]])
+def test_un_nombre_que_no_es_texto_no_vale(valor):
+    with pytest.raises(DatoInvalido):
+        validar_nombre(valor)
+
+
+# --- Email (opcional) ---
+
+
+@pytest.mark.parametrize("escrito, queda", [
+    (None, None),
+    ("", None),
+    ("   ", None),
+    ("ana@ejemplo.com", "ana@ejemplo.com"),
+    ("  Ana.Perez+turnos@Ejemplo.COM.ar ", "Ana.Perez+turnos@ejemplo.com.ar"),
+])
+def test_emails_que_valen(escrito, queda):
+    assert validar_email(escrito) == queda
+
+
+@pytest.mark.parametrize("escrito", ["ana", "ana@", "@ejemplo.com", "ana@ejemplo", "ana @ejemplo.com",
+                                     "ana@ejemplo.com <x>", "a" * 190 + "@ejemplo.com", 42])
+def test_emails_que_no_valen(escrito):
+    with pytest.raises(DatoInvalido):
+        validar_email(escrito)
+
+
+def test_un_email_con_datos_de_salud_no_vale():
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email("dolor.de.muela@gmail.com")
+    assert validar_email("consuelo.dolores@gmail.com") == "consuelo.dolores@gmail.com"
+
+
+@pytest.mark.parametrize("email", [
+    "ana@dolor-de-muela.urgencia", "ana@fiebre.com.ar", "ana@mi.embarazo.net",
+    "ana@gmail.embarazada", "ana@hotmail.com.caries", "ana@ejemplo.dolor",  # también en la terminación
+    "ana@" + "infección".encode("idna").decode() + ".com",  # y en punycode (xn--…), que es el texto con tildes
+    "ana@" + "dolor-de-muela".upper() + ".COM",
+    # las enfermedades y los estados también (no son nombres de clínicas)
+    "ana@soy-diabetica.com.ar", "ana@vih-positivo.com.ar", "ana@cancer-de-mama.com", "ana@alergica.net",
+    "ana@hipertension.com", "ana@internada.com", "juan@diabetes.org.ar",
+    "ana@DolorDeMuela.com",  # y en camelCase
+])
+def test_el_dominio_del_email_tampoco_lleva_datos_de_salud(email):
+    """El dominio es texto libre también: un agente podría dejar ahí el motivo de la consulta."""
+    with pytest.raises(DatoInvalido, match="no escribas el motivo de la consulta"):
+        validar_email(email)
+
+
+def test_los_dominios_comunes_y_los_de_clinicas_valen():
+    """En el dominio no se buscan las especialidades y los servicios (ortodoncia, implantes, urgencia, consulta): son
+    justo los nombres de los dominios de clínicas. Los síntomas y las enfermedades sí."""
+    for email in ("ana@clinicadental.com.ar", "ana@hospitalitaliano.org.ar", "ana@consultorios.com", "ana@salud.gob.ar",
+                  "dra.lopez@ortodoncia-palermo.com.ar", "recepcion@centro-de-implantes.com.ar",
+                  "ana@urgencia-dental.com.ar", "info@consulta-veterinaria.com", "turnos@cirugia-plastica.com.ar",
+                  "info@diagnostico-por-imagenes.com.ar",
+                  "ana@" + "extracción".encode("idna").decode() + ".com.ar", "ana@xn--no-es-punycode-valido.com"):
+        assert validar_email(email) == email
+    assert validar_email("ana@OrtodonciaPalermo.com") == "ana@ortodonciapalermo.com"  # el dominio queda en minúscula
+
+
+def test_las_palabras_de_salud_pegadas_en_camelcase_tambien_cuentan():
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email("anaDolorDeMuela@gmail.com")
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_nombre("Ana DolorDeMuela")
+    assert validar_nombre("Ana McDonald") == "Ana McDonald"
+
+
+def test_el_email_se_muestra_enmascarado():
+    assert enmascarar_email("ana.perez@ejemplo.com") == "a***@ejemplo.com"
+    assert enmascarar_email(None) is None
+
+
+# --- Canal de origen (B) ---
+
+
+def test_la_lista_de_canales_es_la_del_pedido():
+    assert CANALES == ("claude", "chatgpt", "gemini", "web", "whatsapp", "otro")
+
+
+@pytest.mark.parametrize("nombre, canal", [
+    ("claude-ai", "claude"),
+    ("Claude Desktop", "claude"),
+    ("claude-code", "claude"),
+    ("Anthropic/ClaudeAI", "claude"),
+    ("Anthropic/Toolbox", "claude"),
+    ("local-agent-mode-reservas (via mcp-remote 0.16.5)", "claude"),
+    ("openai-mcp", "chatgpt"),
+    ("openai", "chatgpt"),
+    ("codex-mcp-client", "chatgpt"),
+    ("ChatGPT", "chatgpt"),
+    ("gemini-cli-mcp-client", "gemini"),
+    ("Gemini", "gemini"),
+    ("mcp-inspector", "otro"),
+    ("mcp", "otro"),  # el nombre por defecto del SDK de Python
+    ("Google", "otro"),  # como nombre no dice nada: «Google» solo cuenta como User-Agent
+    ("cursor-vscode", "otro"),
+    ("", "otro"),
+    (None, "otro"),
+    (42, "otro"),
+    ("whatsapp", "otro"),  # por MCP no entra WhatsApp ni la web: esos canales los pone el código
+    ("web", "otro"),
+])
+def test_el_nombre_del_cliente_mcp_se_lleva_a_la_lista(nombre, canal):
+    assert canal_de_cliente_mcp(nombre) == canal
+
+
+@pytest.mark.parametrize("nombre, agente, canal", [
+    (None, "Claude-User", "claude"),  # claude.ai por el protocolo anterior: el pedido no trae el nombre
+    (None, "claude-code/2.1.345 (cli)", "claude"),
+    (None, "openai-mcp/1.0.0", "chatgpt"),
+    (None, "openai-mcp/1.0.0 (Codex)", "chatgpt"),
+    (None, "Google", "gemini"),  # la app de Gemini
+    (None, "Googlebot/2.1", "otro"),
+    (None, "node", "otro"),
+    (None, "python-httpx/0.28.1", "otro"),
+    (None, None, "otro"),
+    ("mcp", "Claude-User", "claude"),  # un nombre que no dice nada deja paso al User-Agent
+    ("claude-ai", "openai-mcp/1.0.0", "claude"),  # si el nombre dice algo, manda el nombre
+    ("mcp-inspector", "node", "otro"),
+])
+def test_si_el_nombre_no_alcanza_se_mira_el_user_agent(nombre, agente, canal):
+    assert canal_de_cliente_mcp(nombre, agente) == canal
