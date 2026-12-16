@@ -460,36 +460,22 @@ def test_con_otro_telefono_la_reserva_no_existe(c):
     assert en_base(r.reserva_id).estado == "retenida" and bloques(r.reserva_id) == 6
 
 
-def test_con_5_telefonos_equivocados_la_reserva_se_cierra_una_hora_para_quien_los_mando(c, monkeypatch):
+def test_con_5_telefonos_equivocados_la_reserva_se_cierra_un_dia(c, monkeypatch):
     reloj = [0.0]
     monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos(reloj=lambda: reloj[0]))
     r = reservar(c)
     for n in range(5):
+        reloj[0] += 3600  # uno por hora: la ventana es de 24 horas, no de una
         with pytest.raises(NoExiste):
-            ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1), quien="200.1.1.1")
-    # Desde esa conexión, ahora tampoco con el teléfono correcto, y con el mismo texto de siempre.
+            ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1))
+    # Ahora tampoco con el teléfono correcto, y con el mismo texto de siempre.
     with pytest.raises(NoExiste, match="No encontramos una reserva con ese id y ese teléfono."):
-        ver_reserva(r.reserva_id, TEL, ahora=mas(1), quien="200.1.1.1")
+        ver_reserva(r.reserva_id, TEL, ahora=mas(1))
     with pytest.raises(NoExiste):
-        cancelar(r.reserva_id, telefono=TEL, ahora=mas(1), quien="200.1.1.1")
-    # La dueña, desde su conexión, la sigue viendo: quien tiene un código ajeno no se la puede trabar.
-    assert ver_reserva(r.reserva_id, TEL, ahora=mas(1), quien="200.2.2.2").reserva_id == r.reserva_id
-    reloj[0] = 3601
-    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2), quien="200.1.1.1").reserva_id == r.reserva_id
-    assert cancelar(r.reserva_id, telefono=TEL, ahora=mas(2), quien="200.1.1.1").estado == "cancelada"
-
-
-def test_con_50_telefonos_equivocados_desde_muchas_conexiones_se_cierra_para_todos(c, monkeypatch):
-    reloj = [0.0]
-    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos(reloj=lambda: reloj[0]))
-    r = reservar(c)
-    for n in range(50):
-        with pytest.raises(NoExiste):
-            ver_reserva(r.reserva_id, f"11 5555-{9000 + n}", ahora=mas(1), quien=f"200.1.{n}.1")
-    with pytest.raises(NoExiste):
-        ver_reserva(r.reserva_id, TEL, ahora=mas(1), quien="200.2.2.2")
-    reloj[0] = 3601
-    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2), quien="200.2.2.2").reserva_id == r.reserva_id
+        cancelar(r.reserva_id, telefono=TEL, ahora=mas(1))
+    reloj[0] = 3600 + 24 * 3600 + 1  # el primero de los 5 cumplió 24 horas
+    assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
+    assert cancelar(r.reserva_id, telefono=TEL, ahora=mas(2)).estado == "cancelada"
 
 
 def test_ver_reserva_con_el_telefono_correcto(c):
@@ -581,6 +567,7 @@ class _ErrorDePostgres(Exception):
     ("57P02", False, BaseOcupada),
     ("57P03", False, BaseOcupada),  # la base está arrancando
     ("08006", False, BaseOcupada),
+    (None, False, BaseOcupada),  # psycopg sin código: no se pudo conectar (base arrancando, puerto cerrado)
     ("42P01", True, BaseOcupada),  # con la conexión perdida, reintentar es lo que corresponde
     ("42P01", False, ErrorInterno),  # una tabla que no existe es un error nuestro
 ])
@@ -592,6 +579,27 @@ def test_si_postgres_corta_la_conexion_se_pide_probar_de_nuevo(c, monkeypatch, s
     with pytest.raises(esperado):
         reservar(c)
     assert reservas_guardadas() == 0
+
+
+def test_si_no_se_puede_conectar_queda_en_el_log_sin_el_texto_del_error(c, monkeypatch, caplog):
+    """Sin código puede ser también una clave mal puesta: se pide reintentar, pero queda en el log para verlo."""
+    def falla(*_, **__):
+        raise OperationalError("SELECT …", {}, _ErrorDePostgres(None))
+
+    monkeypatch.setattr(reservas, "horarios_libres", falla)
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(BaseOcupada):
+            reservar(c)
+    assert "no se pudo conectar" in caplog.text and "error None" not in caplog.text
+
+
+def test_un_error_de_sqlite_sin_codigo_sigue_siendo_nuestro(c, monkeypatch):
+    def falla(*_, **__):
+        raise OperationalError("SELECT …", {}, sqlite3.OperationalError("no such table: res_reservas"))
+
+    monkeypatch.setattr(reservas, "horarios_libres", falla)
+    with pytest.raises(ErrorInterno):
+        reservar(c)
 
 
 def test_las_consultas_con_el_pool_lleno_piden_probar_de_nuevo():

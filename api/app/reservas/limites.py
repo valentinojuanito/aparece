@@ -130,46 +130,44 @@ class PorMinuto:
 
 
 class IntentosFallidos:
-    """Teléfonos equivocados para una reserva: con 5 desde una misma conexión, esa conexión no la consulta ni la cancela
-    por una hora. Con 50 entre todas, nadie, también por una hora.
+    """Con 5 teléfonos equivocados para una misma reserva en 24 horas, esa reserva no se consulta ni se cancela hasta que
+    el más viejo de esos 5 cumpla 24 horas. Cuenta todas las conexiones juntas.
 
     Sin esto, con un reserva_id que circuló (una captura, un chat compartido) y la máscara «+549******5678», faltan
-    pocos dígitos para adivinar el teléfono. Quien llama recibe siempre el mismo «no existe», así no se distingue.
-    Se cuenta por conexión para que quien tiene el código ajeno se cierre a sí mismo y no le trabe la reserva a la
-    dueña, que llama desde otra. El tope por reserva frena a quien prueba desde muchas conexiones a la vez.
+    pocos dígitos para adivinar el teléfono: con característica 11 quedan unos 9.000 números posibles, con 221 unos 500
+    y con una de 4 cifras (2254, Pinamar) unos 30. Por eso el tope es por reserva y no por conexión: contado por
+    conexión, quien cambia de IP (un /56 de IPv6 trae 256 redes /64) prueba muchos más. Quien llama recibe siempre el
+    mismo «no existe», así no se distingue. El costo: con el código, cualquiera le puede trabar a la dueña ver y
+    cancelar su reserva (está en «Límites conocidos» de decisiones.md).
     """
 
-    def __init__(self, maximo: int = 5, segundos: float = 3600, *, maximo_por_reserva: int = 50,
-                 reloj: Callable[[], float] = time.monotonic, tope_claves: int = 20_000):
-        self.maximo, self.maximo_por_reserva, self.segundos = maximo, maximo_por_reserva, segundos
+    def __init__(self, maximo: int = 5, segundos: float = 24 * 3600, *, reloj: Callable[[], float] = time.monotonic,
+                 tope_claves: int = 20_000):
+        self.maximo, self.segundos = maximo, segundos
         self._reloj = reloj
         self._tope = tope_claves
-        self._por_quien: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
-        self._por_reserva: OrderedDict[str, deque[float]] = OrderedDict()
+        self._fallos: OrderedDict[str, deque[float]] = OrderedDict()
         self._candado = threading.Lock()
 
-    def _vigentes(self, tabla: OrderedDict, clave, ahora: float) -> deque[float]:
-        fallos = tabla.get(clave) or deque()
+    def _vigentes(self, reserva_id: str, ahora: float) -> deque[float]:
+        fallos = self._fallos.get(reserva_id) or deque()
         while fallos and fallos[0] <= ahora - self.segundos:
             fallos.popleft()
         return fallos
 
-    def bloqueada(self, reserva_id: str, quien: str) -> bool:
-        ahora = self._reloj()
+    def bloqueada(self, reserva_id: str) -> bool:
         with self._candado:
-            return (len(self._vigentes(self._por_quien, (reserva_id, quien), ahora)) >= self.maximo
-                    or len(self._vigentes(self._por_reserva, reserva_id, ahora)) >= self.maximo_por_reserva)
+            return len(self._vigentes(reserva_id, self._reloj())) >= self.maximo
 
-    def fallo(self, reserva_id: str, quien: str) -> None:
+    def fallo(self, reserva_id: str) -> None:
         ahora = self._reloj()
         with self._candado:
-            for tabla, clave in ((self._por_quien, (reserva_id, quien)), (self._por_reserva, reserva_id)):
-                fallos = self._vigentes(tabla, clave, ahora)
-                fallos.append(ahora)
-                tabla[clave] = fallos
-                tabla.move_to_end(clave)
-                while len(tabla) > self._tope:
-                    tabla.popitem(last=False)
+            fallos = self._vigentes(reserva_id, ahora)
+            fallos.append(ahora)
+            self._fallos[reserva_id] = fallos
+            self._fallos.move_to_end(reserva_id)
+            while len(self._fallos) > self._tope:
+                self._fallos.popitem(last=False)
 
 
 # --- Los de esta corrida de la app ---

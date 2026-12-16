@@ -237,32 +237,15 @@ def test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando(demo, argument
     assert guardadas() == []
 
 
-def test_los_telefonos_equivocados_cierran_la_reserva_solo_para_esa_conexion(demo):
-    from app.main import app
-
-    async def correr():
-        async with app.router.lifespan_context(app):
-            async def cliente(ip, accion):
-                transporte = httpx2.ASGITransport(app=app, client=(ip, 50000))
-                async with httpx2.AsyncClient(transport=transporte) as http:
-                    async with Client(streamable_http_client("http://localhost:8000/mcp", http_client=http)) as c:
-                        return await accion(c)
-
-            async def reservar_y_probar(c):
-                r = await c.call_tool("reservar", {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL})
-                codigo = r.structured_content["reserva_id"]
-                for n in range(5):
-                    await c.call_tool("ver_reserva", {"reserva_id": codigo, "telefono": f"11 5555-{9000 + n}"})
-                return codigo, await c.call_tool("cancelar_reserva", {"reserva_id": codigo, "telefono": TEL})
-
-            codigo, bloqueado = await cliente("200.1.1.1", reservar_y_probar)
-            duena = await cliente("200.2.2.2", lambda c: c.call_tool("cancelar_reserva",
-                                                                         {"reserva_id": codigo, "telefono": TEL}))
-            return bloqueado, duena
-
-    bloqueado, duena = asyncio.run(asyncio.wait_for(correr(), timeout=60))
-    assert bloqueado.is_error and bloqueado.content[0].text == NO_ENCONTRADA
-    assert duena.is_error is False and duena.structured_content["estado"] == "cancelada"
+@pytest.mark.parametrize("argumento", ["dolor de muela, embarazada", "embarazada", "fiebre_alta"])
+def test_un_nombre_de_argumento_que_lleva_el_dato_tampoco_se_repite(demo, argumento):
+    resultado = llamar("reservar", {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL, argumento: "1"})
+    assert resultado.is_error is True
+    texto = resultado.content[0].text
+    assert "Esta tool no acepta argumentos de más" in texto and "datos de salud" in texto and "No se hizo nada." in texto
+    for dato in ("embarazada", "dolor", "muela", "fiebre"):
+        assert dato not in texto
+    assert guardadas() == []
 
 
 @pytest.mark.parametrize("tool, argumentos, funcion", [

@@ -126,6 +126,8 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
             continue
         if any(palabra not in " ".join(campos) for palabra in palabras):
             continue
+        if pide_demo and not negocio.demo:  # «demo» adentro de un nombre real (Demonte) no lo vuelve de prueba
+            continue
         if negocio.demo and not solo_demo and not pide_demo:
             continue
         elegidos.append(negocio)

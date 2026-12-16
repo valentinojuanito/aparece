@@ -133,8 +133,51 @@ def _sin_tildes(texto: str) -> str:
     return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
 
 
-def _tiene_datos_de_salud(texto: str) -> bool:
-    return any(palabra in _PALABRAS_DE_SALUD for palabra in re.findall(r"[^\W\d_]+", _sin_tildes(texto).lower()))
+# En el dominio de un email, solo síntomas y estados: las especialidades y los servicios (ortodoncia, implantes,
+# urgencia, consulta) son justo los nombres de los dominios de clínicas («ortodoncia-palermo.com.ar»).
+_SINTOMAS = frozenset("""
+    dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon hinchado hinchada
+    inflamacion inflamado inflamada sangrado sangra embarazo embarazada embarazadas motivo caries
+""".split())
+
+
+def _palabras(texto: str) -> list[str]:
+    return re.findall(r"[^\W\d_]+", _sin_tildes(texto).lower())
+
+
+def _tiene_datos_de_salud(texto: str, palabras_de_salud: frozenset[str] = _PALABRAS_DE_SALUD) -> bool:
+    return any(palabra in palabras_de_salud for palabra in _palabras(texto))
+
+
+def _etiqueta_legible(etiqueta: str) -> str:
+    """Una parte del dominio como se lee: «xn--infeccin-13a» es «infección» escrito en punycode."""
+    if etiqueta.lower().startswith("xn--"):
+        try:
+            return etiqueta.encode("ascii").decode("idna")
+        except UnicodeError:
+            return etiqueta
+    return etiqueta
+
+
+# Nombres de campos libres que alguien puede intentar mandar. Se nombran en el error: ayudan a entender el rechazo.
+_CAMPOS_LIBRES_CONOCIDOS = frozenset("""
+    motivo motivo_consulta motivo_de_consulta consulta sintoma sintomas nota notas observacion observaciones comentario
+    comentarios diagnostico
+""".split())
+_NOMBRE_DE_CAMPO = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,29}")
+
+
+def nombres_de_mas(nombres) -> str | None:
+    """Los campos o argumentos que sobraron, listos para el error («motivo», «notas»), o None si alguno no se puede
+    repetir. El nombre también es texto libre: «?embarazada de 12 semanas=1» o un campo «dolor de muela» llevan el dato
+    en el nombre. Se repiten solo los que tienen forma de nombre de campo y no son un dato de salud."""
+    nombres = sorted({str(nombre) for nombre in nombres})
+    for nombre in nombres:
+        if not _NOMBRE_DE_CAMPO.fullmatch(nombre):
+            return None
+        if nombre.lower() not in _CAMPOS_LIBRES_CONOCIDOS and _tiene_datos_de_salud(nombre):
+            return None
+    return ", ".join(f"«{nombre}»" for nombre in nombres[:5]) + (" y otros" if len(nombres) > 5 else "")
 
 
 def validar_nombre(texto: object) -> str:
@@ -177,8 +220,10 @@ def validar_email(texto: object) -> str | None:
     if len(email) > LARGO_EMAIL or not _EMAIL.fullmatch(email) or ".." in email or email.startswith("."):
         raise DatoInvalido("Ese email no parece válido. Escribilo como «ana@ejemplo.com», o dejalo vacío.")
     usuario, dominio = email.rsplit("@", 1)
-    # El dominio también es texto libre («ana@dolor-de-muela.com»). La terminación (.com, .ar) no se mira.
-    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(" ".join(dominio.split(".")[:-1])):
+    # El dominio también es texto libre («ana@dolor-de-muela.com», «ana@gmail.embarazada»): se miran todas sus partes,
+    # también la terminación y las que vienen en punycode, pero solo contra la lista corta de síntomas.
+    legible = " ".join(_etiqueta_legible(etiqueta) for etiqueta in dominio.split("."))
+    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(legible, _SINTOMAS):
         raise DatoInvalido("En el email va solo la dirección de la persona: no escribas el motivo de la consulta ni "
                            "datos de salud, que no se guardan.")
     return f"{usuario}@{dominio.lower()}"

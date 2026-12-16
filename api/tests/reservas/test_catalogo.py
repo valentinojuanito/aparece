@@ -95,6 +95,18 @@ def test_el_demo_no_sale_por_un_pedazo_de_su_nombre(guia):
     assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
 
 
+def test_si_se_pide_demo_sale_solo_el_demo(guia):
+    """«Demo» adentro de un nombre o una dirección real (Demonte, Pandemonium) no lo vuelve un negocio de prueba, y
+    mezclarlos haría que un agente reserve de verdad creyendo que prueba."""
+    with sesion() as s:
+        A.negocio(s, "Estética Demonte", rubro="estetica", zona="CABA", id="demonte")
+        A.negocio(s, "Kinesiología Pandemonium", zona="CABA", direccion="Av. Demóstenes 10", id="pandemonium")
+        s.commit()
+    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
+    assert ids(buscar_negocios(texto="demo", zona="CABA")) == ["consultorio-demo"]
+    assert "demonte" in ids(buscar_negocios(texto="demonte"))  # buscado por su nombre, sale
+
+
 def test_en_una_base_solo_con_el_demo_el_demo_sale_en_cualquier_busqueda(base):
     with sesion() as s:
         semilla.sembrar(s)

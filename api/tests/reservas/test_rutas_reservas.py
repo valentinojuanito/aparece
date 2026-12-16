@@ -160,22 +160,18 @@ def test_el_telefono_nunca_va_en_la_direccion(demo):
             assert "telefono" not in nombres, (metodo, ruta)
 
 
-def test_los_telefonos_equivocados_cierran_la_reserva_solo_para_esa_conexion(demo):
-    """Con un código que circuló, quien prueba teléfonos desde su conexión no le traba la reserva a la dueña."""
+def test_los_telefonos_equivocados_cierran_la_reserva_para_todas_las_conexiones(demo):
+    """Si contara por conexión, quien tiene un código ajeno probaría teléfonos cambiando de IP hasta adivinarlo."""
     from fastapi.testclient import TestClient
 
     codigo = reservar(demo).json()["reserva_id"]
-    otro = TestClient(demo.app, client=("200.1.1.1", 50000))  # la app ya arrancó con «demo»
     for n in range(5):
+        otro = TestClient(demo.app, client=(f"200.1.1.{n}", 50000))  # la app ya arrancó con «demo»
         assert otro.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": f"11 5555-{9000 + n}"}) \
             .status_code == 404
-    bloqueado = otro.post(f"/api/reservas/reservas/{codigo}/cancelacion", json={"telefono": TEL})
-    assert bloqueado.status_code == 404 and bloqueado.json() == {"detail": NO_ENCONTRADA}
-
     duena = TestClient(demo.app, client=("200.2.2.2", 50000))
-    assert duena.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": TEL}).status_code == 200
-    assert duena.post(f"/api/reservas/reservas/{codigo}/cancelacion", json={"telefono": TEL}).json()["estado"] \
-        == "cancelada"
+    cerrada = duena.post(f"/api/reservas/reservas/{codigo}/consulta", json={"telefono": TEL})
+    assert cerrada.status_code == 404 and cerrada.json() == {"detail": NO_ENCONTRADA}
 
 
 @pytest.mark.parametrize("ruta, cuerpo, falta", [
@@ -221,6 +217,34 @@ def test_tampoco_se_aceptan_parametros_de_mas_en_la_direccion(demo, metodo, ruta
     assert respuesta.json()["detail"].startswith("No se acepta «") and "datos de salud" in respuesta.json()["detail"]
     assert "muela" not in respuesta.text and "fiebre" not in respuesta.text
     assert guardadas() == []
+
+
+@pytest.mark.parametrize("metodo, ruta, parametros, cuerpo", [
+    ("post", "/api/reservas/reservas", {}, {"dolor de muela, embarazada": "1"}),
+    ("post", "/api/reservas/reservas", {}, {"embarazada": True}),
+    ("post", "/api/reservas/reservas", {"embarazada de 12 semanas": "1"}, {}),
+    ("get", "/api/reservas/negocios", {"fiebre_alta": "1"}, None),
+])
+def test_un_nombre_de_campo_que_lleva_el_dato_tampoco_se_repite(demo, metodo, ruta, parametros, cuerpo):
+    """El nombre también es texto libre: «?embarazada de 12 semanas=1» lleva el dato en el nombre, no en el valor."""
+    pedido = {"params": parametros}
+    if cuerpo is not None:
+        pedido["json"] = {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL, **cuerpo}
+    respuesta = getattr(demo, metodo)(ruta, **pedido)
+    assert respuesta.status_code == 422
+    detalle = respuesta.json()["detail"]
+    assert detalle.startswith("No se aceptan ") and "de más" in detalle and "datos de salud" in detalle, detalle
+    for dato in ("embarazada", "dolor", "muela", "fiebre", "semanas"):
+        assert dato not in respuesta.text
+    assert guardadas() == []
+
+
+def test_los_nombres_de_campos_libres_comunes_si_se_nombran(demo):
+    """«motivo» o «sintomas» no son el dato: nombrarlos ayuda a entender por qué no se acepta."""
+    respuesta = demo.post("/api/reservas/reservas", json={"horario_id": horario(), "nombre": "Ana Pérez",
+                                                          "telefono": TEL, "sintomas": "x", "motivo_consulta": "y"})
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"].startswith("No se acepta «motivo_consulta», «sintomas»: solo ")
 
 
 def test_los_parametros_que_si_van_en_la_direccion_siguen_andando(demo):

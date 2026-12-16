@@ -100,39 +100,19 @@ def test_cada_arranque_empieza_con_los_baldes_vacios(monkeypatch):
 def test_intentos_fallidos_vencen_y_tienen_tope():
     reloj = [0.0]
     intentos = limites.IntentosFallidos(maximo=2, segundos=60, reloj=lambda: reloj[0], tope_claves=10)
-    intentos.fallo("r1", "200.1.1.1")
-    assert not intentos.bloqueada("r1", "200.1.1.1")
-    intentos.fallo("r1", "200.1.1.1")
-    assert intentos.bloqueada("r1", "200.1.1.1") and not intentos.bloqueada("r2", "200.1.1.1")
+    intentos.fallo("r1")
+    assert not intentos.bloqueada("r1")
+    intentos.fallo("r1")
+    assert intentos.bloqueada("r1") and not intentos.bloqueada("r2")
     reloj[0] = 61
-    assert not intentos.bloqueada("r1", "200.1.1.1")
+    assert not intentos.bloqueada("r1")
     for n in range(50):
-        intentos.fallo(f"otra-{n}", f"200.1.1.{n}")
-    assert len(intentos._por_quien) == 10 and len(intentos._por_reserva) == 10
+        intentos.fallo(f"otra-{n}")
+    assert len(intentos._fallos) == 10
 
 
-def test_los_intentos_fallidos_cierran_la_reserva_solo_para_quien_falla():
-    """Quien tiene un código que circuló y prueba teléfonos se cierra a sí mismo: la dueña, desde otra conexión, entra.
-
-    Contra muchos que prueban a la vez desde conexiones distintas, hay un tope más alto por reserva.
-    """
-    reloj = [0.0]
-    intentos = limites.IntentosFallidos(maximo=5, maximo_por_reserva=12, segundos=3600, reloj=lambda: reloj[0])
-    for _ in range(5):
-        intentos.fallo("r1", "atacante")
-    assert intentos.bloqueada("r1", "atacante")
-    assert not intentos.bloqueada("r1", "duena")
-
-    # Un intento por minuto durante horas, desde la misma conexión, no cierra la reserva para la dueña.
-    for minuto in range(1, 360):
-        reloj[0] = minuto * 60.0
-        if not intentos.bloqueada("r1", "atacante"):
-            intentos.fallo("r1", "atacante")
-        assert not intentos.bloqueada("r1", "duena")
-
-    # Muchas conexiones distintas sí la cierran para todos, por una hora.
-    for n in range(12):
-        intentos.fallo("r2", f"200.1.1.{n}")
-    assert intentos.bloqueada("r2", "duena") and not intentos.bloqueada("r1", "duena")
-    reloj[0] += 3601
-    assert not intentos.bloqueada("r2", "duena")
+def test_los_intentos_fallidos_alcanzan_para_que_no_se_adivine_el_telefono():
+    """5 por día y por reserva, de cualquier conexión: con la máscara «+549******1234» y característica 11 quedan 9.000
+    números posibles. A 5 por día, en los 30 días que se puede reservar adelante se prueban 150."""
+    intentos = limites.IntentosFallidos()
+    assert (intentos.maximo, intentos.segundos) == (5, 24 * 3600)

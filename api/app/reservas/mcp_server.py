@@ -17,10 +17,9 @@ from starlette.responses import PlainTextResponse
 from . import catalogo, limites, reservas
 from .ajustes import ajustes
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
-from .clientes import canal_de_cliente_mcp
+from .clientes import canal_de_cliente_mcp, nombres_de_mas
 from .disponibilidad import ErrorDeConsulta, HorariosLibres, consultar_horarios
 from .reservas import ReservaPublica
-from .textos import limpiar
 
 servidor = MCPServer(
     "aparece-reservas",
@@ -121,7 +120,7 @@ def _atender(ctx: Context, permitidos: tuple[str, ...], hacer) -> CallToolResult
                       "probá de nuevo. No se hizo nada.")
     de_mas = _argumentos_de_mas(ctx, permitidos)
     if de_mas:
-        nombres = ", ".join(f"«{limpiar(nombre, 40)}»" for nombre in de_mas[:5])
+        nombres = nombres_de_mas(de_mas) or "argumentos de más"
         return _error(f"Esta tool no acepta {nombres}: acepta solo {', '.join(permitidos)}. {_SIN_SALUD} No se hizo nada.")
     try:
         with reservas.errores_de_la_base():  # las consultas no pasan por la transacción de reservas.py
@@ -230,8 +229,7 @@ def ver_reserva(
     reserva_id: Annotated[str, _CODIGO],
     telefono: Annotated[str, _TELEFONO],
 ) -> Annotated[CallToolResult, ReservaPublica]:
-    quien = _conexion(ctx)
-    return _atender(ctx, ("reserva_id", "telefono"), lambda: reservas.ver_reserva(reserva_id, telefono, quien=quien))
+    return _atender(ctx, ("reserva_id", "telefono"), lambda: reservas.ver_reserva(reserva_id, telefono))
 
 
 @servidor.tool(
@@ -250,9 +248,8 @@ def cancelar_reserva(
     reserva_id: Annotated[str, _CODIGO],
     telefono: Annotated[str, _TELEFONO],
 ) -> Annotated[CallToolResult, ReservaPublica]:
-    quien = _conexion(ctx)
     return _atender(ctx, ("reserva_id", "telefono"),
-                    lambda: reservas.cancelar(reserva_id, telefono=telefono, quien=quien))
+                    lambda: reservas.cancelar(reserva_id, telefono=telefono))
 
 
 def _errores_sin_eco() -> None:

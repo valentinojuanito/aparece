@@ -155,7 +155,12 @@ def test_un_email_con_datos_de_salud_no_vale():
     assert validar_email("consuelo.dolores@gmail.com") == "consuelo.dolores@gmail.com"
 
 
-@pytest.mark.parametrize("email", ["ana@dolor-de-muela.urgencia", "ana@fiebre.com.ar", "ana@mi.embarazo.net"])
+@pytest.mark.parametrize("email", [
+    "ana@dolor-de-muela.urgencia", "ana@fiebre.com.ar", "ana@mi.embarazo.net",
+    "ana@gmail.embarazada", "ana@hotmail.com.caries", "ana@ejemplo.dolor",  # también en la terminación
+    "ana@" + "infección".encode("idna").decode() + ".com",  # y en punycode (xn--…), que es el texto con tildes
+    "ana@" + "dolor-de-muela".upper() + ".COM",
+])
 def test_el_dominio_del_email_tampoco_lleva_datos_de_salud(email):
     """El dominio es texto libre también: un agente podría dejar ahí el motivo de la consulta."""
     with pytest.raises(DatoInvalido, match="no escribas el motivo de la consulta"):
@@ -163,9 +168,12 @@ def test_el_dominio_del_email_tampoco_lleva_datos_de_salud(email):
 
 
 def test_los_dominios_comunes_y_los_de_clinicas_valen():
-    """Se miran palabras enteras, sin la terminación (.com, .ar): un dominio real casi nunca es una de esas palabras."""
+    """En el dominio se buscan solo síntomas y estados (dolor, fiebre, embarazo): las especialidades y los servicios
+    (ortodoncia, implantes, urgencia, consulta) son justo los nombres de los dominios de clínicas."""
     for email in ("ana@clinicadental.com.ar", "ana@hospitalitaliano.org.ar", "ana@consultorios.com", "ana@salud.gob.ar",
-                  "ana@ejemplo.dolor"):
+                  "dra.lopez@ortodoncia-palermo.com.ar", "recepcion@centro-de-implantes.com.ar",
+                  "ana@urgencia-dental.com.ar", "info@consulta-veterinaria.com", "juan@diabetes.org.ar",
+                  "ana@" + "extracción".encode("idna").decode() + ".com.ar", "ana@xn--no-es-punycode-valido.com"):
         assert validar_email(email) == email
 
 

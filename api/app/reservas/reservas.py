@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, func, insert, or_, select, text, update
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolAgotado
 
 from ..db import sesion
@@ -289,7 +289,13 @@ def _es_espera(error: DBAPIError) -> bool:
     estado = getattr(original, "sqlstate", None)
     if estado:
         return estado in _ESPERAS_POSTGRES or estado.startswith("08")
-    return False
+    return _sin_conexion(error)
+
+
+def _sin_conexion(error: DBAPIError) -> bool:
+    """psycopg sin código: el error es del lado nuestro de la conexión, casi siempre que no se pudo abrir (la base está
+    arrancando, el puerto cerrado). Puede ser también una clave mal puesta: por eso _traducido lo deja en el log."""
+    return isinstance(error, OperationalError) and hasattr(error.orig, "sqlstate") and error.orig.sqlstate is None
 
 
 @contextmanager
@@ -317,6 +323,9 @@ def _transaccion(telefono: str | None = None, *, escribe: bool = True):
 def _traducido(error: PoolAgotado | DBAPIError) -> ErrorDeConsulta:
     """BaseOcupada si se arregla reintentando; si no, ErrorInterno. Al log va solo el tipo de error, nunca su texto."""
     if isinstance(error, PoolAgotado) or _es_espera(error):
+        if not isinstance(error, PoolAgotado) and _sin_conexion(error):
+            registro.warning("Reservas: no se pudo conectar a la base (%s); se pide probar de nuevo",
+                             type(error.orig).__name__)
         return BaseOcupada(_BASE_OCUPADA)
     registro.warning("Reservas: error de la base %s (%s)", type(error.orig).__name__,
                      getattr(error.orig, "sqlstate", None) or getattr(error.orig, "sqlite_errorname", "?"))
@@ -359,19 +368,17 @@ def _nombre_comparable(nombre: str) -> str:
     return " ".join(sin_tildes.casefold().split())
 
 
-def _de_quien_llama(reserva: Reserva | None, telefono: str | None, quien: str) -> Reserva | None:
+def _de_quien_llama(reserva: Reserva | None, telefono: str | None) -> Reserva | None:
     """La reserva, si quien llama la puede ver: con el teléfono de la reserva y sin demasiados teléfonos equivocados.
 
     Si no, None, y quien llama recibe el mismo «no existe» que si no existiera. Sin teléfono es el negocio.
-    «quien» es la conexión desde la que se llama (limites.ip_del_pedido): los teléfonos equivocados se cuentan por
-    conexión, para que quien tiene un código ajeno no le trabe la reserva a la dueña.
     """
     if reserva is None or telefono is None:
         return reserva
-    if limites.intentos_fallidos.bloqueada(reserva.id, quien):
+    if limites.intentos_fallidos.bloqueada(reserva.id):
         return None
     if not _mismo_telefono(reserva, telefono):
-        limites.intentos_fallidos.fallo(reserva.id, quien)
+        limites.intentos_fallidos.fallo(reserva.id)
         return None
     return reserva
 
@@ -493,19 +500,19 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
     return publica
 
 
-def cancelar(reserva_id: object, *, telefono: object, ahora: datetime | None = None, quien: str = "") -> ReservaPublica:
+def cancelar(reserva_id: object, *, telefono: object, ahora: datetime | None = None) -> ReservaPublica:
     """Cancela una retenida vigente o una confirmada que todavía no empezó, y suelta sus bloques.
 
     Cancelar una cancelada no es un error: devuelve la reserva como está, con un aviso (sirve para reintentar).
 
     Con teléfono (lo que usa el cliente), tiene que ser el de la reserva: si no, el mismo NoExiste que si no existiera.
     telefono=None, escrito a propósito, es para el negocio (el panel, más adelante): nunca desde una tool ni una ruta
-    pública. «quien» es la conexión desde la que se llama (ver _de_quien_llama).
+    pública.
     """
     telefono = normalizar_telefono(telefono) if telefono is not None else None
     momento = ahora or _ahora()
     with _transaccion(telefono) as s:
-        reserva = _de_quien_llama(_tomar(s, reserva_id), telefono, quien)
+        reserva = _de_quien_llama(_tomar(s, reserva_id), telefono)
         if reserva is None:
             raise NoExiste(_NO_ENCONTRADA)
         estado = _estado_visible(reserva, momento)
@@ -553,15 +560,12 @@ def vencer_retenidas(*, ahora: datetime | None = None, lote: int = 500) -> int:
             return total
 
 
-def ver_reserva(reserva_id: object, telefono: object, *, ahora: datetime | None = None,
-                quien: str = "") -> ReservaPublica:
-    """La reserva, solo si el teléfono es el suyo. Si no coincide, el mismo NoExiste que si no existiera.
-
-    «quien» es la conexión desde la que se llama (ver _de_quien_llama)."""
+def ver_reserva(reserva_id: object, telefono: object, *, ahora: datetime | None = None) -> ReservaPublica:
+    """La reserva, solo si el teléfono es el suyo. Si no coincide, el mismo NoExiste que si no existiera."""
     telefono = normalizar_telefono(telefono)
     momento = ahora or _ahora()
     with _transaccion(escribe=False) as s:
-        reserva = _de_quien_llama(s.get(Reserva, reserva_id) if es_id(reserva_id) else None, telefono, quien)
+        reserva = _de_quien_llama(s.get(Reserva, reserva_id) if es_id(reserva_id) else None, telefono)
         if reserva is None:
             raise NoExiste(_NO_ENCONTRADA)
         return _publicar(s, reserva, momento, ya_existia=False)

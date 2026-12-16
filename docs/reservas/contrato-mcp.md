@@ -20,7 +20,7 @@ El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `rese
 - Cada descripción dice qué hace la tool, qué devuelve y qué no hacer; en las tools nuevas, cada argumento de id dice de qué tool sale. `ver_horarios` conserva las descripciones del día 1 («Id del negocio.»), porque el pedido era no cambiarla.
 - La respuesta va dos veces: en `structuredContent` y, como texto, en JSON compacto (lo que lee el modelo).
 - Un negocio de demostración lleva `demo: true` y el aviso «Negocio de demostración: los datos y los horarios son inventados, para probar.» en `avisos`, en todas las tools. En una reserva, además, `proximo_paso` empieza con «Reserva de prueba en un negocio inventado: no hay turno real.».
-- **Ningún argumento de más.** Si el cliente manda un argumento que la tool no tiene (por ejemplo `motivo`), no se hace nada y vuelve un error: «Esta tool no acepta «motivo»: acepta solo horario_id, nombre, telefono, email. No se guardan motivos de consulta, síntomas ni otros datos de salud: no los pidas. No se hizo nada.». El valor que se mandó no se repite. Vale también para `ver_horarios`. Si además falta un argumento obligatorio o tiene el tipo equivocado, el error lo arma el SDK y dice qué campo falla («Error executing tool reservar: 1 validation error for reservarArguments / nombre / Field required…»), también sin repetir lo que se mandó.
+- **Ningún argumento de más.** Si el cliente manda un argumento que la tool no tiene (por ejemplo `motivo`), no se hace nada y vuelve un error: «Esta tool no acepta «motivo»: acepta solo horario_id, nombre, telefono, email. No se guardan motivos de consulta, síntomas ni otros datos de salud: no los pidas. No se hizo nada.». El valor que se mandó no se repite, y el nombre solo si es un nombre de campo que no lleva un dato de salud (`motivo`, `notas`, `sintomas` sí; un argumento llamado «embarazada» o «dolor de muela» no): si no, el error dice «Esta tool no acepta argumentos de más: …». Vale también para `ver_horarios`. Si además falta un argumento obligatorio o tiene el tipo equivocado, el error lo arma el SDK y dice qué campo falla («Error executing tool reservar: 1 validation error for reservarArguments / nombre / Field required…»), también sin repetir lo que se mandó.
 - **Límite por IP:** 30 llamadas a tools por minuto (`RESERVAS_MCP_LLAMADAS_POR_MINUTO`). `initialize`, `tools/list` y los avisos no cuentan. Pasado el límite, la tool no hace nada y devuelve un error: «Llegaron muchos pedidos seguidos desde esta conexión: esperá N segundos y probá de nuevo. No se hizo nada.» (HTTP 200, para que le llegue al modelo como texto).
 - **Errores:** llegan con `isError: true` y el texto en castellano, tal cual, para el agente. Si falta un argumento obligatorio o viene con otro tipo, el error lo arma el SDK antes de llegar a la tool: también con `isError: true`, pero en inglés y empezando con «Error executing tool …: ».
 - **Un error que no esperábamos** (un error de la base que no es de espera) llega como «No pudimos completar el pedido por un error nuestro. Probá de nuevo en unos minutos.», sin detalles de adentro. Si la base está ocupada: «La base está ocupada en este momento: probá de nuevo en unos segundos.». Vale para todas las tools, también las que solo consultan.
@@ -39,7 +39,7 @@ Busca negocios activos que toman turnos con Aparecé. Solo lee (`readOnlyHint`, 
 
 Ninguno distingue tildes ni mayúsculas. Sin filtros, devuelve todos los negocios activos (como mucho 20, por nombre).
 
-Los negocios de demostración salen solo si `texto` tiene la palabra «demo» (por ejemplo «Consultorio Demo» o «demo»), o si en la base no hay ningún negocio real: así nunca se mezclan con negocios de verdad, tampoco buscando «consultorio».
+Los negocios de demostración salen solo si `texto` tiene la palabra «demo» (por ejemplo «Consultorio Demo» o «demo»), o si en la base no hay ningún negocio real: así nunca se mezclan con negocios de verdad, tampoco buscando «consultorio». Y si `texto` tiene «demo», salen solo los de demostración, aunque un negocio real tenga «demo» adentro del nombre (Estética Demonte).
 
 Ejemplo: `{"texto": "Consultorio Demo"}` devuelve
 
@@ -151,7 +151,7 @@ Reserva un horario que devolvió `ver_horarios`. No es de solo lectura ni destru
 | `telefono` | sí | Teléfono de Argentina con característica: «11 5555-1234», «+54 9 221 555-1234», «011 15 5555-1234». |
 | `email` | no | Si la persona lo quiere dejar. |
 
-No hay ningún campo para el motivo de la consulta ni para datos de salud. Un nombre o un email que traen palabras de salud («dolor de muela», «urgencia», «consulta»…) dan error; en el email se mira lo de antes de la @ y el dominio sin su terminación.
+No hay ningún campo para el motivo de la consulta ni para datos de salud. Un nombre o un email que traen palabras de salud («dolor de muela», «urgencia», «consulta»…) dan error; en el email se mira lo de antes de la @ con esa lista, y el dominio entero (con la terminación y lo que venga en punycode) contra una lista corta de síntomas y estados (dolor, fiebre, embarazo…), para que los dominios de clínicas («ortodoncia-palermo.com.ar») pasen.
 
 Antes de guardar se vuelve a mirar en la base que el horario siga libre (reglas, excepciones, anticipación, días hacia adelante y bloques ocupados), y quién se queda con el horario lo decide el UNIQUE de `res_bloques`. Si el servicio no pide seña, la reserva queda `confirmada`. Si pide seña, queda `retenida` hasta `vence` (ahora + `RESERVAS_MINUTOS_RETENCION`, 15 minutos); si no se paga, el lugar se libera solo.
 
@@ -207,7 +207,7 @@ Muestra una reserva. Solo lee.
 
 Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "telefono": "+54 9 11 5555-1234"}` devuelve la misma reserva que `reservar` (con `ya_existia: false`). Una retenida cuyo `vence` ya pasó se muestra como `vencida`, aunque nadie la haya vencido todavía en la base.
 
-Errores: «No encontramos una reserva con ese id y ese teléfono.» Es el mismo texto si el código no existe o si el teléfono no es el de la reserva, para no confirmar que la reserva existe. Un mismo código admite como mucho 5 teléfonos equivocados por hora desde una misma conexión: pasado eso, esa conexión recibe el mismo error, también con el teléfono correcto, hasta que el más viejo de esos 5 cumple una hora. Desde otra conexión se sigue viendo. Con 50 equivocados en una hora entre todas las conexiones, el mismo cierre vale para todos.
+Errores: «No encontramos una reserva con ese id y ese teléfono.» Es el mismo texto si el código no existe o si el teléfono no es el de la reserva, para no confirmar que la reserva existe. Un mismo código admite como mucho 5 teléfonos equivocados en 24 horas, sumando todas las conexiones: pasado eso, todos reciben el mismo error, también con el teléfono correcto, hasta que el más viejo de esos 5 cumple 24 horas.
 
 Un teléfono mal escrito da el error de formato de `reservar` (por ejemplo «Escribí el teléfono con solo números…» o «Por ahora solo se puede reservar con un teléfono de Argentina.»): no dice nada de la reserva.
 
@@ -243,7 +243,7 @@ Para la web, con el mismo motor, los mismos datos y los mismos textos de error. 
 | `cancelar_reserva` | `POST /api/reservas/reservas/{reserva_id}/cancelacion` con `{"telefono"}` | 200; 404; 409 (vencida o ya empezó); 422 (teléfono mal escrito); 429 |
 
 - Los errores vienen como `{"detail": "<el mismo texto que por MCP>"}`.
-- Un campo de más en el cuerpo (por ejemplo `motivo`) da 422 sin hacer nada y sin repetir lo que se mandó. Lo mismo un parámetro de la dirección que la ruta no tiene (`?motivo=…`): «No se acepta «motivo» en la dirección: …».
+- Un campo de más en el cuerpo (por ejemplo `motivo`) da 422 sin hacer nada y sin repetir lo que se mandó. Lo mismo un parámetro de la dirección que la ruta no tiene (`?motivo=…`): «No se acepta «motivo» en la dirección: …». Si el nombre de lo que sobra lleva un dato de salud («?embarazada=1»), el error no lo nombra: «No se aceptan parámetros de más en la dirección: …» o «No se aceptan campos de más: …».
 - Un cuerpo mal armado (falta un campo, un campo que no es texto, un JSON roto) da 422 con `detail` como texto, sin copiar lo que se mandó: «El pedido no es válido: falta «telefono».». No es el 422 de FastAPI (una lista con `input`).
 - Los tres POST tienen el mismo límite por IP que `/mcp` (30 por minuto, en un balde aparte): pasado el límite, 429 con `Retry-After`. Los GET no tienen límite.
 - Todas, también los GET: 503 con `Retry-After: 2` si la base está ocupada; 500 si fue un error nuestro. Y 422 si el pedido está mal armado o trae parámetros de más (ver arriba).

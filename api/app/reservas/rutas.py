@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import catalogo, limites, reservas
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
+from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
 from .reservas import (
     BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, ReservaPublica, TransicionInvalida,
@@ -68,12 +69,12 @@ class _Ruta(APIRoute):
         permitidos = _de_la_direccion(self.dependant)
 
         async def sin_eco(request: Request) -> Response:
-            de_mas = sorted(set(request.query_params) - permitidos)
+            de_mas = set(request.query_params) - permitidos
             if de_mas:
-                nombres = ", ".join(f"«{limpiar(nombre, 40)}»" for nombre in de_mas[:5])
+                nombres = nombres_de_mas(de_mas)
+                que = f"No se acepta {nombres}" if nombres else "No se aceptan parámetros de más"
                 acepta = f"solo {', '.join(sorted(permitidos))}" if permitidos else "esta ruta no lleva parámetros"
-                return JSONResponse({"detail": f"No se acepta {nombres} en la dirección: {acepta}. {_SIN_SALUD}"},
-                                    status_code=422)
+                return JSONResponse({"detail": f"{que} en la dirección: {acepta}. {_SIN_SALUD}"}, status_code=422)
             try:
                 return await atender(request)
             except RequestValidationError as error:
@@ -117,9 +118,10 @@ class _Cuerpo(BaseModel):
 
 def _sin_campos_de_mas(cuerpo: _Cuerpo) -> None:
     if cuerpo.model_extra:
-        nombres = ", ".join(f"«{limpiar(nombre, 40)}»" for nombre in sorted(cuerpo.model_extra)[:5])
+        nombres = nombres_de_mas(cuerpo.model_extra)
+        que = f"No se acepta {nombres}" if nombres else "No se aceptan campos de más"
         permitidos = ", ".join(type(cuerpo).model_fields)
-        raise HTTPException(422, f"No se acepta {nombres}: solo {permitidos}. {_SIN_SALUD}")
+        raise HTTPException(422, f"{que}: solo {permitidos}. {_SIN_SALUD}")
 
 
 class PedidoDeReserva(_Cuerpo):
@@ -184,22 +186,22 @@ def reservar(pedido: PedidoDeReserva, response: Response):
 
 
 @router.post("/reservas/{reserva_id}/consulta", response_model=ReservaPublica, dependencies=[Depends(_limite)])
-def ver_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva, request: Request):
+def ver_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
     """Una reserva, como la tool ver_reserva: con el código y el teléfono. Si no coinciden, 404 (igual que si no
     existiera). Es POST para que el teléfono no viaje en la dirección."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return reservas.ver_reserva(reserva_id, cuerpo.telefono, quien=limites.ip_del_pedido(request.scope))
+        return reservas.ver_reserva(reserva_id, cuerpo.telefono)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
 
 @router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica, dependencies=[Depends(_limite)])
-def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva, request: Request):
+def cancelar_reserva(reserva_id: str, cuerpo: TelefonoDeLaReserva):
     """Cancela una reserva, como la tool cancelar_reserva: con el código y el teléfono. Cancelar de nuevo devuelve la
     reserva con un aviso. 404 si no coinciden; 409 si ya venció o el turno ya empezó."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return reservas.cancelar(reserva_id, telefono=cuerpo.telefono, quien=limites.ip_del_pedido(request.scope))
+        return reservas.cancelar(reserva_id, telefono=cuerpo.telefono)
     except ErrorDeConsulta as error:
         raise _http(error) from None
