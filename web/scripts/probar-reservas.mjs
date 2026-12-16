@@ -1,0 +1,344 @@
+// Prueba de las pantallas del puente de reservas (/reservar y /turnos) en un Chromium de celular, con la API
+// interceptada: no hace falta la API ni la red. Es .mjs a propósito: fuera del tsconfig, para no romper npm run build.
+//
+// Uso (desde web/, después de npm run build):
+//   node scripts/probar-reservas.mjs
+// Playwright no está en package.json: se usa el que haya instalado (npm i --no-save playwright, o PLAYWRIGHT=/ruta).
+// Chromium: el de Playwright, o el de CHROMIUM=/ruta/al/ejecutable.
+//
+// Lo central: la pantalla de vuelta de Mercado Pago NUNCA confirma por lo que diga la dirección (status=approved…),
+// solo por lo que contesta la API.
+
+import { readFile, stat } from "node:fs/promises";
+import http from "node:http";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const aca = path.dirname(fileURLToPath(import.meta.url));
+const OUT = path.resolve(aca, "../out");
+const EJEMPLO = JSON.parse(await readFile(path.join(aca, "reservas-ejemplo.json"), "utf8"));
+
+async function cargarPlaywright() {
+  if (process.env.PLAYWRIGHT) return createRequire(import.meta.url)(process.env.PLAYWRIGHT);
+  try {
+    return await import("playwright");
+  } catch {
+    throw new Error("Falta Playwright: npm i --no-save playwright, o PLAYWRIGHT=/ruta/a/node_modules/playwright");
+  }
+}
+
+// --- Servidor de out/ (como el Static Site de Render: /turnos/ sirve out/turnos/index.html) ---
+
+const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+  ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".txt": "text/plain",
+  ".woff2": "font/woff2" };
+
+function servir() {
+  const servidor = http.createServer(async (pedido, respuesta) => {
+    const ruta = decodeURIComponent(new URL(pedido.url, "http://x").pathname);
+    let archivo = path.join(OUT, ruta);
+    if (!archivo.startsWith(OUT)) return respuesta.writeHead(403).end();
+    try {
+      if ((await stat(archivo)).isDirectory()) archivo = path.join(archivo, "index.html");
+      const cuerpo = await readFile(archivo);
+      respuesta.writeHead(200, { "content-type": TIPOS[path.extname(archivo)] ?? "application/octet-stream" });
+      respuesta.end(cuerpo);
+    } catch {
+      respuesta.writeHead(404, { "content-type": "text/html" }).end("no está");
+    }
+  });
+  return new Promise((listo) => servidor.listen(0, "127.0.0.1", () => listo(servidor)));
+}
+
+// --- API falsa ---
+
+const iso = (ms) => {
+  // Hora de Argentina con su desfase, como la manda la API.
+  const d = new Date(ms - 3 * 3600 * 1000);
+  return d.toISOString().slice(0, 19) + "-03:00";
+};
+const copia = (x) => JSON.parse(JSON.stringify(x));
+const ahora = Date.now();
+const MINUTO = 60 * 1000;
+const CODIGO = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
+
+function reservaEn(estado, cambios = {}) {
+  const r = copia(EJEMPLO.reserva);
+  delete r.codigo_vale;
+  r.estado = estado;
+  r.inicio = iso(ahora + 5 * 24 * 60 * MINUTO);
+  r.fin = iso(ahora + 5 * 24 * 60 * MINUTO + 45 * MINUTO);
+  if (estado === "retenida") {
+    r.vence = iso(ahora + 14 * MINUTO);
+    r.pago_hasta = iso(ahora + 12 * MINUTO);
+  } else {
+    r.vence = null;
+    r.pago_hasta = null;
+    r.link_pago = null;
+    r.falta_pagar_sena = false;
+  }
+  if (estado === "confirmada") {
+    r.sena_pagada = true;
+    r.proximo_paso = "Turno confirmado: la seña está paga.";
+  }
+  if (estado === "vencida") {
+    r.falta_pagar_sena = false;
+    r.proximo_paso = "La reserva venció porque la seña no se pagó a tiempo, y el horario quedó libre. Para ese turno " +
+      "hay que reservar de nuevo.";
+  }
+  if (estado === "cancelada") r.proximo_paso = "La reserva está cancelada y el horario quedó libre.";
+  return Object.assign(r, cambios);
+}
+
+// Intercepta /api/reservas/** con un manejador por prueba; anota cada pedido.
+async function conApi(contexto, manejar) {
+  const pedidos = [];
+  await contexto.route("**/api/reservas/**", async (ruta) => {
+    const p = ruta.request();
+    const url = new URL(p.url());
+    const cuerpo = p.postData() ? JSON.parse(p.postData()) : null;
+    const anotado = { metodo: p.method(), ruta: url.pathname, query: url.search, cuerpo };
+    pedidos.push(anotado);
+    const r = await manejar(anotado);
+    if (r === "cortar") return ruta.abort("connectionreset");
+    const [estado, datos] = r;
+    return ruta.fulfill({ status: estado, contentType: "application/json", body: JSON.stringify(datos) });
+  });
+  return pedidos;
+}
+
+// --- Pruebas ---
+
+const pruebas = [];
+const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
+function controlar(condicion, mensaje) {
+  if (!condicion) throw new Error(mensaje);
+}
+const sembrar = (contexto, reserva, codigo, vence = iso(ahora + 14 * MINUTO)) =>
+  contexto.addInitScript(
+    ([id, c, v, fin]) =>
+      window.localStorage.setItem(
+        "aparece-reservas",
+        JSON.stringify({ reservas: { [id]: { codigo: c, fin, vence: v } }, pedidos: {} }),
+      ),
+    [reserva, codigo, vence, iso(ahora + 6 * 24 * 60 * MINUTO)],
+  );
+
+prueba("la vuelta de Mercado Pago no confirma por la dirección", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO);
+  const pedidos = await conApi(contexto, async (p) =>
+    p.ruta.endsWith("/consulta") ? [200, reservaEn("retenida")] : [404, { detail: "no" }],
+  );
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}&collection_id=1&collection_status=approved&payment_id=123&status=approved` +
+    `&external_reference=${id}&payment_type=credit_card&merchant_order_id=9&preference_id=pref-1`);
+  await pagina.getByText("Esperando el pago de la seña").waitFor();
+  await pagina.waitForTimeout(500);
+  const texto = await pagina.locator("body").innerText();
+  controlar(!/confirmad/i.test(texto), "dice «confirmado» con la API en retenida");
+  controlar(pedidos.length >= 1 && pedidos.every((p) => p.ruta.endsWith("/consulta")), "no consultó la API");
+  controlar(pedidos[0].cuerpo?.codigo === CODIGO && Object.keys(pedidos[0].cuerpo).length === 1,
+    "la consulta no fue solo con el código guardado");
+  controlar(new URL(pagina.url()).search === `?r=${id}`, `quedaron parámetros en la barra: ${pagina.url()}`);
+  // Volvió por la back_url (no reservó en esta visita): pagar es secundario y avisa que no pague dos veces.
+  await pagina.getByText("Si ya pagaste, no lo pagues de nuevo").waitFor();
+  controlar(await pagina.getByText("Todavía no pagué: ir a Mercado Pago").isVisible(), "falta el link de pago secundario");
+});
+
+prueba("retenida → vencida → confirmada: nunca dice «reservá de nuevo» mientras espera el aviso", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO, iso(ahora + 10 * 1000));
+  const secuencia = [reservaEn("retenida"), reservaEn("vencida"), reservaEn("vencida"), reservaEn("confirmada")];
+  let vuelta = 0;
+  await conApi(contexto, async () => [200, secuencia[Math.min(vuelta++, secuencia.length - 1)]]);
+  const pagina = await contexto.newPage();
+  const vistos = [];
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  const limite = Date.now() + 40000;
+  while (Date.now() < limite) {
+    const texto = await pagina.locator("[role=status]").first().innerText().catch(() => "");
+    vistos.push(texto);
+    if (/Turno confirmado/.test(texto)) break;
+    await pagina.waitForTimeout(400);
+  }
+  controlar(vistos.some((t) => /Turno confirmado/.test(t)), "no llegó a confirmada");
+  controlar(vistos.some((t) => /Esperando el aviso de Mercado Pago/.test(t)), "no mostró la espera del aviso");
+  controlar(!vistos.some((t) => /venció|reservar de nuevo/i.test(t)), "dijo «venció» dentro de la ventana");
+});
+
+prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  const pedidos = await conApi(contexto, async (p) =>
+    p.cuerpo?.telefono === "221 555-1234" ? [200, reservaEn("confirmada")] : [404, { detail: "No existe." }],
+  );
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}&status=approved`);
+  await pagina.getByText("Abriste esta página en otro navegador").waitFor();
+  controlar(pedidos.length === 0, "consultó sin código ni teléfono");
+  await pagina.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Ver el turno" }).click();
+  await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
+  controlar(JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ telefono: "221 555-1234" }), "no consultó con el teléfono");
+  controlar(!(await pagina.getByRole("button", { name: "Cancelar el turno" }).count()), "ofrece cancelar sin código");
+  const guardado = await pagina.evaluate(() => window.localStorage.getItem("aparece-reservas") ?? "");
+  controlar(!guardado.includes("555"), "guardó el teléfono");
+});
+
+prueba("el link #r=&c= se lee, se limpia de la barra y sirve para cancelar", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  let estado = "confirmada";
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.cuerpo?.codigo !== CODIGO) return [404, { detail: "No existe." }];
+    if (p.ruta.endsWith("/cancelacion")) estado = "cancelada";
+    return [200, reservaEn(estado)];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
+  controlar(pagina.url() === `${base}/turnos/?r=${id}`, `el código quedó en la barra: ${pagina.url()}`);
+  controlar(await pagina.getByText("Copiar el link").isVisible(), "no ofrece guardar el link");
+  await pagina.getByRole("button", { name: "Cancelar el turno" }).click();
+  await pagina.getByRole("button", { name: "Sí, cancelar" }).click();
+  await pagina.getByText("Turno cancelado", { exact: true }).waitFor();
+  const cancelacion = pedidos.find((p) => p.ruta.endsWith("/cancelacion"));
+  controlar(cancelacion && JSON.stringify(cancelacion.cuerpo) === JSON.stringify({ codigo: CODIGO }), "no canceló con el código");
+  // Recargar: el código sigue en esta pestaña (sessionStorage), no en la dirección.
+  await pagina.reload();
+  await pagina.getByText("Turno cancelado", { exact: true }).waitFor();
+});
+
+prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción principal", async ({ contexto, base }) => {
+  let codigoMandado = null;
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    if (p.ruta.endsWith("/reservas") && p.metodo === "POST") {
+      codigoMandado = p.cuerpo.codigo;
+      return [201, { ...reservaEn("retenida"), codigo_vale: true }];
+    }
+    if (p.ruta.endsWith("/consulta")) return [200, reservaEn("retenida")];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("heading", { name: "1. Elegí el servicio" }).waitFor();
+
+  // JSON-LD: un negocio real, con «</script>» en el nombre, queda adentro del JSON y se lee igual.
+  const ld = await pagina.locator('script[type="application/ld+json"]').textContent();
+  controlar(ld && !ld.includes("</"), "el JSON-LD no escapa «<»");
+  const datos = JSON.parse(ld);
+  controlar(datos["@type"] === "Dentist" && datos.name === EJEMPLO.servicios.negocio.nombre, "JSON-LD con otro nombre o tipo");
+  controlar(!("aggregateRating" in datos) && !("review" in datos), "JSON-LD con puntajes o reseñas");
+  controlar(datos.makesOffer.length === 2 && datos.makesOffer[0].price === 30000 && !("price" in datos.makesOffer[1]),
+    "JSON-LD con precios inventados");
+  controlar(datos.potentialAction["@type"] === "ReserveAction", "JSON-LD sin ReserveAction");
+  controlar(!(await pagina.locator("b").count()), "el nombre del negocio metió HTML en la página");
+
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByRole("heading", { name: "2. Elegí el día y el horario" }).waitFor();
+  const horarios = pedidos.find((p) => p.ruta.endsWith("/horarios"));
+  controlar(horarios.query.includes(`servicio_id=${EJEMPLO.servicios.servicios[0].servicio_id}`), "pidió horarios de otro servicio");
+  controlar(await pagina.getByText("Dr. Luis").isVisible(), "con dos profesionales no dice con quién");
+  await pagina.getByRole("button", { name: /09:00\s*Dra\. Ana/ }).click();
+  await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.waitForURL(/\/turnos\/\?r=/);
+  await pagina.getByRole("button", { name: "Pagar la seña de $5.000 con Mercado Pago" }).waitFor();
+  controlar(/^[A-Za-z0-9_-]{32}$/.test(codigoMandado ?? ""), "no mandó un código de 32 caracteres");
+  const post = pedidos.find((p) => p.metodo === "POST" && p.ruta.endsWith("/reservas"));
+  controlar(JSON.stringify(Object.keys(post.cuerpo).sort()) === JSON.stringify(["codigo", "email", "horario_id", "nombre", "telefono"]),
+    "el pedido de reserva lleva campos de más");
+  const consulta = pedidos.find((p) => p.ruta.endsWith("/consulta"));
+  controlar(consulta?.cuerpo?.codigo === codigoMandado, "/turnos/ no consultó con el código de la reserva");
+  const guardado = JSON.parse(await pagina.evaluate(() => window.localStorage.getItem("aparece-reservas")));
+  controlar(guardado.reservas[EJEMPLO.reserva.reserva_id]?.codigo === codigoMandado, "no guardó el código");
+  controlar(!JSON.stringify(guardado).includes("555"), "guardó el teléfono");
+});
+
+prueba("si no hay respuesta, reintenta con el mismo código", async ({ contexto, base }) => {
+  const codigos = [];
+  let cortar = true;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    if (p.ruta.endsWith("/reservas")) {
+      codigos.push(p.cuerpo.codigo);
+      if (cortar) {
+        cortar = false;
+        return "cortar";
+      }
+      return [200, { ...reservaEn("retenida"), ya_existia: true, codigo_vale: true }];
+    }
+    return [200, reservaEn("retenida")];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByRole("button", { name: /09:45/ }).click();
+  await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.getByText("No sabemos si se hizo la reserva").waitFor();
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.waitForURL(/\/turnos\/\?r=/);
+  controlar(codigos.length === 2 && codigos[0] === codigos[1], "el reintento no usó el mismo código");
+});
+
+prueba("reserva hecha desde otro navegador: no guarda el código y muestra con el teléfono", async ({ contexto, base }) => {
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    if (p.ruta.endsWith("/reservas")) return [200, { ...reservaEn("retenida"), ya_existia: true, codigo_vale: false }];
+    return p.cuerpo?.telefono ? [200, reservaEn("retenida")] : [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByRole("button", { name: /09:00\s*Dra\. Ana/ }).click();
+  await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.getByText("Esta reserva ya estaba hecha desde otro navegador").waitFor();
+  const consulta = pedidos.find((p) => p.ruta.endsWith("/consulta"));
+  controlar(JSON.stringify(consulta?.cuerpo) === JSON.stringify({ telefono: "221 555-1234" }), "no consultó con el teléfono");
+  controlar(!(await pagina.getByText("Copiar el link").count()), "muestra un link con un código que no sirve");
+  const guardado = await pagina.evaluate(() => window.localStorage.getItem("aparece-reservas") ?? "{}");
+  controlar(!Object.keys(JSON.parse(guardado).reservas ?? {}).length, "guardó un código que no sirve");
+});
+
+prueba("negocio de demostración: lo dice y no lleva JSON-LD", async ({ contexto, base }) => {
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios_demo] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios_demo.negocio.id}`);
+  await pagina.getByText("Negocio de demostración: los datos son inventados.").waitFor();
+  controlar(!(await pagina.locator('script[type="application/ld+json"]').count()), "el demo lleva JSON-LD");
+});
+
+// --- Correr ---
+
+const { chromium, devices } = await cargarPlaywright();
+const servidor = await servir();
+const base = `http://127.0.0.1:${servidor.address().port}`;
+const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const celular = devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+let fallas = 0;
+for (const { nombre, fn } of pruebas) {
+  const contexto = await navegador.newContext({ ...celular, locale: "es-AR" });
+  contexto.setDefaultTimeout(15000);
+  try {
+    await fn({ contexto, base });
+    console.log(`ok     ${nombre}`);
+  } catch (e) {
+    fallas += 1;
+    console.log(`FALLA  ${nombre}\n       ${e.message.split("\n")[0]}`);
+  } finally {
+    await contexto.close();
+  }
+}
+await navegador.close();
+servidor.close();
+console.log(fallas ? `\n${fallas} de ${pruebas.length} fallaron` : `\nLas ${pruebas.length} pasaron`);
+process.exit(fallas ? 1 : 0);

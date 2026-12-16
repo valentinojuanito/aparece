@@ -1,0 +1,408 @@
+"use client";
+
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  apiReservas,
+  avisoDePaso,
+  codigoDelPedido,
+  conDemora,
+  conMayuscula,
+  cuando,
+  diaCorto,
+  diaSiguiente,
+  duracion,
+  ErrorApi,
+  fechaDe,
+  FORMA_ID,
+  guardarEnLaPestana,
+  guardarReserva,
+  horaDe,
+  limpiarGuardado,
+  olvidarPedido,
+  pesos,
+  RUBROS,
+  SinRespuesta,
+  telefonoEnMemoria,
+  type HorarioLibre,
+  type HorariosLibres,
+  type ServicioOfrecido,
+  type ServiciosDelNegocio,
+} from "./_lib/api";
+import { datosEstructurados, jsonLd } from "./_lib/jsonld";
+import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cabecera, CAMPO, Falla, Marco, Mensaje } from "./_lib/ui";
+
+// Página pública de reservas de un negocio: /reservar/?n=ID. Se exporta estática y lee todo de la API desde el
+// navegador. Solo ofrece lo que devuelve la API: servicios, días y horarios.
+export default function Pagina() {
+  return (
+    <Suspense fallback={<Mensaje texto="Cargando…" />}>
+      <Reservar />
+    </Suspense>
+  );
+}
+
+const LENTO = "Puede tardar hasta un minuto la primera vez.";
+
+function Reservar() {
+  const negocioId = useSearchParams().get("n") ?? "";
+  const router = useRouter();
+
+  const [ficha, setFicha] = useState<ServiciosDelNegocio | null>(null);
+  const [fallaFicha, setFallaFicha] = useState<string | null>(null);
+  const [lento, setLento] = useState(false);
+
+  const [servicio, setServicio] = useState<ServicioOfrecido | null>(null);
+  const [tandas, setTandas] = useState<HorariosLibres[]>([]);
+  const [cargandoHorarios, setCargandoHorarios] = useState(false);
+  const [fallaHorarios, setFallaHorarios] = useState<string | null>(null);
+
+  const [horario, setHorario] = useState<HorarioLibre | null>(null);
+  const [nombre, setNombre] = useState("");
+  const [telefono, setTelefono] = useState("");
+  const [email, setEmail] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [fallaReserva, setFallaReserva] = useState<string | null>(null);
+  const [otroHorario, setOtroHorario] = useState(false);
+
+  const pasoHorarios = useRef<HTMLElement>(null);
+  const pasoDatos = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    limpiarGuardado();
+    if (!FORMA_ID.test(negocioId)) {
+      setFallaFicha("Al link le falta el negocio. Pedile al negocio que te lo mande de nuevo.");
+      return;
+    }
+    let vivo = true;
+    conDemora(apiReservas.servicios(negocioId), (l) => vivo && setLento(l))
+      .then((f) => vivo && setFicha(f))
+      .catch((e) => {
+        if (!vivo) return;
+        setFallaFicha(
+          e instanceof ErrorApi && e.estado === 404
+            ? "No encontramos este negocio. Revisá que el link esté completo."
+            : e instanceof ErrorApi
+              ? e.message
+              : "No pudimos cargar los turnos. Probá de nuevo en un minuto.",
+        );
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [negocioId]);
+
+  async function cargarHorarios(s: ServicioOfrecido, desde?: string) {
+    setCargandoHorarios(true);
+    setFallaHorarios(null);
+    try {
+      const tanda = await conDemora(apiReservas.horarios(negocioId, s.servicio_id, desde), setLento);
+      setTandas((previas) => (desde ? [...previas, tanda] : [tanda]));
+    } catch (e) {
+      setFallaHorarios(e instanceof ErrorApi ? e.message : "No pudimos traer los horarios. Probá de nuevo.");
+    } finally {
+      setCargandoHorarios(false);
+    }
+  }
+
+  function elegirServicio(s: ServicioOfrecido) {
+    setServicio(s);
+    setHorario(null);
+    setTandas([]);
+    setFallaReserva(null);
+    cargarHorarios(s);
+    setTimeout(() => pasoHorarios.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+
+  function elegirHorario(h: HorarioLibre) {
+    setHorario(h);
+    setFallaReserva(null);
+    setOtroHorario(false);
+    setTimeout(() => pasoDatos.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+
+  function volverAHorarios() {
+    setHorario(null);
+    setOtroHorario(false);
+    setFallaReserva(null);
+    if (servicio) cargarHorarios(servicio);
+    setTimeout(() => pasoHorarios.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+
+  async function reservar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!horario || enviando) return;
+    setEnviando(true);
+    setFallaReserva(null);
+    setOtroHorario(false);
+    // El mismo código si se reintenta este horario: la API devuelve la misma reserva (ya_existia) y no registra otro.
+    const codigo = codigoDelPedido(horario.horario_id);
+    try {
+      const r = await apiReservas.reservar({
+        horario_id: horario.horario_id,
+        nombre: nombre.trim(),
+        telefono: telefono.trim(),
+        email: email.trim() || null,
+        codigo,
+      });
+      olvidarPedido(horario.horario_id);
+      if (r.codigo_vale) {
+        guardarReserva(r, codigo);
+        guardarEnLaPestana(r.reserva_id, codigo);
+      } else {
+        // Ya estaba hecha desde otro navegador o pestaña, con otro código: este no sirve y no se guarda.
+        telefonoEnMemoria.poner(r.reserva_id, telefono.trim());
+        avisoDePaso.poner(
+          r.reserva_id,
+          "Esta reserva ya estaba hecha desde otro navegador o pestaña. La mostramos con tu teléfono; para cancelarla, " +
+            "usá el link de esa vez o el del mail, si dejaste email.",
+        );
+      }
+      router.push(`/turnos/?r=${r.reserva_id}`);
+    } catch (err) {
+      setEnviando(false);
+      if (err instanceof SinRespuesta) {
+        setFallaReserva("No sabemos si se hizo la reserva: tocá «Reservar» de nuevo. Si ya se hizo, no se duplica.");
+        return;
+      }
+      if (err instanceof ErrorApi) {
+        setFallaReserva(err.message);
+        if (err.estado === 409 || err.estado === 404) {
+          olvidarPedido(horario.horario_id);
+          setOtroHorario(true);
+        }
+        return;
+      }
+      setFallaReserva("No pudimos hacer la reserva. Probá de nuevo.");
+    }
+  }
+
+  const url = typeof window === "undefined" ? "" : `${window.location.origin}/reservar/?n=${negocioId}`;
+  const datosLd = useMemo(() => (ficha && url ? datosEstructurados(ficha, url) : null), [ficha, url]);
+
+  if (fallaFicha) return <Mensaje titulo="No pudimos abrir la página" texto={fallaFicha} />;
+  if (!ficha) return <Mensaje texto={lento ? `Cargando los turnos… ${LENTO}` : "Cargando los turnos…"} />;
+
+  const n = ficha.negocio;
+  const horarios = tandas.flatMap((t) => t.horarios);
+  const ultima = tandas.at(-1);
+  const puedeVerMas = !!ultima && ultima.hasta < ultima.reservable_hasta;
+  const variosRecursos = new Set(horarios.map((h) => h.recurso.id)).size > 1;
+  const avisosHorarios = [...new Set(tandas.flatMap((t) => t.avisos))].filter((a) => !ficha.avisos.includes(a));
+  const dias = agruparPorDia(horarios);
+  const sena = servicio?.pide_sena ? servicio.sena : 0;
+
+  return (
+    <Marco>
+      {datosLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(datosLd) }} />}
+      <Avisos demo={n.demo} avisos={ficha.avisos} />
+      <Cabecera negocio={n} rubro={RUBROS[n.rubro]} />
+
+      <section aria-labelledby="paso-servicio">
+        <h2 id="paso-servicio" className="titular text-xl font-semibold">
+          1. Elegí el servicio
+        </h2>
+        {ficha.servicios.length === 0 && (
+          <p className="mt-3 text-[15px] text-slate-600">Este negocio todavía no cargó servicios para reservar.</p>
+        )}
+        <ul className="mt-4 grid gap-3">
+          {ficha.servicios.map((s) => {
+            const elegido = servicio?.servicio_id === s.servicio_id;
+            return (
+              <li key={s.servicio_id}>
+                <button
+                  type="button"
+                  onClick={() => elegirServicio(s)}
+                  disabled={!s.se_puede_reservar}
+                  aria-pressed={elegido}
+                  className={`w-full rounded-2xl border px-4 py-4 text-left transition ${
+                    elegido
+                      ? "border-marca bg-marca-claro"
+                      : "border-slate-200 bg-white hover:border-marca/50 disabled:hover:border-slate-200"
+                  } disabled:cursor-not-allowed disabled:bg-slate-50`}
+                >
+                  <span className="block text-[17px] font-semibold text-slate-900">{s.nombre}</span>
+                  <span className="mt-1 block text-[15px] text-slate-600">
+                    {duracion(s.duracion_minutos)}
+                    {s.precio !== null && ` · ${pesos(s.precio)}`}
+                    {s.pide_sena ? ` · seña ${pesos(s.sena)}` : " · sin seña"}
+                  </span>
+                  {s.descripcion && <span className="mt-1 block text-[15px] text-slate-500">{s.descripcion}</span>}
+                  {!s.se_puede_reservar && (
+                    <span className="mt-2 block text-[14px] font-medium text-slate-600">
+                      Este negocio todavía no toma reservas con seña por acá.
+                      {n.telefono ? ` Para este servicio, comunicate al ${n.telefono}.` : ""}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {servicio && (
+        <section ref={pasoHorarios} aria-labelledby="paso-horario" className="mt-9 scroll-mt-4">
+          <h2 id="paso-horario" className="titular text-xl font-semibold">
+            2. Elegí el día y el horario
+          </h2>
+          <p className="mt-1 text-[15px] text-slate-600">
+            {servicio.nombre}, {duracion(servicio.duracion_minutos)}.
+          </p>
+          {avisosHorarios.map((a, i) => (
+            <p key={i} className="mt-3 rounded-xl bg-marca-claro px-4 py-3 text-[15px] text-slate-800">
+              {a}
+            </p>
+          ))}
+          {dias.map(([dia, del_dia]) => (
+            <div key={dia} className="mt-5">
+              <h3 className="text-[15px] font-semibold capitalize text-slate-800">
+                {del_dia[0].dia_semana} {diaCorto(del_dia[0].inicio)}
+              </h3>
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                {del_dia.map((h) => {
+                  const elegido = horario?.horario_id === h.horario_id;
+                  return (
+                    <button
+                      key={h.horario_id}
+                      type="button"
+                      onClick={() => elegirHorario(h)}
+                      aria-pressed={elegido}
+                      className={`min-h-11 rounded-xl border px-2 py-2 text-center text-[16px] font-semibold ${
+                        elegido ? "border-marca bg-marca text-white" : "border-slate-300 bg-white text-slate-800 hover:border-marca"
+                      }`}
+                    >
+                      {horaDe(h.inicio)}
+                      {variosRecursos && (
+                        <span className={`block text-[12px] font-normal ${elegido ? "text-white/90" : "text-slate-500"}`}>
+                          {h.recurso.nombre}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {!cargandoHorarios && ultima && horarios.length === 0 && (
+            <p className="mt-4 text-[15px] text-slate-600">
+              No quedan horarios libres hasta el {diaCorto(ultima.hasta)}.
+              {puedeVerMas ? " Probá con los días que siguen." : ""}
+            </p>
+          )}
+          <Falla texto={fallaHorarios} />
+          {cargandoHorarios && (
+            <p role="status" className="mt-4 text-[15px] text-slate-600">
+              Buscando horarios…{lento ? ` ${LENTO}` : ""}
+            </p>
+          )}
+          {!cargandoHorarios && (fallaHorarios || puedeVerMas) && (
+            <button
+              type="button"
+              className={`${BOTON_SECUNDARIO} mt-5`}
+              onClick={() =>
+                fallaHorarios && !ultima
+                  ? cargarHorarios(servicio)
+                  : ultima && cargarHorarios(servicio, diaSiguiente(ultima.hasta))
+              }
+            >
+              {fallaHorarios && !ultima ? "Probar de nuevo" : "Ver más días"}
+            </button>
+          )}
+        </section>
+      )}
+
+      {servicio && horario && (
+        <section ref={pasoDatos} aria-labelledby="paso-datos" className="mt-9 scroll-mt-4">
+          <h2 id="paso-datos" className="titular text-xl font-semibold">
+            3. Tus datos
+          </h2>
+          <div className="mt-3 rounded-2xl bg-papel px-4 py-4 text-[15px] leading-relaxed text-slate-800">
+            <p className="font-semibold">{servicio.nombre}</p>
+            <p>
+              {conMayuscula(cuando(horario))} · con {horario.recurso.nombre}
+            </p>
+            {servicio.precio !== null && <p>Precio: {pesos(servicio.precio)}</p>}
+            {sena > 0 && <p>Seña para reservar: {pesos(sena)}</p>}
+          </div>
+          <form method="post" onSubmit={reservar} className="mt-5 grid gap-4">
+            <label className="block text-[15px] font-medium text-slate-800">
+              Nombre y apellido
+              <input
+                className={CAMPO}
+                name="nombre"
+                autoComplete="name"
+                required
+                maxLength={80}
+                value={nombre}
+                onChange={(e) => setNombre(e.target.value)}
+              />
+            </label>
+            <label className="block text-[15px] font-medium text-slate-800">
+              Teléfono (con característica)
+              <input
+                className={CAMPO}
+                name="telefono"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                required
+                maxLength={30}
+                placeholder="221 555-1234"
+                value={telefono}
+                onChange={(e) => setTelefono(e.target.value)}
+              />
+            </label>
+            <label className="block text-[15px] font-medium text-slate-800">
+              Email (opcional)
+              <input
+                className={CAMPO}
+                name="email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                maxLength={120}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <span className="mt-1 block text-[14px] font-normal text-slate-500">
+                Si lo dejás, te llega la confirmación con un link para ver o cancelar el turno.
+              </span>
+            </label>
+            <p className="text-[14px] leading-snug text-slate-500">
+              Tu nombre y tu teléfono le llegan al negocio solo para este turno. No escribas el motivo de la consulta ni
+              datos de salud.
+            </p>
+            {sena > 0 && (
+              <p className="text-[15px] leading-snug text-slate-700">
+                Para confirmar el turno se paga una seña de {pesos(sena)} con Mercado Pago, en la cuenta del negocio.
+                Te guardamos el lugar unos minutos mientras pagás.
+              </p>
+            )}
+            <Falla texto={fallaReserva} />
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <button type="submit" disabled={enviando} className={BOTON_PRINCIPAL}>
+                {enviando ? "Reservando…" : sena > 0 ? "Reservar y pagar la seña" : "Reservar"}
+              </button>
+              {otroHorario && (
+                <button type="button" className={BOTON_SECUNDARIO} onClick={volverAHorarios}>
+                  Elegir otro horario
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+      )}
+    </Marco>
+  );
+}
+
+// Agrupa por día (la fecha de la hora argentina que manda la API), en el orden en que llegan.
+function agruparPorDia(horarios: HorarioLibre[]): [string, HorarioLibre[]][] {
+  const dias = new Map<string, HorarioLibre[]>();
+  for (const h of horarios) {
+    const dia = fechaDe(h.inicio);
+    dias.set(dia, [...(dias.get(dia) ?? []), h]);
+  }
+  return Array.from(dias);
+}

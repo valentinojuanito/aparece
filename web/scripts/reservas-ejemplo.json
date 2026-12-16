@@ -1,0 +1,133 @@
+{
+  "_nota": "Respuestas de ejemplo de la API de reservas para probar-reservas.mjs. Tienen exactamente los campos de los modelos de la API: api/tests/reservas/test_web_pantallas.py lo controla. Las horas las corre el script a «ahora».",
+  "servicios": {
+    "negocio": {
+      "id": "3f9a1c0e7b24",
+      "nombre": "Consultorio </script><b>Sonrisas</b>",
+      "demo": false,
+      "rubro": "odontologia",
+      "zona": "La Plata",
+      "direccion": "Calle 7 1234",
+      "telefono": "221 555-0000"
+    },
+    "toma_senas": true,
+    "servicios": [
+      {
+        "servicio_id": "5e1f0a7c2b93",
+        "nombre": "Limpieza",
+        "descripcion": "Limpieza completa con ultrasonido.",
+        "duracion_minutos": 45,
+        "precio": 30000,
+        "sena": 5000,
+        "pide_sena": true,
+        "se_puede_reservar": true
+      },
+      {
+        "servicio_id": "8b2d6f4a1c05",
+        "nombre": "Control",
+        "descripcion": null,
+        "duracion_minutos": 30,
+        "precio": null,
+        "sena": 0,
+        "pide_sena": false,
+        "se_puede_reservar": true
+      }
+    ],
+    "avisos": []
+  },
+  "servicios_demo": {
+    "negocio": {
+      "id": "0d4c8e2a6b13",
+      "nombre": "Consultorio Demo",
+      "demo": true,
+      "rubro": "odontologia",
+      "zona": "CABA",
+      "direccion": null,
+      "telefono": null
+    },
+    "toma_senas": false,
+    "servicios": [
+      {
+        "servicio_id": "9a7c5e3b1d28",
+        "nombre": "Consulta",
+        "descripcion": null,
+        "duracion_minutos": 30,
+        "precio": 20000,
+        "sena": 0,
+        "pide_sena": false,
+        "se_puede_reservar": true
+      }
+    ],
+    "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
+  },
+  "horarios": {
+    "negocio": { "id": "3f9a1c0e7b24", "nombre": "Consultorio </script><b>Sonrisas</b>", "demo": false },
+    "servicio": { "id": "5e1f0a7c2b93", "nombre": "Limpieza", "duracion_minutos": 45, "precio": 30000, "sena": 5000 },
+    "zona_horaria": "America/Argentina/Buenos_Aires",
+    "hoy": "2026-12-16",
+    "desde": "2026-12-16",
+    "hasta": "2026-12-22",
+    "reservable_hasta": "2027-02-14",
+    "hay_mas": false,
+    "avisos": [],
+    "horarios": [
+      {
+        "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY0MjQwXRS3_LA",
+        "inicio": "2026-12-21T09:00:00-03:00",
+        "fin": "2026-12-21T09:45:00-03:00",
+        "dia_semana": "lunes",
+        "recurso": { "id": "7a0d3c9e41b2", "nombre": "Dra. Ana" }
+      },
+      {
+        "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCJjNGU4YjJhMTlmMDciLDI5OTY0MjQwXYY1lw8",
+        "inicio": "2026-12-21T09:00:00-03:00",
+        "fin": "2026-12-21T09:45:00-03:00",
+        "dia_semana": "lunes",
+        "recurso": { "id": "c4e8b2a19f07", "nombre": "Dr. Luis" }
+      },
+      {
+        "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY0Mjg1XWb37i0",
+        "inicio": "2026-12-21T09:45:00-03:00",
+        "fin": "2026-12-21T10:30:00-03:00",
+        "dia_semana": "lunes",
+        "recurso": { "id": "7a0d3c9e41b2", "nombre": "Dra. Ana" }
+      },
+      {
+        "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY1NzQwXSpSyMs",
+        "inicio": "2026-12-22T10:00:00-03:00",
+        "fin": "2026-12-22T10:45:00-03:00",
+        "dia_semana": "martes",
+        "recurso": { "id": "7a0d3c9e41b2", "nombre": "Dra. Ana" }
+      }
+    ]
+  },
+  "reserva": {
+    "reserva_id": "b7e2a9c41d06",
+    "estado": "retenida",
+    "ya_existia": false,
+    "negocio": {
+      "id": "3f9a1c0e7b24",
+      "nombre": "Consultorio /scriptbSonrisas/b",
+      "direccion": "Calle 7 1234",
+      "zona": "La Plata",
+      "telefono": "221 555-0000",
+      "demo": false
+    },
+    "servicio": { "id": "5e1f0a7c2b93", "nombre": "Limpieza", "duracion_minutos": 45, "precio": 30000, "sena": 5000 },
+    "recurso": { "id": "7a0d3c9e41b2", "nombre": "Dra. Ana" },
+    "inicio": "2026-12-21T09:00:00-03:00",
+    "fin": "2026-12-21T09:45:00-03:00",
+    "dia_semana": "lunes",
+    "cliente": { "nombre": "Ana Pérez", "telefono": "******1234", "email": "a***@ejemplo.com.ar" },
+    "vence": "2026-12-16T10:15:00-03:00",
+    "falta_pagar_sena": true,
+    "link_pago": "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=prueba-123",
+    "pago_hasta": "2026-12-16T10:13:00-03:00",
+    "sena_pagada": false,
+    "pago_sin_turno": false,
+    "recibe_codigo": true,
+    "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 16/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Con el link que te mostramos al reservar ves o cancelás el turno; guardá también el número de reserva.",
+    "avisos": [],
+    "codigo_vale": true
+  }
+}
