@@ -211,6 +211,14 @@ def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None, ha
     return bool(negocio.mp_refresh_token_cifrado and a.client_id and a.client_secret)
 
 
+def corte_sin_renovacion(negocio: Negocio) -> datetime | None:
+    """Sin con qué renovar el permiso, desde cuándo deja de tomar señas nuevas: el vencimiento menos la retención y
+    MARGEN_PARA_CONSULTAR (ver alcanza_para_una_sena). None si no se sabe cuándo vence."""
+    if negocio.mp_token_vence is None:
+        return None
+    return negocio.mp_token_vence - timedelta(minutes=ajustes().minutos_retencion) - MARGEN_PARA_CONSULTAR
+
+
 def alcanza_para_una_sena(negocio: Negocio, *, ahora: datetime | None = None) -> bool:
     """¿Se puede comprobar el pago de una seña que se toma ahora? Sin con qué renovar el permiso (Mercado Pago no dejó
     renovar), solo si dura hasta que vence la retención y MARGEN_PARA_CONSULTAR más: si no, el link cobraría y el pago

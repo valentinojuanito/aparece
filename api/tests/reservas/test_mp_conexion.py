@@ -359,7 +359,7 @@ def test_si_no_deja_renovar_pero_el_token_vale_sigue_cobrando_y_pide_reconectar(
     estado = pagos_mp.estado_de_cobro(n.uno)
     assert estado.toma_senas is True and estado.aviso == (
         "Toma señas, pero Mercado Pago no dejó renovar el permiso: el negocio tiene que volver a conectar su Mercado "
-        "Pago antes del 11/06/2027 a las 20:00 o deja de tomar señas.")
+        "Pago antes del 11/06/2027 a las 19:15 o deja de tomar señas.")  # vence a las 20:00; corta 15 + 30 minutos antes
     # Ya sin refresh, no se vuelve a pedir a Mercado Pago (ni se repite el aviso) mientras vale.
     pedidos = len(pedidos_de_token(n.mp))
     assert pagos_mp.token_para_cobrar(n.uno, ahora=AHORA + timedelta(days=170)).valor == vigente

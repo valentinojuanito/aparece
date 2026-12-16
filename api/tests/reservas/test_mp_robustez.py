@@ -23,8 +23,8 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app import db
 from app.db import sesion
-from app.reservas import catalogo, cifrado, mp_api, pagos_mp, reservas
-from app.reservas.modelos import Aviso, ConexionMP, EventoMP, Negocio
+from app.reservas import catalogo, cifrado, disponibilidad, mp_api, pagos_mp, reservas
+from app.reservas.modelos import ZONA_HORARIA, Aviso, ConexionMP, EventoMP, Negocio
 from app.reservas.pagos_mp import ErrorDePago, SinCobro
 
 from .ayudas import AHORA
@@ -799,3 +799,19 @@ def test_despues_de_renovar_en_la_busqueda_se_sigue_con_el_token_nuevo(c):
     assert pagos_mp.tarea_periodica(ahora=mas(3))["conciliados"] == 2
     assert len(renovaciones(c)) - antes == 1
     assert sorted(pagos_de(publica.reserva_id)) == sorted([("aprobado", primero), ("pago_doble", segundo)])
+
+
+def test_el_panel_da_la_fecha_en_que_deja_de_tomar_senas(c, monkeypatch):
+    """Sin con qué renovar, el panel no da la fecha en que vence el permiso sino la de corte: desde ahí no se toman
+    señas nuevas (una retención y 30 minutos antes)."""
+    sin_con_que_renovar(c, mas(50))  # vence a las 20:50; corta a las 20:05
+    corte = mas(5).astimezone(ZONA_HORARIA)
+    assert f"antes del {corte:%d/%m/%Y a las %H:%M} o deja de tomar señas" in pagos_mp.estado_de_cobro(c.negocio).aviso
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: mas(4))
+    assert catalogo.ver_servicios(c.negocio).toma_senas is True
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: mas(5))
+    assert catalogo.ver_servicios(c.negocio).toma_senas is False
+    assert pagos_mp.estado_de_cobro(c.negocio).aviso.startswith("No toma señas: Mercado Pago no dejó renovar")
+    with pytest.raises(SinCobro):
+        reservar(c, ahora=mas(5))
+    assert reservar(c, ahora=mas(4)).link_pago  # un minuto antes del corte, sí

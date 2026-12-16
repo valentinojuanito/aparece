@@ -36,7 +36,10 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from ..db import sesion
 from . import avisos, cifrado, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
-from .catalogo import alcanza_para_una_sena, cobra_de_verdad, mp_conectado, permiso_legible, permiso_vencido, toma_senas
+from .catalogo import (
+    alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible, permiso_vencido,
+    toma_senas,
+)
 from .cifrado import ClaveDistinta, SinClave
 from .disponibilidad import ErrorDeConsulta, HorarioInvalido, NoExiste, es_id, leer_horario_id
 from .modelos import ZONA_HORARIA, ConexionMP, EventoMP, Negocio, Pago, Reserva, Servicio
@@ -506,7 +509,9 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
                  (f"el {vence:%d/%m/%Y a las %H:%M}, " if vence else "") + "antes de que se pueda comprobar el pago "
                  "de una seña nueva. El negocio tiene que volver a conectar su Mercado Pago.")
     elif not negocio.mp_refresh_token_cifrado:
-        hasta = f" antes del {vence:%d/%m/%Y a las %H:%M}" if vence else ""
+        # La fecha de corte, no la del vencimiento: deja de tomar señas nuevas una retención y 30 minutos antes.
+        corte = corte_sin_renovacion(negocio)
+        hasta = f" antes del {corte.astimezone(ZONA_HORARIA):%d/%m/%Y a las %H:%M}" if corte else ""
         aviso = ("Toma señas, pero Mercado Pago no dejó renovar el permiso: el negocio tiene que volver a conectar su "
                  f"Mercado Pago{hasta} o deja de tomar señas.")
     else:

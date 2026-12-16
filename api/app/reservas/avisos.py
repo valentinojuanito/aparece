@@ -23,7 +23,8 @@ TEXTOS = {
                     "vuelva a conectar su cuenta.",
     "mp_reconectar": "Mercado Pago no dejó renovar el permiso de cobro: el negocio tiene que volver a conectar su Mercado "
                      "Pago. Si el dueño quitó el permiso desde su cuenta, deja de tomar señas en la próxima reserva con "
-                     "seña; si no, sigue tomando señas hasta que vence el permiso de ahora (la fecha está en el panel).",
+                     "seña; si no, sigue tomando señas hasta un rato antes de que venza el permiso de ahora (la fecha de "
+                     "corte está en el panel).",
     "pago_sin_turno": "Entró el pago de una seña cuando el horario ya no estaba disponible (venció la retención y otra "
                       "persona lo tomó, o la reserva estaba cancelada). La plata está en la cuenta de Mercado Pago del "
                       "negocio: tiene que devolverla desde ahí o acordar otro horario con la persona.",
