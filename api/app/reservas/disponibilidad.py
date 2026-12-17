@@ -192,6 +192,10 @@ def leer_horario_id(horario_id: str) -> tuple[str, str, datetime]:
         if not (es_id(servicio_id) and es_id(recurso_id) and type(minutos) is int):
             raise ValueError
         inicio = datetime.fromtimestamp(minutos * 60, tz=timezone.utc)
+        # El id no es un secreto y se puede armar con cualquier fecha. Las primeras horas del año 1 en UTC, en Buenos
+        # Aires caen antes del año 1: eso no es una fecha, y acá se frena como cualquier otro id roto (si no, la
+        # primera cuenta que la pase a hora de Buenos Aires levanta un error de Python y sale un 500).
+        inicio.astimezone(ZONA_HORARIA)
         if armar_horario_id(servicio_id, recurso_id, inicio) != horario_id:  # una sola forma de escribir cada id
             raise ValueError
     except Exception:

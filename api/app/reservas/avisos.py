@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, or_, select, update
+from sqlalchemy import and_, event, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..db import _id, sesion
@@ -54,8 +54,9 @@ TEXTOS = {
     "pago_sin_turno": "Entró el pago de una seña cuando el horario ya no estaba disponible (venció la retención y otra "
                       "persona lo tomó, o la reserva estaba cancelada). La plata está en la cuenta de Mercado Pago del "
                       "negocio: tiene que devolverla desde ahí o acordar otro horario con la persona.",
-    "pago_doble": "Entró un segundo pago para una reserva que ya tenía la seña paga. La reserva quedó confirmada con el "
-                  "primero; el segundo hay que devolverlo desde la cuenta de Mercado Pago del negocio.",
+    "pago_doble": "Entró un segundo pago para una reserva que ya tenía la seña paga. Vale una sola seña: la otra hay "
+                  "que devolverla desde la cuenta de Mercado Pago del negocio. Da lo mismo cuál de las dos se devuelva "
+                  "(el número de operación de este aviso es el del segundo pago).",
     "sena_devuelta": "Se devolvió la seña de una reserva confirmada, o tuvo un contracargo: la plata ya no está en la "
                      "cuenta de Mercado Pago del negocio. La reserva sigue confirmada: decidí si la mantenés o la "
                      "cancelás.",
@@ -346,13 +347,27 @@ def _despachar_uno(envio_id: str, momento: datetime) -> str:
     return "enviado"
 
 
-def _vigente(envio: Envio, negocio: Negocio, reserva: Reserva | None) -> bool:
+def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento: datetime) -> bool:
     """¿Sigue siendo cierto lo que dice el aviso? Uno atrasado (sin proveedor, cuota del día, Resend caído) no sale si
     ya no lo es: un «turno confirmado» de una reserva que se canceló, o «volvé a conectar» de un negocio que ya
     volvió a conectar."""
-    if envio.tipo in ("reserva_confirmada", "sena_devuelta"):
-        # «sena_devuelta» dice que el turno sigue confirmado: si se canceló antes de que salga el mail, ya no.
+    if envio.tipo == "reserva_confirmada":
         return reserva is not None and reserva.estado == "confirmada"
+    if envio.tipo == "sena_devuelta":
+        # Dice que el turno sigue confirmado y que el negocio decide si lo mantiene: si se canceló o ya empezó antes de
+        # que salga el mail, no hay nada que decidir. (Los de una reserva caducan solos al empezar el turno; este es
+        # un aviso al negocio, que caduca a los CADUCA_AVISO.) Y dice que la plata ya no está en la cuenta: si
+        # entretanto entró otra seña de esa reserva (el aviso atrasado de un segundo pago), tampoco es cierto.
+        if reserva is None or reserva.estado != "confirmada" or reserva.inicio <= momento:
+            return False
+        return not s.scalar(select(exists().where(Pago.reserva_id == reserva.id, Pago.estado == "aprobado")))
+    if envio.tipo == "pago_doble":
+        # Pide devolver una de las dos señas y lleva el número de operación de la segunda. Si ya se devolvió una, ese
+        # pago quedó «devuelto» o pasó a ser la seña que vale («aprobado»): quien siga el mail devolvería la única
+        # que queda.
+        pago_id = s.scalar(select(Aviso.mp_payment_id).where(Aviso.id == envio.aviso_id)) if envio.aviso_id else None
+        return pago_id is None or not s.scalar(select(exists().where(
+            Pago.mp_payment_id == pago_id, Pago.estado != "pago_doble")))
     if envio.tipo in ("mp_reconectar", "mp_corte"):
         # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque
         # el permiso ya haya vencido: sigue sin tomar señas y tiene que saberlo.
@@ -378,7 +393,7 @@ def _preparar(s, envio: Envio, momento: datetime):
     canal = CANALES.get(envio.canal)
     if canal is None or negocio is None or (envio.tipo in TIPOS_DE_RESERVA and reserva is None):
         return "sin_destino"
-    if not _vigente(envio, negocio, reserva):
+    if not _vigente(s, envio, negocio, reserva, momento):
         return "sin_efecto"
     para = _direccion(canal, envio, negocio, reserva)
     if not para:

@@ -140,6 +140,9 @@ class IntentosFallidos:
     conexión, quien cambia de IP (un /56 de IPv6 trae 256 redes /64) prueba muchos más. Quien llama recibe siempre el
     mismo «no existe», así no se distingue. El costo: con el número de reserva, cualquiera le puede trabar a la dueña
     ver su reserva con el teléfono (está en «Límites conocidos» de decisiones.md).
+
+    La memoria tiene tope, pero llenar la fila común no le devuelve intentos a nadie: la reserva que ya no entra queda
+    trabada hasta que venzan sus fallos, no olvidada. Recién se olvida si también se llena la lista de las apartadas.
     """
 
     def __init__(self, maximo: int = 5, segundos: float = 24 * 3600, *, reloj: Callable[[], float] = time.monotonic,
@@ -147,12 +150,17 @@ class IntentosFallidos:
         self.maximo, self.segundos = maximo, segundos
         self._reloj = reloj
         self._tope, self._tope_trabadas = tope_claves, tope_trabadas
-        # Las que todavía no llegaron al máximo, con tope: si se llena, se olvida la más vieja.
+        # Las que todavía no llegaron al máximo, con tope.
         self._fallos: OrderedDict[str, deque[float]] = OrderedDict()
         # Las trabadas, aparte: si compartieran el tope, equivocarse en miles de reservas propias destrabaría una
         # ajena. Su tope es más alto y solo para que la memoria no crezca sin fin (cada una es una reserva de verdad
         # que recibió 5 teléfonos equivocados).
         self._trabadas: OrderedDict[str, deque[float]] = OrderedDict()
+        # Las que el tope sacó de la fila común con menos fallos que el máximo. No se olvidan: si se olvidaran, con un
+        # teléfono equivocado en cada una de miles de reservas propias alguien le devolvería los intentos a una ajena
+        # que ya llevaba 4. Fallan hacia cerrado: quedan trabadas hasta que venzan sus fallos (la dueña sigue entrando
+        # con el código). Van aparte de las trabadas para no empujarlas, con el mismo tope de memoria.
+        self._sin_lugar: OrderedDict[str, deque[float]] = OrderedDict()
         self._candado = threading.Lock()
 
     def _vigentes(self, fallos: deque[float], ahora: float) -> deque[float]:
@@ -160,33 +168,53 @@ class IntentosFallidos:
             fallos.popleft()
         return fallos
 
-    def _guardar(self, reserva_id: str, fallos: deque[float]) -> None:
+    def _apartar(self, lista: OrderedDict[str, deque[float]], reserva_id: str, fallos: deque[float]) -> None:
+        lista[reserva_id] = fallos
+        while len(lista) > self._tope_trabadas:
+            lista.popitem(last=False)
+
+    def _guardar(self, reserva_id: str, fallos: deque[float], ahora: float, *, sin_lugar: bool = False) -> None:
         if len(fallos) >= self.maximo:
-            self._trabadas[reserva_id] = fallos
-            while len(self._trabadas) > self._tope_trabadas:
-                self._trabadas.popitem(last=False)
+            self._apartar(self._trabadas, reserva_id, fallos)
+        elif fallos and sin_lugar:  # ya no tenía lugar en la fila común: no vuelve a entrar por sumar otro fallo
+            self._apartar(self._sin_lugar, reserva_id, fallos)
         elif fallos:
             self._fallos[reserva_id] = fallos
+            if len(self._fallos) > self._tope:
+                # Primero se van las que ya no tienen fallos vigentes; recién si igual no entra, la más vieja queda
+                # apartada. Se recorre todo solo al pasar el tope.
+                for vencida in [clave for clave, suyos in self._fallos.items() if not self._vigentes(suyos, ahora)]:
+                    del self._fallos[vencida]
             while len(self._fallos) > self._tope:
-                self._fallos.popitem(last=False)
+                self._apartar(self._sin_lugar, *self._fallos.popitem(last=False))
 
     def bloqueada(self, reserva_id: str) -> bool:
+        ahora = self._reloj()
         with self._candado:
             fallos = self._trabadas.get(reserva_id)
+            if fallos is not None:
+                if len(self._vigentes(fallos, ahora)) >= self.maximo:
+                    return True
+                del self._trabadas[reserva_id]  # pasó la ventana: vuelve a la fila común con los que le quedan
+                self._guardar(reserva_id, fallos, ahora)
+                return False
+            fallos = self._sin_lugar.get(reserva_id)
             if fallos is None:
                 return False
-            if len(self._vigentes(fallos, self._reloj())) >= self.maximo:
+            if self._vigentes(fallos, ahora):
                 return True
-            del self._trabadas[reserva_id]  # pasó la ventana: vuelve a la fila común con los que le quedan
-            self._guardar(reserva_id, fallos)
+            del self._sin_lugar[reserva_id]  # vencieron todos sus fallos: arranca de cero
             return False
 
     def fallo(self, reserva_id: str) -> None:
         ahora = self._reloj()
         with self._candado:
-            fallos = self._trabadas.pop(reserva_id, None) or self._fallos.pop(reserva_id, None) or deque()
+            apartada = self._sin_lugar.pop(reserva_id, None)
+            fallos = self._trabadas.pop(reserva_id, None) or apartada or self._fallos.pop(reserva_id, None) or deque()
+            # La apartada sigue apartada mientras le queden fallos sin vencer; si ya vencieron todos, arranca de cero.
+            sin_lugar = apartada is not None and bool(self._vigentes(apartada, ahora))
             self._vigentes(fallos, ahora).append(ahora)
-            self._guardar(reserva_id, fallos)
+            self._guardar(reserva_id, fallos, ahora, sin_lugar=sin_lugar)
 
 
 # --- Los de esta corrida de la app ---
@@ -204,9 +232,11 @@ class Limites:
         # misma IP (la nube de un proveedor de agentes).
         self.mcp_lectura = PorMinuto(ajustes().mcp_lecturas_por_minuto)
         self.rest = PorMinuto(por_minuto)  # lo que escribe en /api/reservas: reservar y cancelar
-        # Lo que solo lee en /api/reservas: buscar negocios, servicios y horarios, y ver una reserva (la pantalla de
-        # vuelta de Mercado Pago la consulta seguido mientras espera el pago: en el balde de escribir lo gastaría).
-        self.lectura = PorMinuto(por_minuto)
+        # Lo que solo lee en /api/reservas: buscar negocios, servicios y horarios, y ver una reserva. Con el número de
+        # las tools que leen y no con el de escribir: la pantalla de vuelta de Mercado Pago consulta la reserva unas
+        # 10 veces por minuto mientras espera el pago, y con 30 lecturas tres personas en la misma IP (el wifi de una
+        # sala de espera) le cerraban la página a la cuarta.
+        self.lectura = PorMinuto(ajustes().mcp_lecturas_por_minuto)
 
 
 _actuales: Limites | None = None

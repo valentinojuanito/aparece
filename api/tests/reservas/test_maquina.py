@@ -25,7 +25,7 @@ from app.reservas.reservas import (
 )
 
 from . import ayudas as A
-from .ayudas import AHORA, LUN, LUNES, MARTES, bsas
+from .ayudas import AHORA, LUN, LUNES, MAR, MARTES, bsas
 
 TEL = "11 5555-0001"
 TEL_NORMAL = "+5491155550001"
@@ -519,6 +519,32 @@ def test_con_5_telefonos_equivocados_la_reserva_se_cierra_un_dia(c, monkeypatch)
     assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
 
 
+def test_equivocarse_en_reservas_propias_no_le_devuelve_intentos_a_una_ajena(c, monkeypatch):
+    """4 teléfonos equivocados para una reserva ajena, uno en cada reserva propia hasta pasar el tope de claves del
+    contador, y otros 4 para la ajena: son 8 en menos de una hora, y el correcto ya no la abre."""
+    reloj = [0.0]
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos(reloj=lambda: reloj[0], tope_claves=3))
+    ajena = reservar(c, "9:00")
+    propias = [reservar(c, hora, telefono=f"11 4444-000{n}", nombre="Quien Ataca", codigo=None)
+               for n, hora in enumerate(("9:30", "10:00", "10:30"))]
+
+    def equivocado(reserva_id, n):
+        reloj[0] += 60
+        with pytest.raises(NoExiste):
+            ver_reserva(reserva_id, f"11 5555-{9000 + n}", ahora=mas(1))
+
+    for n in range(4):
+        equivocado(ajena.reserva_id, n)
+    for n, propia in enumerate(propias):
+        equivocado(propia.reserva_id, 100 + n)
+    for n in range(4, 8):
+        equivocado(ajena.reserva_id, n)
+    assert reloj[0] < 3600
+    with pytest.raises(NoExiste):
+        ver_reserva(ajena.reserva_id, TEL, ahora=mas(2))
+    assert ver_reserva(ajena.reserva_id, codigo=COD, ahora=mas(2)).reserva_id == ajena.reserva_id  # la dueña entra
+
+
 def test_reservar_no_sirve_para_adivinar_el_telefono(c, monkeypatch):
     """Con el nombre y el horario de una reserva ajena, probar teléfonos en reservar tampoco pasa de 5 por día: el
     correcto daría la misma reserva, con su código."""
@@ -675,11 +701,11 @@ def test_el_error_del_tope_de_retenidas_no_manda_solo_a_cancelar(c):
         "minutos como mucho: esperá y probá de nuevo. Si las hiciste vos, también podés pagar o cancelar alguna.")
 
 
-# --- Tope de 5 turnos sin seña por delante, por teléfono y por negocio ---
+# --- Tope de 5 turnos sin seña por delante, por teléfono y nombre, en cada negocio ---
 
 SEIS_HORAS = ("9:00", "9:30", "10:00", "10:30", "11:00", "11:30")
-TOPE_SIN_SENA = ("Ese teléfono ya tiene 5 turnos por delante en este negocio. Para sacar otro, cancelá alguno o "
-                 "comunicate con el negocio.")
+TOPE_SIN_SENA = ("Ya hay 5 turnos por delante a ese nombre y ese teléfono en este negocio. Para sacar otro, cancelá "
+                 "alguno o comunicate con el negocio.")
 
 
 def sin_sena(c, hora, **cambios):
@@ -699,6 +725,69 @@ def test_un_telefono_tiene_hasta_5_turnos_sin_sena_por_delante_en_un_negocio(c):
     assert sin_sena(c, "9:00").ya_existia
     # Otro teléfono tiene su propio tope.
     assert sin_sena(c, "11:30", telefono=OTRO_TEL, nombre="Beto Gómez").estado == "confirmada"
+
+
+@pytest.fixture()
+def kine(base):
+    """Un negocio real con un solo servicio, sin seña, y 12 horarios: lunes y martes de 9 a 12."""
+    with sesion() as s:
+        neg = A.negocio(s, "Kinesiología de prueba", rubro="kinesiologia", zona="La Plata")
+        lic = A.recurso(s, neg, "Lic. Uno", horario=(((LUN, MAR), "9:00", "12:00"),))
+        sesion_kine = A.servicio(s, neg, "Sesión", 30, precio=10000)
+        s.commit()
+    return SimpleNamespace(negocio=neg, lic=lic, sesion=sesion_kine)
+
+
+def en_kine(kine, dia, hora, nombre, telefono=TEL):
+    return retener(armar_horario_id(kine.sesion.id, kine.lic.id, bsas(dia, hora)), nombre, telefono, canal="web",
+                   ahora=AHORA)
+
+
+def cuantas_entran(kine, dia, nombre, telefono):
+    """Reserva los seis horarios del día y devuelve cuántas entraron antes del tope."""
+    entraron = 0
+    for hora in SEIS_HORAS:
+        try:
+            en_kine(kine, dia, hora, nombre, telefono)
+        except LimiteSinSena:
+            break
+        entraron += 1
+    return entraron
+
+
+def test_el_tope_sin_sena_no_cuenta_los_turnos_que_ese_telefono_tiene_a_otro_nombre(kine):
+    """El teléfono no se verifica. Si el tope contara todos los turnos del teléfono, quien solo sabe el número de otra
+    persona se enteraría de cuántos turnos tiene ella en ese negocio: 5 menos los que le dejan sacar."""
+    for hora in SEIS_HORAS[:2]:
+        en_kine(kine, LUNES, hora, "Vera Gómez")
+    # Con otro nombre y el teléfono de Vera entran las mismas que con un teléfono que no tiene ningún turno.
+    assert cuantas_entran(kine, MARTES, "Otro Nombre", TEL) == 5
+    with sesion() as s:  # se sueltan los horarios del martes para repetir la cuenta con otro teléfono
+        del_martes = s.scalars(select(Reserva.id).where(Reserva.cliente_nombre == "Otro Nombre")).all()
+    for reserva_id in del_martes:
+        cancelar_por_el_negocio(reserva_id, ahora=AHORA)
+    assert cuantas_entran(kine, MARTES, "Otro Nombre", OTRO_TEL) == 5
+    # Y a Vera esas reservas no le gastaron su cupo: le quedan las 3 que le faltaban.
+    assert cuantas_entran(kine, LUNES, "Vera Gómez", TEL) == 3 + 2  # las 2 primeras vuelven como ya_existia
+
+
+def test_con_el_cupo_lleno_de_otra_persona_quien_pide_con_otro_nombre_no_recibe_el_tope(kine):
+    for hora in SEIS_HORAS[:5]:
+        en_kine(kine, LUNES, hora, "Vera Gómez")
+    with pytest.raises(LimiteSinSena):
+        en_kine(kine, LUNES, "11:30", "Vera Gómez")
+    assert en_kine(kine, LUNES, "11:30", "Otro Nombre").estado == "confirmada"
+
+
+def test_el_tope_sin_sena_compara_el_nombre_sin_tildes_ni_mayusculas(kine):
+    """«Vera Gómez» y «vera gomez» son la misma persona, como en el pedido repetido."""
+    for hora, nombre in zip(SEIS_HORAS[:5], ("Vera Gómez", "vera gomez", "VERA GÓMEZ", "Vera  Gomez", "Vera Gómez")):
+        assert en_kine(kine, LUNES, hora, nombre).estado == "confirmada"
+    for nombre in ("vera gomez", "Vera Gómez"):
+        with pytest.raises(LimiteSinSena) as error:
+            en_kine(kine, LUNES, "11:30", nombre)
+        assert str(error.value) == TOPE_SIN_SENA
+    assert reservas_guardadas() == 5
 
 
 def test_el_tope_sin_sena_libera_lugar_al_cancelar(c):

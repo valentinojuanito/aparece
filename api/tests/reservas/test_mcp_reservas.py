@@ -252,7 +252,8 @@ def test_un_servicio_sin_sena_queda_confirmado(demo):
 
 
 def test_el_sexto_turno_sin_sena_del_mismo_telefono_es_un_error_con_texto(demo):
-    """El tope de 5 turnos sin seña por delante, por teléfono y por negocio, le llega al agente como texto."""
+    """El tope de 5 turnos sin seña por delante, por teléfono y nombre en cada negocio, le llega al agente como
+    texto."""
     async def accion(c):
         return [await c.call_tool("reservar", {"horario_id": horario("demo-limpieza", hora=hora), "nombre": "Ana Pérez",
                                                "telefono": TEL})
@@ -260,9 +261,39 @@ def test_el_sexto_turno_sin_sena_del_mismo_telefono_es_un_error_con_texto(demo):
 
     *cinco, sexto = con_cliente(accion)
     assert [r.is_error for r in cinco] == [False] * 5 and sexto.is_error is True
-    assert sexto.content[0].text == ("Ese teléfono ya tiene 5 reservas de prueba por delante en este negocio de "
-                                     "demostración. Para hacer otra, cancelá alguna o esperá a que pasen.")
+    assert sexto.content[0].text == ("Ya hay 5 reservas de prueba por delante a ese nombre y ese teléfono en este "
+                                     "negocio de demostración. Para hacer otra, cancelá alguna o esperá a que pasen.")
     assert len(guardadas()) == 5
+
+
+def test_el_tope_sin_sena_no_le_confirma_al_agente_de_otra_persona_que_ese_telefono_tiene_turnos(demo):
+    """Con el teléfono de quien ya tiene sus 5 turnos y otro nombre, la tool reserva: el tope es de cada persona
+    (teléfono y nombre), así que quien solo sabe el teléfono no se entera de nada."""
+    async def accion(c):
+        horas = ("9:00", "10:00", "11:00", "12:00", "13:00", "14:00")
+        de_vera = [await c.call_tool("reservar", {"horario_id": horario("demo-limpieza", hora=hora),
+                                                  "nombre": "Vera Gómez", "telefono": TEL}) for hora in horas]
+        de_otro = await c.call_tool("reservar", {"horario_id": horario("demo-limpieza", hora="14:00"),
+                                                 "nombre": "Otro Nombre", "telefono": TEL})
+        return de_vera, de_otro
+
+    de_vera, de_otro = con_cliente(accion)
+    assert [r.is_error for r in de_vera] == [False] * 5 + [True]
+    assert de_otro.is_error is False and de_otro.structured_content["estado"] == "confirmada"
+    assert "por delante" not in de_otro.content[0].text
+
+
+def test_un_horario_id_armado_con_una_fecha_que_no_existe_es_un_error_con_texto(demo):
+    """El 1/1 del año 1 en UTC, en Buenos Aires cae antes del año 1: al agente le llega el texto de siempre para un
+    horario_id que no sirve, no el error genérico del SDK."""
+    from datetime import datetime, timezone
+
+    armado = armar_horario_id("demo-limpieza", "demo-dra-ana", datetime(1, 1, 1, tzinfo=timezone.utc))
+    resultado = reservar(horario_id=armado)
+    assert resultado.is_error is True
+    assert resultado.content[0].text == ("Ese horario_id no es válido. Pedí los horarios de nuevo y usá uno de esos, "
+                                         "tal cual.")
+    assert guardadas() == []
 
 
 def test_reservar_dos_veces_lo_mismo_devuelve_la_misma_reserva(demo):

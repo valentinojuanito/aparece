@@ -120,7 +120,9 @@ _SIGNOS_NOMBRE = set(" '’ʼ-.")
 # Palabras enteras (sin tildes, en minúscula) que en un nombre solo pueden ser un motivo de consulta o un dato de salud.
 # No es un filtro perfecto: es el freno para el caso común (un agente que pega «dolor de muela» en el nombre).
 # Primero lo general y odontología; después las formas en adjetivo, kinesiología y estética. Antes de sumar una palabra,
-# mirar que no sea también un nombre o un apellido: por eso no están «dolores», «remedios» ni «asma».
+# mirar que no sea también un nombre o un apellido: por eso no están «dolores», «remedios» ni «asma». La excepción son
+# «muela», «muelas» y «diente», que también son apellidos (poco frecuentes) y se quedan: sin ellas pasaría «Ana Pérez
+# muela», y la regla 3 pesa más. Quien se llama así reserva con la inicial del apellido.
 _PALABRAS_DE_SALUD = frozenset("""
     dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon
     hinchado hinchada inflamacion inflamado inflamada sangrado sangra encia encias muela muelas diente dientes caries
@@ -144,18 +146,23 @@ def _sin_tildes(texto: str) -> str:
     return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
 
 
-# En el dominio de un email no se buscan las especialidades ni los servicios: son justo los nombres de los dominios de
+# En un email no se buscan «consulta» ni «motivo», ni en el usuario ni en el dominio: solas no son un dato de salud y
+# son casillas comunes («consulta@estudio.com.ar»). En el nombre sí se buscan: ahí solo pueden ser el principio de un
+# motivo («Sofía - consulta por fiebre»).
+_PALABRAS_DE_SALUD_EN_EMAIL = _PALABRAS_DE_SALUD - frozenset(("consulta", "motivo"))
+# En el dominio tampoco se buscan las especialidades ni los servicios: son justo los nombres de los dominios de
 # clínicas («ortodoncia-palermo.com.ar», «cirugia-plastica.com.ar»). Los síntomas y las enfermedades sí.
-_PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD - frozenset("""
+_PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD_EN_EMAIL - frozenset("""
     encia encias muela muelas diente dientes implante implantes conducto endodoncia extraccion ortodoncia brackets
-    protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion consulta
+    protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion
 """.split())
 
 
 def _palabras(texto: str) -> list[str]:
-    """Las palabras, sin tildes y en minúscula. Separa también las pegadas en camelCase («dolorDeMuela»)."""
+    """Las palabras, sin tildes y en minúscula, leídas de dos maneras: separando las pegadas en camelCase
+    («dolorDeMuela») y enteras. El corte solo no alcanza: con una mayúscula de más parte «DOlor» en «D» y «olor»."""
     separado = re.sub(r"(?<=[^\W\d_])(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])|(?<=[a-záéíóúñ])(?=[A-ZÁÉÍÓÚÑ])", " ", texto)
-    return re.findall(r"[^\W\d_]+", _sin_tildes(separado).lower())
+    return [palabra for forma in (separado, texto) for palabra in re.findall(r"[^\W\d_]+", _sin_tildes(forma).lower())]
 
 
 def _tiene_datos_de_salud(texto: str, palabras_de_salud: frozenset[str] = _PALABRAS_DE_SALUD) -> bool:
@@ -240,7 +247,8 @@ def validar_email(texto: object) -> str | None:
     # El dominio también es texto libre («ana@dolor-de-muela.com», «ana@gmail.embarazada»): se miran todas sus partes,
     # también la terminación y las que vienen en punycode, con la lista sin especialidades ni servicios.
     legible = " ".join(_etiqueta_legible(etiqueta) for etiqueta in dominio.split("."))
-    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(legible, _PALABRAS_DE_SALUD_EN_DOMINIO):
+    if _tiene_datos_de_salud(usuario, _PALABRAS_DE_SALUD_EN_EMAIL) \
+            or _tiene_datos_de_salud(legible, _PALABRAS_DE_SALUD_EN_DOMINIO):
         raise DatoInvalido("En el email va solo la dirección de la persona: no escribas el motivo de la consulta ni "
                            "datos de salud, que no se guardan.")
     return f"{usuario}@{dominio.lower()}"

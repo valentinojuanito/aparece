@@ -65,6 +65,8 @@ function Turno() {
   const [reserva, setReserva] = useState<ReservaPublica | null>(null);
   const [siguiendo, setSiguiendo] = useState(false);
   const [falla, setFalla] = useState<string | null>(null);
+  // Lo que contestó la API cuando el código es de esta reserva pero el turno ya terminó: es la pantalla final.
+  const [terminado, setTerminado] = useState<string | null>(null);
 
   const procesada = useRef<string | null>(null);
   const apertura = useRef(0);
@@ -103,6 +105,7 @@ function Turno() {
     setCodigo(cod);
     setReserva(null);
     setFalla(null);
+    setTerminado(null);
     setListo(true);
   }, [r]);
 
@@ -164,13 +167,20 @@ function Turno() {
         if (!vivo || deEsta !== generacion.current) return;
         if (e instanceof ErrorApi && e.estado === 429) {
           espera = ESPERA_429_MS;
+        } else if (e instanceof ErrorApi && e.estado === 410) {
+          // El turno ya terminó y el código venció con él. No hay nada más que buscar: no se pasa al teléfono (para
+          // un turno terminado tampoco sirve) ni se sigue consultando. El código no se toca.
+          setReserva(null);
+          setSiguiendo(false);
+          setFalla(null);
+          setTerminado(e.message);
         } else if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 422)) {
           setReserva(null);
           setSiguiendo(false);
           if (codigo) {
             setFalla(
-              "No encontramos una reserva con ese número y ese código. Si el turno ya terminó, el código ya no sirve. " +
-                "Podés buscarla con tu teléfono.",
+              "No encontramos una reserva con ese número y ese código. Revisá que el link esté completo, o buscala " +
+                "con tu teléfono.",
             );
             setCodigo(null);
           } else {
@@ -222,6 +232,7 @@ function Turno() {
       />
     );
   }
+  if (terminado) return <Mensaje titulo="Este turno ya terminó" texto={terminado} />;
   if (!reserva) {
     if (!codigo && !telefono) {
       return <ConTelefono avisoPaso={avisoPaso} falla={falla} alBuscar={(t) => setTelefono(t)} />;
@@ -534,7 +545,12 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
     case "confirmada":
       return (
         <>
-          <p className={`${titulo} text-emerald-700`}>Turno confirmado</p>
+          {d.negocio.demo ? (
+            // En el negocio de demostración no hay turno real: ni «Turno confirmado» ni el verde de la confirmación.
+            <p className={titulo}>Reserva de prueba registrada</p>
+          ) : (
+            <p className={`${titulo} text-emerald-700`}>Turno confirmado</p>
+          )}
           <p className="mt-2 text-[15px] leading-relaxed text-slate-700">
             {conMayuscula(cuando(d))}, con {d.recurso.nombre}.
             {d.sena_pagada ? ` La seña de ${pesos(d.servicio.sena)} está paga.` : ""}

@@ -425,15 +425,36 @@ _CUENTA_DE_APARECE = Vuelta(409, "Esa cuenta no se puede conectar",
                             "negocio (en una ventana de incógnito, así Mercado Pago te pide con qué cuenta entrar).")
 
 
+def _senas_con_link(s, negocio_id: str, *, vencen_despues_de: datetime,
+                    creandose: datetime | None = None) -> tuple[int, datetime | None]:
+    """Cuántas reservas del negocio tienen un link de seña y una retención que vence después de ese momento, y cuándo
+    vence la última. No mira el estado del Pago ni el de la reserva: el link cobra en Mercado Pago hasta su hora
+    límite aunque la seña ya esté paga (un segundo pago ahí es un pago_doble) o la reserva se haya cancelado
+    (pago_sin_turno).
+
+    creandose (la hora de ahora): cuentan también las retenidas que todavía no vencieron y no tienen ningún Pago. Su
+    link se está creando en este momento, con el permiso que el pedido ya leyó.
+    """
+    con_link = exists().where(Pago.reserva_id == Reserva.id, Pago.link_pago.is_not(None))
+    en_curso = and_(con_link, Reserva.vence > vencen_despues_de)
+    if creandose is not None:
+        sin_pago = ~exists().where(Pago.reserva_id == Reserva.id)
+        en_curso = or_(en_curso, and_(Reserva.estado == "retenida", Reserva.vence > creandose, sin_pago))
+    cuantas, ultima = s.execute(select(func.count(Reserva.id), func.max(Reserva.vence)).where(
+        Reserva.negocio_id == negocio_id, en_curso)).one()
+    return cuantas, ultima
+
+
 def _no_se_conecta(s, negocio: Negocio, user_id: str, momento: datetime) -> Vuelta | None:
     """Por qué esa cuenta de Mercado Pago no se puede conectar a este negocio; None si se puede. Con el candado del
     negocio tomado.
 
     - Una cuenta de Aparecé: nunca (regla 1).
-    - OTRA cuenta que la que el negocio ya tenía, mientras haya señas esperando el pago: sus links cobran en la cuenta
-      anterior, y con el permiso de la nueva esos pagos no se pueden consultar (ni confirmarían el turno ni se le
-      avisaría al negocio). Se espera a que venza la última retención y MARGEN_PARA_CONSULTAR más. La misma cuenta se
-      puede volver a conectar siempre.
+    - OTRA cuenta que la que el negocio ya tenía, mientras haya señas en curso: sus links cobran en la cuenta anterior,
+      y con el permiso de la nueva esos pagos no se pueden consultar (ni confirmarían el turno ni se le avisaría al
+      negocio). Cuenta todo link que todavía puede cobrar o cuyo aviso todavía puede llegar, esté paga o no su seña, y
+      toda retenida que está creando el suyo (_senas_con_link). Se espera a que venza la última retención y
+      MARGEN_PARA_CONSULTAR más. La misma cuenta se puede volver a conectar siempre.
     """
     if mp_api.es_cuenta_de_aparece(user_id):
         registro.error("Reservas: se quiso conectar una cuenta de Mercado Pago de Aparecé al negocio %s: no se guarda",
@@ -441,21 +462,20 @@ def _no_se_conecta(s, negocio: Negocio, user_id: str, momento: datetime) -> Vuel
         return _CUENTA_DE_APARECE
     if not negocio.mp_user_id or _mismo_usuario(user_id, negocio.mp_user_id):
         return None
-    ultima = s.scalar(select(func.max(Reserva.vence)).join(Pago, Pago.reserva_id == Reserva.id).where(
-        Reserva.negocio_id == negocio.id, Pago.estado == "pendiente", Pago.link_pago.is_not(None),
-        Reserva.vence > momento - MARGEN_PARA_CONSULTAR))
+    _cuantas, ultima = _senas_con_link(s, negocio.id, vencen_despues_de=momento - MARGEN_PARA_CONSULTAR,
+                                       creandose=momento)
     if ultima is None:
         return None
     # Al minuto que sigue, para que «después de las 20:45» sea cierto aunque la retención venza a las 20:15:30.
     hasta = (ultima + MARGEN_PARA_CONSULTAR + timedelta(seconds=59, microseconds=999_999)).astimezone(
         ZONA_HORARIA).replace(second=0, microsecond=0)
-    registro.warning("Reservas: no se conectó otra cuenta de Mercado Pago al negocio %s: tiene señas esperando el pago "
-                     "en la cuenta anterior", negocio.id)
+    registro.warning("Reservas: no se conectó otra cuenta de Mercado Pago al negocio %s: tiene señas en curso en la "
+                     "cuenta anterior", negocio.id)
     return Vuelta(409, "No se cambió la cuenta de Mercado Pago",
-                  f"«{limpiar(negocio.nombre)}» tiene reservas esperando el pago de la seña en la cuenta de Mercado "
-                  "Pago que ya tenía conectada, así que por ahora no se puede conectar otra cuenta: no se cambió nada. "
-                  f"Probá de nuevo después de las {hasta:%H:%M} (hora de Argentina) del {hasta:%d/%m}, con un link "
-                  "nuevo que le pidas a Aparecé.")
+                  f"«{limpiar(negocio.nombre)}» tiene señas en curso en la cuenta de Mercado Pago que ya tenía "
+                  "conectada: sus links de pago todavía pueden cobrar ahí, así que por ahora no se puede conectar otra "
+                  f"cuenta: no se cambió nada. Probá de nuevo después de las {hasta:%H:%M} (hora de Argentina) del "
+                  f"{hasta:%d/%m}, con un link nuevo que le pidas a Aparecé.")
 
 
 def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = None,
@@ -584,20 +604,40 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
         mp_user_id=negocio.mp_user_id, token_vence=vence, faltan_variables=faltan, aviso=aviso)
 
 
-def desconectar(negocio_id: object) -> EstadoDeCobro:
+def desconectar(negocio_id: object, *, ahora: datetime | None = None) -> EstadoDeCobro:
     """Borra los tokens del negocio: deja de tomar señas. Mercado Pago no tiene cómo revocar el permiso desde acá: el
-    dueño lo quita desde su cuenta (Seguridad → Aplicaciones conectadas)."""
-    momento = _ahora()
+    dueño lo quita desde su cuenta (Seguridad → Aplicaciones conectadas).
+
+    No se frena aunque haya señas en curso (el panel tiene que poder cortar un permiso comprometido), pero los links
+    que ya se entregaron siguen cobrando hasta su hora límite y, sin permiso, esos pagos no se pueden consultar: el
+    aviso de la respuesta dice cuántos quedan abiertos y hasta cuándo."""
+    momento = ahora or _ahora()
     if not es_id(negocio_id):
         raise NoExiste(_NO_EXISTE_NEGOCIO)
     with reservas.errores_de_la_base(), _candado_del_negocio(str(negocio_id)) as s:
         negocio = _negocio_al_dia(s, negocio_id)
         if negocio is None:
             raise NoExiste(_NO_EXISTE_NEGOCIO)
+        # Los links que todavía pueden cobrar: dejan de hacerlo MARGEN_DEL_LINK antes de que venza la retención.
+        abiertos, ultima = _senas_con_link(s, negocio.id, vencen_despues_de=momento + MARGEN_DEL_LINK)
         negocio.mp_access_token_cifrado = negocio.mp_refresh_token_cifrado = negocio.mp_token_vence = None
         _anular_links_sin_usar(s, negocio.id, momento)
         s.commit()
-    return estado_de_cobro(negocio_id)
+    estado = estado_de_cobro(negocio_id)
+    if not abiertos:
+        return estado
+    registro.warning("Reservas: se desconectó Mercado Pago del negocio %s con %s señas con el link de pago abierto",
+                     negocio_id, abiertos)
+    # Al minuto que sigue, como en _no_se_conecta: que «hasta las 20:13» no se quede corto si vence a las 20:13:30.
+    hasta = (ultima - MARGEN_DEL_LINK + timedelta(seconds=59, microseconds=999_999)).astimezone(
+        ZONA_HORARIA).replace(second=0, microsecond=0)
+    cuantas = ("quedó 1 seña con el link de pago abierto hasta" if abiertos == 1
+               else f"quedaron {abiertos} señas con el link de pago abierto, la última hasta")
+    return estado.model_copy(update={"aviso": (
+        f"{estado.aviso} Ojo: {cuantas} las {hasta:%H:%M} (hora de Argentina) del {hasta:%d/%m}. Si alguien paga, la "
+        "plata entra en la cuenta de Mercado Pago del negocio y Aparecé no la va a ver (el turno no se confirma y al "
+        "negocio no le llega ningún aviso), salvo que se vuelva a conectar la misma cuenta: dentro de los "
+        f"{DIAS_PARA_REINTENTAR} días si esa seña todavía no estaba paga, o dentro de la hora si ya lo estaba.")})
 
 
 # --- Seña ---
@@ -802,6 +842,19 @@ def _mismo_usuario(valor: object, mp_user_id: str | None) -> bool:
     return texto.isascii() and texto.isdigit() and int(texto) == int(mp_user_id)
 
 
+def _sigue_en_la_cuenta(token: TokenDelNegocio) -> bool:
+    """¿El negocio sigue conectado a la cuenta de Mercado Pago del permiso con el que se creó la preferencia?
+
+    Se mira con el candado del negocio, el mismo que toma la vuelta del OAuth (recibir_vuelta): una vuelta que está
+    guardando otra cuenta termina antes de que se lea, y una que llega después ya encuentra la reserva retenida y no
+    cambia nada (_no_se_conecta cuenta las retenidas sin Pago). El candado se suelta antes de guardar el link: nunca
+    se tiene junto con la fila de una reserva, así que no hay orden de bloqueos que cuidar.
+    """
+    with _candado_del_negocio(token.negocio_id) as s:
+        negocio = _negocio_al_dia(s, token.negocio_id)
+        return negocio is not None and _mismo_usuario(negocio.mp_user_id, token.mp_user_id)
+
+
 def _con_link(publica: ReservaPublica, token: TokenDelNegocio, momento: datetime) -> ReservaPublica:
     reserva_id = publica.reserva_id
     if reservas.link_guardado(reserva_id):
@@ -815,8 +868,12 @@ def _con_link(publica: ReservaPublica, token: TokenDelNegocio, momento: datetime
         creada = _link_valido(preferencia, token)
         if creada is None:
             raise ErrorMercadoPago(200, "preferencia_invalida")
+        if not _sigue_en_la_cuenta(token):
+            # El permiso se leyó antes de retener, y en el medio el negocio pasó a otra cuenta: la preferencia cobra en
+            # la anterior, cuyos pagos ya no se pueden consultar. Como una preferencia inválida: no se entrega.
+            raise ErrorMercadoPago(200, "cuenta_cambiada")
     except (ErrorMercadoPago, SinCobro) as error:
-        registro.warning("Reservas: no se creó la preferencia de la reserva %s (%s)", reserva_id, error)
+        registro.warning("Reservas: no se entrega un link de pago para la reserva %s (%s)", reserva_id, error)
         # Se suelta el horario solo si esta llamada lo retuvo y nadie guardó un link mientras tanto. Si es un reintento,
         # el primer pedido puede estar creando su link ahora mismo: la reserva queda y vence sola.
         soltada = not publica.ya_existia and reservas.cancelar_sin_link(reserva_id, ahora=momento)

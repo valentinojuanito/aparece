@@ -247,6 +247,61 @@ def test_las_palabras_de_salud_pegadas_en_camelcase_tambien_cuentan():
     assert validar_nombre("Ana McDonald") == "Ana McDonald"
 
 
+@pytest.mark.parametrize("escrito", [
+    "Juan DOlor de MUela",  # la tecla de mayúsculas una letra de más
+    "Ana FIebre", "Ana EMbarazada", "Ana Perez INfeccion",
+    "Ana INFECCIóN",  # todo en mayúscula menos la letra con tilde
+    "ANA PEREZ OPERACIóN", "Ana SíNTOMAS", "ANA PEREZ CIRUGíA", "Juan lumbalgiA", "aNA fIEBRE",
+])
+def test_un_nombre_con_palabras_de_salud_en_mayusculas_mezcladas_no_vale(escrito):
+    """El corte de camelCase parte «DOlor» en «D» y «olor»: la palabra se mira también entera."""
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("email", [
+    "ana.INFECCIoN@gmail.com", "ana.FIebre@gmail.com", "ana@FIebre.com",
+    "ana@XN--INFECCIN-13A.com",  # «infección» en punycode, en mayúscula: se lee «INFECCIóN»
+    "ana@xn--INFECCIN-13a.com",
+])
+def test_un_email_con_palabras_de_salud_en_mayusculas_mezcladas_no_vale(email):
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email(email)
+
+
+@pytest.mark.parametrize("nombre", [
+    "Ana McDonald", "Ana MacDolores", "DOLORES RAMÍREZ", "María DOlores Pérez", "ANA GARRO", "Lucía GArro",
+    "Ana DeLuca", "HERNÁN HERNÁNDEZ", "AsMa Haddad", "Juan DiTella",
+])
+def test_los_nombres_con_mayusculas_raras_que_no_llevan_nada_de_salud_siguen_valiendo(nombre):
+    assert validar_nombre(nombre) == nombre
+
+
+@pytest.mark.parametrize("email", [
+    "consulta@estudio.com.ar", "Consulta@estudio.com.ar", "motivo@ejemplo.com", "consulta.motivo@ejemplo.com",
+    "info@motivo-digital.com.ar",
+])
+def test_una_casilla_de_consultas_vale_como_email(email):
+    """«consulta» y «motivo» no son datos de salud por sí solas y son casillas comunes: en el email no se buscan, ni
+    en la parte del usuario ni en el dominio. En el nombre sí («Sofía - consulta por fiebre»)."""
+    assert validar_email(email) == email
+
+
+@pytest.mark.parametrize("email", ["consulta.por.fiebre@ejemplo.com", "motivo-caries@ejemplo.com",
+                                   "consulta@dolor-de-muela.com", "ana.muela@ejemplo.com"])
+def test_una_casilla_de_consultas_con_un_dato_de_salud_sigue_sin_valer(email):
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email(email)
+
+
+@pytest.mark.parametrize("nombre", ["Sofía consulta", "Motivo Pérez", "Laura Muela", "Jesús Muelas", "Pedro Diente"])
+def test_en_el_nombre_esas_palabras_se_siguen_buscando(nombre):
+    """«muela», «muelas» y «diente» también son apellidos, pero en el nombre pesa más la regla 3: quien se llama así
+    reserva con la inicial del apellido (está en «Límites conocidos» de decisiones.md)."""
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_nombre(nombre)
+
+
 def test_el_email_se_muestra_enmascarado():
     assert enmascarar_email("ana.perez@ejemplo.com") == "a***@ejemplo.com"
     assert enmascarar_email(None) is None

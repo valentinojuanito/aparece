@@ -43,8 +43,8 @@ _BLOQUE = timedelta(minutes=MINUTOS_BLOQUE)
 # Cuántas reservas esperando el pago de la seña puede tener a la vez un mismo teléfono, sumando todos los negocios
 # (los de demostración se cuentan aparte de los reales).
 TOPE_RETENIDAS = 3
-# Cuántos turnos confirmados por delante puede tener un mismo teléfono en un mismo negocio para sacar otro sin seña.
-# Sin seña la reserva queda confirmada y no vence sola: sin este tope, un teléfono llenaba una agenda entera.
+# Cuántos turnos confirmados por delante puede tener una misma persona (teléfono y nombre) en un mismo negocio para
+# sacar otro sin seña. Sin seña la reserva queda confirmada y no vence sola: sin este tope, llenaba una agenda entera.
 TOPE_SIN_SENA = 5
 # El link de pago deja de cobrar este tiempo antes de que venza la retención: así el aviso del pago llega antes de que
 # otra persona pueda tomar el horario (decisiones.md, «Para el día de los pagos»).
@@ -81,7 +81,8 @@ class LimiteDeRetenidas(ErrorDeConsulta):
 
 
 class LimiteSinSena(ErrorDeConsulta):
-    """Ese teléfono ya tiene TOPE_SIN_SENA turnos confirmados por delante en ese negocio: no saca otro sin seña."""
+    """Ya hay TOPE_SIN_SENA turnos confirmados por delante a ese nombre y ese teléfono en ese negocio: no saca otro sin
+    seña."""
 
 
 class BaseOcupada(ErrorDeConsulta):
@@ -631,17 +632,24 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
                     "las hiciste vos, también podés pagar o cancelar alguna.")
         else:
             # Se cuenta en esta misma transacción: _transaccion(telefono) pone en fila los pedidos de un mismo teléfono.
-            por_delante = s.scalar(select(func.count()).select_from(Reserva).where(
+            # Cuentan solo los turnos de ese teléfono que están a este mismo nombre (comparado como en el pedido
+            # repetido). El teléfono no se verifica: si contaran todos, quien solo sabe el número de otra persona
+            # sabría cuántos turnos tiene ella en este negocio, por el error o por cuántas reservas le dejan hacer.
+            # Así, con otro nombre siempre ve su cupo entero. El nombre se compara acá y no en la consulta: no hay
+            # forma de sacar tildes igual en SQLite y en Postgres, y son las pocas filas de un teléfono en un negocio.
+            a_nombre_de = s.scalars(select(Reserva.cliente_nombre).where(
                 Reserva.cliente_telefono == telefono, Reserva.negocio_id == negocio.id,
-                Reserva.estado == "confirmada", Reserva.inicio > momento))
+                Reserva.estado == "confirmada", Reserva.inicio > momento)).all()
+            quien_pide = catalogo._normal(nombre)
+            por_delante = sum(1 for otro in a_nombre_de if catalogo._normal(otro) == quien_pide)
             if por_delante >= TOPE_SIN_SENA:
                 if negocio.demo:  # no se manda a nadie a llamar a un negocio inventado
                     raise LimiteSinSena(
-                        f"Ese teléfono ya tiene {TOPE_SIN_SENA} reservas de prueba por delante en este negocio de "
-                        "demostración. Para hacer otra, cancelá alguna o esperá a que pasen.")
+                        f"Ya hay {TOPE_SIN_SENA} reservas de prueba por delante a ese nombre y ese teléfono en este "
+                        "negocio de demostración. Para hacer otra, cancelá alguna o esperá a que pasen.")
                 raise LimiteSinSena(
-                    f"Ese teléfono ya tiene {TOPE_SIN_SENA} turnos por delante en este negocio. Para sacar otro, "
-                    "cancelá alguno o comunicate con el negocio.")
+                    f"Ya hay {TOPE_SIN_SENA} turnos por delante a ese nombre y ese teléfono en este negocio. Para "
+                    "sacar otro, cancelá alguno o comunicate con el negocio.")
 
         reserva = Reserva(
             id=uuid.uuid4().hex, creado=momento, negocio_id=negocio.id, servicio_id=servicio.id, recurso_id=recurso.id,
@@ -975,10 +983,16 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
 
 def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | None = None) -> bool:
     """Mercado Pago dice que un pago ya anotado se devolvió o tuvo un contracargo (la plata salió de la cuenta del
-    negocio). Pasa a «devuelto» y, si era la seña de una reserva que sigue confirmada y todavía no empezó, se avisa al
-    negocio: la reserva sigue confirmada y decide el negocio. Si la reserva ya está cancelada (devolver la seña es lo
-    que se le pidió al negocio) o el turno ya empezó, no hay nada que decidir: sin aviso. Devuelve si cambió algo
-    (otra vez el mismo aviso no cambia nada)."""
+    negocio). Pasa a «devuelto». Si era la seña que valía («aprobado»):
+
+    - Con otro pago de la misma reserva esperando que el negocio lo devuelva (pago_doble), el más viejo de esos pasa a
+      ser la seña que vale. El negocio devolvió uno de los dos, que es lo que se le pidió (en Mercado Pago se ven
+      iguales, y un contracargo no lo elige él): la reserva sigue con su seña paga, sin aviso.
+    - Si no hay otro y la reserva sigue confirmada y todavía no empezó, se avisa al negocio: la reserva sigue
+      confirmada y decide el negocio. Si ya está cancelada (devolver la seña es lo que se le pidió) o el turno ya
+      empezó, no hay nada que decidir: sin aviso.
+
+    Devuelve si cambió algo (otra vez el mismo aviso no cambia nada). Con la fila de la reserva tomada."""
     momento = ahora or _ahora()
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
@@ -988,8 +1002,14 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
                                            Pago.estado.in_(("aprobado", "pago_sin_turno", "pago_doble"))))
         if pago is None:
             return False
-        if pago.estado == "aprobado" and reserva.estado == "confirmada" and reserva.inicio > momento:
-            avisos.anotar(s, reserva.negocio_id, "sena_devuelta", reserva_id=reserva.id, mp_payment_id=mp_payment_id)
+        if pago.estado == "aprobado":
+            otro = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "pago_doble")
+                            .order_by(Pago.creado, Pago.id).limit(1))
+            if otro is not None:
+                otro.estado = "aprobado"
+            elif reserva.estado == "confirmada" and reserva.inicio > momento:
+                avisos.anotar(s, reserva.negocio_id, "sena_devuelta", reserva_id=reserva.id,
+                              mp_payment_id=mp_payment_id, ahora=momento)
         pago.estado = "devuelto"
         s.commit()
     return True

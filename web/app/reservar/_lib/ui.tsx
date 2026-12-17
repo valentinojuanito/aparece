@@ -1,4 +1,5 @@
 import { LogoAparece } from "@/components/Logo";
+import { avisosParaPersonas } from "./api";
 
 // Piezas de pantalla de /reservar y /turnos/, con el estilo de la portada y del informe (copiadas acá: el módulo no
 // toca las de Aparecé).
@@ -28,13 +29,16 @@ export function Marco({ children }: { children: React.ReactNode }) {
 
 // Lo simulado se dice: el negocio de demostración lo aclara en cada pantalla, con los avisos de la API.
 export function Avisos({ demo, avisos }: { demo: boolean; avisos: string[] }) {
+  // De los avisos de la API, solo los que son para la persona; si no queda ninguno, no hay recuadro.
+  const paraLeer = avisosParaPersonas(avisos);
   // La API ya manda su aviso de demostración en «avisos»; si no viniera, lo pone la pantalla igual.
-  const lineas = demo && !avisos.some((a) => /demostraci[oó]n/i.test(a))
-    ? ["Negocio de demostración: los datos son inventados.", ...avisos]
-    : avisos;
+  const lineas = demo && !paraLeer.some((a) => /demostraci[oó]n/i.test(a))
+    ? ["Negocio de demostración: los datos son inventados.", ...paraLeer]
+    : paraLeer;
   if (!lineas.length) return null;
   return (
     <div
+      role="note"
       className={`mb-6 rounded-2xl px-5 py-4 text-[15px] leading-snug ${
         demo ? "border border-amber-200 bg-amber-50 text-amber-900" : "bg-marca-claro text-slate-800"
       }`}

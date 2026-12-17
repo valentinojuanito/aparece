@@ -262,8 +262,9 @@ _AL_NEGOCIO_POR_TIPO = {
                       "pagar y otra persona tomó el horario, o la reserva estaba cancelada). No hay turno. La plata "
                       "está en tu cuenta de Mercado Pago: devolvésela a la persona desde ahí, o acordá con ella otro "
                       "horario.",
-    "pago_doble": "Entró un segundo pago de seña para un turno que ya estaba pago. El turno quedó confirmado con el "
-                  "primero; el segundo devolvelo desde tu cuenta de Mercado Pago.",
+    "pago_doble": "Entró un segundo pago de seña para un turno que ya tenía la seña paga. Vale una sola seña: la otra "
+                  "devolvela desde tu cuenta de Mercado Pago. Da lo mismo cuál de las dos devuelvas (el número de "
+                  "operación de abajo es el del segundo pago).",
     "sena_devuelta": "Se devolvió la seña de un turno confirmado, o tuvo un contracargo: esa plata ya no está en tu "
                      "cuenta de Mercado Pago. El turno sigue confirmado; si preferís cancelarlo, pedíselo a Aparecé.",
     "pago_no_coincide": "Entró un pago en tu cuenta de Mercado Pago con la referencia de un turno, pero el monto o la "

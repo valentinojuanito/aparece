@@ -1,8 +1,8 @@
 """API REST del puente de reservas (/api/reservas/...): lo mismo que las tools MCP, para la web.
 
-Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y el mismo
-límite por IP que las tools que escriben (RESERVAS_MCP_LLAMADAS_POR_MINUTO): un balde para lo que escribe y otro, con
-el mismo número, para lo que lee. El canal de origen de una reserva hecha desde acá es «web».
+Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y los mismos
+límites por IP, en baldes propios: uno para lo que escribe (RESERVAS_MCP_LLAMADAS_POR_MINUTO) y otro para lo que lee
+(RESERVAS_MCP_LECTURAS_POR_MINUTO). El canal de origen de una reserva hecha desde acá es «web».
 El teléfono viaja siempre en el cuerpo de un POST, nunca en la dirección: así no queda en logs ni en el historial.
 
 Además, en routers aparte:
@@ -32,7 +32,8 @@ from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
 from .reservas import (
-    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, ReservaPublica, TransicionInvalida,
+    BaseOcupada, CodigoVencido, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, ReservaPublica,
+    TransicionInvalida,
 )
 from .textos import limpiar
 
@@ -102,6 +103,10 @@ router = APIRouter(prefix="/api/reservas", tags=["reservas"], route_class=_Ruta)
 
 def _http(error: ErrorDeConsulta) -> HTTPException:
     """El error del motor, con su código HTTP y el mismo texto que recibe un agente por MCP."""
+    if isinstance(error, CodigoVencido):
+        # Aparte del 404: solo lo recibe quien tiene el código de esa reserva, y así la página distingue «terminó el
+        # turno» de «no existe» sin comparar textos (y no manda a buscar con el teléfono, que tampoco sirve ya).
+        return HTTPException(410, str(error))
     if isinstance(error, NoExiste):
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
@@ -118,13 +123,14 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
 
 
 def _limite_escritura(request: Request) -> None:
-    """El mismo límite por IP que /mcp (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en un balde aparte, para lo que escribe:
-    reservar, cancelar y el panel."""
+    """El límite por IP de las tools de /mcp que escriben (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en un balde aparte, para
+    lo que escribe: reservar, cancelar y el panel."""
     _pasar(limites.actuales().rest, request)
 
 
 def _limite_lectura(request: Request) -> None:
-    """El mismo límite por IP, en otro balde, para lo que solo lee: negocios, servicios, horarios y ver una reserva."""
+    """El límite por IP de las tools de /mcp que leen (RESERVAS_MCP_LECTURAS_POR_MINUTO), en un balde aparte, para lo
+    que solo lee: negocios, servicios, horarios y ver una reserva."""
     _pasar(limites.actuales().lectura, request)
 
 
@@ -220,8 +226,8 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
     Con seña queda retenida hasta «vence» y trae link_pago (Mercado Pago del negocio); sin seña, confirmada. Errores:
-    404, 409 (ocupado, tope de 3 retenidas por teléfono o el negocio no toma señas), 422 (datos), 429 (muchos
-    pedidos), 503 (probá de nuevo: la base o Mercado Pago).
+    404, 409 (ocupado, tope de 3 retenidas por teléfono, tope de 5 turnos sin seña a ese nombre y ese teléfono o el
+    negocio no toma señas), 422 (datos), 429 (muchos pedidos), 503 (probá de nuevo: la base o Mercado Pago).
     """
     _sin_campos_de_mas(pedido)
     try:
@@ -244,8 +250,8 @@ def reservar(pedido: PedidoDeReserva, response: Response):
              dependencies=[Depends(_limite_lectura)])
 def ver_reserva(reserva_id: str, cuerpo: ConsultaDeReserva):
     """Una reserva, como la tool ver_reserva: con el número de reserva y el código para ver y cancelar, o el teléfono.
-    Si no coinciden, 404 (igual que si no existiera). Es POST para que el código y el teléfono no viajen en la
-    dirección."""
+    Si no coinciden, 404 (igual que si no existiera); con el código de esa reserva y el turno ya terminado, 410. Es
+    POST para que el código y el teléfono no viajen en la dirección."""
     _sin_campos_de_mas(cuerpo)
     try:
         return reservas.ver_reserva(reserva_id, cuerpo.telefono, codigo=cuerpo.codigo)
@@ -257,8 +263,8 @@ def ver_reserva(reserva_id: str, cuerpo: ConsultaDeReserva):
              dependencies=[Depends(_limite_escritura)])
 def cancelar_reserva(reserva_id: str, cuerpo: CodigoDeLaReserva):
     """Cancela una reserva, como la tool cancelar_reserva: con el número de reserva y el código para ver y cancelar (el
-    teléfono no alcanza). Cancelar de nuevo devuelve la reserva con un aviso. 404 si no coinciden o el código venció;
-    409 si ya venció o el turno ya empezó."""
+    teléfono no alcanza). Cancelar de nuevo devuelve la reserva con un aviso. 404 si no coinciden; 410 si el código
+    es de esa reserva pero el turno ya terminó; 409 si la reserva ya venció o el turno ya empezó."""
     _sin_campos_de_mas(cuerpo)
     try:
         return reservas.cancelar(reserva_id, codigo=cuerpo.codigo)

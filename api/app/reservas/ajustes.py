@@ -38,10 +38,11 @@ class AjustesReservas:
     # de cobrar 2 minutos antes, y con menos casi no queda tiempo para pagar.
     minutos_retencion: int
     # Cuántas llamadas por minuto a las tools que escriben (reservar, cancelar_reserva) acepta /mcp de una misma IP. Es
-    # también el número de los dos baldes de /api/reservas.
+    # también el número de lo que escribe en /api/reservas (en su propio balde).
     mcp_llamadas_por_minuto: int
-    # Lo mismo para las tools que solo leen (buscar_negocios, ver_servicios, ver_horarios, ver_reserva). Más alto: por
-    # una misma IP pueden llegar muchas personas (la nube de un proveedor de agentes) y cada reserva lleva varias.
+    # Lo mismo para las tools que solo leen (buscar_negocios, ver_servicios, ver_horarios, ver_reserva) y para lo que
+    # solo lee en /api/reservas. Más alto: por una misma IP pueden llegar muchas personas (la nube de un proveedor de
+    # agentes, el wifi de un negocio), cada reserva lleva varias lecturas y la página que espera un pago consulta seguido.
     mcp_lecturas_por_minuto: int
 
 

@@ -345,6 +345,21 @@ export const avisoDePaso = {
   tomar: (reserva: string) => dePestana(CLAVE_AVISO + reserva, true),
 };
 
+// --- Avisos ---
+// «avisos» lo leen también los agentes, y algunos textos la API los escribe para ellos: nombran campos y dan órdenes
+// («No los ofrezcas…», «pedilos de nuevo con desde = …»). Esos no se le muestran a la persona: la página ya lo dice a
+// su modo. La API no los marca, así que se reconocen por cómo empiezan; esta lista es el único lugar donde se
+// comparan textos, y api/tests/reservas/test_web_pantallas.py controla que siga al día con los de la API.
+const AVISOS_PARA_AGENTES = [
+  // catalogo.SIN_SENAS (api/app/reservas/catalogo.py): cada servicio que no se puede reservar lo dice en su botón.
+  "Este negocio todavía no toma reservas con seña",
+  // consultar_horarios (api/app/reservas/disponibilidad.py), cuando hay_mas: acá está el botón «Ver más días».
+  "Hay más horarios",
+];
+
+export const avisosParaPersonas = (avisos: string[]) =>
+  avisos.filter((a) => !AVISOS_PARA_AGENTES.some((comienzo) => a.startsWith(comienzo)));
+
 // --- Formatos ---
 // La API manda las horas en hora de Argentina con su desfase (2026-12-21T09:00:00-03:00): se muestran tal cual llegan,
 // sin pasarlas por la zona horaria del teléfono.

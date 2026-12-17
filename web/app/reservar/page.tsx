@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiReservas,
   avisoDePaso,
+  avisosParaPersonas,
   codigoDelPedido,
   conDemora,
   conMayuscula,
@@ -205,10 +206,9 @@ function Reservar() {
   const recursos = Array.from(new Map(horarios.map((h) => [h.recurso.id, h.recurso.nombre])));
   // Si quien estaba elegido ya no tiene horarios (se recargaron), vuelve a «Cualquiera».
   const conQuien = recursos.some(([id]) => id === quien) ? quien : "";
-  // Los avisos de la última tanda, menos el de «hay más horarios» (es para agentes: acá está «Ver más días»).
-  const avisosHorarios = (ultima?.avisos ?? []).filter(
-    (a) => !ficha.avisos.includes(a) && !a.startsWith("Hay más horarios"),
-  );
+  // Los avisos de la última tanda que son para la persona (el de «hay más horarios» es para agentes: acá está «Ver
+  // más días»), sin repetir los de arriba.
+  const avisosHorarios = avisosParaPersonas(ultima?.avisos ?? []).filter((a) => !ficha.avisos.includes(a));
   const dias = agruparPorDia(horarios);
   const diaElegido = dias.find(([fecha]) => fecha === dia) ?? dias[0];
   const delDia = diaElegido?.[1] ?? [];

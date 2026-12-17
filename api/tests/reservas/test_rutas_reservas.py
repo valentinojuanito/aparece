@@ -1,5 +1,7 @@
 """La API REST para la web: buscar, ver servicios, reservar, ver y cancelar. El mismo motor y las mismas reglas que MCP."""
 
+from datetime import datetime, timezone
+
 import pytest
 from sqlalchemy import select
 
@@ -8,7 +10,8 @@ from app.reservas import catalogo, disponibilidad, reservas, semilla
 from app.reservas.disponibilidad import armar_horario_id
 from app.reservas.modelos import Reserva
 
-from .ayudas import MARTES, MIERCOLES, bsas
+from . import ayudas as A
+from .ayudas import JUE, JUEVES, MARTES, MIERCOLES, VIE, VIERNES, bsas
 
 AHORA = bsas(MARTES, "10:00")
 TEL = "11 5555-1234"
@@ -91,19 +94,80 @@ def test_sin_sena_queda_confirmada_y_repetir_devuelve_200(demo):
 
 
 def test_el_sexto_turno_sin_sena_del_mismo_telefono_da_409(demo):
-    """El tope de 5 turnos sin seña por delante, por teléfono y por negocio: 409, como el tope de retenidas."""
+    """El tope de 5 turnos sin seña por delante, por teléfono y nombre en cada negocio: 409, como el de retenidas."""
     for hora in ("9:00", "10:00", "11:00", "12:00", "13:00"):
         assert reservar(demo, horario_id=horario("demo-limpieza", hora)).status_code == 201
     sexto = reservar(demo, horario_id=horario("demo-limpieza", "14:00"))
     assert sexto.status_code == 409
     # En el demo no se manda a llamar a un negocio inventado.
-    assert sexto.json() == {"detail": "Ese teléfono ya tiene 5 reservas de prueba por delante en este negocio de "
-                                      "demostración. Para hacer otra, cancelá alguna o esperá a que pasen."}
+    assert sexto.json() == {"detail": "Ya hay 5 reservas de prueba por delante a ese nombre y ese teléfono en este "
+                                      "negocio de demostración. Para hacer otra, cancelá alguna o esperá a que pasen."}
     assert len(guardadas()) == 5
     # El pedido repetido de una que ya existe sigue devolviéndola, y otro teléfono reserva sin problema.
     assert reservar(demo, horario_id=horario("demo-limpieza", "9:00")).status_code == 200
     de_otro = reservar(demo, horario_id=horario("demo-limpieza", "14:00"), nombre="Beto Gómez", telefono="11 5555-9999")
     assert de_otro.status_code == 201 and de_otro.json()["estado"] == "confirmada"
+
+
+TEL_SIN_TURNOS = "11 5555-9999"
+COD_DE_OTRO = "codigo-del-que-prueba-telefonos0"
+HORAS_DE_KINE = ("9:00", "9:30", "10:00", "10:30", "11:00", "11:30")
+
+
+@pytest.fixture()
+def kine(demo):
+    """Un negocio real (no el de demostración) con un servicio sin seña: jueves y viernes de 9 a 12."""
+    with sesion() as s:
+        neg = A.negocio(s, "Kinesiología de prueba", rubro="kinesiologia", zona="La Plata")
+        lic = A.recurso(s, neg, "Lic. Uno", horario=(((JUE, VIE), "9:00", "12:00"),))
+        sesion_kine = A.servicio(s, neg, "Sesión", 30, precio=10000)
+        s.commit()
+        return sesion_kine.id, lic.id
+
+
+def en_kine(cliente, kine, dia, hora, **cambios):
+    servicio_id, recurso_id = kine
+    return reservar(cliente, horario_id=armar_horario_id(servicio_id, recurso_id, bsas(dia, hora)), **cambios)
+
+
+def test_el_tope_sin_sena_no_le_confirma_a_otra_persona_que_ese_telefono_tiene_turnos(demo, kine):
+    """Vera tiene sus 5 turnos. Quien solo sabe su teléfono pide un horario libre con otro nombre: reserva igual que con
+    un teléfono sin turnos, y no lee nada de los turnos de Vera."""
+    for hora in HORAS_DE_KINE[:5]:
+        assert en_kine(demo, kine, JUEVES, hora, nombre="Vera Gómez").status_code == 201
+    de_vera = en_kine(demo, kine, JUEVES, "11:30", nombre="Vera Gómez")
+    assert de_vera.status_code == 409
+    assert de_vera.json() == {"detail": "Ya hay 5 turnos por delante a ese nombre y ese teléfono en este negocio. "
+                                        "Para sacar otro, cancelá alguno o comunicate con el negocio."}
+
+    control = en_kine(demo, kine, JUEVES, "11:30", nombre="Otro Nombre", telefono=TEL_SIN_TURNOS, codigo=COD_DE_OTRO)
+    assert control.status_code == 201
+    numero = control.json()["reserva_id"]
+    assert demo.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"codigo": COD_DE_OTRO}).status_code == 200
+
+    con_el_de_vera = en_kine(demo, kine, JUEVES, "11:30", nombre="Otro Nombre", codigo=COD_DE_OTRO)
+    assert con_el_de_vera.status_code == 201 and "por delante" not in con_el_de_vera.text
+
+
+def test_nadie_cuenta_los_turnos_de_un_telefono_ajeno_reservando_hasta_el_tope(demo, kine):
+    """Vera tiene 2 turnos. Quien prueba reserva con su teléfono hasta que lo frenan y cancela las suyas con su código:
+    le dejan hacer las mismas que con un teléfono sin turnos (si no, 5 menos las que entran serían los de Vera)."""
+    for hora in HORAS_DE_KINE[:2]:
+        assert en_kine(demo, kine, JUEVES, hora, nombre="Vera Gómez").status_code == 201
+
+    def probar(telefono):
+        estados, hechas = [], []
+        for hora in HORAS_DE_KINE:
+            respuesta = en_kine(demo, kine, VIERNES, hora, nombre="Otro Nombre", telefono=telefono, codigo=COD_DE_OTRO)
+            estados.append(respuesta.status_code)
+            if respuesta.status_code == 201:
+                hechas.append(respuesta.json()["reserva_id"])
+        for numero in hechas:
+            assert demo.post(f"/api/reservas/reservas/{numero}/cancelacion",
+                             json={"codigo": COD_DE_OTRO}).status_code == 200
+        return estados
+
+    assert probar(TEL) == probar(TEL_SIN_TURNOS) == [201] * 5 + [409]
 
 
 def test_los_errores_con_su_codigo_y_el_mismo_texto_que_por_mcp(demo):
@@ -132,6 +196,30 @@ def test_los_errores_con_su_codigo_y_el_mismo_texto_que_por_mcp(demo):
     assert sin_nada.status_code == 422 and "teléfono" in sin_nada.json()["detail"]
 
 
+def test_con_el_turno_terminado_el_codigo_da_410_y_el_telefono_404(demo, monkeypatch):
+    """«El código venció» y «no existe» tienen códigos distintos: la página los separa sin comparar textos. El 410 solo
+    lo recibe quien tiene el código de esa reserva, así que no le confirma nada a nadie más."""
+    hecha = reservar(demo, horario_id=horario("demo-limpieza"), codigo=COD).json()  # miércoles de 9:00 a 9:45
+    numero = hecha["reserva_id"]
+    assert hecha["estado"] == "confirmada" and hecha["fin"] == "2026-12-16T09:45:00-03:00"
+    vencido = {"detail": "Ese código venció cuando terminó el turno: ya no sirve para ver ni cancelar la reserva. Si "
+                         "necesitás algo de ese turno, comunicate con el negocio."}
+
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: bsas(MIERCOLES, "9:44"))
+    assert demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": COD}).status_code == 200
+
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: bsas(MIERCOLES, "9:45"))
+    for ruta in ("consulta", "cancelacion"):
+        con_codigo = demo.post(f"/api/reservas/reservas/{numero}/{ruta}", json={"codigo": COD})
+        assert (con_codigo.status_code, con_codigo.json()) == (410, vencido)
+        # Con un código que no es de esa reserva, el 404 de siempre: no dice ni que existe ni que terminó.
+        con_otro = demo.post(f"/api/reservas/reservas/{numero}/{ruta}", json={"codigo": "x" * 32})
+        assert (con_otro.status_code, con_otro.json()) == (404, {"detail": NO_ENCONTRADA_CON_CODIGO})
+    con_telefono = demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"telefono": TEL})
+    assert (con_telefono.status_code, con_telefono.json()) == (404, {"detail": NO_ENCONTRADA})
+    assert guardadas()[0].estado == "confirmada"
+
+
 @pytest.mark.parametrize("cambios", [
     {"nombre": "Juan Pérez lumbalgia"},
     {"nombre": "Ana Pérez hipertensa"},
@@ -143,6 +231,16 @@ def test_un_cuadro_de_kinesiologia_en_el_nombre_o_en_el_email_no_se_guarda(demo,
 
     assert respuesta.status_code == 422 and "datos de salud" in respuesta.json()["detail"]
     assert "lumbalgia" not in respuesta.text and "hipertensa" not in respuesta.text
+    assert guardadas() == []
+
+
+@pytest.mark.parametrize("cambios", [{"nombre": "Juan DOlor de MUela"}, {"email": "ana@FIebre.com"},
+                                     {"email": "ana.INFECCIoN@ejemplo.com"}],
+                         ids=["nombre", "dominio_del_email", "usuario_del_email"])
+def test_el_motivo_escrito_con_mayusculas_mezcladas_tampoco_se_guarda(demo, cambios):
+    respuesta = reservar(demo, **cambios)
+
+    assert respuesta.status_code == 422 and "datos de salud" in respuesta.json()["detail"]
     assert guardadas() == []
 
 
@@ -200,10 +298,12 @@ def test_no_se_aceptan_campos_de_mas_ni_se_repiten(demo, ruta, cuerpo):
 
 
 def test_el_limite_por_ip_frena_lo_que_escribe_y_lo_que_lee_en_baldes_separados(base, monkeypatch):
-    """Día 4: el mismo límite por IP que /mcp (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en dos baldes: lo que escribe
-    (reservar, cancelar) y lo que lee (negocios, servicios, horarios, ver una reserva). Así la pantalla que espera el
-    pago, que consulta seguido, no le gasta el balde a reservar."""
+    """Los mismos límites por IP que /mcp, en dos baldes: lo que escribe (reservar, cancelar), con
+    RESERVAS_MCP_LLAMADAS_POR_MINUTO, y lo que lee (negocios, servicios, horarios, ver una reserva), con
+    RESERVAS_MCP_LECTURAS_POR_MINUTO. Así la pantalla que espera el pago, que consulta seguido, no le gasta el balde a
+    reservar."""
     monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "2")
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -222,6 +322,49 @@ def test_el_limite_por_ip_frena_lo_que_escribe_y_lo_que_lee_en_baldes_separados(
         assert lecturas == [404, 200, 429]
         assert web.get("/api/reservas/negocios/x/servicios").status_code == 429
         assert web.get("/api/reservas/negocios/x/horarios", params={"servicio_id": "y"}).status_code == 429
+
+
+def test_tres_pantallas_esperando_el_pago_no_le_cierran_reservar_a_otra_persona_de_la_misma_ip(demo):
+    """Con los límites de fábrica: cada /turnos que espera la seña consulta la reserva 10 veces por minuto. Tres en la
+    misma IP (el wifi de la sala de espera) son 30 lecturas, y la cuarta persona tiene que poder abrir /reservar."""
+    numero = reservar(demo, codigo=COD).json()["reserva_id"]
+    consultas = [demo.post(f"/api/reservas/reservas/{numero}/consulta", json={"codigo": COD}).status_code
+                 for _ in range(30)]
+    assert consultas == [200] * 30
+    assert demo.get("/api/reservas/negocios/consultorio-demo/servicios").status_code == 200
+    # Y esas lecturas no le gastaron nada al balde de escribir.
+    assert reservar(demo, codigo=COD).status_code == 200
+
+
+def test_las_lecturas_de_la_web_tienen_su_tope_y_es_el_de_las_tools_que_leen(base, monkeypatch):
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "3")
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as web:  # con las escrituras en su número de fábrica (30)
+        assert [web.get("/api/reservas/negocios").status_code for _ in range(4)] == [200, 200, 200, 429]
+        assert web.post("/api/reservas/reservas", json={"horario_id": "h", "nombre": "Ana", "telefono": TEL}) \
+            .status_code == 422
+
+
+@pytest.mark.parametrize("servicio", ["demo-limpieza", "demo-consulta"])
+@pytest.mark.parametrize("inicio, dice", [
+    (datetime(1, 1, 1, tzinfo=timezone.utc), "Ese horario_id no es válido"),
+    (datetime(1, 1, 1, 3, 54, tzinfo=timezone.utc), "Ese horario ya pasó"),
+    (datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc), "Ese día todavía no se puede reservar"),
+], ids=["antes_del_anio_1_en_buenos_aires", "el_primer_minuto_del_anio_1", "el_ultimo_minuto_del_anio_9999"])
+def test_un_horario_id_armado_con_una_fecha_del_borde_del_calendario_da_422_y_no_500(demo, servicio, inicio, dice):
+    """El horario_id no es un secreto: cualquiera arma uno bien formado con la fecha que quiera. Con una que no existe
+    en hora de Buenos Aires, o en los extremos del calendario, la respuesta es un error con texto y no se reserva."""
+    from fastapi.testclient import TestClient
+
+    web = TestClient(demo.app, raise_server_exceptions=False)  # para ver la respuesta y no la excepción del servidor
+    respuesta = web.post("/api/reservas/reservas", json={
+        "horario_id": armar_horario_id(servicio, "demo-dra-ana", inicio), "nombre": "Ana Pérez", "telefono": TEL})
+    assert respuesta.status_code == 422, respuesta.text
+    assert respuesta.json()["detail"].startswith(dice)
+    assert guardadas() == []
 
 
 def test_si_la_base_esta_ocupada_se_pide_reintentar(demo, monkeypatch):

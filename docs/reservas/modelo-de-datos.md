@@ -98,8 +98,8 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 | `pendiente` | Se creó el link y todavía no entró un pago que valga. |
 | `aprobado` | Mercado Pago lo aprobó y coincide todo: confirmó la reserva. Una reserva tiene como mucho uno. |
 | `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado). El negocio lo devuelve o acuerda otro horario. |
-| `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale el primero; este lo devuelve el negocio. |
-| `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada cuyo turno todavía no empezó, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). Si la reserva ya estaba cancelada o el turno ya empezó, queda `devuelto` sin aviso (día 5). |
+| `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale una sola seña y el negocio devuelve la otra, cualquiera de las dos: si devuelve el `aprobado` (o tiene un contracargo), el `pago_doble` más viejo pasa a `aprobado` (día 5). |
+| `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada cuyo turno todavía no empezó, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). Si la reserva ya estaba cancelada o el turno ya empezó, queda `devuelto` sin aviso (día 5). Si la reserva tenía además un `pago_doble`, ese pasa a ser el `aprobado`: `sena_pagada` sigue en `true` y no se avisa (día 5). |
 
 Los que no confirman nada (rechazados, de otro monto, moneda o cobrador) no se guardan acá: quedan en el `resultado` del aviso en `res_eventos_mp`. La plata va directo al Mercado Pago del negocio; acá solo queda el registro. Aparecé nunca devuelve plata: anota el pago y le avisa al negocio (`res_avisos`).
 
@@ -132,7 +132,7 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | `tipo` | `reserva_confirmada`, `reserva_cancelada` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). |
 | `destinatario`, `canal` | `negocio` o `persona`; `mail`. **La dirección no se guarda acá:** se lee al mandar, del negocio o de la reserva. |
 | `negocio_id`, `reserva_id`, `aviso_id` | De qué es. |
-| `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio) o `sin_efecto` (la reserva ya no estaba como decía el aviso). Un mail que pasó el tope de mails queda `pendiente`, con `error` `tope_direccion` o `tope_del_dia`. |
+| `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio) o `sin_efecto` (la reserva ya no estaba como decía el aviso; o, en un `sena_devuelta`, el turno ya había empezado). Un mail que pasó el tope de mails queda `pendiente`, con `error` `tope_direccion` o `tope_del_dia`. |
 | `intentos`, `proximo`, `tomado`, `enviado`, `caduca` | Cuántas veces se intentó, desde cuándo se puede volver a intentar, cuándo lo tomó un envío (si pasan 10 minutos sin resultado, se vuelve a tomar), cuándo salió y hasta cuándo sirve. |
 | `error` | Un código fijo (`http_422`, `red`, `timeout`, `cuota_diaria`…): nunca el texto del proveedor, que puede repetir la dirección. |
 | `proveedor_id` | El id que le dio Resend al aceptarlo, para buscarlo en su panel (si llegó o rebotó). |
