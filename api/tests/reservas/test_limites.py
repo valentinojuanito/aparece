@@ -3,6 +3,7 @@
 import pytest
 
 from app.reservas import limites
+from app.reservas.ajustes import ajustes
 from app.reservas.limites import PorMinuto, ip_del_pedido
 
 BORDE = "104.16.0.10"  # una IP del borde de Cloudflare
@@ -95,6 +96,34 @@ def test_cada_arranque_empieza_con_los_baldes_vacios(monkeypatch):
     assert limites.actuales().rest.pasar("a") == 0.0  # el de la web es otro balde
     limites.arrancar()
     assert limites.actuales().mcp.pasar("a") == 0.0
+
+
+def test_mcp_tiene_un_balde_para_leer_y_otro_para_escribir(monkeypatch):
+    """Como REST: las tools que solo leen gastan de RESERVAS_MCP_LECTURAS_POR_MINUTO (120) y las que escriben, de
+    RESERVAS_MCP_LLAMADAS_POR_MINUTO (30). La clave sigue siendo la IP."""
+    monkeypatch.delenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", raising=False)
+    monkeypatch.delenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", raising=False)
+    monkeypatch.setattr(limites, "_actuales", None)  # al terminar, vuelven los de antes
+    assert (ajustes().mcp_lecturas_por_minuto, ajustes().mcp_llamadas_por_minuto) == (120, 30)
+    limites.arrancar()
+    de_fabrica = limites.actuales()
+    assert (de_fabrica.mcp_lectura.por_minuto, de_fabrica.mcp.por_minuto) == (120, 30)
+    assert (de_fabrica.rest.por_minuto, de_fabrica.lectura.por_minuto) == (30, 30)  # los de la web no cambian
+
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")
+    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "1")
+    limites.arrancar()
+    baldes = limites.actuales()
+    assert [baldes.mcp_lectura.pasar("a") > 0 for _ in range(3)] == [False, False, True]
+    assert baldes.mcp.pasar("a") == 0.0 and baldes.mcp.pasar("a") > 0  # el de escribir es otro balde
+    assert baldes.mcp_lectura.pasar("b") == 0.0  # y cada IP tiene los suyos
+
+
+@pytest.mark.parametrize("valor, queda", [("", 120), ("no-es-un-numero", 120), ("0", 1), ("-5", 1), ("500", 500),
+                                          ("9999999", 100_000)])
+def test_las_lecturas_por_minuto_de_mcp_se_validan_como_las_llamadas(monkeypatch, valor, queda):
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", valor)
+    assert ajustes().mcp_lecturas_por_minuto == queda
 
 
 def test_intentos_fallidos_vencen_y_tienen_tope():

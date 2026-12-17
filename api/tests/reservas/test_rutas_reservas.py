@@ -90,6 +90,22 @@ def test_sin_sena_queda_confirmada_y_repetir_devuelve_200(demo):
     assert segunda.json()["reserva_id"] == primera.json()["reserva_id"] and len(guardadas()) == 1
 
 
+def test_el_sexto_turno_sin_sena_del_mismo_telefono_da_409(demo):
+    """El tope de 5 turnos sin seña por delante, por teléfono y por negocio: 409, como el tope de retenidas."""
+    for hora in ("9:00", "10:00", "11:00", "12:00", "13:00"):
+        assert reservar(demo, horario_id=horario("demo-limpieza", hora)).status_code == 201
+    sexto = reservar(demo, horario_id=horario("demo-limpieza", "14:00"))
+    assert sexto.status_code == 409
+    # En el demo no se manda a llamar a un negocio inventado.
+    assert sexto.json() == {"detail": "Ese teléfono ya tiene 5 reservas de prueba por delante en este negocio de "
+                                      "demostración. Para hacer otra, cancelá alguna o esperá a que pasen."}
+    assert len(guardadas()) == 5
+    # El pedido repetido de una que ya existe sigue devolviéndola, y otro teléfono reserva sin problema.
+    assert reservar(demo, horario_id=horario("demo-limpieza", "9:00")).status_code == 200
+    de_otro = reservar(demo, horario_id=horario("demo-limpieza", "14:00"), nombre="Beto Gómez", telefono="11 5555-9999")
+    assert de_otro.status_code == 201 and de_otro.json()["estado"] == "confirmada"
+
+
 def test_los_errores_con_su_codigo_y_el_mismo_texto_que_por_mcp(demo):
     reservar(demo)
     ocupado = reservar(demo, nombre="Beto Gómez", telefono="11 5555-9999")
@@ -114,6 +130,20 @@ def test_los_errores_con_su_codigo_y_el_mismo_texto_que_por_mcp(demo):
         assert mal_formado.status_code == 422 and "32 letras" in mal_formado.json()["detail"]
     sin_nada = demo.post(f"/api/reservas/reservas/{numero}/consulta", json={})
     assert sin_nada.status_code == 422 and "teléfono" in sin_nada.json()["detail"]
+
+
+@pytest.mark.parametrize("cambios", [
+    {"nombre": "Juan Pérez lumbalgia"},
+    {"nombre": "Ana Pérez hipertensa"},
+    {"email": "juan.lumbalgia@ejemplo.com.ar"},
+], ids=["nombre_con_un_cuadro_de_kinesiologia", "nombre_con_un_adjetivo", "email_con_un_cuadro_de_kinesiologia"])
+def test_un_cuadro_de_kinesiologia_en_el_nombre_o_en_el_email_no_se_guarda(demo, cambios):
+    """Regla 3, para los rubros que no son odontología: el filtro también conoce sus cuadros."""
+    respuesta = reservar(demo, **cambios)
+
+    assert respuesta.status_code == 422 and "datos de salud" in respuesta.json()["detail"]
+    assert "lumbalgia" not in respuesta.text and "hipertensa" not in respuesta.text
+    assert guardadas() == []
 
 
 @pytest.mark.parametrize("cuerpo", [{}, {"codigo": None}, {"codigo": ""}, {"telefono": TEL},

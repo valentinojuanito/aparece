@@ -194,9 +194,14 @@ class IntentosFallidos:
 class Limites:
     def __init__(self, *, reloj: Callable[[], float] = time.monotonic) -> None:
         por_minuto = ajustes().mcp_llamadas_por_minuto
-        # Las llamadas a tools de /mcp. initialize, tools/list y los avisos no cuentan: si se cortaran, el agente
-        # perdería la conexión en medio de una reserva y no le llegaría ningún texto que explique qué pasó.
+        # Las llamadas a las tools de /mcp que escriben (reservar, cancelar_reserva). initialize, tools/list y los
+        # avisos no cuentan: si se cortaran, el agente perdería la conexión en medio de una reserva y no le llegaría
+        # ningún texto que explique qué pasó.
         self.mcp = PorMinuto(por_minuto, reloj=reloj)
+        # Las tools de /mcp que solo leen (buscar_negocios, ver_servicios, ver_horarios, ver_reserva), en otro balde y
+        # con su propio número: así las consultas de una persona no le gastan el reservar a otra que llega por la
+        # misma IP (la nube de un proveedor de agentes).
+        self.mcp_lectura = PorMinuto(ajustes().mcp_lecturas_por_minuto, reloj=reloj)
         self.rest = PorMinuto(por_minuto, reloj=reloj)  # lo que escribe en /api/reservas: reservar y cancelar
         # Lo que solo lee en /api/reservas: buscar negocios, servicios y horarios, y ver una reserva (la pantalla de
         # vuelta de Mercado Pago la consulta seguido mientras espera el pago: en el balde de escribir lo gastaría).

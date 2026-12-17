@@ -168,7 +168,8 @@ def _contacto_del_negocio(t: Turno, responder_a: str | None) -> str:
     return "Este mail no recibe respuestas: para hablar con el negocio, comunicate con ellos directamente."
 
 
-_NO_FUISTE = "Si no reservaste vos, ignorá este mail: nadie va a usar tu dirección para otra cosa."
+# La dirección la ve también el negocio, en el mail de la reserva: no se promete más que eso.
+_NO_FUISTE = "Si no reservaste vos, ignorá este mail: tu dirección quedó solo en esta reserva."
 _ENVIA = "Lo manda Aparecé, el sistema de reservas del negocio."
 
 

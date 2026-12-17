@@ -14,7 +14,7 @@ import json
 import logging
 import time
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
@@ -519,6 +519,39 @@ def test_pago_que_llega_cuando_el_turno_ya_empezo(c):
     momento = bsas(LUNES, "9:10")
     assert avisar(pago, momento) == (200, "pago_sin_turno")
     assert en_base(publica.reserva_id).estado != "confirmada"
+
+
+def _reservar_las_nueve_sin_anticipacion(c, monkeypatch):
+    """Lunes 8:50, con RESERVAS_ANTICIPACION_MINUTOS=0 (turnos «ya») y la retención de fábrica (15): se pide el turno
+    de las 9:00."""
+    monkeypatch.setenv("RESERVAS_ANTICIPACION_MINUTOS", "0")
+    publica = pagos_mp.reservar(hid(c, "9:00"), "Ana Pérez", TEL, canal="claude", ahora=bsas(LUNES, "8:50"))
+    assert publica.estado == "retenida" and publica.link_pago and publica.inicio == bsas(LUNES, "9:00")
+    return publica
+
+
+def test_la_retencion_y_el_link_no_pasan_el_inicio_del_turno(c, monkeypatch):
+    """Un pago después del inicio nunca confirma, así que ni la retención ni el link prometen más allá del inicio."""
+    publica = _reservar_las_nueve_sin_anticipacion(c, monkeypatch)
+
+    [pedido] = c.mp.pedidos_a("POST", "/checkout/preferences")
+    cobra_hasta = datetime.fromisoformat(json.loads(pedido.content)["expiration_date_to"])
+    assert publica.vence == bsas(LUNES, "9:00")  # y no 9:05
+    assert publica.pago_hasta == cobra_hasta == bsas(LUNES, "8:58")  # 2 minutos antes, como siempre
+    assert "El turno queda retenido 10 minutos, hasta las 09:00" in publica.proximo_paso
+    assert "El link cobra hasta las 08:58" in publica.proximo_paso
+    assert en_base(publica.reserva_id).vence.astimezone(A.ZONA_HORARIA) == bsas(LUNES, "9:00")
+
+
+def test_la_sena_pagada_dentro_del_plazo_del_link_no_queda_sin_turno(c, monkeypatch):
+    publica = _reservar_las_nueve_sin_anticipacion(c, monkeypatch)
+    a_tiempo = publica.pago_hasta - timedelta(minutes=1)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+
+    assert avisar(pago, a_tiempo) == (200, "confirmada")
+
+    assert en_base(publica.reserva_id).estado == "confirmada"
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)] and avisos_al_negocio() == []
 
 
 def test_pago_doble_confirma_con_el_primero_y_anota_el_segundo(c):

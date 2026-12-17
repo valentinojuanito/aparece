@@ -279,7 +279,8 @@ class ConexionMP(Base):
     # Si el link se pidió con PKCE: la vuelta manda el code_verifier solo si el link llevó el desafío (aunque
     # MP_RESERVAS_PKCE cambie en el medio).
     pkce: Mapped[bool] = mapped_column(Boolean, default=False)
-    # conectada | rechazada (el dueño no aceptó) | error (Mercado Pago no canjeó el code) | reemplazada (se pidió otro)
+    # conectada | rechazada (el dueño no aceptó, o esa cuenta no se puede conectar) | error (Mercado Pago no canjeó
+    # el code) | reemplazada (se pidió otro)
     resultado: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 

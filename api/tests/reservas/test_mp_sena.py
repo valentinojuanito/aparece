@@ -179,6 +179,47 @@ def test_servicio_sin_sena_no_crea_preferencia(c):
     assert c.mp.pedidos == [] or all(p.url.path == "/oauth/token" for p in c.mp.pedidos)
 
 
+def test_hasta_pago_hasta_el_link_se_sigue_entregando(c):
+    """A los 12 minutos el link todavía cobra (hasta las 20:13): se entrega."""
+    publica = reservar(c)
+    visto = reservas.ver_reserva(publica.reserva_id, TEL, ahora=AHORA + timedelta(minutes=12))
+    assert visto.estado == "retenida" and visto.link_pago == publica.link_pago
+    assert visto.pago_hasta == AHORA + timedelta(minutes=13)
+    assert "hay que pagar la seña" in visto.proximo_paso
+
+
+def test_pasado_pago_hasta_no_se_entrega_un_link_que_ya_no_cobra(c):
+    """Entre pago_hasta (20:13) y vence (20:15) la reserva sigue retenida, pero Mercado Pago ya no cobra ese link: ni
+    se entrega ni se manda a pagarlo."""
+    publica = reservar(c)
+    [pedido] = preferencias(c)
+    assert MercadoPagoFalso.cuerpo(pedido)["expiration_date_to"] == "2026-12-13T20:13:00.000-03:00"
+    momento = AHORA + timedelta(minutes=14)
+
+    visto = reservas.ver_reserva(publica.reserva_id, TEL, ahora=momento)
+
+    assert visto.estado == "retenida" and visto.vence == AHORA + timedelta(minutes=15)
+    assert visto.link_pago is None and visto.pago_hasta is None and visto.sin_cobro is False
+    assert visto.proximo_paso == (
+        "El link de la seña ya no cobra (cobraba hasta las 20:13), así que esta reserva ya no se puede confirmar. Se "
+        "libera sola a las 20:15: después de esa hora podés reservar de nuevo. Si ya pagaste, la confirmación puede "
+        "tardar un par de minutos.")
+    # Justo a la hora límite ya no se entrega (la preferencia vence a esa hora).
+    assert reservas.ver_reserva(publica.reserva_id, TEL, ahora=AHORA + timedelta(minutes=13)).link_pago is None
+
+
+def test_pasado_pago_hasta_reservar_de_nuevo_tampoco_entrega_el_link_vencido(c):
+    publica = reservar(c)
+
+    otra_vez = reservar(c, ahora=AHORA + timedelta(minutes=14))  # el mismo pedido repetido: la misma reserva
+
+    assert otra_vez.reserva_id == publica.reserva_id and otra_vez.estado == "retenida" and otra_vez.ya_existia
+    assert len(preferencias(c)) == 1  # no se creó otra preferencia
+    assert otra_vez.link_pago is None and otra_vez.pago_hasta is None
+    assert "El link de la seña ya no cobra" in otra_vez.proximo_paso
+    assert "hay que pagar la seña" not in otra_vez.proximo_paso
+
+
 # --- B: negocio sin Mercado Pago ---
 
 
@@ -378,6 +419,44 @@ def test_si_mercado_pago_no_acepta_marketplace_fee_0_se_crea_sin_el_campo(c, mon
     assert "marketplace" not in MercadoPagoFalso.cuerpo(pedido)  # tampoco se inventa un marketplace
 
 
+def con_comision(monkeypatch, comision, *, rechaza_el_campo: bool = False) -> None:
+    """Mercado Pago devuelve la preferencia con ese marketplace_fee (lo que se queda la aplicación de cada pago)."""
+    original = mp_api.crear_preferencia
+
+    def crear(token, cuerpo):
+        if rechaza_el_campo and "marketplace_fee" in cuerpo:
+            raise mp_api.ErrorMercadoPago(400, "invalid_marketplace_fee")
+        return original(token, cuerpo) | {"marketplace_fee": comision}
+
+    monkeypatch.setattr(mp_api, "crear_preferencia", crear)
+
+
+@pytest.mark.parametrize("comision", [None, 0, 0.0, "0", "0.00"])
+def test_una_preferencia_que_vuelve_sin_comision_se_entrega(c, monkeypatch, comision):
+    con_comision(monkeypatch, comision)
+    assert reservar(c).link_pago
+
+
+@pytest.mark.parametrize("comision", [500, 0.01, "500", "algo", True, [0]])
+@pytest.mark.parametrize("rechaza_el_campo", [False, True])
+def test_una_preferencia_que_vuelve_con_comision_no_se_entrega(c, monkeypatch, caplog, comision, rechaza_el_campo):
+    """Regla 1: Aparecé no se queda con nada. Si la preferencia vuelve con una comisión para la aplicación (se mandó 0
+    y volvió otra cosa, o Mercado Pago rechazó el campo, se creó sin él y el valor por defecto no era 0), ese link le
+    sacaría plata al negocio: no se entrega y se suelta el horario, como cuando vuelve con otro cobrador."""
+    con_comision(monkeypatch, comision, rechaza_el_campo=rechaza_el_campo)
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(ErrorDePago, match="no se reservó el horario"):
+            reservar(c)
+
+    [pedido] = preferencias(c)
+    assert ("marketplace_fee" in MercadoPagoFalso.cuerpo(pedido)) is not rechaza_el_campo  # el reintento, como siempre
+    assert reservas_guardadas()[0].estado == "cancelada" and "09:00" in libres(c) and cuantas(Pago) == 0
+    errores = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errores) == 1 and "comisión" in errores[0] and c.negocio in errores[0]
+    assert token_del_negocio(c.negocio) not in caplog.text
+
+
 def test_otro_400_no_se_reintenta_sin_el_campo(c, monkeypatch):
     llamadas = []
 
@@ -479,6 +558,135 @@ def test_la_guardia_frena_una_preferencia_con_un_token_ajeno(c, monkeypatch):
             mp_api.crear_preferencia(TokenDelNegocio(c.negocio, USUARIO, ajeno), cuerpo)
     assert len(c.violaciones) == 2
     c.violaciones.clear()
+
+
+# --- G: tampoco en una cuenta de Mercado Pago de Aparecé (otro token, la misma cuenta) ---
+
+# Con la forma de los tokens de producción de Mercado Pago: APP_USR-<aplicación>-<fecha>-<hash>-<user_id de la cuenta>.
+TOKEN_DE_COBROS_REAL = f"APP_USR-4815162342-121320-0123456789abcdef0123456789abcdef-{CUENTA_DE_APARECE}"
+
+
+@pytest.fixture(params=["sufijo_del_token", "variable"])
+def aparece(c, monkeypatch, request):
+    """El módulo sabe cuál es la cuenta de Mercado Pago de Aparecé: por el final de MP_ACCESS_TOKEN (el token de
+    cobros), o porque está en MP_RESERVAS_CUENTAS_DE_APARECE."""
+    if request.param == "sufijo_del_token":
+        monkeypatch.setenv("MP_ACCESS_TOKEN", TOKEN_DE_COBROS_REAL)
+        c.mp.tokens[TOKEN_DE_COBROS_REAL] = CUENTA_DE_APARECE
+    else:
+        monkeypatch.setenv("MP_RESERVAS_CUENTAS_DE_APARECE", f"22222222, {CUENTA_DE_APARECE}")
+    return c
+
+
+def volver_con_la_cuenta_de_aparece(c, negocio_id) -> pagos_mp.Vuelta:
+    """Alguien abre el link de conexión con la sesión de Mercado Pago de Aparecé y acepta."""
+    link = pagos_mp.link_de_conexion(negocio_id, ahora=AHORA).link
+    code, state = c.mp.autorizar(link, CUENTA_DE_APARECE)
+    return pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA)
+
+
+def test_las_cuentas_de_aparece_salen_del_token_de_cobros_y_de_la_variable(monkeypatch):
+    monkeypatch.delenv("MP_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("MP_RESERVAS_CUENTAS_DE_APARECE", raising=False)
+    assert mp_api.cuentas_de_aparece() == frozenset()
+    monkeypatch.setenv("MP_ACCESS_TOKEN", TOKEN_DE_COBROS_REAL)
+    assert mp_api.cuentas_de_aparece() == {CUENTA_DE_APARECE}
+    monkeypatch.setenv("MP_RESERVAS_CUENTAS_DE_APARECE", " 22222222 ,, 033333333, no-es-un-id ")
+    assert mp_api.cuentas_de_aparece() == {CUENTA_DE_APARECE, "22222222", "33333333"}
+    # Un token que no termina en «-<user_id>» no dice de qué cuenta es: para eso está la variable.
+    monkeypatch.setenv("MP_ACCESS_TOKEN", TOKEN_DE_COBROS)
+    assert mp_api.cuentas_de_aparece() == {"22222222", "33333333"}
+
+
+def test_no_se_puede_conectar_la_cuenta_de_aparece_a_un_negocio(aparece, caplog):
+    with sesion() as s:
+        nuevo = A.negocio(s, "Estética Luna")  # real, todavía sin Mercado Pago
+        s.commit()
+        negocio_id = nuevo.id
+
+    with caplog.at_level(logging.DEBUG):
+        vuelta = volver_con_la_cuenta_de_aparece(aparece, negocio_id)
+
+    assert (vuelta.estado_http, vuelta.titulo) == (409, "Esa cuenta no se puede conectar")
+    assert "cuenta de Mercado Pago de Aparecé" in vuelta.texto and "con la cuenta del negocio" in vuelta.texto
+    with sesion() as s:
+        guardado = s.get(Negocio, negocio_id)
+        assert (guardado.mp_user_id, guardado.mp_access_token_cifrado, guardado.mp_refresh_token_cifrado,
+                guardado.mp_token_vence) == (None, None, None, None)
+        assert s.scalars(select(Aviso.tipo).where(Aviso.negocio_id == negocio_id)).all() == []
+    assert catalogo.ver_servicios(negocio_id).toma_senas is False
+    assert "cuenta de Mercado Pago de Aparecé" in caplog.text
+    for secreto in aparece.mp.emitidos:  # ni el code ni los tokens que Mercado Pago llegó a dar
+        assert secreto not in caplog.text and secreto not in vuelta.texto
+
+
+def test_la_cuenta_de_aparece_no_reemplaza_a_la_del_negocio(aparece):
+    antes = token_del_negocio(aparece.negocio)
+
+    vuelta = volver_con_la_cuenta_de_aparece(aparece, aparece.negocio)
+
+    assert vuelta.estado_http == 409
+    with sesion() as s:
+        assert s.get(Negocio, aparece.negocio).mp_user_id == USUARIO
+    assert token_del_negocio(aparece.negocio) == antes
+    publica = reservar(aparece)  # sigue cobrando en la cuenta del negocio
+    assert aparece.mp.preferencias[publica.link_pago.rsplit("pref_id=", 1)[1]]["usuario"] == USUARIO
+
+
+def test_la_pagina_de_vuelta_dice_que_es_la_cuenta_de_aparece(aparece, cliente):
+    link = pagos_mp.link_de_conexion(aparece.negocio).link
+    code, state = aparece.mp.autorizar(link, CUENTA_DE_APARECE)
+    pagina = cliente.get("/api/reservas/mp/oauth/vuelta", params={"code": code, "state": state})
+    assert pagina.status_code == 409 and "Esa cuenta no se puede conectar" in pagina.text
+    assert "Mercado Pago conectado" not in pagina.text
+    assert all(secreto not in pagina.text for secreto in aparece.mp.emitidos)
+
+
+def test_una_sena_no_se_cobra_en_la_cuenta_de_aparece(aparece, caplog):
+    """La última barrera: aunque el negocio ya tenga guardado un permiso de OAuth de la cuenta de Aparecé (otro texto
+    que MP_ACCESS_TOKEN, la misma cuenta), no se crea la preferencia en esa cuenta ni se consulta un pago ahí."""
+    permiso = aparece.mp.emitir_tokens(CUENTA_DE_APARECE)  # lo que devuelve /oauth/token para esa cuenta
+    with sesion() as s:
+        guardado = s.get(Negocio, aparece.negocio)
+        guardado.mp_access_token_cifrado = cifrado.cifrar(permiso["access_token"])
+        guardado.mp_refresh_token_cifrado = cifrado.cifrar(permiso["refresh_token"])
+        guardado.mp_user_id = CUENTA_DE_APARECE
+        s.commit()
+    antes = len(aparece.mp.pedidos)
+
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(SinCobro):
+            reservar(aparece)
+
+    assert preferencias(aparece) == [] and aparece.mp.preferencias == {}
+    assert reservas_guardadas()[0].estado == "cancelada" and "09:00" in libres(aparece)
+    assert "de Aparecé" in caplog.text and permiso["access_token"] not in caplog.text
+
+    token = TokenDelNegocio(negocio_id=aparece.negocio, mp_user_id=CUENTA_DE_APARECE, valor=permiso["access_token"])
+    for llamada in (lambda: mp_api.crear_preferencia(token, {"items": []}), lambda: mp_api.ver_pago(token, "123"),
+                    lambda: mp_api.buscar_pagos(token, "abc")):
+        with pytest.raises(CredencialDeAparece) as error:
+            llamada()
+        assert permiso["access_token"] not in str(error.value)
+    assert len(aparece.mp.pedidos) == antes  # ni siquiera sale el pedido
+
+
+def test_el_demo_que_cobra_tampoco_se_conecta_con_la_cuenta_de_aparece(aparece, monkeypatch):
+    """Con RESERVAS_DEMO_COBRA=1 el demo cobra de verdad en la cuenta que se le conecte: nunca la de Aparecé."""
+    monkeypatch.setenv("RESERVAS_DEMO_COBRA", "1")
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+
+    vuelta = volver_con_la_cuenta_de_aparece(aparece, semilla.NEGOCIO_ID)
+
+    assert vuelta.estado_http == 409
+    with sesion() as s:
+        assert s.get(Negocio, semilla.NEGOCIO_ID).mp_user_id is None
+    antes = len(aparece.mp.pedidos)
+    demo = armar_horario_id("demo-consulta", "demo-dra-ana", bsas(MIERCOLES, "9:00"))
+    publica = pagos_mp.reservar(demo, "Ana Pérez", TEL, canal="claude", ahora=AHORA)
+    assert publica.link_pago is None and len(aparece.mp.pedidos) == antes  # sigue con la seña simulada
 
 
 # --- E: lo que ven el agente (MCP) y la web (REST) ---

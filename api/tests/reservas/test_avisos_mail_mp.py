@@ -16,12 +16,12 @@ import pytest
 from sqlalchemy import select
 
 from app.db import sesion
-from app.reservas import avisos, catalogo, pagos_mp
+from app.reservas import avisos, catalogo, pagos_mp, reservas
 from app.reservas.modelos import Aviso, Envio, Negocio
 
 from .ayudas import AHORA
 from .mp_falso import conectar
-from .test_mp_avisos import avisar, mas
+from .test_mp_avisos import avisar, avisos_al_negocio, mas, pagos_de
 from .test_mp_sena import USUARIO, c, en_base, hid  # noqa: F401  (c es la fixture, con la guardia de la regla 1)
 
 NEGOCIO_EMAIL = "turnos@sonrisas.com.ar"
@@ -224,3 +224,79 @@ def test_sin_cobro_sale_si_todavia_no_volvio_a_conectar(cm):
     pagos_mp.tarea_periodica(ahora=vence + timedelta(minutes=1))
     assert avisos.despachar(ahora=vence + timedelta(minutes=2)) == {"enviado": 1}
     assert [e.asunto for e in cm.resend.entregados] == ["Dejaste de tomar reservas con seña (Consultorio Sonrisas)"]
+
+
+# --- La seña devuelta ---
+
+
+def confirmada_con_la_sena_paga(cm) -> tuple[str, str]:
+    """Una reserva confirmada con su seña (los mails de «turno confirmado» ya salieron). Devuelve reserva y pago."""
+    publica = reservar(cm)
+    pago = cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(4)) == (200, "confirmada")
+    avisos.despachar(ahora=mas(5))
+    cm.resend.entregados.clear()
+    return publica.reserva_id, pago
+
+
+def devolver(cm, pago: str, estado: str, momento) -> None:
+    """El negocio devuelve la seña desde su Mercado Pago (o hay un contracargo) y llega el aviso."""
+    cm.mp.pagos[pago]["status"] = estado
+    assert avisar(pago, momento, accion="payment.updated") == (200, "devuelto")
+
+
+def test_devolver_la_sena_de_un_turno_confirmado_le_avisa_al_negocio(cm):
+    reserva_id, pago = confirmada_con_la_sena_paga(cm)
+
+    devolver(cm, pago, "refunded", mas(20))
+
+    assert avisos_al_negocio() == [("sena_devuelta", pago)]
+    assert avisos.despachar(ahora=mas(21)) == {"enviado": 1}
+    [mail] = cm.resend.a(NEGOCIO_EMAIL)
+    assert mail.asunto.startswith("Se devolvió una seña") and "El turno sigue confirmado" in mail.texto
+    assert en_base(reserva_id).estado == "confirmada"
+
+
+@pytest.mark.parametrize("estado", ["refunded", "charged_back"])
+def test_devolver_la_sena_de_un_turno_cancelado_no_dice_que_sigue_confirmado(cm, estado):
+    """El negocio cancela un turno con la seña paga y el mail de cancelación le dice que, si corresponde, la devuelva.
+    La devuelve: es lo que se le pidió. No hay nada que avisarle, y menos que «el turno sigue confirmado»."""
+    reserva_id, pago = confirmada_con_la_sena_paga(cm)
+    reservas.cancelar_por_el_negocio(reserva_id, ahora=mas(10))
+    avisos.despachar(ahora=mas(11))
+    [cancelacion] = cm.resend.a(NEGOCIO_EMAIL)
+    assert "devolverla" in cancelacion.texto
+    cm.resend.entregados.clear()
+
+    devolver(cm, pago, estado, mas(20))
+
+    assert pagos_de(reserva_id) == [("devuelto", pago)] and en_base(reserva_id).estado == "cancelada"
+    assert avisos_al_negocio() == [] and envios_de("sena_devuelta") == []
+    assert avisos.despachar(ahora=mas(21)) == {} and cm.resend.entregados == []
+    assert not any("sigue confirmada" in a.texto for a in avisos.ultimos(cm.negocio))
+
+
+def test_devolver_la_sena_de_un_turno_que_ya_empezo_no_avisa(cm):
+    """El turno (lunes 9:00) ya empezó: no hay nada que mantener ni cancelar. El pago pasa a «devuelto», sin aviso."""
+    reserva_id, pago = confirmada_con_la_sena_paga(cm)
+    empezo = en_base(reserva_id).inicio
+
+    devolver(cm, pago, "charged_back", empezo)
+
+    assert pagos_de(reserva_id) == [("devuelto", pago)] and en_base(reserva_id).estado == "confirmada"
+    assert avisos_al_negocio() == [] and envios_de("sena_devuelta") == []
+    assert avisos.despachar(ahora=empezo + timedelta(minutes=1)) == {} and cm.resend.entregados == []
+
+
+def test_la_sena_devuelta_no_sale_si_el_turno_se_cancelo_antes_de_que_salga_el_mail(cm):
+    """El aviso se anotó con el turno confirmado, pero el mail sale tarde (Resend caído, cuota del día) y en el medio
+    el turno se canceló: ya no es cierto que «sigue confirmado»."""
+    reserva_id, pago = confirmada_con_la_sena_paga(cm)
+    devolver(cm, pago, "refunded", mas(20))
+    assert [e.estado for e in envios_de("sena_devuelta")] == ["pendiente"]
+
+    reservas.cancelar_por_el_negocio(reserva_id, ahora=mas(21))
+    avisos.despachar(ahora=mas(22))
+
+    assert [e.estado for e in envios_de("sena_devuelta")] == ["sin_efecto"]
+    assert not any("sigue confirmado" in m.texto or "si preferís cancelarlo" in m.texto for m in cm.resend.entregados)

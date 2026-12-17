@@ -450,8 +450,8 @@ function Reservar() {
               </span>
             </label>
             <p className="text-[14px] leading-snug text-slate-500">
-              Tu nombre y tu teléfono le llegan al negocio solo para este turno. No escribas el motivo de la consulta ni
-              datos de salud.
+              Tu nombre, tu teléfono y, si lo dejás, tu email le llegan al negocio solo para este turno. No escribas el
+              motivo de la consulta ni datos de salud.
             </p>
             {sena > 0 && (
               <p className="text-[15px] leading-snug text-slate-700">

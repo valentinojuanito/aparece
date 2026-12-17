@@ -115,10 +115,57 @@ def test_un_nombre_con_datos_de_salud_no_vale(escrito):
     assert "salud" in str(error.value)
 
 
+@pytest.mark.parametrize("escrito", [
+    # Kinesiología.
+    "Juan Pérez lumbalgia", "Ana Pérez esguince", "Ana Pérez contractura", "Luis tendinitis", "Marta hernia de disco",
+    "Pedro desgarro", "Carla (lesionada)", "Luis lesionado", "Sofía - lesión de rodilla", "Marta ciática",
+    "Juan artrosis", "Ana Tortícolis",
+    # Estética y piel.
+    "Ana Pérez psoriasis", "Carla celulitis", "Marta várices", "Sofía dermatitis", "Luis hongos", "Carla estrías",
+    # Las formas en adjetivo de palabras que ya estaban (hipertensión, infección, fractura) y otros estados.
+    "Ana Pérez hipertensa", "Juan hipertenso", "María infectada", "Luis infectado", "Ana Pérez fracturada",
+    "Pedro fracturado", "Pedro asmático", "Marta celíaca", "Juan dolorido",
+])
+def test_un_nombre_con_un_cuadro_de_kinesiologia_o_de_estetica_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("nombre", [
+    "Hernán Hernández", "Celia Rosas", "Rosa Celis", "Lucía Garro", "Marta Contreras", "Juan Heredia",
+    "Ana Herrera", "Luis Varela", "Carla Lombardi", "Pedro Esquivel", "Sofía Infante", "Bruno Vitale",
+    "Julia Estrada", "Mario Alonso", "León Lezcano", "Asma Haddad", "Franco Fracchia", "Lucas Tello",
+])
+def test_los_apellidos_que_se_parecen_a_los_cuadros_nuevos_siguen_valiendo(nombre):
+    """Se compara la palabra entera: «Garro» no es «desgarro» ni «Hernán» es «hernia». «Asma» es un nombre y por eso
+    no está en la lista («asmático» sí)."""
+    assert validar_nombre(nombre) == nombre
+    usuario = ".".join(nombre.lower().translate(str.maketrans("áéíóú", "aeiou")).split())
+    assert validar_email(f"{usuario}@ejemplo.com.ar") == f"{usuario}@ejemplo.com.ar"
+
+
 @pytest.mark.parametrize("escrito", ["A", "", "   ", "Ana 2", "Ana_Pérez", "Ana <b>", "ana@mail.com", "@@@",
                                      "x" * 81, "Ana: llega tarde"])
 def test_nombres_que_no_valen(escrito):
     with pytest.raises(DatoInvalido):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("escrito", [
+    "\u3164\u3164",  # rellenos coreanos: para Unicode son letras (Lo) y no se ven
+    "\u115f\u1160",
+    "\uffa0\uffa0",
+    "Ana\u3164Pérez",
+    "Ana\u034f Pérez",  # unidor de grafemas (Mn)
+    "Ana" + "".join(chr(0xE0100 + byte) for byte in b"dolor de muela"),  # selectores de variación: un byte cada uno
+    "Ana\ufe00\ufe0e Pérez",
+    "Ana\ufe0f Pérez",  # el selector de emoji: en un nombre no hay emojis
+], ids=["relleno_hangul", "rellenos_jamo", "relleno_hangul_angosto", "relleno_en_el_medio", "unidor_de_grafemas",
+        "selectores_de_variacion", "selectores_de_variacion_cortos", "selector_de_emoji"])
+def test_un_nombre_con_letras_que_no_se_ven_no_vale(escrito):
+    """Para Unicode son letras o marcas, pero no se ven: el nombre quedaría vacío al mostrarlo, o con texto escondido
+    guardado en la base."""
+    with pytest.raises(DatoInvalido, match="solo puede tener letras"):
         validar_nombre(escrito)
 
 
@@ -153,6 +200,15 @@ def test_un_email_con_datos_de_salud_no_vale():
     with pytest.raises(DatoInvalido, match="salud"):
         validar_email("dolor.de.muela@gmail.com")
     assert validar_email("consuelo.dolores@gmail.com") == "consuelo.dolores@gmail.com"
+
+
+@pytest.mark.parametrize("email", [
+    "juan.lumbalgia@ejemplo.com.ar", "ana_esguince@ejemplo.com.ar", "anaHipertensa@ejemplo.com.ar",
+    "ana@contractura.com.ar", "ana@mi-psoriasis.com.ar", "ana@ejemplo.lesionada",
+])
+def test_un_email_con_un_cuadro_de_kinesiologia_o_de_estetica_no_vale(email):
+    with pytest.raises(DatoInvalido, match="salud"):
+        validar_email(email)
 
 
 @pytest.mark.parametrize("email", [

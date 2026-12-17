@@ -350,7 +350,8 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
     """¿Sigue siendo cierto lo que dice el aviso? Uno atrasado (sin proveedor, cuota del día, Resend caído) no sale si
     ya no lo es: un «turno confirmado» de una reserva que se canceló, o «volvé a conectar» de un negocio que ya
     volvió a conectar."""
-    if envio.tipo == "reserva_confirmada":
+    if envio.tipo in ("reserva_confirmada", "sena_devuelta"):
+        # «sena_devuelta» dice que el turno sigue confirmado: si se canceló antes de que salga el mail, ya no.
         return reserva is not None and reserva.estado == "confirmada"
     if envio.tipo in ("mp_reconectar", "mp_corte"):
         # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque

@@ -10,6 +10,7 @@ import unicodedata
 import phonenumbers
 
 from .disponibilidad import DatoInvalido
+from .textos import limpiar
 
 # --- Canal de origen ---
 
@@ -118,6 +119,8 @@ LARGO_NOMBRE = 80
 _SIGNOS_NOMBRE = set(" '’ʼ-.")
 # Palabras enteras (sin tildes, en minúscula) que en un nombre solo pueden ser un motivo de consulta o un dato de salud.
 # No es un filtro perfecto: es el freno para el caso común (un agente que pega «dolor de muela» en el nombre).
+# Primero lo general y odontología; después las formas en adjetivo, kinesiología y estética. Antes de sumar una palabra,
+# mirar que no sea también un nombre o un apellido: por eso no están «dolores», «remedios» ni «asma».
 _PALABRAS_DE_SALUD = frozenset("""
     dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon
     hinchado hinchada inflamacion inflamado inflamada sangrado sangra encia encias muela muelas diente dientes caries
@@ -126,6 +129,14 @@ _PALABRAS_DE_SALUD = frozenset("""
     tratamiento medicacion medicamento medicamentos antibiotico antibioticos diabetes diabetico diabetica hipertension
     presion cancer hiv vih cirugia operacion operado operada internado internada enfermo enferma enfermedad
     consulta motivo acne
+    hipertenso hipertensa infectado infectada infecciones fracturas fracturado fracturada sangrando
+    lesion lesiones lesionado lesionada herida heridas lastimado lastimada dolorido dolorida adolorido adolorida
+    lumbalgia lumbago cervicalgia dorsalgia ciatica ciatico esguince esguinces contractura contracturas contracturado
+    contracturada tendinitis bursitis fascitis artrosis artritis escoliosis osteoporosis fibromialgia torticolis
+    hernia hernias desgarro desgarros desgarrado desgarrada luxacion fisura
+    psoriasis dermatitis rosacea celulitis varices herpes hongos estrias flacidez verruga verrugas eccema eczema
+    alopecia melasma vitiligo cicatriz cicatrices quemadura quemaduras
+    asmatico asmatica celiaco celiaca epilepsia epileptico epileptica
 """.split())
 
 
@@ -196,6 +207,10 @@ def validar_nombre(texto: object) -> str:
                            "ni datos de salud, que no se guardan.")
     if any(letra.isdigit() for letra in nombre):
         raise DatoInvalido("El nombre no puede tener números.")
+    # Lo que limpiar() saca al mostrar (rellenos coreanos, unidor de grafemas, selectores de variación) para Unicode son
+    # letras o marcas, pero no se ven: tampoco valen acá. Ni el selector de emoji, que limpiar() deja para los «❤️».
+    if limpiar(nombre, LARGO_NOMBRE) != nombre or "\ufe0f" in nombre:
+        raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")
     for letra in nombre:
         if letra not in _SIGNOS_NOMBRE and unicodedata.category(letra)[0] not in "LM":
             raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")

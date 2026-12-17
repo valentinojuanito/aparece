@@ -31,7 +31,7 @@ from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
 from .reservas import (
-    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, ReservaPublica, TransicionInvalida,
+    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, ReservaPublica, TransicionInvalida,
 )
 from .textos import limpiar
 
@@ -105,7 +105,7 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
-    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, SinCobro)):
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro)):
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})

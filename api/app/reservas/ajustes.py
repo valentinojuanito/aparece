@@ -37,8 +37,12 @@ class AjustesReservas:
     # Cuántos minutos se guarda el lugar de una reserva que espera el pago de la seña. Al menos 5: el link de pago deja
     # de cobrar 2 minutos antes, y con menos casi no queda tiempo para pagar.
     minutos_retencion: int
-    # Cuántos pedidos por minuto acepta /mcp de una misma IP.
+    # Cuántas llamadas por minuto a las tools que escriben (reservar, cancelar_reserva) acepta /mcp de una misma IP. Es
+    # también el número de los dos baldes de /api/reservas.
     mcp_llamadas_por_minuto: int
+    # Lo mismo para las tools que solo leen (buscar_negocios, ver_servicios, ver_horarios, ver_reserva). Más alto: por
+    # una misma IP pueden llegar muchas personas (la nube de un proveedor de agentes) y cada reserva lleva varias.
+    mcp_lecturas_por_minuto: int
 
 
 def ajustes() -> AjustesReservas:
@@ -48,6 +52,7 @@ def ajustes() -> AjustesReservas:
         mcp_hosts=_lista(os.getenv("RESERVAS_MCP_HOSTS", "") or HOSTS_LOCALES),
         minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, MINIMO_RETENCION, 24 * 60),
         mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
+        mcp_lecturas_por_minuto=_entero("RESERVAS_MCP_LECTURAS_POR_MINUTO", 120, 1, 100_000),
     )
 
 

@@ -69,10 +69,34 @@ class TokenDelNegocio:
 # aplicación de reservas. Se miran en cada cobro como última barrera (regla 1).
 _CREDENCIALES_DE_APARECE = ("MP_ACCESS_TOKEN", "MP_RESERVAS_CLIENT_SECRET", "MP_RESERVAS_WEBHOOK_SECRET",
                             "MP_WEBHOOK_SECRETO")
+# Los tokens de producción de Mercado Pago terminan en «-<user_id de la cuenta>».
+_CUENTA_DEL_TOKEN = re.compile(r"-([1-9][0-9]{0,19})$")
 
 
 class CredencialDeAparece(PermissionError):
-    """Se quiso cobrar o consultar una seña con una credencial de Aparecé. Nunca pasa a Mercado Pago."""
+    """Se quiso cobrar o consultar una seña con una credencial de Aparecé, o en una cuenta de Mercado Pago de Aparecé.
+    Nunca pasa a Mercado Pago."""
+
+
+def cuentas_de_aparece() -> frozenset[str]:
+    """Los user_id de las cuentas de Mercado Pago de Aparecé, donde nunca se cobra una seña (regla 1): la del token de
+    cobros (el final de MP_ACCESS_TOKEN) y las de MP_RESERVAS_CUENTAS_DE_APARECE (ids separados por coma: la cuenta
+    dueña de la aplicación de reservas si es otra, o la de cobros si su token no termina en el user_id). Se lee del
+    entorno, sin llamar a Mercado Pago."""
+    cuentas = set()
+    del_token = _CUENTA_DEL_TOKEN.search((os.getenv("MP_ACCESS_TOKEN") or "").strip())
+    if del_token:
+        cuentas.add(del_token.group(1))
+    for cuenta in (os.getenv("MP_RESERVAS_CUENTAS_DE_APARECE") or "").split(","):
+        cuenta = cuenta.strip()
+        if cuenta.isascii() and cuenta.isdigit():
+            cuentas.add(str(int(cuenta)))
+    return frozenset(cuentas)
+
+
+def es_cuenta_de_aparece(mp_user_id: object) -> bool:
+    cuenta = str(mp_user_id or "").strip()
+    return cuenta.isascii() and cuenta.isdigit() and str(int(cuenta)) in cuentas_de_aparece()
 
 
 def _del_negocio(token: object) -> TokenDelNegocio:
@@ -83,6 +107,10 @@ def _del_negocio(token: object) -> TokenDelNegocio:
         if propia and hmac.compare_digest(propia.encode(), token.valor.encode()):
             raise CredencialDeAparece("Ese token es una credencial de Aparecé: las señas se cobran solo con el token "
                                       "del negocio (regla 1).")
+    if es_cuenta_de_aparece(token.mp_user_id):
+        # Otro token, la misma cuenta: un permiso de OAuth que alguien dio con la cuenta de Aparecé.
+        raise CredencialDeAparece("Ese token es de una cuenta de Mercado Pago de Aparecé: las señas se cobran solo en "
+                                  "la cuenta del negocio (regla 1).")
     return token
 
 

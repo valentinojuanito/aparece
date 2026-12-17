@@ -39,8 +39,8 @@ from ..db import sesion
 from . import accesos, avisos, cifrado, mensajes, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
 from .catalogo import (
-    alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible, permiso_vencido,
-    toma_senas,
+    MARGEN_PARA_CONSULTAR, alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible,
+    permiso_vencido, toma_senas,
 )
 from .cifrado import ClaveDistinta, SinClave
 from .disponibilidad import ErrorDeConsulta, HorarioInvalido, NoExiste, es_id, leer_horario_id
@@ -404,12 +404,50 @@ _LINK_USADO = Vuelta(400, "Este link ya se usó", "Este link de conexión ya se 
                                                  "Mercado Pago no quedó conectado, pedile a Aparecé un link nuevo.")
 _LINK_VENCIDO = Vuelta(400, "Este link venció", "Los links para conectar Mercado Pago duran "
                                                 f"{MINUTOS_LINK_DE_CONEXION} minutos. Pedile a Aparecé uno nuevo.")
+_CUENTA_DE_APARECE = Vuelta(409, "Esa cuenta no se puede conectar",
+                            "Entraste con la cuenta de Mercado Pago de Aparecé, y las señas se cobran en la cuenta del "
+                            "negocio: no se conectó nada. Pedile a Aparecé un link nuevo y abrilo con la cuenta del "
+                            "negocio (en una ventana de incógnito, así Mercado Pago te pide con qué cuenta entrar).")
+
+
+def _no_se_conecta(s, negocio: Negocio, user_id: str, momento: datetime) -> Vuelta | None:
+    """Por qué esa cuenta de Mercado Pago no se puede conectar a este negocio; None si se puede. Con el candado del
+    negocio tomado.
+
+    - Una cuenta de Aparecé: nunca (regla 1).
+    - OTRA cuenta que la que el negocio ya tenía, mientras haya señas esperando el pago: sus links cobran en la cuenta
+      anterior, y con el permiso de la nueva esos pagos no se pueden consultar (ni confirmarían el turno ni se le
+      avisaría al negocio). Se espera a que venza la última retención y MARGEN_PARA_CONSULTAR más. La misma cuenta se
+      puede volver a conectar siempre.
+    """
+    if mp_api.es_cuenta_de_aparece(user_id):
+        registro.error("Reservas: se quiso conectar una cuenta de Mercado Pago de Aparecé al negocio %s: no se guarda",
+                       negocio.id)
+        return _CUENTA_DE_APARECE
+    if not negocio.mp_user_id or _mismo_usuario(user_id, negocio.mp_user_id):
+        return None
+    ultima = s.scalar(select(func.max(Reserva.vence)).join(Pago, Pago.reserva_id == Reserva.id).where(
+        Reserva.negocio_id == negocio.id, Pago.estado == "pendiente", Pago.link_pago.is_not(None),
+        Reserva.vence > momento - MARGEN_PARA_CONSULTAR))
+    if ultima is None:
+        return None
+    # Al minuto que sigue, para que «después de las 20:45» sea cierto aunque la retención venza a las 20:15:30.
+    hasta = (ultima + MARGEN_PARA_CONSULTAR + timedelta(seconds=59, microseconds=999_999)).astimezone(
+        ZONA_HORARIA).replace(second=0, microsecond=0)
+    registro.warning("Reservas: no se conectó otra cuenta de Mercado Pago al negocio %s: tiene señas esperando el pago "
+                     "en la cuenta anterior", negocio.id)
+    return Vuelta(409, "No se cambió la cuenta de Mercado Pago",
+                  f"«{limpiar(negocio.nombre)}» tiene reservas esperando el pago de la seña en la cuenta de Mercado "
+                  "Pago que ya tenía conectada, así que por ahora no se puede conectar otra cuenta: no se cambió nada. "
+                  f"Probá de nuevo después de las {hasta:%H:%M} (hora de Argentina) del {hasta:%d/%m}, con un link "
+                  "nuevo que le pidas a Aparecé.")
 
 
 def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = None,
                    ahora: datetime | None = None) -> Vuelta:
     """El dueño del negocio vuelve de Mercado Pago. Valida el state (firma, vencimiento, un solo uso), canjea el code
-    con PKCE y guarda los tokens cifrados y el user_id de su cuenta."""
+    con PKCE y guarda los tokens cifrados y el user_id de su cuenta, salvo que esa cuenta no se pueda conectar
+    (_no_se_conecta)."""
     momento = ahora or _ahora()
     partes = (state or "").split(".")
     if (len(partes) != 3 or not re.fullmatch(r"[0-9a-f]{32}", partes[0]) or not re.fullmatch(r"[0-9]{1,12}", partes[1])
@@ -458,6 +496,12 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
         with _candado_del_negocio(negocio_id) as s:
             negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id)
                                 .execution_options(populate_existing=True)).one()
+            rechazo = _no_se_conecta(s, negocio, user_id, momento)
+            if rechazo is not None:
+                # No se guarda nada de esa cuenta: el negocio queda como estaba.
+                s.execute(update(ConexionMP).where(ConexionMP.id == nonce).values(resultado="rechazada"))
+                s.commit()
+                return rechazo
             negocio.mp_access_token_cifrado = cifrado.cifrar(access)
             negocio.mp_refresh_token_cifrado = cifrado.cifrar(refresh)
             negocio.mp_user_id = user_id
@@ -677,8 +721,8 @@ def _fecha_mp(momento: datetime) -> str:
 
 
 def _link_valido(preferencia: dict, token: TokenDelNegocio) -> tuple[str, str] | None:
-    """(id, init_point) si la preferencia dice que cobra la cuenta del negocio y el link es de Mercado Pago. Si no,
-    None."""
+    """(id, init_point) si la preferencia dice que cobra la cuenta del negocio, sin comisión para la aplicación, y el
+    link es de Mercado Pago. Si no, None."""
     pref_id, link = preferencia.get("id"), preferencia.get("init_point")
     if not (isinstance(pref_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", pref_id)):
         return None
@@ -691,7 +735,25 @@ def _link_valido(preferencia: dict, token: TokenDelNegocio) -> tuple[str, str] |
         registro.error("Reservas: la preferencia de una seña del negocio %s volvió con otro cobrador o sin cobrador",
                        token.negocio_id)
         return None
+    if not _sin_comision(preferencia.get("marketplace_fee")):
+        # La aplicación (Aparecé) se quedaría con una parte de la seña: nunca se entrega ese link (regla 1). Pasa
+        # también si se creó sin el campo (ver _crear_preferencia) y el valor por defecto no fue 0.
+        registro.error("Reservas: la preferencia de una seña del negocio %s volvió con una comisión para la aplicación "
+                       "(marketplace_fee distinto de 0): no se entrega el link", token.negocio_id)
+        return None
     return pref_id, link
+
+
+def _sin_comision(valor: object) -> bool:
+    """¿El marketplace_fee de la preferencia es 0? Vale que no venga, y 0 como número o como texto."""
+    if valor is None:
+        return True
+    if isinstance(valor, bool) or not isinstance(valor, (int, float, str)):
+        return False
+    try:
+        return Decimal(str(valor).strip()) == 0
+    except InvalidOperation:
+        return False
 
 
 def _crear_preferencia(token: TokenDelNegocio, cuerpo: dict, momento: datetime) -> dict:
@@ -926,7 +988,7 @@ def _aplicar_pago(pago_id: str, pago: dict, token: TokenDelNegocio, momento: dat
         duenio = s.get(Negocio, reserva.negocio_id)
     estado = pago.get("status")
     if estado in ("refunded", "charged_back") and str(pago.get("id")) == pago_id and \
-            reservas.anotar_devolucion(reserva.id, pago_id):
+            reservas.anotar_devolucion(reserva.id, pago_id, ahora=momento):
         return "devuelto"  # un pago ya anotado que el negocio devolvió (o un contracargo)
     if estado != "approved":
         return f"no_aprobado:{_codigo(estado, 25, r'[a-z_]+') or '?'}"

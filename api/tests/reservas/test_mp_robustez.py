@@ -28,10 +28,10 @@ from app.reservas.modelos import ZONA_HORARIA, Aviso, ConexionMP, EventoMP, Nego
 from app.reservas.pagos_mp import ErrorDePago, SinCobro
 
 from .ayudas import AHORA
-from .mp_falso import CLAVE_CIFRADO
+from .mp_falso import CLAVE_CIFRADO, conectar
 from .test_mp_avisos import avisar, avisos_al_negocio, mas, pagos_de
 from .test_mp_sena import (  # noqa: F401  (c es la fixture, con la guardia de la regla 1)
-    TEL, USUARIO, c, cuantas, en_base, libres, preferencias, reservar, token_del_negocio,
+    OTRO_USUARIO, TEL, USUARIO, c, cuantas, en_base, libres, preferencias, reservar, token_del_negocio,
 )
 
 POR_VENCER = AHORA + timedelta(days=151)  # al token le quedan 29 días: se renueva al usarlo
@@ -858,3 +858,87 @@ def test_si_mercado_pago_rechaza_tambien_el_token_renovado_se_saltea_al_negocio(
     pagos_mp.tarea_periodica(ahora=mas(3))
     assert len(renovaciones(c)) - antes == 1 and len(busquedas(c)) == 2
     assert catalogo.mp_conectado(negocio(c))  # no se borra nada: puede ser un problema de Mercado Pago
+
+
+# --- Cambiar de cuenta de Mercado Pago con señas esperando el pago ---
+
+
+def volver_de_mercado_pago(c, user_id: str, ahora) -> pagos_mp.Vuelta:
+    """El dueño abre un link de conexión nuevo, entra a Mercado Pago con esa cuenta y acepta."""
+    link = pagos_mp.link_de_conexion(c.negocio, ahora=ahora).link
+    code, state = c.mp.autorizar(link, user_id)
+    return pagos_mp.recibir_vuelta(code=code, state=state, ahora=ahora)
+
+
+def test_no_se_conecta_otra_cuenta_mientras_hay_senas_esperando_el_pago(c):
+    """El link de una retenida cobra en la cuenta conectada. Si el negocio pasara a otra cuenta, un pago a tiempo en
+    ese link no se podría consultar: ni confirmaría el turno ni se le avisaría al negocio. Mientras ese link pueda
+    cobrar o su aviso pueda llegar (la retención y MARGEN_PARA_CONSULTAR), no se conecta otra cuenta."""
+    publica = reservar(c)  # 20:00: retenida hasta las 20:15, con el link de una preferencia de la cuenta USUARIO
+    assert publica.estado == "retenida" and publica.link_pago
+    antes = negocio(c)
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(2))
+
+    assert (vuelta.estado_http, vuelta.titulo) == (409, "No se cambió la cuenta de Mercado Pago")
+    assert "esperando el pago de la seña" in vuelta.texto
+    assert "después de las 20:45 (hora de Argentina) del 13/12" in vuelta.texto and "link nuevo" in vuelta.texto
+    despues = negocio(c)
+    assert despues.mp_user_id == USUARIO  # sigue conectado a la cuenta anterior, con sus tokens intactos
+    assert (despues.mp_access_token_cifrado, despues.mp_refresh_token_cifrado, despues.mp_token_vence) == (
+        antes.mp_access_token_cifrado, antes.mp_refresh_token_cifrado, antes.mp_token_vence)
+    assert avisos_del_negocio(c) == ["mp_conectado"]  # el de la primera conexión: no se anotó otra
+    with sesion() as s:
+        assert s.scalars(select(ConexionMP.resultado).order_by(ConexionMP.creado)).all() == ["conectada", "rechazada"]
+    for secreto in c.mp.emitidos:
+        assert secreto not in vuelta.texto
+
+    # El link se sigue entregando y un pago a tiempo ahí confirma el turno, como siempre.
+    assert reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(3)).link_pago == publica.link_pago
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(4)) == (200, "confirmada")
+    assert en_base(publica.reserva_id).estado == "confirmada" and pagos_de(publica.reserva_id) == [("aprobado", pago)]
+
+    # Con la seña paga ya no hay ningún link esperando: ahora sí se puede cambiar de cuenta.
+    conectar(c.mp, c.negocio, OTRO_USUARIO, ahora=mas(5))
+    assert negocio(c).mp_user_id == OTRO_USUARIO
+
+
+def test_pasada_la_retencion_y_el_margen_se_puede_conectar_otra_cuenta(c):
+    publica = reservar(c)  # nadie paga: vence a las 20:15; su aviso podría llegar hasta las 20:45
+    reservas.vencer_retenidas(ahora=mas(16))
+    assert en_base(publica.reserva_id).estado == "vencida"
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(44))  # 20:44: vencida, pero todavía dentro del margen
+    assert vuelta.estado_http == 409 and "después de las 20:45 (hora de Argentina) del 13/12" in vuelta.texto
+    assert negocio(c).mp_user_id == USUARIO
+
+    conectar(c.mp, c.negocio, OTRO_USUARIO, ahora=mas(45))  # 20:45: ya pasó
+    assert negocio(c).mp_user_id == OTRO_USUARIO
+    assert avisos_del_negocio(c) == ["mp_conectado", "mp_conectado"]
+    nueva = reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(46))
+    assert c.mp.preferencias[nueva.link_pago.rsplit("pref_id=", 1)[1]]["usuario"] == OTRO_USUARIO
+
+
+def test_reconectar_la_misma_cuenta_con_senas_esperando_el_pago_anda_como_siempre(c):
+    publica = reservar(c)
+    viejo = token_del_negocio(c.negocio)
+
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(2))
+
+    assert negocio(c).mp_user_id == USUARIO and token_del_negocio(c.negocio) != viejo
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(4)) == (200, "confirmada")
+
+
+def test_desconectar_no_sirve_para_cambiar_de_cuenta_con_senas_esperando_el_pago(c):
+    """Desconectar borra los tokens pero no el link que ya se entregó: si después se conectara otra cuenta, un pago en
+    ese link tampoco se podría consultar. La misma cuenta sí se puede volver a conectar."""
+    reservar(c)
+    pagos_mp.desconectar(c.negocio)
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(2))
+    assert vuelta.estado_http == 409 and not catalogo.mp_conectado(negocio(c))
+
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(3))
+    assert negocio(c).mp_user_id == USUARIO

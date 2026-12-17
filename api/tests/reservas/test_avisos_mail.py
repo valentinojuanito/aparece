@@ -10,6 +10,7 @@
 Resend está simulado (mail_falso.py): ningún test le manda un mail de verdad a nadie.
 """
 
+import asyncio
 import html
 import logging
 import re
@@ -24,7 +25,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.db import sesion
-from app.reservas import avisos, disponibilidad, mail, mensajes, reservas
+from app.reservas import avisos, disponibilidad, mail, mcp_server, mensajes, reservas
 from app.reservas.canales import FallaDeEnvio
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id
 from app.reservas.modelos import Acceso, Aviso, Envio, Negocio, Reserva, Servicio
@@ -194,6 +195,12 @@ def test_turno_confirmado_le_llega_al_negocio_y_a_la_persona(c):
                  f"Teléfono: {TEL_GUARDADO}", f"Email: {PERSONA}", "Reservó por: web",
                  f"Número de reserva: {publica.reserva_id}"):
         assert dato in al_negocio.texto, dato
+
+    # Lo que recibe el negocio es lo que se le avisó a la persona antes de reservar: nombre, teléfono y, si lo
+    # dejó, email (día 5: antes el aviso nombraba solo el nombre y el teléfono).
+    aviso = next(t.description for t in asyncio.run(mcp_server.servidor.list_tools()) if t.name == "reservar")
+    assert "su nombre, su teléfono y, si lo deja, su email se le pasan al negocio" in aviso
+    assert "tu dirección quedó solo en esta reserva" in c.resend.a(PERSONA)[0].texto
 
     [a_ella] = c.resend.a(PERSONA)
     assert a_ella.asunto == "Tu turno del lunes 14/12 a las 9:00 en Consultorio Sonrisas"

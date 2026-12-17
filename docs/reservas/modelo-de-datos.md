@@ -99,7 +99,7 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 | `aprobado` | Mercado Pago lo aprobó y coincide todo: confirmó la reserva. Una reserva tiene como mucho uno. |
 | `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado). El negocio lo devuelve o acuerda otro horario. |
 | `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale el primero; este lo devuelve el negocio. |
-| `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). |
+| `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada cuyo turno todavía no empezó, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). Si la reserva ya estaba cancelada o el turno ya empezó, queda `devuelto` sin aviso (día 5). |
 
 Los que no confirman nada (rechazados, de otro monto, moneda o cobrador) no se guardan acá: quedan en el `resultado` del aviso en `res_eventos_mp`. La plata va directo al Mercado Pago del negocio; acá solo queda el registro. Aparecé nunca devuelve plata: anota el pago y le avisa al negocio (`res_avisos`).
 

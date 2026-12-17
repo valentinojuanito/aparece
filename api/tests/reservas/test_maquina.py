@@ -20,8 +20,8 @@ from app.reservas import accesos, limites, reservas
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id, horarios_libres
 from app.reservas.modelos import ZONA_HORARIA, Bloque, Reserva, Servicio
 from app.reservas.reservas import (
-    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, TransicionInvalida, cancelar, cancelar_por_el_negocio,
-    confirmar, retener, vencer_retenidas, ver_reserva,
+    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, TransicionInvalida, cancelar,
+    cancelar_por_el_negocio, confirmar, retener, vencer_retenidas, ver_reserva,
 )
 
 from . import ayudas as A
@@ -141,6 +141,29 @@ def test_el_vencimiento_se_muestra_sin_microsegundos(c):
 def test_los_minutos_de_retencion_salen_de_la_variable_de_entorno(c, monkeypatch):
     monkeypatch.setenv("RESERVAS_MINUTOS_RETENCION", "5")
     assert reservar(c).vence == mas(5)
+
+
+def test_la_retencion_nunca_pasa_del_inicio_del_turno(c, monkeypatch):
+    """Con RESERVAS_ANTICIPACION_MINUTOS menor que la retención: el lunes a las 8:50 se retiene el turno de las 9:00."""
+    monkeypatch.setenv("RESERVAS_ANTICIPACION_MINUTOS", "0")
+    r = reservar(c, ahora=bsas(LUNES, "8:50"))
+    assert r.estado == "retenida" and r.vence == r.inicio == bsas(LUNES, "9:00")  # y no hasta las 9:05
+    assert "El turno queda retenido 10 minutos, hasta las 09:00" in r.proximo_paso
+    # Más lejos del inicio que la retención, nada cambia: los 15 minutos de siempre.
+    assert reservar(c, "9:30", ahora=bsas(LUNES, "8:50")).vence == bsas(LUNES, "9:05")
+
+
+def test_con_sena_y_menos_de_5_minutos_para_el_inicio_no_se_reserva(c, monkeypatch):
+    """Si no da el tiempo para pagar la seña antes de que empiece el turno, no se entrega un link que vence enseguida."""
+    monkeypatch.setenv("RESERVAS_ANTICIPACION_MINUTOS", "0")
+    with pytest.raises(DatoInvalido) as error:
+        reservar(c, ahora=bsas(LUNES, "8:56"))
+    assert str(error.value) == ("Ese horario empieza muy pronto y ya no da el tiempo para pagar la seña. Pedí los "
+                                "horarios de nuevo y elegí otro.")
+    assert reservas_guardadas() == 0 and bloques() == 0
+    # Con 5 minutos justos todavía se puede, y sin seña no hay nada que pagar: se reserva igual.
+    assert reservar(c, ahora=bsas(LUNES, "8:55")).vence == bsas(LUNES, "9:00")
+    assert reservar(c, "9:30", servicio=c.sin_sena, telefono=OTRO_TEL, ahora=bsas(LUNES, "9:28")).estado == "confirmada"
 
 
 def test_sin_sena_queda_confirmada_directo(c):
@@ -540,6 +563,32 @@ def test_otro_nombre_en_el_mismo_horario_no_cuenta_como_intento(c, monkeypatch):
     assert ver_reserva(r.reserva_id, TEL, ahora=mas(2)).reserva_id == r.reserva_id
 
 
+def test_un_nombre_equivocado_con_el_telefono_correcto_cuenta_como_intento(c, monkeypatch):
+    """Quien sabe el teléfono de una reserva ajena y prueba nombres en reservar no puede probar sin límite: como con los
+    teléfonos equivocados, a los 5 se cierra el camino del teléfono de esa reserva. (Reserva hecha sin código, como por
+    un agente: ahí el pedido repetido por nombre y teléfono es lo único que hay.)"""
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos())
+    r = reservar(c, codigo=None)
+    for nombre in ("Ana P", "Ana María Pérez", "Anabel Pérez", "Ana Peres", "Anita Pérez"):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, nombre=nombre, ahora=mas(1), codigo=None)
+    with pytest.raises(HorarioOcupado):  # el nombre correcto ya no devuelve la reserva
+        reservar(c, ahora=mas(2), codigo=None)
+    with pytest.raises(NoExiste):  # y ver con el teléfono queda cerrado igual que con 5 teléfonos equivocados
+        ver_reserva(r.reserva_id, TEL, ahora=mas(2))
+    assert en_base(r.reserva_id).estado == "retenida"  # la reserva sigue en pie
+
+
+def test_menos_de_5_nombres_equivocados_no_le_traban_el_reintento_a_quien_reservo(c, monkeypatch):
+    monkeypatch.setattr(limites, "intentos_fallidos", limites.IntentosFallidos())
+    r = reservar(c, codigo=None)
+    for nombre in ("Ana P", "Ana María Pérez", "Anabel Pérez", "Ana Peres"):
+        with pytest.raises(HorarioOcupado):
+            reservar(c, nombre=nombre, ahora=mas(1), codigo=None)
+    otra = reservar(c, nombre="ana perez", ahora=mas(2), codigo=None)
+    assert (otra.reserva_id, otra.ya_existia) == (r.reserva_id, True)
+
+
 def test_ver_reserva_con_el_telefono_correcto(c):
     r = reservar(c)
     vista = ver_reserva(r.reserva_id, "011 15 5555-0001", ahora=mas(1))
@@ -587,6 +636,124 @@ def test_el_limite_cuenta_las_retenidas_de_todos_los_negocios(c):
     reservar(c, "9:00")
     with pytest.raises(LimiteDeRetenidas):
         reservar(c, "9:30")
+
+
+def test_las_retenidas_del_demo_no_gastan_el_cupo_de_los_negocios_reales_ni_al_reves(c):
+    """Cualquiera puede hacer reservas de prueba en el negocio de demostración con el teléfono de otra persona (el
+    teléfono no se verifica y ahí la seña es simulada): esas no le sacan a la dueña del teléfono su cupo de retenidas
+    en los negocios reales. El demo tiene su propio tope de 3."""
+    with sesion() as s:
+        demo = A.negocio(s, "Consultorio Demo de prueba", demo=True)
+        dra = A.recurso(s, demo, "Dra. Demo", horario=((LUN, "9:00", "12:00"),))
+        prueba = A.servicio(s, demo, "Consulta de prueba", 30, sena=5000)
+        s.commit()
+
+    def en_el_demo(hora, nombre="Cualquiera"):
+        return retener(armar_horario_id(prueba.id, dra.id, bsas(LUNES, hora)), nombre, TEL, canal="web", ahora=AHORA)
+
+    for hora in ("9:00", "9:30", "10:00"):
+        assert en_el_demo(hora).estado == "retenida"
+    with pytest.raises(LimiteDeRetenidas):  # el demo sigue teniendo su tope de 3
+        en_el_demo("10:30")
+
+    # La dueña del teléfono reserva con seña en un negocio real: tiene sus 3 enteras.
+    for hora in ("9:00", "9:30", "10:00"):
+        assert reservar(c, hora).estado == "retenida"
+    with pytest.raises(LimiteDeRetenidas):
+        reservar(c, "10:30")
+    assert reservas_guardadas() == 6
+
+
+def test_el_error_del_tope_de_retenidas_no_manda_solo_a_cancelar(c):
+    """Quien no hizo esas reservas no las puede cancelar (cancelar pide el código): el texto dice que se liberan solas."""
+    for hora in ("9:00", "9:30", "10:00"):
+        reservar(c, hora)
+    with pytest.raises(LimiteDeRetenidas) as error:
+        reservar(c, "10:30")
+    assert str(error.value) == (
+        "Ese teléfono ya tiene 3 reservas esperando el pago de la seña. Las que no se pagan se liberan solas en 15 "
+        "minutos como mucho: esperá y probá de nuevo. Si las hiciste vos, también podés pagar o cancelar alguna.")
+
+
+# --- Tope de 5 turnos sin seña por delante, por teléfono y por negocio ---
+
+SEIS_HORAS = ("9:00", "9:30", "10:00", "10:30", "11:00", "11:30")
+TOPE_SIN_SENA = ("Ese teléfono ya tiene 5 turnos por delante en este negocio. Para sacar otro, cancelá alguno o "
+                 "comunicate con el negocio.")
+
+
+def sin_sena(c, hora, **cambios):
+    return reservar(c, hora, servicio=c.sin_sena, **cambios)
+
+
+def test_un_telefono_tiene_hasta_5_turnos_sin_sena_por_delante_en_un_negocio(c):
+    """Sin seña la reserva queda confirmada y no vence sola: sin un tope, un teléfono llenaba la agenda entera."""
+    for hora in SEIS_HORAS[:5]:
+        assert sin_sena(c, hora).estado == "confirmada"
+    with pytest.raises(LimiteSinSena) as error:
+        sin_sena(c, "11:30")
+    assert str(error.value) == TOPE_SIN_SENA
+    assert reservas_guardadas() == 5 and "11:30" in libres(c, servicio=c.sin_sena)  # no se reservó ni ocupó nada
+
+    # El pedido repetido sigue devolviendo la reserva que ya existe: la idempotencia corre antes que el tope.
+    assert sin_sena(c, "9:00").ya_existia
+    # Otro teléfono tiene su propio tope.
+    assert sin_sena(c, "11:30", telefono=OTRO_TEL, nombre="Beto Gómez").estado == "confirmada"
+
+
+def test_el_tope_sin_sena_libera_lugar_al_cancelar(c):
+    primera = sin_sena(c, "9:00")
+    for hora in SEIS_HORAS[1:5]:
+        sin_sena(c, hora)
+    with pytest.raises(LimiteSinSena):
+        sin_sena(c, "11:30")
+    cancelar(primera.reserva_id, codigo=COD, ahora=mas(1))
+    assert sin_sena(c, "11:30", ahora=mas(1)).estado == "confirmada"
+
+
+def test_el_tope_sin_sena_es_por_negocio(c):
+    with sesion() as s:
+        otro = A.negocio(s, "Peluquería de prueba", rubro="peluqueria")
+        sofia = A.recurso(s, otro, "Sofía", horario=((LUN, "9:00", "12:00"),))
+        corte = A.servicio(s, otro, "Corte", 30, precio=10000)
+        s.commit()
+
+    def en_el_otro(hora):
+        return retener(armar_horario_id(corte.id, sofia.id, bsas(LUNES, hora)), "Ana Pérez", TEL, canal="web",
+                       ahora=AHORA)
+
+    for hora in SEIS_HORAS[:5]:
+        sin_sena(c, hora)
+    # Con el cupo lleno en un negocio, en otro tiene sus 5 enteras.
+    for hora in SEIS_HORAS[:5]:
+        assert en_el_otro(hora).estado == "confirmada"
+    with pytest.raises(LimiteSinSena):
+        en_el_otro("11:30")
+    with pytest.raises(LimiteSinSena):
+        sin_sena(c, "11:30")
+
+
+def test_un_turno_que_ya_paso_no_cuenta_para_el_tope_sin_sena(c):
+    for hora in SEIS_HORAS[:5]:
+        sin_sena(c, hora)
+    with pytest.raises(LimiteSinSena):
+        sin_sena(c, "11:30")
+    # El lunes a las 9:10 el turno de las 9:00 ya empezó: quedan 4 por delante.
+    assert sin_sena(c, "11:30", ahora=bsas(LUNES, "9:10")).estado == "confirmada"
+
+
+def test_el_tope_sin_sena_no_frena_las_reservas_con_sena_ni_cuenta_las_retenidas(c):
+    for hora in SEIS_HORAS[:3]:
+        assert reservar(c, hora).estado == "retenida"  # con seña: esperan el pago, no son turnos confirmados
+    for hora in SEIS_HORAS[3:]:
+        assert sin_sena(c, hora, telefono=OTRO_TEL, nombre="Beto Gómez").estado == "confirmada"
+    assert reservas_guardadas() == 6
+
+
+def test_con_5_turnos_por_delante_todavia_se_reserva_con_sena(c):
+    for hora in SEIS_HORAS[:5]:
+        sin_sena(c, hora)
+    assert reservar(c, "11:30").estado == "retenida"  # el tope de retenidas es otro y va aparte
 
 
 # --- La base ocupada ---
