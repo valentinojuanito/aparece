@@ -52,7 +52,7 @@ class ErrorMercadoPago(Exception):
         return self.estado is None or self.estado == 429 or self.estado >= 500
 
     @property
-    def permiso_vencido(self) -> bool:
+    def no_deja_renovar(self) -> bool:
         """El refresh token ya no sirve (se usó, venció o el negocio quitó el permiso): hay que volver a conectar."""
         return self.estado == 400 and self.codigo in ("invalid_grant", "expired_grant")
 

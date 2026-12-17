@@ -1,16 +1,17 @@
 """API REST del puente de reservas (/api/reservas/...): lo mismo que las tools MCP, para la web.
 
 Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y el mismo
-límite por IP para lo que escribe. El canal de origen de una reserva hecha desde acá es «web».
+límite por IP que las tools que escriben (RESERVAS_MCP_LLAMADAS_POR_MINUTO): un balde para lo que escribe y otro, con
+el mismo número, para lo que lee. El canal de origen de una reserva hecha desde acá es «web».
 El teléfono viaja siempre en el cuerpo de un POST, nunca en la dirección: así no queda en logs ni en el historial.
 
 Además, en routers aparte:
 - /api/reservas/mp/...: lo que llama Mercado Pago (los avisos de pago) y adonde vuelve el dueño de un negocio después
   de conectar su cuenta. Sin _Ruta: Mercado Pago manda sus propios parámetros en la dirección.
-- /api/reservas/admin/...: el panel (conectar y desconectar el Mercado Pago de un negocio, ver los avisos). Con la
-  misma ADMIN_CLAVE del panel de Aparecé, en el encabezado X-Clave. Si ADMIN_CLAVE no está configurada, responde 503:
-  nunca queda abierto (con el link de conexión, alguien podría conectar SU cuenta a un negocio ajeno y quedarse con
-  las señas).
+- /api/reservas/admin/...: el panel (conectar y desconectar el Mercado Pago de un negocio, ver los avisos y los envíos
+  de mail, cancelar un turno a pedido del negocio). Con la misma ADMIN_CLAVE del panel de Aparecé, en el encabezado
+  X-Clave. Si ADMIN_CLAVE no está configurada, responde 503: nunca queda abierto (con el link de conexión, alguien
+  podría conectar SU cuenta a un negocio ajeno y quedarse con las señas).
 """
 
 import hmac
@@ -116,7 +117,7 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
     return HTTPException(400, str(error))
 
 
-def _limite(request: Request) -> None:
+def _limite_escritura(request: Request) -> None:
     """El mismo límite por IP que /mcp (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en un balde aparte, para lo que escribe:
     reservar, cancelar y el panel."""
     _pasar(limites.actuales().rest, request)
@@ -213,7 +214,8 @@ class ReservaDeLaWeb(ReservaPublica):
                                                  "crearla. null si no vino código.")
 
 
-@router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201, dependencies=[Depends(_limite)])
+@router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201,
+             dependencies=[Depends(_limite_escritura)])
 def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
@@ -251,7 +253,8 @@ def ver_reserva(reserva_id: str, cuerpo: ConsultaDeReserva):
         raise _http(error) from None
 
 
-@router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica, dependencies=[Depends(_limite)])
+@router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
 def cancelar_reserva(reserva_id: str, cuerpo: CodigoDeLaReserva):
     """Cancela una reserva, como la tool cancelar_reserva: con el número de reserva y el código para ver y cancelar (el
     teléfono no alcanza). Cancelar de nuevo devuelve la reserva con un aviso. 404 si no coinciden o el código venció;
@@ -324,7 +327,7 @@ def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
 
 
 admin_router = APIRouter(prefix="/api/reservas/admin", tags=["reservas"], route_class=_Ruta,
-                         dependencies=[Depends(_limite), Depends(_solo_admin)])
+                         dependencies=[Depends(_limite_escritura), Depends(_solo_admin)])
 
 
 @admin_router.post("/negocios/{negocio_id}/mercadopago/conexion", response_model=LinkDeConexion)

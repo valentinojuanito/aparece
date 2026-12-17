@@ -4,7 +4,6 @@ Solo lectura. Todo lo que cargó el negocio se limpia y viaja en su campo (regla
 """
 
 import re
-import unicodedata
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
@@ -13,6 +12,7 @@ from sqlalchemy import select
 from ..db import sesion
 from . import cifrado, disponibilidad
 from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar
+from .clientes import _sin_tildes
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
 from .modelos import Negocio, Servicio
 from .textos import limpiar
@@ -88,8 +88,7 @@ class ServiciosDelNegocio(BaseModel):
 
 def _normal(texto: str | None) -> str:
     """Minúsculas, sin tildes y sin espacios de más: «Odontología» y «odontologia» son lo mismo."""
-    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", texto or "") if unicodedata.category(c) != "Mn")
-    return " ".join(sin_tildes.casefold().split())
+    return " ".join(_sin_tildes(texto or "").casefold().split())
 
 
 def _filtro(valor: object, nombre: str, largo: int) -> str:

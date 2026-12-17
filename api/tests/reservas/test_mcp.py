@@ -13,7 +13,7 @@ from app.reservas import disponibilidad, semilla
 from app.reservas.disponibilidad import leer_horario_id
 
 from . import ayudas as A
-from .ayudas import LUN, MARTES, MIERCOLES, bsas
+from .ayudas import MARTES, MIERCOLES, bsas
 
 AHORA = bsas(MARTES, "10:00")  # martes 15/12/2026 a las 10:00 de Buenos Aires
 INICIO = {"jsonrpc": "2.0", "id": 1, "method": "initialize",

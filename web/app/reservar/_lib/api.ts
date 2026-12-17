@@ -201,11 +201,11 @@ const VIDA_PEDIDO_MS = 30 * 60 * 1000;
 // al vencer no hay ningún pago que esperar.
 type Guardada = { codigo: string; fin: string; vence: string | null; conLink?: boolean };
 type Pedido = { codigo: string; creado: number };
-type Guardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
+type LoGuardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
 
 // Si el navegador no deja guardar, queda en memoria mientras no se recargue la página (la navegación de /reservar a
 // /turnos/ no la recarga).
-const memoria: Guardado = { reservas: {}, pedidos: {} };
+const memoria: LoGuardado = { reservas: {}, pedidos: {} };
 // El teléfono para ver sin código no se guarda nunca: queda en memoria. Si el navegador no deja usar sessionStorage,
 // lo de la pestaña también queda en memoria.
 const telefonos = new Map<string, string>();
@@ -232,10 +232,10 @@ function aPestana(clave: string, valor: string) {
   }
 }
 
-function leer(): Guardado {
+function leer(): LoGuardado {
   try {
     const texto = window.localStorage.getItem(CLAVE);
-    const datos = texto ? (JSON.parse(texto) as Partial<Guardado>) : {};
+    const datos = texto ? (JSON.parse(texto) as Partial<LoGuardado>) : {};
     return {
       reservas: { ...memoria.reservas, ...(datos.reservas ?? {}) },
       pedidos: { ...memoria.pedidos, ...(datos.pedidos ?? {}) },
@@ -245,7 +245,7 @@ function leer(): Guardado {
   }
 }
 
-function escribir(datos: Guardado) {
+function escribir(datos: LoGuardado) {
   memoria.reservas = datos.reservas;
   memoria.pedidos = datos.pedidos;
   try {
@@ -317,7 +317,7 @@ export function anotarLink(reserva: string) {
 }
 
 // Se tocó «Pagar la seña»: a la vuelta, el link de pago va como acción secundaria, con el aviso de no pagar dos veces.
-export function anotarPago(reserva: string) {
+export function anotarQueFueAPagar(reserva: string) {
   dePestana(CLAVE_NUEVA + reserva, true);
 }
 

@@ -45,10 +45,12 @@ servidor = MCPServer(
     log_level="WARNING",
 )
 
+_SOLO_LECTURA = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
+
 
 @servidor.tool(
     title="Ver horarios libres",
-    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
+    annotations=_SOLO_LECTURA,
     description=(
         "Muestra los horarios libres de un servicio de un negocio (con quién y a qué hora, en hora de Argentina): son "
         "los únicos que se pueden ofrecer. Devuelve una lista de horarios, cada uno con horario_id, inicio, fin, día "
@@ -149,9 +151,6 @@ def _atender(ctx: Context, permitidos: tuple[str, ...], hacer, *, solo_lee: bool
 
 
 # --- Buscar y reservar ---
-
-
-_SOLO_LECTURA = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
 
 
 @servidor.tool(

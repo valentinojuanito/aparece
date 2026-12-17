@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import {
-  anotarPago,
+  anotarQueFueAPagar,
   anotarLink,
   anotarVence,
   apiReservas,
@@ -243,7 +243,7 @@ function Turno() {
       avisoPaso={avisoPaso}
       falla={falla}
       alPagar={() => {
-        anotarPago(reserva.reserva_id);
+        anotarQueFueAPagar(reserva.reserva_id);
         setPagoPrincipal(false);
       }}
       alCancelar={(datos) => {

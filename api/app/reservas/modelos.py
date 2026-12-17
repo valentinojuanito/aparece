@@ -287,19 +287,20 @@ class ConexionMP(Base):
 class Aviso(Base):
     """Algo que el negocio tiene que saber (un pago que tiene que devolver, Mercado Pago desconectado).
 
-    Solo un tipo fijo y los ids: el texto sale del tipo al mostrarlo. Hoy se ve en el panel; el mail va con los avisos.
+    Solo un tipo fijo y los ids: el texto sale del tipo al mostrarlo. Se ve en el panel y se le manda al negocio por
+    mail (avisos.anotar anota su envío).
     """
     __tablename__ = "res_avisos"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
-    # mp_conectado | mp_reconectar | mp_sin_cobro | pago_sin_turno | pago_doble | sena_devuelta | pago_no_coincide
-    # (el texto de cada uno está en avisos.TEXTOS)
+    # mp_conectado | mp_reconectar | mp_sin_cobro | mp_corte | pago_sin_turno | pago_doble | sena_devuelta |
+    # pago_no_coincide (el texto de cada uno está en avisos.TEXTOS)
     tipo: Mapped[str] = mapped_column(String(40))
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
     mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    enviado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # cuando salga por mail o WhatsApp
+    enviado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # cuándo salió su mail al negocio
 
 
 class Acceso(Base):
@@ -346,8 +347,9 @@ class Envio(Base):
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True, index=True)
     aviso_id: Mapped[str | None] = mapped_column(ForeignKey("res_avisos.id"), nullable=True)
     # pendiente | enviando | enviado | fallido (no se reintenta más) | sin_destino (no hay dirección) | caducado (ya no
-    # sirve: empezó el turno) | sin_efecto (la reserva ya no está como decía el aviso). Uno que pasó el tope de mails
-    # queda pendiente, con error tope_direccion o tope_del_dia (ver avisos.TOPE_POR_DIRECCION).
+    # sirve: empezó el turno, o pasaron 7 días de un aviso al negocio) | sin_efecto (la reserva ya no está como decía
+    # el aviso). Uno que pasó el tope de mails queda pendiente, con error tope_direccion o tope_del_dia (ver
+    # avisos.TOPE_POR_DIRECCION).
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
     intentos: Mapped[int] = mapped_column(Integer, default=0)
     proximo: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)  # desde cuándo se puede intentar

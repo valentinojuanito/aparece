@@ -130,15 +130,16 @@ class PorMinuto:
 
 
 class IntentosFallidos:
-    """Con 5 teléfonos equivocados para una misma reserva en 24 horas, esa reserva no se consulta ni se cancela hasta que
-    el más viejo de esos 5 cumpla 24 horas. Cuenta todas las conexiones juntas.
+    """Con 5 teléfonos equivocados para una misma reserva en 24 horas, esa reserva ya no se ve con el teléfono (ni la
+    devuelve un reservar repetido) hasta que el más viejo de esos 5 cumpla 24 horas. Cuenta todas las conexiones
+    juntas. Con el código para ver y cancelar se sigue viendo y cancelando.
 
     Sin esto, con un reserva_id que circuló (una captura, un chat compartido) y la máscara «+549******5678», faltan
     pocos dígitos para adivinar el teléfono: con característica 11 quedan unos 9.000 números posibles, con 221 unos 500
     y con una de 4 cifras (2254, Pinamar) unos 30. Por eso el tope es por reserva y no por conexión: contado por
     conexión, quien cambia de IP (un /56 de IPv6 trae 256 redes /64) prueba muchos más. Quien llama recibe siempre el
-    mismo «no existe», así no se distingue. El costo: con el código, cualquiera le puede trabar a la dueña ver y
-    cancelar su reserva (está en «Límites conocidos» de decisiones.md).
+    mismo «no existe», así no se distingue. El costo: con el número de reserva, cualquiera le puede trabar a la dueña
+    ver su reserva con el teléfono (está en «Límites conocidos» de decisiones.md).
     """
 
     def __init__(self, maximo: int = 5, segundos: float = 24 * 3600, *, reloj: Callable[[], float] = time.monotonic,
@@ -192,20 +193,20 @@ class IntentosFallidos:
 
 
 class Limites:
-    def __init__(self, *, reloj: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self) -> None:
         por_minuto = ajustes().mcp_llamadas_por_minuto
         # Las llamadas a las tools de /mcp que escriben (reservar, cancelar_reserva). initialize, tools/list y los
         # avisos no cuentan: si se cortaran, el agente perdería la conexión en medio de una reserva y no le llegaría
         # ningún texto que explique qué pasó.
-        self.mcp = PorMinuto(por_minuto, reloj=reloj)
+        self.mcp = PorMinuto(por_minuto)
         # Las tools de /mcp que solo leen (buscar_negocios, ver_servicios, ver_horarios, ver_reserva), en otro balde y
         # con su propio número: así las consultas de una persona no le gastan el reservar a otra que llega por la
         # misma IP (la nube de un proveedor de agentes).
-        self.mcp_lectura = PorMinuto(ajustes().mcp_lecturas_por_minuto, reloj=reloj)
-        self.rest = PorMinuto(por_minuto, reloj=reloj)  # lo que escribe en /api/reservas: reservar y cancelar
+        self.mcp_lectura = PorMinuto(ajustes().mcp_lecturas_por_minuto)
+        self.rest = PorMinuto(por_minuto)  # lo que escribe en /api/reservas: reservar y cancelar
         # Lo que solo lee en /api/reservas: buscar negocios, servicios y horarios, y ver una reserva (la pantalla de
         # vuelta de Mercado Pago la consulta seguido mientras espera el pago: en el balde de escribir lo gastaría).
-        self.lectura = PorMinuto(por_minuto, reloj=reloj)
+        self.lectura = PorMinuto(por_minuto)
 
 
 _actuales: Limites | None = None

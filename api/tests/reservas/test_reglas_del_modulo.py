@@ -139,8 +139,8 @@ def _nombre(llamada: ast.Call) -> str:
 
 
 def test_regla_1_ni_una_tool_ni_una_ruta_publica_confirman_sin_pago():
-    """confirmar() y registrar_pago() los llama solo el aviso de pago, después de consultar el pago a Mercado Pago:
-    desde afuera se confirmaría una reserva sin cobrar la seña."""
+    """registrar_pago() lo llama solo el aviso de pago, después de consultar el pago a Mercado Pago, y confirmar() no
+    lo llama nadie de la app: desde afuera se confirmaría una reserva sin cobrar la seña."""
     for archivo in ("mcp_server.py", "rutas.py"):
         prohibidas = {"confirmar", "registrar_pago", "procesar_pago", "_aplicar_pago", "publicar_por_id",
                       "guardar_link"}

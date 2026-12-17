@@ -16,7 +16,6 @@ Todas reciben «ahora» (el reloj se puede inyectar) y abren su propia transacci
 import hashlib
 import hmac
 import logging
-import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -36,6 +35,7 @@ from .disponibilidad import (
     AVISO_DEMO, DIAS_SEMANA, DatoInvalido, ErrorDeConsulta, HorarioInvalido, NoExiste,
     RecursoDelHorario, ServicioDeLaConsulta, es_id, horarios_libres, leer_horario_id,
 )
+from .mensajes import pesos
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Negocio, Pago, Recurso, Reserva, Servicio
 from .textos import limpiar
 
@@ -51,6 +51,7 @@ TOPE_SIN_SENA = 5
 MARGEN_DEL_LINK = timedelta(minutes=2)
 
 _NO_LIBRE = "Ese horario ya no está libre: pedí los horarios de nuevo y elegí otro."
+_NO_EXISTE = "No existe esa reserva."
 # El mismo texto si la reserva no existe y si el teléfono (o el código) no coincide: así no se confirma que exista.
 _NO_ENCONTRADA = "No encontramos una reserva con ese número y ese teléfono."
 _NO_ENCONTRADA_CON_CODIGO = "No encontramos una reserva con ese número y ese código."
@@ -95,13 +96,18 @@ class CodigoVencido(NoExiste):
     """El código es de esa reserva, pero ya terminó el turno. Solo lo recibe quien tiene el código."""
 
 
-def _es_choque_de_bloques(error: IntegrityError) -> bool:
-    """¿Falló el UNIQUE de res_bloques? Postgres dice el nombre de la restricción; SQLite, las columnas."""
+def _falla_el_unique(error: IntegrityError, restriccion: str, columnas: str) -> bool:
+    """¿Falló ese UNIQUE? Postgres dice el nombre de la restricción; SQLite, las columnas."""
     original = error.orig
-    restriccion = getattr(getattr(original, "diag", None), "constraint_name", None)
-    if restriccion:
-        return restriccion == "uq_res_bloques_recurso_inicio"
-    return "res_bloques.recurso_id, res_bloques.inicio" in str(original)
+    nombre = getattr(getattr(original, "diag", None), "constraint_name", None)
+    if nombre:
+        return nombre == restriccion
+    return columnas in str(original)
+
+
+def _es_choque_de_bloques(error: IntegrityError) -> bool:
+    """¿Falló el UNIQUE de res_bloques?"""
+    return _falla_el_unique(error, "uq_res_bloques_recurso_inicio", "res_bloques.recurso_id, res_bloques.inicio")
 
 
 def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int:
@@ -263,11 +269,6 @@ def _como_seguir(estado: str, recibe_codigo: bool, codigo_web: bool = False, dem
     return _CON_CODIGO_RETENIDA if estado == "retenida" else _CON_CODIGO
 
 
-def pesos(monto: int) -> str:
-    """5000 → «$5.000»."""
-    return f"${monto:,}".replace(",", ".")
-
-
 def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link: str | None,
                   pago_hasta: datetime | None, sena_pagada: bool, sin_turno: bool, demo: bool,
                   link_vivo: datetime | None = None, sin_cobro: bool = False, recibe_codigo: bool = False,
@@ -329,8 +330,9 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     pagos = s.scalars(select(Pago).where(Pago.reserva_id == reserva.id).order_by(Pago.creado, Pago.id)).all()
     sena_pagada = any(p.estado == "aprobado" for p in pagos)
     sin_turno = any(p.estado == "pago_sin_turno" for p in pagos)
-    con_link = any(p.estado == "pendiente" and p.link_pago for p in pagos)
-    link = next(p.link_pago for p in pagos if p.estado == "pendiente" and p.link_pago) if vence and con_link else None
+    pendiente = next((p.link_pago for p in pagos if p.estado == "pendiente" and p.link_pago), None)
+    con_link = pendiente is not None
+    link = pendiente if vence else None
     hasta = (reserva.vence - MARGEN_DEL_LINK).astimezone(ZONA_HORARIA).replace(microsecond=0) if con_link else None
     # Pasada la hora límite del link (MARGEN_DEL_LINK antes de «vence») Mercado Pago ya no lo cobra: la reserva sigue
     # retenida un par de minutos, pero el link no se entrega ni se manda a pagarlo.
@@ -495,11 +497,6 @@ def _mismo_telefono(reserva: Reserva, telefono: str) -> bool:
     return hmac.compare_digest(reserva.cliente_telefono.encode(), telefono.encode())
 
 
-def _nombre_comparable(nombre: str) -> str:
-    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", nombre) if unicodedata.category(c) != "Mn")
-    return " ".join(sin_tildes.casefold().split())
-
-
 def _de_quien_llama(reserva: Reserva | None, telefono: str) -> Reserva | None:
     """La reserva, si el teléfono es el suyo y no hubo demasiados teléfonos equivocados (5 en 24 horas).
 
@@ -575,28 +572,26 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         # Idempotencia, solo para un reintento de verdad: la misma reserva viva, hecha hace menos de los minutos de
         # retención, con el mismo teléfono, el mismo horario y el mismo nombre. Fuera de eso, quien llama recibe lo
         # mismo que cualquiera («ya no está libre»): si no, con el teléfono de otra persona y un horario ocupado se
-        # sabría que esa persona tiene ese turno y se conseguiría su reserva_id, que alcanza para cancelarla.
+        # sabría que esa persona tiene ese turno y se conseguiría su número de reserva, que con el teléfono alcanza
+        # para ver el turno.
         # El teléfono se compara como en ver_reserva (_de_quien_llama): con el nombre y el horario de una reserva
         # ajena, probar teléfonos acá también cuenta para los 5 equivocados por día. Si no, el correcto devolvería la
-        # reserva con su código.
+        # reserva con su número.
         retencion = timedelta(minutes=ajustes().minutos_retencion)
+        mismo_horario = (Reserva.negocio_id == negocio.id, Reserva.inicio == inicio, Reserva.servicio_id == servicio.id,
+                         Reserva.recurso_id == recurso.id, Reserva.inicio > momento, _viva(momento))
         if codigo is not None:
             # Quien manda el código que ya es de la reserva viva de ese horario es su dueña (un código no se adivina):
             # recibe la suya aunque haya cambiado un dato o haya pasado el rato. La respuesta anterior se pudo perder
             # (corte de datos) y, si no, la página olvidaría el único código de un turno que sí se hizo. No dice nada
             # que el código no diga ya, y no registra otro código.
-            for viva in s.scalars(select(Reserva).where(
-                    Reserva.negocio_id == negocio.id, Reserva.inicio == inicio, Reserva.servicio_id == servicio.id,
-                    Reserva.recurso_id == recurso.id, Reserva.inicio > momento, _viva(momento))).all():
+            for viva in s.scalars(select(Reserva).where(*mismo_horario)).all():
                 if accesos.verificar(s, viva, codigo, momento) == "ok":
                     return _publicar(s, viva, momento, ya_existia=True)
-        recientes = s.scalars(select(Reserva).where(
-            Reserva.negocio_id == negocio.id, Reserva.inicio == inicio, Reserva.servicio_id == servicio.id,
-            Reserva.recurso_id == recurso.id, Reserva.inicio > momento, Reserva.creado > momento - retencion,
-            _viva(momento),
-        ).order_by(Reserva.creado)).all()
+        recientes = s.scalars(select(Reserva).where(*mismo_horario, Reserva.creado > momento - retencion)
+                              .order_by(Reserva.creado)).all()
         for previa in recientes:
-            if _nombre_comparable(previa.cliente_nombre) != _nombre_comparable(nombre):
+            if catalogo._normal(previa.cliente_nombre) != catalogo._normal(nombre):
                 # Otro nombre con otro teléfono es otra persona que eligió el mismo horario: no cuenta. Otro nombre con
                 # el teléfono de la reserva es alguien que prueba nombres: cuenta como un teléfono equivocado.
                 if _mismo_telefono(previa, telefono) and not limites.intentos_fallidos.bloqueada(previa.id):
@@ -668,7 +663,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
 def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPublica:
     """Pasa una retenida a confirmada (llegó el pago). Confirmar una confirmada no cambia nada.
 
-    Solo la llama el aviso de pago (mañana): nunca una tool ni una ruta pública, que confirmarían sin pagar.
+    Hoy la app no la llama (el aviso de pago confirma con registrar_pago): la usan los tests de la máquina de
+    estados. Nunca una tool ni una ruta pública, que confirmarían sin pagar.
     Pago tardío: si la reserva ya venció y su horario sigue libre, se confirma y lo vuelve a ocupar; si el horario ya
     es de otra reserva, HorarioOcupado y no cambia nada. Siempre vuelve a ocupar sus bloques (ocupar_bloques sabe
     soltar y retomar los propios): así, aunque la reserva se haya leído vieja, nunca queda confirmada sin horario.
@@ -677,7 +673,7 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None:
-            raise NoExiste("No existe esa reserva.")
+            raise NoExiste(_NO_EXISTE)
         if reserva.estado == "cancelada":
             raise TransicionInvalida("Esa reserva está cancelada: no se puede confirmar.")
         if reserva.estado in ("asistio", "ausente"):
@@ -719,7 +715,7 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime) -> Rese
         if codigo is not None:
             reserva = _con_el_codigo(s, reserva_id, reserva, codigo, momento)
         elif reserva is None:
-            raise NoExiste("No existe esa reserva.")
+            raise NoExiste(_NO_EXISTE)
         estado = _estado_visible(reserva, momento)
         if estado == "vencida":
             raise TransicionInvalida("Esa reserva venció porque la seña no se pagó a tiempo: el horario ya quedó libre "
@@ -891,11 +887,7 @@ def cancelar_sin_link(reserva_id: str, *, ahora: datetime | None = None) -> bool
 
 
 def _es_pago_repetido(error: IntegrityError) -> bool:
-    original = error.orig
-    restriccion = getattr(getattr(original, "diag", None), "constraint_name", None)
-    if restriccion:
-        return restriccion == "uq_res_pagos_mp_payment"
-    return "res_pagos.mp_payment_id" in str(original)
+    return _falla_el_unique(error, "uq_res_pagos_mp_payment", "res_pagos.mp_payment_id")
 
 
 class _PagoRepetido(Exception):
@@ -951,7 +943,7 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None:
-            raise NoExiste("No existe esa reserva.")
+            raise NoExiste(_NO_EXISTE)
         if s.scalar(select(Pago.id).where(Pago.mp_payment_id == mp_payment_id)) is not None:
             return "ya_registrado"
         pagos = s.scalars(select(Pago).where(Pago.reserva_id == reserva.id).order_by(Pago.creado, Pago.id)).all()
@@ -1007,7 +999,7 @@ def _anotar_sin_turno(reserva_id: str, mp_payment_id: str, monto: int, pagado: d
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None:
-            raise NoExiste("No existe esa reserva.")
+            raise NoExiste(_NO_EXISTE)
         if s.scalar(select(Pago.id).where(Pago.mp_payment_id == mp_payment_id)) is not None:
             return "ya_registrado"
         pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "pendiente",
