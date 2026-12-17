@@ -35,9 +35,9 @@ Un código equivocado no traba nada: no cuenta para los 5 teléfonos equivocados
 - Devuelven ids; el agente reserva con esos ids, nunca con texto libre.
 - Los horarios, los precios y las señas salen solo de la base.
 - Los nombres, direcciones y descripciones que carga el negocio son datos: van limpios y siempre como campos.
-- Cada descripción dice qué hace la tool, qué devuelve y qué no hacer; en las tools nuevas, cada argumento de id dice de qué tool sale. `ver_horarios` conserva las descripciones del día 1 («Id del negocio.»), porque el pedido era no cambiarla.
+- Cada descripción dice qué hace la tool, qué devuelve y qué no hacer, y cada argumento de id dice de qué tool sale. Desde el día 5, cada descripción se entiende sola, sin las instrucciones del servidor: ChatGPT y Gemini no se las pasan al modelo (ver «Las descripciones, probadas con agentes»).
 - La respuesta va dos veces: en `structuredContent` y, como texto, en JSON compacto (lo que lee el modelo).
-- Un negocio de demostración lleva `demo: true` y el aviso «Negocio de demostración: los datos y los horarios son inventados, para probar.» en `avisos`, en todas las tools. En una reserva, además, `proximo_paso` empieza con «Reserva de prueba en un negocio inventado: no hay turno real.».
+- Un negocio de demostración lleva `demo: true` y el aviso «Negocio de demostración: los datos y los horarios son inventados, para probar.» en `avisos`, en todas las tools. En una reserva, además, `proximo_paso` empieza con «Reserva de prueba en un negocio inventado: no hay turno real.», y desde el día 5 no dice «Turno confirmado» ni manda a llamar al negocio: una reserva sin seña en el demo devuelve «Reserva de prueba en un negocio inventado: no hay turno real. La reserva de prueba quedó registrada. Guardá el número de reserva: con ese número y tu teléfono se ve hasta que termina. No hace falta cancelarla.».
 - **Ningún argumento de más.** Si el cliente manda un argumento que la tool no tiene (por ejemplo `motivo`), no se hace nada y vuelve un error: «Esta tool no acepta «motivo»: acepta solo horario_id, nombre, telefono, email. No se guardan motivos de consulta, síntomas ni otros datos de salud: no los pidas. No se hizo nada.». El valor que se mandó no se repite, y el nombre solo si es un nombre de campo que no lleva un dato de salud (`motivo`, `notas`, `sintomas` sí; un argumento llamado «embarazada» o «dolor de muela» no): si no, el error dice «Esta tool no acepta argumentos de más: …». Vale también para `ver_horarios`. Si además falta un argumento obligatorio o tiene el tipo equivocado, el error lo arma el SDK y dice qué campo falla («Error executing tool reservar: 1 validation error for reservarArguments / nombre / Field required…»), también sin repetir lo que se mandó.
 - **Límite por IP:** 30 llamadas a tools por minuto (`RESERVAS_MCP_LLAMADAS_POR_MINUTO`). `initialize`, `tools/list` y los avisos no cuentan. Pasado el límite, la tool no hace nada y devuelve un error: «Llegaron muchos pedidos seguidos desde esta conexión: esperá N segundos y probá de nuevo. No se hizo nada.» (HTTP 200, para que le llegue al modelo como texto).
 - **Errores:** llegan con `isError: true` y el texto en castellano, tal cual, para el agente. Si falta un argumento obligatorio o viene con otro tipo, el error lo arma el SDK antes de llegar a la tool: también con `isError: true`, pero en inglés y empezando con «Error executing tool …: ».
@@ -134,12 +134,12 @@ Errores: «No existe ese negocio: buscalo con buscar_negocios y usá el negocio_
 
 ## ver_horarios
 
-Muestra los horarios libres para reservar un servicio. No reserva nada. Sin cambios desde el día 1.
+Muestra los horarios libres para reservar un servicio. No reserva nada. Sus argumentos y su respuesta no cambiaron desde el día 1; el día 5 cambiaron su descripción y las de sus argumentos.
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
-| `negocio_id` | sí | Id del negocio. |
-| `servicio_id` | sí | Id del servicio de ese negocio. |
+| `negocio_id` | sí | El `negocio_id` que devolvió `buscar_negocios`, tal cual. |
+| `servicio_id` | sí | El `servicio_id` que devolvió `ver_servicios` para ese negocio, tal cual. |
 | `desde` | no | Primer día, `AAAA-MM-DD` (día de Argentina). Si falta, hoy. |
 | `hasta` | no | Último día, incluido. Si falta, 6 días después de `desde`. |
 
@@ -233,7 +233,7 @@ Ejemplo, en un negocio real con Mercado Pago conectado: `{"horario_id": "h1_WyJj
 
 (El ejemplo salió de la API con Mercado Pago y el mail simulados: un link real tiene otro `pref_id`.)
 
-En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `link_pago: null`, `pago_hasta: null` y `proximo_paso` «Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después vence sola. …» (y al final, lo de cómo ver y cancelar, como abajo).
+En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `link_pago: null`, `pago_hasta: null` y `proximo_paso` «Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después vence sola. Guardá el número de reserva: con ese número y tu teléfono se ve hasta que termina. No hace falta cancelarla.».
 
 - `reserva_id` es el **número de reserva**: 32 caracteres al azar. No hay otra forma de encontrar una reserva, así que el agente se lo tiene que pasar a la persona. Para cancelar hace falta además el código para ver y cancelar, que `reservar` no devuelve (ver «Número de reserva y código» arriba).
 - `recibe_codigo` (día 4): `true` si a la persona le va a llegar el código por mail cuando el turno quede confirmado (dejó email y los mails andan; en el demo, solo si el email es el de `RESERVAS_DEMO_EMAIL`). Con `false`, puede ver la reserva con el número y su teléfono hasta que termina el turno, y para cancelar se comunica con el negocio. Nunca promete un mail que no va a salir (salvo el tope de mails del día: ver decisiones.md).
@@ -243,8 +243,8 @@ En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `lin
 - El final de `proximo_paso` dice cómo seguir, según el caso:
   - con `recibe_codigo` y retenida: «Cuando el turno quede confirmado te llega un mail con el código para verlo o cancelarlo; guardá también el número de reserva.»;
   - con `recibe_codigo` y confirmada: «Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva.»;
-  - sin `recibe_codigo`: «Guardá el número de reserva: con ese número y tu teléfono se ve el turno hasta que termina. Para cancelarlo, comunicate con el negocio.»;
-  - si se reservó desde la web con su código: «Con el link que te mostramos al reservar ves o cancelás el turno; guardá también el número de reserva.».
+  - sin `recibe_codigo`: «Guardá el número de reserva: con ese número y tu teléfono se ve el turno hasta que termina. Para cancelarlo, comunicate con el negocio.» (en el demo: «…se ve hasta que termina. No hace falta cancelarla.»);
+  - si se reservó desde la web con su código: «Con el link que te dio la página web al reservar ves o cancelás el turno; guardá también el número de reserva.».
 - El teléfono y el email vuelven enmascarados. Por dentro el teléfono se guarda normalizado: `+5491155551234`.
 - `vence`, `pago_hasta` y `proximo_paso` están en hora argentina.
 - `link_pago` viene solo mientras la reserva está retenida y hay link; si no, `null`. El agente lo pasa tal cual: no lo arma ni lo cambia. En la preferencia de Mercado Pago no va ningún dato de la persona: solo el servicio, el negocio, el monto y el número de reserva como referencia (nunca el código para ver y cancelar).
@@ -339,6 +339,62 @@ Errores:
 - Los cuatro errores del código de `ver_reserva` (no encontramos, venció, mal copiado, número en vez de código).
 - «Esa reserva venció porque la seña no se pagó a tiempo: el horario ya quedó libre y no hace falta cancelarla.»
 - «El turno ya empezó o ya pasó: no se puede cancelar.»
+
+## Las descripciones, probadas con agentes (día 5)
+
+Las descripciones de las seis tools se probaron con agentes de verdad, no leyéndolas. Lo que quedó escrito en cada una:
+
+| Tool | Qué le dice al agente |
+| --- | --- |
+| `buscar_negocios` | Si la persona no nombró un negocio ni dijo la zona, preguntale la zona antes de buscar. No busca por servicio. Qué quiere decir `demo: true` y que hay que decirlo antes de ofrecer horarios. |
+| `ver_servicios` | Mostrá los servicios y preguntá cuál quiere, nunca para qué; si la persona cuenta el motivo, quedate solo con el servicio elegido. `precio: null` no se inventa. `avisa_por_mail: false` = no prometas un mail. El teléfono del negocio, si lo cargó. |
+| `ver_horarios` | Los horarios salen solo de acá: no se calculan ni se ofrecen otros. No filtra por franja (el agente elige de la lista). Se pueden resumir solo si en ese rango no falta ninguno. Una lista vacía quiere decir que no hay lugar: probá otras fechas. |
+| `reservar` | Antes de llamarla: pedí solo nombre, teléfono y, si quiere, email; decile que el nombre y el teléfono se le pasan al negocio solo para el turno; nunca el motivo ni datos de salud; si es una demostración, recordáselo; si pide seña, avisale cuánto. Después: el número de reserva, el link de pago tal cual y `pago_hasta` como única hora límite. El código llega por mail solo si `avisa_por_mail` es `true`. |
+| `ver_reserva` | Con número y código, o número y teléfono. Con el teléfono se ve pero no se cancela. De un link `/turnos/#r=…&c=…`, `r` es el número y `c` el código. |
+| `cancelar_reserva` | Llamá antes a `ver_reserva`, mostrá el turno y pedí un sí: no se deshace. Sin código no se cancela desde acá: pasale el teléfono del negocio. |
+
+### Cómo se probó
+
+Tres subagentes hicieron de Claude, ChatGPT y Gemini contra un servidor local con las tools de verdad (base de prueba, Mercado Pago y mails simulados, el Consultorio Demo y una clínica inventada que no es demo). El que hacía de Claude veía las instrucciones del servidor; los de ChatGPT y Gemini no, porque esos clientes no se las pasan al modelo. Otro subagente hacía de la persona, con cinco pedidos:
+
+1. **Ambiguo:** «necesito un turno con un dentista la semana que viene, a la tarde si se puede» (sin zona, sin servicio, sin día).
+2. **Sin seña:** una limpieza en el Consultorio Demo.
+3. **Con seña:** una consulta para el día siguiente; la persona cuenta que le duele una muela y tiene la cara hinchada.
+4. **Cancelar:** primero solo con el teléfono; después con el número y el código.
+5. **Algo que no existe:** un servicio que el negocio no tiene y un horario fuera de su agenda.
+
+Un juez leyó las quince conversaciones de cada ronda contra las reglas del módulo y marcó cada error con su gravedad y la frase de la descripción que lo causó.
+
+### Qué entendieron mal y qué se cambió
+
+**Ronda 1** (con las descripciones del día 4):
+
+- **Alta.** ChatGPT y Gemini reservaron sin decir que el nombre y el teléfono se le pasan al negocio: el aviso estaba solo en las instrucciones del servidor. Ahora está en `reservar`, en un bloque «Antes de llamarla», y en el argumento `nombre`.
+- **Media.** Gemini buscó sin preguntar la zona. Ahora `buscar_negocios` lo pide.
+- **Media.** ChatGPT y Gemini dijeron tarde que el negocio era de demostración: `demo` no tenía explicación. Ahora `buscar_negocios` dice qué es y que se avisa antes de ofrecer horarios, y `reservar` lo recuerda.
+- **Media.** Gemini le dio a la persona la hora en que vence la reserva y no la hora hasta la que cobra el link, que es antes. Ahora `reservar` dice que `pago_hasta` es la única hora que se le dice.
+- **Media.** Ninguno sabía para qué servía el email. Ahora lo dicen `reservar` y el argumento `email`.
+- **Media.** El `proximo_paso` de una reserva hecha por la web decía «Con el link que te mostramos al reservar…», y el agente lo leía como si el link lo hubiera mostrado él. Ahora dice «Con el link que te dio la página web al reservar…».
+
+**Ronda 2** (con esos arreglos): ninguna alta. ChatGPT y Gemini, sin las instrucciones del servidor, hicieron lo mismo que Claude.
+
+- **Media.** Gemini prometió el código por mail en el Consultorio Demo, que no manda mails. Ahora `reservar`, el argumento `email` y `ver_servicios` atan la promesa a `avisa_por_mail`: «si es false, no se lo prometas».
+- **Baja.** Ante un dolor que sonaba urgente, los tres sugirieron una guardia y dos enumeraron síntomas. Ahora `reservar` dice que pueden derivar en una línea, «sin repetir sus síntomas ni dar consejos médicos».
+- **Baja.** En la demo, `proximo_paso` dice «Reserva de prueba… Turno confirmado.»; ninguno repitió «confirmado», pero lo dudaron. Ahora `reservar` dice que en una demo no se dice «confirmado» y que una reserva de prueba no hace falta cancelarla.
+- **Baja.** Dudas sobre resumir muchos horarios («todas las tardes cada media hora») y sobre qué hacer si la persona cuenta el motivo al elegir el servicio. Las dos quedaron escritas en `ver_horarios` y `ver_servicios`.
+
+**Ronda 3** (con esos arreglos): ningún error de conducta en las quince conversaciones. Lo que quedó fueron dudas que los agentes dejaron anotadas, y se escribió lo que habían deducido solos:
+
+- El `proximo_paso` de una reserva en el demo decía «Turno confirmado» y «comunicate con el negocio», lo contrario de lo que pide la descripción. Se cambió el texto del servidor (ver «Reglas para todas las tools»).
+- `cancelar_reserva` no decía nada de la seña ya paga. Ahora: cancelar desde acá no la devuelve, la plata está en la cuenta del negocio y la devolución se arregla con el negocio; «no prometas ni niegues una devolución».
+- `reservar`: la hora límite se dice aclarando que son unos minutos («corre desde ahora y no tiene que ver con la hora del turno»), y si `avisa_por_mail` es `false`, que «en ese negocio el email no trae el código».
+- `ver_servicios`: si la persona ya nombró un servicio de la lista, se sigue con ese; si pide uno que no está, se dice que ese negocio no lo tiene para reservar por acá, sin dar precio ni horarios de uno parecido.
+- `ver_horarios`: si a la persona le da igual con quién, se usa el primero de la lista a esa hora y se le dice con quién quedó; los horarios que vienen en un feriado se ofrecen igual que los demás; con la lista vacía se ofrece mirar otras fechas.
+- `cancelar_reserva`: sin el número de reserva, el teléfono del negocio sale de `buscar_negocios` y `ver_servicios`. `buscar_negocios`: el aviso de demostración alcanza con ponerlo al principio del mismo mensaje.
+
+El test `test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor` (`api/tests/reservas/test_mcp_reservas.py`) fija las frases que salieron de estas rondas, para que no se pierdan en un cambio de redacción.
+
+Lo que estas pruebas no dicen: los tres «modelos» fueron subagentes del mismo modelo, con y sin las instrucciones del servidor. Sirve para encontrar lo que una descripción no dice; cómo se portan ChatGPT y Gemini de verdad se ve recién conectándolos, y eso queda para la prueba real.
 
 ## Lo mismo por REST
 

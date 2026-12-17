@@ -120,6 +120,49 @@ def test_las_tools_nuevas_con_sus_anotaciones(demo):
     assert "buscar_negocios → ver_servicios → ver_horarios → reservar" in instrucciones
 
 
+def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
+    """Día 5: ChatGPT y Gemini no le pasan al modelo las instrucciones del servidor, solo las tools. Con agentes
+    simulados, sin ellas no avisaban que el nombre y el teléfono van al negocio ni qué es un negocio demo, y pasaban
+    la hora de retención en vez de la hora límite para pagar. Cada tool tiene que decir lo suyo."""
+    tools = {t.name: t for t in con_cliente(lambda cliente: cliente.list_tools()).tools}
+    descripcion = {nombre: tool.description for nombre, tool in tools.items()}
+    parametros = {nombre: {campo: datos.get("description", "") for campo, datos in tool.input_schema["properties"].items()}
+                  for nombre, tool in tools.items()}
+
+    assert "preguntale la zona antes de buscar" in descripcion["buscar_negocios"]
+    assert "Si demo es true" in descripcion["buscar_negocios"] and "sin turno real" in descripcion["buscar_negocios"]
+    assert "no le preguntes para qué es ni qué le pasa" in descripcion["ver_servicios"]
+    assert "teléfono" in descripcion["ver_servicios"] and "avisa_por_mail" in descripcion["ver_servicios"]
+    assert "más de un recurso" in descripcion["ver_horarios"]
+    assert "Si la lista viene vacía" in descripcion["ver_horarios"]
+    # Lo que antes estaba solo en las instrucciones del servidor.
+    assert "su nombre y su teléfono se le pasan al negocio solo para el turno" in descripcion["reservar"]
+    assert "Si la persona cuenta el motivo o síntomas, no preguntes más" in descripcion["reservar"]
+    assert "demo = true" in descripcion["reservar"]
+    assert "hora límite para pagar (pago_hasta" in descripcion["reservar"]
+    assert "retenido unos minutos" in descripcion["reservar"]
+    assert "código para ver y cancelar" in parametros["reservar"]["email"]
+    # Segunda ronda: prometían el código por mail en un negocio que no lo manda (avisa_por_mail = false).
+    assert "si es false, no se lo prometas" in descripcion["reservar"]
+    assert "avisa_por_mail" in parametros["reservar"]["email"]
+    assert "sin repetir sus síntomas ni dar consejos médicos" in descripcion["reservar"]
+    assert "solo si en ese rango no falta ninguno" in descripcion["ver_horarios"]
+    # Tercera ronda: nadie se equivocó, pero dudaron; lo que dedujeron solos quedó escrito.
+    assert "No prometas ni niegues una devolución" in descripcion["cancelar_reserva"]
+    assert "buscar_negocios" in descripcion["cancelar_reserva"]
+    assert "ese negocio no lo tiene para reservar por acá" in descripcion["ver_servicios"]
+    assert "Si ya nombró un servicio de la lista, seguí con ese" in descripcion["ver_servicios"]
+    assert "si le da igual, usá el primero de la lista a esa hora" in descripcion["ver_horarios"]
+    assert "ofrecelos igual que los demás" in descripcion["ver_horarios"]
+    assert "corre desde ahora y no tiene que ver con la hora del turno" in descripcion["reservar"]
+    assert "en ese negocio el email no trae el código" in descripcion["reservar"]
+    assert "nunca se cancela" in descripcion["ver_reserva"]
+    assert "llamá a ver_reserva" in descripcion["cancelar_reserva"]
+    assert "pasale su teléfono" in descripcion["cancelar_reserva"]
+    # Si la persona pega el link del mail o de la web, el agente sabe sacar el número y el código.
+    assert "«r=»" in parametros["ver_reserva"]["reserva_id"] and "«c=»" in parametros["cancelar_reserva"]["codigo"]
+
+
 def test_ninguna_tool_tiene_campos_de_salud(demo):
     tools = con_cliente(lambda cliente: cliente.list_tools()).tools
     campos = {campo for tool in tools for campo in tool.input_schema["properties"]}
@@ -169,7 +212,10 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
     assert "5491155551234" not in pasos["reservar"].content[0].text  # el teléfono entero no sale nunca
 
     # Sin mail configurado (y en el demo, sin RESERVAS_DEMO_EMAIL), no le llega el código: se lo dice al agente.
-    assert reserva["recibe_codigo"] is False and "comunicate con el negocio" in reserva["proximo_paso"]
+    # Y como es una reserva de prueba, no la manda a llamar a un negocio inventado (que ni teléfono tiene).
+    assert reserva["recibe_codigo"] is False and "con ese número y tu teléfono se ve" in reserva["proximo_paso"]
+    assert "comunicate con el negocio" not in reserva["proximo_paso"]
+    assert reserva["proximo_paso"].endswith("No hace falta cancelarla.")
     assert pasos["ver"].structured_content["reserva_id"] == reserva["reserva_id"]
     assert pasos["ver"].structured_content["estado"] == "retenida"
     assert pasos["ver_con_codigo"].structured_content["reserva_id"] == reserva["reserva_id"]
@@ -187,7 +233,10 @@ def test_un_servicio_sin_sena_queda_confirmado(demo):
     datos = resultado.structured_content
     assert resultado.is_error is False
     assert (datos["estado"], datos["vence"], datos["falta_pagar_sena"]) == ("confirmada", None, False)
-    assert "Turno confirmado." in datos["proximo_paso"]
+    # En el demo no se dice «Turno confirmado»: no hay turno real (lo mismo que pide la descripción de la tool).
+    assert datos["proximo_paso"] == (
+        "Reserva de prueba en un negocio inventado: no hay turno real. La reserva de prueba quedó registrada. Guardá "
+        "el número de reserva: con ese número y tu teléfono se ve hasta que termina. No hace falta cancelarla.")
 
 
 def test_reservar_dos_veces_lo_mismo_devuelve_la_misma_reserva(demo):

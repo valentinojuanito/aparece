@@ -105,8 +105,9 @@ def test_con_sena_queda_retenida_15_minutos_y_ocupa_el_horario(c):
     assert r.proximo_paso.startswith("Falta pagar la seña y todavía no hay link de pago")
     assert "retenido 15 minutos, hasta las 20:15 (hora de Argentina)" in r.proximo_paso
     # Reservó con un código de la web (el helper lo manda): se le dice que con ese link ve o cancela. Sin mail
-    # configurado, no le llega otro por mail.
-    assert "Con el link que te mostramos al reservar ves o cancelás el turno" in r.proximo_paso
+    # configurado, no le llega otro por mail. Dice «la página web»: si después lo lee un agente (ver_reserva por MCP),
+    # sabe de qué link se trata (día 5: con «te mostramos», los agentes simulados creían que se lo tenían que dar ellos).
+    assert "Con el link que te dio la página web al reservar ves o cancelás el turno" in r.proximo_paso
     assert r.recibe_codigo is False
     assert r.link_pago is None and r.pago_hasta is None and r.sena_pagada is False
     assert "09:00" not in libres(c)

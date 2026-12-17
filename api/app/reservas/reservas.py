@@ -238,15 +238,19 @@ _CON_CODIGO_RETENIDA = (" Cuando el turno quede confirmado te llega un mail con 
 _CON_CODIGO = " Te llega un mail con el código para ver o cancelar el turno; guardá también el número de reserva."
 _SIN_CODIGO = (" Guardá el número de reserva: con ese número y tu teléfono se ve el turno hasta que termina. Para "
                "cancelarlo, comunicate con el negocio.")
+# En el negocio de demostración no se manda a nadie a llamar a un negocio inventado: una prueba no se cancela.
+_SIN_CODIGO_DEMO = (" Guardá el número de reserva: con ese número y tu teléfono se ve hasta que termina. No hace falta "
+                    "cancelarla.")
 # Reservó en la web: el navegador ya tiene su código (el link que le mostró la página).
-_CON_CODIGO_WEB = " Con el link que te mostramos al reservar ves o cancelás el turno; guardá también el número de reserva."
+_CON_CODIGO_WEB = (" Con el link que te dio la página web al reservar ves o cancelás el turno; guardá también el número de "
+                   "reserva.")
 
 
-def _como_seguir(estado: str, recibe_codigo: bool, codigo_web: bool = False) -> str:
+def _como_seguir(estado: str, recibe_codigo: bool, codigo_web: bool = False, demo: bool = False) -> str:
     if codigo_web:
         return _CON_CODIGO_WEB
     if not recibe_codigo:
-        return _SIN_CODIGO
+        return _SIN_CODIGO_DEMO if demo else _SIN_CODIGO
     return _CON_CODIGO_RETENIDA if estado == "retenida" else _CON_CODIGO
 
 
@@ -259,7 +263,7 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
                   pago_hasta: datetime | None, sena_pagada: bool, sin_turno: bool, demo: bool,
                   link_vivo: datetime | None = None, sin_cobro: bool = False, recibe_codigo: bool = False,
                   codigo_web: bool = False) -> str:
-    como_seguir = _como_seguir(estado, recibe_codigo, codigo_web)
+    como_seguir = _como_seguir(estado, recibe_codigo, codigo_web, demo)
     if estado == "retenida" and vence is not None:
         minutos = max(1, round((reserva.vence - reserva.creado) / timedelta(minutes=1)))
         retenido = (f"El turno queda retenido {minutos} minutos, hasta las {vence:%H:%M} (hora de Argentina) del "
@@ -277,6 +281,9 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
                     f"{retenido} Después vence sola." + como_seguir)
         return (f"Falta pagar la seña y todavía no hay link de pago: pedí la reserva de nuevo con los mismos datos para "
                 f"recibirlo. {retenido}" + como_seguir)
+    if estado == "confirmada" and demo:  # no hay turno real: no se dice «Turno confirmado»
+        return ("La reserva de prueba quedó registrada"
+                + (": la seña está paga." if sena_pagada else ".") + como_seguir)
     if estado == "confirmada":
         return ("Turno confirmado: la seña está paga." if sena_pagada else "Turno confirmado.") + como_seguir
     if sin_turno:

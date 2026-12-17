@@ -129,7 +129,7 @@
     "pago_sin_turno": false,
     "sin_cobro": false,
     "recibe_codigo": true,
-    "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 16/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Con el link que te mostramos al reservar ves o cancelás el turno; guardá también el número de reserva.",
+    "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 16/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Con el link que te dio la página web al reservar ves o cancelás el turno; guardá también el número de reserva.",
     "avisos": [],
     "codigo_vale": true
   }

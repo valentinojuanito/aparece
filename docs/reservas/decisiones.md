@@ -245,6 +245,15 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
 
   Son unas 20 líneas en `pagos_mp.py`, `avisos.py` y `rutas.py`, con sus tests. No se suma hoy porque el día 5 no agrega funciones. Si Valentino lo quiere, se agrega con la variable en `1` en Render hasta la prueba, y se saca después.
 
+## Revisión y limpieza (día 5)
+
+### Descripciones de las tools
+
+- **Cada descripción se entiende sola.** ChatGPT y Gemini no le pasan al modelo las instrucciones del servidor, así que todo lo que un agente tiene que hacer o no hacer está en la descripción de la tool donde le toca (el aviso de que el nombre y el teléfono van al negocio, qué es un negocio demo, no pedir datos de salud). Las instrucciones del servidor quedan como resumen para los clientes que sí las pasan.
+- **Se probaron con agentes simulados** (tres que hacen de Claude, ChatGPT y Gemini, cinco pedidos cada uno, y un juez): el método y lo que cambió en cada ronda está en contrato-mcp.md, «Las descripciones, probadas con agentes». Son subagentes del mismo modelo: muestran lo que una descripción no dice, no cómo se porta cada producto de verdad.
+- **En el demo, `proximo_paso` ya no dice «Turno confirmado» ni «comunicate con el negocio».** Dice «La reserva de prueba quedó registrada» y «No hace falta cancelarla»: el negocio es inventado y no tiene teléfono. El estado sigue siendo `confirmada` (la máquina de estados no cambia).
+- **`reservar` es larga (unos 3.000 caracteres) a propósito:** es la única tool que guarda datos de una persona, y lo que hay que decir antes y después tiene que estar ahí. Las demás rondan los 1.000.
+
 ## Para el día de los pagos: lo que ya se sabe
 
 *(17/12/2026: hecho el día 3, ver la sección de arriba. Se deja como estaba.)*
