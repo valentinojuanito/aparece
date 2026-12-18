@@ -66,7 +66,7 @@ id único; procesar el mismo aviso dos veces no cambia nada.
 
 - API: cd api && uvicorn app.main:app --reload --port 8000
 - Tests del módulo: cd api && pytest tests/reservas -q (y pytest entero antes de terminar)
-- Probar el MCP: npx @modelcontextprotocol/inspector, apuntando a http://localhost:8000/mcp
+- Probar el MCP: npx @modelcontextprotocol/inspector@latest, apuntando a http://localhost:8000/mcp
 - Web: cd web && npm run build
 
 ## Convenciones

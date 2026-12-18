@@ -5,10 +5,10 @@ El servidor MCP vive en `/mcp` de la API (por ejemplo `http://localhost:8000/mcp
 Para probarlo a mano, con la API andando en el puerto 8000:
 
 ```bash
-npx @modelcontextprotocol/inspector --transport http --server-url http://localhost:8000/mcp
+npx @modelcontextprotocol/inspector@latest --transport http --server-url http://localhost:8000/mcp
 ```
 
-La primera vez pregunta «Ok to proceed? (y)»: Enter. Se abre el navegador con el servidor `localhost:8000` ya cargado: se prende su interruptor (queda «Connected»), y en la pestaña «Tools» aparecen las seis tools. Probado con el inspector 2.19.0, que pide Node 22 (22.23.4 o más nuevo) o Node 24 (24.22.1 o más nuevo).
+La primera vez pregunta «Ok to proceed? (y)»: Enter. Se abre el navegador con el servidor `localhost:8000` ya cargado: se prende su interruptor (queda «Connected»), y en la pestaña «Tools» aparecen las seis tools. Va con `@latest` para que npx baje siempre la última versión del inspector: la versión 1 queda sin soporte el 1/1/2027, y sin `@latest` npx puede reusar una vieja que ya tenga guardada. Probado el 18/12/2026 con la 2.20.0, que pide Node 22 (22.23.4 o más nuevo), Node 24 (24.22.1 o más nuevo) o Node 26 (26.12.1 o más nuevo). Sin abrir el navegador, `npx @modelcontextprotocol/inspector@latest --cli http://localhost:8000/mcp --transport http --method tools/list` lista las tools en la terminal.
 
 El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `reservar`; si el servicio pide seña, la persona la paga con el link de Mercado Pago que devuelve `reservar` y la reserva se confirma sola. Después, `ver_reserva` (con el número de reserva y el código para ver y cancelar, o el teléfono) o `cancelar_reserva` (con el número de reserva y el código para ver y cancelar).
 

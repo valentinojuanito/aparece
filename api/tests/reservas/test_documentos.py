@@ -61,3 +61,13 @@ def test_el_readme_del_puente_tiene_los_comandos_de_powershell_al_lado_de_los_de
     ci = (RAIZ / ".github" / "workflows" / "reservas-tests.yml").read_text(encoding="utf-8")
     assert 'python-version: "3.13"' in ci
 
+
+def test_la_doc_recomienda_el_mcp_inspector_en_su_ultima_version():
+    """La versión 1 del inspector queda sin soporte el 1/1/2027: la doc lo pide con @latest."""
+    archivos = [RAIZ / "docs" / "reservas" / "README.md", RAIZ / "docs" / "reservas" / "contrato-mcp.md",
+                RAIZ / "api" / "app" / "reservas" / "CLAUDE.md"]
+    for archivo in archivos:
+        texto = archivo.read_text(encoding="utf-8")
+        menciones = re.findall(r"@modelcontextprotocol/inspector\S*", texto)
+        assert menciones, archivo.name
+        assert all(m.startswith("@modelcontextprotocol/inspector@latest") for m in menciones), (archivo.name, menciones)
