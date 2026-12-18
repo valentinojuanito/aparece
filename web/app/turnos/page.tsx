@@ -235,7 +235,7 @@ function Turno() {
   if (terminado) return <Mensaje titulo="Este turno ya terminó" texto={terminado} />;
   if (!reserva) {
     if (!codigo && !telefono) {
-      return <ConTelefono avisoPaso={avisoPaso} falla={falla} alBuscar={(t) => setTelefono(t)} />;
+      return <ConTelefono reservaId={reservaId} avisoPaso={avisoPaso} falla={falla} alBuscar={(t) => setTelefono(t)} />;
     }
     return (
       <Mensaje texto="Buscando tu turno…">
@@ -269,10 +269,12 @@ function Turno() {
 // Sin código: abrió la vuelta de Mercado Pago en otro navegador, o en la app de Mercado Pago. Con el teléfono se ve el
 // turno (no se cancela). El teléfono queda solo en memoria.
 function ConTelefono({
+  reservaId,
   avisoPaso,
   falla,
   alBuscar,
 }: {
+  reservaId: string;
   avisoPaso: string | null;
   falla: string | null;
   alBuscar: (telefono: string) => void;
@@ -281,6 +283,8 @@ function ConTelefono({
   return (
     <Marco>
       <h1 className="titular text-2xl font-bold">Tu turno</h1>
+      {/* Qué reserva se busca: con dos abiertas en el mismo navegador, para no confundirlas (arreglos del 18/12). */}
+      <p className="mt-1 break-all text-[14px] text-slate-500">Reserva número {reservaId}</p>
       <p className="mt-3 text-[16px] leading-relaxed text-slate-700">
         {avisoPaso ??
           "Abriste esta página en otro navegador o en la app de Mercado Pago: poné el teléfono con el que reservaste " +
@@ -321,8 +325,13 @@ function ConTelefono({
   );
 }
 
+// La API le dice a la persona (y al agente que la lee por ver_reserva) «Con el link que te dio la página web al
+// reservar…». En esta pantalla, con el código, ese link es el de «Copiar el link», justo abajo: «Con este link…».
+const DEL_AGENTE = "Con el link que te dio la página web al reservar";
+const paraEstaPantalla = (texto: string) => texto.replace(DEL_AGENTE, "Con este link");
+
 function PantallaDelTurno({
-  reserva: d,
+  reserva: reservaDeLaApi,
   codigo,
   siguiendo,
   pagoPrincipal,
@@ -348,7 +357,12 @@ function PantallaDelTurno({
   const [copiado, setCopiado] = useState(false);
   const [sinCopiar, setSinCopiar] = useState(false);
 
-  const activa = d.estado === "retenida" || d.estado === "confirmada";
+  const activa = reservaDeLaApi.estado === "retenida" || reservaDeLaApi.estado === "confirmada";
+  // Solo si el link está acá abajo (con el código y el turno activo); con el teléfono queda lo que dice la API.
+  const d =
+    codigo && activa
+      ? { ...reservaDeLaApi, proximo_paso: paraEstaPantalla(reservaDeLaApi.proximo_paso) }
+      : reservaDeLaApi;
   const sena = d.servicio.sena;
 
   async function cancelar() {
@@ -432,8 +446,12 @@ function PantallaDelTurno({
       </dl>
 
       {codigo && activa && (
-        <div className="mt-7 rounded-2xl bg-papel px-5 py-4">
+        <section aria-label="Link del turno" className="mt-7 rounded-2xl bg-papel px-5 py-4">
           <p className="text-[15px] font-semibold text-slate-900">Guardá este link para ver o cancelar el turno</p>
+          {/* De qué turno es el link: con dos reservas abiertas en el mismo navegador, para no confundirlas. */}
+          <p className="mt-1 text-[14px] font-medium text-slate-800">
+            {d.servicio.nombre}, {cuando(d)}
+          </p>
           <p className="mt-1 text-[14px] leading-snug text-slate-600">
             Quien lo tenga puede cancelarlo: no lo compartas. Sirve hasta que termina el turno.
           </p>
@@ -451,7 +469,7 @@ function PantallaDelTurno({
               />
             </label>
           )}
-        </div>
+        </section>
       )}
 
       {codigo && activa && (
@@ -527,7 +545,8 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
       if (!d.link_pago) {
         return (
           <>
-            <p className={titulo}>Falta pagar la seña</p>
+            {/* En el demo la seña es simulada: no hay nada que pagar (arreglos del 18/12). */}
+            <p className={titulo}>{d.negocio.demo ? "Seña simulada" : "Falta pagar la seña"}</p>
             <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
           </>
         );

@@ -149,7 +149,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
-| `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador. |
+| `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno y no del informe. No importa nada del módulo. |
+| `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador (`SOLO=texto` corre solo las que lo tienen en el nombre). |
 | `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
 | `docs/reservas/` | Este README, `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
 

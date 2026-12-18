@@ -9,6 +9,7 @@
 // Lo central: la pantalla de vuelta de Mercado Pago NUNCA confirma por lo que diga la dirección (status=approved…),
 // solo por lo que contesta la API.
 //
+// Con SOLO=texto, solo las pruebas cuyo nombre lo incluye.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -47,7 +48,9 @@ function servir() {
       respuesta.writeHead(200, { "content-type": TIPOS[path.extname(archivo)] ?? "application/octet-stream" });
       respuesta.end(cuerpo);
     } catch {
-      respuesta.writeHead(404, { "content-type": "text/html" }).end("no está");
+      // Como el Static Site de Render: lo que no existe responde 404 con out/404.html (la página de Next).
+      const noEsta = await readFile(path.join(OUT, "404.html")).catch(() => "no está");
+      respuesta.writeHead(404, { "content-type": "text/html" }).end(noEsta);
     }
   });
   return new Promise((listo) => servidor.listen(0, "127.0.0.1", () => listo(servidor)));
@@ -202,6 +205,9 @@ prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto,
   await pagina.goto(`${base}/turnos/?r=${id}&status=approved`);
   await pagina.getByText("Abriste esta página en otro navegador").waitFor();
   controlar(pedidos.length === 0, "consultó sin código ni teléfono");
+  // Arreglos del 18/12: dice qué reserva se está buscando, por si hay dos abiertas.
+  controlar(await pagina.getByText(`Reserva número ${id}`).isVisible(), "no dice qué número de reserva consulta");
+  await capturar(pagina, "21-turno-con-telefono.png");
   await pagina.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Ver el turno" }).click();
   await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
@@ -641,6 +647,64 @@ async function leerQr(pagina, selector, lado = 0) {
   );
 }
 
+// --- Arreglos de la prueba en Windows (18/12/2026) ---
+
+const negocioDemo = () => {
+  const demo = EJEMPLO.servicios_demo;
+  return { ...EJEMPLO.reserva.negocio, id: demo.negocio.id, nombre: demo.negocio.nombre, direccion: null, telefono: null, demo: true };
+};
+
+prueba("demo con seña simulada: el título dice «Seña simulada», no «Falta pagar la seña»", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO, iso(ahora + 14 * MINUTO), { conLink: false });
+  const simulada = reservaEn("retenida", { negocio: negocioDemo(), link_pago: null, pago_hasta: null, avisos: EJEMPLO.servicios_demo.avisos });
+  await conApi(contexto, async () => [200, simulada]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  await pagina.getByText("Seña simulada", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("Falta pagar la seña").count()), "en el demo dice «Falta pagar la seña»");
+  await capturar(pagina, "20-sena-simulada.png");
+  // En un negocio real sin link de pago sigue diciendo «Falta pagar la seña».
+  await conApi(contexto, async () => [200, reservaEn("retenida", { link_pago: null, pago_hasta: null })]);
+  await pagina.reload();
+  await pagina.getByText("Falta pagar la seña", { exact: true }).waitFor();
+});
+
+prueba("la pantalla de la reserva dice «Con este link…» y el bloque del link repite servicio, día y hora", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO);
+  const delApi = "Turno confirmado: la seña está paga. Con el link que te dio la página web al reservar ves o " +
+    "cancelás el turno; guardá también el número de reserva.";
+  const confirmada = reservaEn("confirmada", { proximo_paso: delApi });
+  await conApi(contexto, async () => [200, confirmada]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("Con este link ves o cancelás el turno").waitFor();
+  const texto = await pagina.locator("body").innerText();
+  controlar(!texto.includes("que te dio la página web"), "sigue diciendo «el link que te dio la página web»");
+  const bloque = pagina.locator("section", { has: pagina.getByRole("button", { name: "Copiar el link" }) });
+  const delBloque = await bloque.innerText();
+  controlar(delBloque.includes(confirmada.servicio.nombre), `el bloque del link no dice el servicio: ${delBloque}`);
+  controlar(delBloque.includes(confirmada.dia_semana) && delBloque.includes(confirmada.inicio.slice(11, 16)),
+    `el bloque del link no dice el día y la hora: ${delBloque}`);
+  await capturar(pagina, "22-turno-con-el-link.png");
+});
+
+prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no cambia", async ({ contexto, base }) => {
+  const pagina = await contexto.newPage();
+  const respuesta = await pagina.goto(`${base}/turnos/${EJEMPLO.reserva.reserva_id}/`);
+  controlar(respuesta.status() === 404, `no respondió 404: ${respuesta.status()}`);
+  await pagina.getByText("No encontramos ese turno").waitFor();
+  const texto = await pagina.locator("body").innerText();
+  controlar(/revisá el link/i.test(texto) && /comunicate con el negocio/i.test(texto), "no dice qué hacer con el turno");
+  controlar(!/informe|diagn[oó]stico/i.test(texto), "habla del informe o del diagnóstico");
+  controlar(!(await pagina.locator('a[href*="wa.me"], a[href*="whatsapp"]').count()), "manda al WhatsApp de Aparecé");
+  await capturar(pagina, "23-turno-404.png");
+  await pagina.goto(`${base}/no-existe/`);
+  await pagina.getByText("Esta página no existe").waitFor();
+  controlar((await pagina.locator("body").innerText()).includes("informe"), "el 404 del resto del sitio cambió");
+});
+
 prueba("la página para reservar manda la via de su dirección, de la lista fija", async ({ contexto, base }) => {
   const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
   const id = EJEMPLO.servicios.negocio.id;
@@ -754,7 +818,9 @@ const base = `http://127.0.0.1:${servidor.address().port}`;
 const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const celular = devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 let fallas = 0;
-for (const { nombre, fn } of pruebas) {
+// SOLO=texto corre solo las pruebas cuyo nombre lo incluye.
+const elegidas = pruebas.filter((p) => !process.env.SOLO || p.nombre.includes(process.env.SOLO));
+for (const { nombre, fn } of elegidas) {
   const contexto = await navegador.newContext({ ...celular, locale: "es-AR" });
   contexto.setDefaultTimeout(15000);
   try {
@@ -769,5 +835,5 @@ for (const { nombre, fn } of pruebas) {
 }
 await navegador.close();
 servidor.close();
-console.log(fallas ? `\n${fallas} de ${pruebas.length} fallaron` : `\nLas ${pruebas.length} pasaron`);
+console.log(fallas ? `\n${fallas} de ${elegidas.length} fallaron` : `\nLas ${elegidas.length} pasaron`);
 process.exit(fallas ? 1 : 0);
