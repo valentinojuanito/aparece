@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import sesion
 from app.reservas import catalogo, cifrado, disponibilidad, mp_api, pagos_mp
@@ -493,6 +493,33 @@ def test_el_panel_pide_la_clave(n, cliente, monkeypatch):
     monkeypatch.delenv("ADMIN_CLAVE")
     respuesta = cliente.get(ruta, headers={"X-Clave": ""})
     assert respuesta.status_code == 503 and "ADMIN_CLAVE" in respuesta.json()["detail"]
+
+
+@pytest.mark.parametrize("clave", ["verano2026", "x" * 31])
+def test_con_una_admin_clave_corta_el_panel_de_reservas_no_abre(n, cliente, monkeypatch, clave):
+    """Ronda 3 de la revisión del día 5: la misma ADMIN_CLAVE se prueba sin tope en /api/acceso (el panel de
+    siempre), así que una clave elegida a mano se puede adivinar ahí y usar acá, donde decide en qué cuenta se cobran
+    las señas. Con menos de 32 caracteres el panel de reservas no abre ni con la clave correcta, y lo dice."""
+    monkeypatch.setenv("ADMIN_CLAVE", clave)
+    ruta = f"/api/reservas/admin/negocios/{n.uno}/mercadopago"
+    for respuesta in (cliente.post(ruta + "/conexion", headers={"X-Clave": clave}),
+                      cliente.get(ruta, headers={"X-Clave": clave}),
+                      cliente.delete(ruta, headers={"X-Clave": clave}),
+                      cliente.get("/api/reservas/admin/avisos", headers={"X-Clave": clave}),
+                      cliente.get("/api/reservas/admin/envios", headers={"X-Clave": clave}),
+                      cliente.post("/api/reservas/admin/reservas/r_no_existe/cancelacion", headers={"X-Clave": clave})):
+        assert respuesta.status_code == 503
+        assert "ADMIN_CLAVE" in respuesta.json()["detail"] and "32 caracteres" in respuesta.json()["detail"]
+        assert clave not in respuesta.text
+    with sesion() as s:
+        assert s.scalar(select(func.count()).select_from(ConexionMP)) == 0  # no se pidió ningún link de conexión
+
+
+def test_con_una_admin_clave_de_32_caracteres_el_panel_abre(n, cliente, monkeypatch):
+    clave = "y" * 32
+    monkeypatch.setenv("ADMIN_CLAVE", clave)
+    assert cliente.get("/api/reservas/admin/avisos", headers={"X-Clave": clave}).status_code == 200
+    assert cliente.get("/api/reservas/admin/avisos", headers={"X-Clave": "y" * 31}).status_code == 401
 
 
 def test_el_panel_dice_que_variable_falta_y_que_negocio_no_existe(n, cliente, monkeypatch):

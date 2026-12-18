@@ -319,6 +319,12 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
 _PRUEBA = "Reserva de prueba en un negocio inventado: no hay turno real. "
 
 
+AVISO_EMAIL_SIN_CAMBIAR = (
+    "Esta reserva ya estaba hecha: no se hizo otra, y el email no se cambia en un pedido repetido (queda el del primer "
+    "pedido). Si ese estaba mal escrito, el código para ver y cancelar no va a llegar por mail: para cancelar, hay que "
+    "avisarle al negocio.")
+
+
 def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
               aclaraciones: tuple[str, ...] = ()) -> ReservaPublica:
     negocio = s.get(Negocio, reserva.negocio_id)
@@ -588,7 +594,9 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             # que el código no diga ya, y no registra otro código.
             for viva in s.scalars(select(Reserva).where(*mismo_horario)).all():
                 if accesos.verificar(s, viva, codigo, momento) == "ok":
-                    return _publicar(s, viva, momento, ya_existia=True)
+                    otro_email = email is not None and email != viva.cliente_email
+                    return _publicar(s, viva, momento, ya_existia=True,
+                                     aclaraciones=(AVISO_EMAIL_SIN_CAMBIAR,) if otro_email else ())
         recientes = s.scalars(select(Reserva).where(*mismo_horario, Reserva.creado > momento - retencion)
                               .order_by(Reserva.creado)).all()
         for previa in recientes:
@@ -599,7 +607,11 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
                     limites.intentos_fallidos.fallo(previa.id)
                 continue
             if _de_quien_llama(previa, telefono) is not None:
-                return _publicar(s, previa, momento, ya_existia=True)
+                # El email no se cambia: quien sabe el nombre, el teléfono y el horario se mandaría el código a sí
+                # mismo. Pero se dice, así quien lo corrigió no lo da por corregido. Sale siempre que el pedido trae un
+                # email, coincida o no: si saliera solo cuando no coincide, serviría para probar direcciones.
+                return _publicar(s, previa, momento, ya_existia=True,
+                                 aclaraciones=(AVISO_EMAIL_SIN_CAMBIAR,) if email is not None else ())
         if no_retener is not None:
             raise no_retener
 

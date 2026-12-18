@@ -705,6 +705,20 @@ def test_el_log_de_accesos_tapa_el_code(c):
     assert "zona=CABA" in otro.getMessage()
 
 
+@pytest.mark.parametrize("direccion", ["/api/reservas/mp/oauth/vuelta/?code=TG-123&state=a.b.c",
+                                       "/api/reservas/mp/oauth/vuelta//?code=TG-123&state=a.b.c"])
+def test_el_log_de_accesos_tapa_el_code_tambien_con_barra_final(direccion):
+    """Ronda 3: con MP_RESERVAS_REDIRECT_URI cargada con «/» al final, Mercado Pago vuelve a «…/vuelta/?code=…»;
+    la app responde 307 a la dirección sin barra y el log de accesos escribía la primera con el code y el state."""
+    from app.reservas import SinCodigoEnElLog
+
+    registro = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                                 ("203.0.113.9:1", "GET", direccion, "1.1", 307), None)
+    assert SinCodigoEnElLog().filter(registro)
+    assert "TG-123" not in registro.getMessage() and "a.b.c" not in registro.getMessage()
+    assert "(oculto)" in registro.getMessage()
+
+
 def test_dos_avisos_iguales_a_la_vez_se_guardan_una_vez(c):
     import threading
 

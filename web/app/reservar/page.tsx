@@ -366,6 +366,13 @@ function Reservar() {
               {puedeVerMas ? " Probá con los días que siguen." : ""}
             </p>
           )}
+          {/* «Ver más días» trajo una semana sin horarios (vacaciones, o todo tomado): sin esto, la pantalla no cambiaba. */}
+          {!cargandoHorarios && ultima && horarios.length > 0 && tandas.length > 1 && ultima.horarios.length === 0 && (
+            <p role="status" className="mt-4 text-[15px] text-slate-600">
+              No hay horarios libres del {diaCorto(ultima.desde)} al {diaCorto(ultima.hasta)}.
+              {puedeVerMas ? " Probá con los días que siguen." : ""}
+            </p>
+          )}
           <Falla texto={fallaHorarios} />
           {cargandoHorarios && (
             <p role="status" className="mt-4 text-[15px] text-slate-600">

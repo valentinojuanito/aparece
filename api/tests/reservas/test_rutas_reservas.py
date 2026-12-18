@@ -523,3 +523,49 @@ def test_las_consultas_con_la_base_ocupada_dan_503_y_los_errores_nuestros_500(de
     monkeypatch.setattr(funcion, falla(1))
     respuesta = demo.get(ruta)
     assert respuesta.status_code == 500 and respuesta.json()["detail"].startswith("No pudimos completar el pedido")
+
+
+# --- Ronda 3: tope de tamaño de los pedidos ---
+
+_GRANDE = b'{"horario_id":"h1_x","telefono":"1","nombre":"' + b"a" * 200_000 + b'"}'
+
+
+@pytest.mark.parametrize("ruta", ["/api/reservas/reservas", "/api/reservas/reservas/r_x/consulta",
+                                  "/api/reservas/reservas/r_x/cancelacion"])
+def test_un_pedido_de_mas_de_16_kb_da_413_sin_parsearse(demo, ruta):
+    """Antes se leía y se parseaba entero (decenas de MB), antes del límite por IP: con pocos pedidos así, el proceso
+    se quedaba sin memoria. /mcp y los avisos de Mercado Pago ya tenían tope."""
+    respuesta = demo.post(ruta, content=_GRANDE, headers={"content-type": "application/json"})
+    assert respuesta.status_code == 413
+    assert "16 KB" in respuesta.json()["detail"]
+    assert "aaaa" not in respuesta.text
+
+
+def test_un_pedido_grande_sin_largo_declarado_se_corta_sin_leerlo_entero(demo):
+    """Por ASGI directo, con un cuerpo en pedazos y sin content-length: se deja de leer al pasar el tope."""
+    import asyncio
+
+    from app.main import app
+
+    leidos, respuesta = [0], {}
+
+    async def recibir():
+        leidos[0] += 1
+        return {"type": "http.request", "body": b"a" * 4096, "more_body": leidos[0] < 1000}
+
+    async def enviar(mensaje):
+        if mensaje["type"] == "http.response.start":
+            respuesta["estado"] = mensaje["status"]
+
+    alcance = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+               "path": "/api/reservas/reservas", "raw_path": b"/api/reservas/reservas", "root_path": "",
+               "query_string": b"", "headers": [(b"content-type", b"application/json"), (b"host", b"testserver")],
+               "client": ("203.0.113.7", 1), "server": ("testserver", 80)}
+    asyncio.run(app(alcance, recibir, enviar))
+
+    assert respuesta["estado"] == 413
+    assert leidos[0] <= 5  # 16 KB son 4 pedazos de 4 KB: no se leyeron los 4 MB
+
+
+def test_un_pedido_normal_sigue_andando(demo):
+    assert reservar(demo).status_code == 201

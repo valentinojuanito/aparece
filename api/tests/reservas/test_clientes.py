@@ -169,6 +169,67 @@ def test_un_nombre_con_letras_que_no_se_ven_no_vale(escrito):
         validar_nombre(escrito)
 
 
+# Ronda 3 de la revisión del día 5: la lista de palabras sola no alcanza. «Nombre Apellido - motivo» pasaba con
+# cualquier cuadro que no estuviera en la lista. Ahora hay tres frenos: la forma (un guion, un apóstrofo o un punto
+# van pegados a una letra), el largo (hasta 6 palabras, sin contar «de», «del», «la», «los», «y»…) y la lista, que
+# suma lo dental más común y algunas palabras que solo aparecen en una frase («tiene», «necesita»).
+@pytest.mark.parametrize("escrito", [
+    "Ana Pérez - control", "Ana Pérez -control", "Ana Pérez- control", "- Ana Pérez", "Ana Pérez -",
+    "Ana Pérez ' control", "Ana . Pérez", ". Ana", "Ana -- Pérez", "Ana Pérez-",
+])
+def test_un_nombre_con_un_guion_un_apostrofo_o_un_punto_suelto_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="pegados a una letra"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("escrito", [
+    "Ana Pérez gingivitis", "Ana Pérez bruxismo", "Ana Pérez periodontitis", "Ana Pérez pulpitis",
+    "Ana Pérez halitosis", "Ana Pérez toma anticoagulantes", "Ana Pérez paciente oncológica", "Ana Pérez seropositiva",
+    "Ana Pérez quimioterapia", "Ana Pérez marcapasos", "Ana Pérez tiene gripe", "Ana Pérez covid positivo",
+    "Ana Pérez migraña", "Ana Pérez ansiedad", "Ana Pérez ataques de pánico", "Ana Pérez trastorno bipolar",
+    "Ana Pérez está amamantando", "Ana Pérez gestante", "Ana Pérez rodilla derecha", "Ana Pérez le sale sangre",
+    "Ana Pérez necesita control", "Ana Pérez sufre de la espalda", "Ana Pérez dolorDeCadera",
+])
+def test_un_nombre_con_un_motivo_que_antes_no_estaba_en_la_lista_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="datos de salud"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("escrito", [
+    "Ana Pérez se le salió un arreglo y le molesta",
+    "Juan Pablo Gómez viene por un control anual",
+    "Ana María Pérez García por la mañana temprano",
+])
+def test_un_nombre_que_es_una_frase_larga_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="hasta 6 palabras"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("nombre", [
+    "María de los Ángeles Fernández de la Vega",
+    "María del Carmen de los Santos Fernández de la Vega",
+    "Juan Carlos José María Pérez García",
+    "Ana Pérez-García", "Jean-Pierre O'Connor", "Ma. José Pérez", "J. P. Gómez", "J.P. Gómez", "Ana Lía D'Angelo",
+    "Ludwig van Beethoven", "Hans von der Heide", "Pedro Da Silva Dos Santos", "María Paz y Figueroa",
+    "Rodrigo Espada", "Gripo Lalo", "Mario Pacientino", "Tomás Sufrategui",
+])
+def test_los_nombres_largos_y_compuestos_de_verdad_siguen_valiendo(nombre):
+    assert validar_nombre(nombre) == nombre
+
+
+@pytest.mark.parametrize("email", ["ana+gingivitis@gmail.com", "ana.bruxismo@gmail.com", "anaperez@tengo-gripe.com",
+                                   "ana.oncologica@gmail.com", "covid.ana@ejemplo.com"])
+def test_un_email_con_un_motivo_que_antes_no_estaba_en_la_lista_no_vale(email):
+    with pytest.raises(DatoInvalido):
+        validar_email(email)
+
+
+@pytest.mark.parametrize("email", ["ana@centro-oncologico.com.ar", "turnos@oncologia-laplata.com.ar",
+                                   "ana@radioterapia.com.ar"])
+def test_los_dominios_de_centros_oncologicos_siguen_valiendo(email):
+    assert validar_email(email) == email
+
+
 @pytest.mark.parametrize("valor", [None, 123, ["Ana"]])
 def test_un_nombre_que_no_es_texto_no_vale(valor):
     with pytest.raises(DatoInvalido):

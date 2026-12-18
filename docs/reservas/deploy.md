@@ -22,7 +22,7 @@ Al terminar vas a tener:
 
 Generalas con el generador de contraseñas de tu navegador o de tu gestor de contraseñas (40 caracteres, letras y números) y guardalas en el gestor:
 
-- **`ADMIN_CLAVE`**: la clave del panel de este servicio. Que sea **distinta** de la de `aparece-api`.
+- **`ADMIN_CLAVE`**: la clave del panel de este servicio. Que sea **distinta** de la de `aparece-api`. **Mínimo 32 caracteres:** con una más corta el panel de reservas responde «ADMIN_CLAVE es corta…» y no abre (la misma clave se puede probar sin tope en `/api/acceso`, y acá decide en qué cuenta se cobran las señas).
 - **`RESERVAS_CLAVE_CIFRADO`**: cifra los permisos de Mercado Pago de cada negocio. **Mínimo 32 caracteres.** Si la perdés o la cambiás, los negocios conectados quedan sin cobro y tienen que volver a conectar su Mercado Pago.
 
 ## 1. Base de datos aparte, en Neon
@@ -62,7 +62,7 @@ El Start Command carga primero el **Consultorio Demo** (un negocio inventado, pa
 | --- | --- | --- |
 | `PYTHON_VERSION` | `3.13.5` | La misma versión que `aparece-api`. |
 | `DATABASE_URL` | La de Neon del paso 1 | Sin ella, la API usa una base local y la pierde en cada deploy. |
-| `ADMIN_CLAVE` | La que inventaste | Protege el panel de reservas (conectar Mercado Pago, ver avisos). Sin ella, el panel queda cerrado. |
+| `ADMIN_CLAVE` | La que inventaste (32 caracteres o más) | Protege el panel de reservas (conectar Mercado Pago, ver avisos). Sin ella, o si es más corta, el panel queda cerrado. |
 | `RESERVAS_MCP_HOSTS` | `aparece-reservas-api.onrender.com` | El dominio solo, sin `https://` y sin barra. Si no coincide, `/mcp` responde 421 y Claude no se conecta. |
 | `RESERVAS_CLAVE_CIFRADO` | La que inventaste (32 caracteres o más) | Cifra los permisos de Mercado Pago de los negocios. Guardala en un lugar seguro y no la cambies: con otra clave, los negocios conectados dejan de tomar señas hasta que vuelvas a poner esta o se vuelvan a conectar. |
 | `MP_RESERVAS_CLIENT_ID` | El *Client ID* de la aplicación de Mercado Pago (paso 4) | |
@@ -255,7 +255,7 @@ Reserva el primer horario libre del primer servicio con seña del demo (`--negoc
 ## Si algo falla
 
 - **Claude no se conecta o `/mcp` responde 421:** `RESERVAS_MCP_HOSTS` no coincide con el dominio. Va sin `https://`, sin `/mcp` y sin barra al final.
-- **Mercado Pago dice que la URL de redirección no coincide:** la de *Configuración avanzada* y `MP_RESERVAS_REDIRECT_URI` tienen que ser idénticas, letra por letra, con `https://`.
+- **Mercado Pago dice que la URL de redirección no coincide:** la de *Configuración avanzada* y `MP_RESERVAS_REDIRECT_URI` tienen que ser idénticas, letra por letra, con `https://` y sin barra al final (con la barra la conexión anda igual, pero con un paso de más).
 - **La página de vuelta dice «No se pudo conectar»:** si en Mercado Pago está prendido PKCE, `MP_RESERVAS_PKCE` no puede ser `0` (y al revés). Si es con cuentas de prueba, revisá `MP_RESERVAS_TOKENS_DE_PRUEBA=1`. Si falta el permiso «acceso offline», prendelo y pedí un link nuevo. Si dice «Mercado Pago dio el permiso, pero no pudimos guardarlo», la base no respondió: esperá unos minutos y pedí un link nuevo.
 - **«Este link ya se usó» o «Este link venció»:** pedí otro (paso 5). Cada link sirve una vez y dura 60 minutos.
 - **La página de vuelta dice «Esa cuenta no se puede conectar»:** se abrió el link con la cuenta de Mercado Pago de Aparecé (la de `MP_RESERVAS_CUENTAS_DE_APARECE` o la de `MP_ACCESS_TOKEN`). No se guardó nada. Pedí otro link y que el dueño lo abra con la cuenta del negocio, en una ventana de incógnito.

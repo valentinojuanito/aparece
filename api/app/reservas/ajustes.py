@@ -140,6 +140,10 @@ def nombrar_faltantes(faltan: list[str]) -> str:
                      if nombre == VARIABLE and _texto(VARIABLE) else nombre for nombre in faltan)
 
 
+# El panel de reservas abre solo con una ADMIN_CLAVE de al menos este largo (ver rutas._solo_admin).
+LARGO_MINIMO_CLAVE_ADMIN = 32
+
+
 def clave_admin() -> str:
     """La misma ADMIN_CLAVE del panel de Aparecé (el módulo no importa config: regla 6)."""
     return _texto("ADMIN_CLAVE")

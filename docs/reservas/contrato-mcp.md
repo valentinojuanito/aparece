@@ -190,11 +190,13 @@ Reserva un horario que devolvió `ver_horarios`. No es de solo lectura ni destru
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
 | `horario_id` | sí | El que devolvió `ver_horarios`, tal cual. |
-| `nombre` | sí | Nombre y apellido de quien va al turno (hasta 80 caracteres; letras, espacios, apóstrofos, guiones y puntos). |
+| `nombre` | sí | Nombre y apellido de quien va al turno (hasta 80 caracteres y 6 palabras, sin contar «de», «del», «la», «los», «y» y otras partículas; letras, espacios, apóstrofos, guiones y puntos, y estos tres pegados a una letra: «Pérez-García», «D'Angelo», «Juan P.»). |
 | `telefono` | sí | Teléfono de Argentina con característica: «11 5555-1234», «+54 9 221 555-1234», «011 15 5555-1234». |
 | `email` | no | Si la persona lo quiere dejar. |
 
 No hay ningún campo para el motivo de la consulta ni para datos de salud. Un nombre o un email que traen palabras de salud («dolor de muela», «urgencia», «consulta»…) dan error. En el email no se buscan «consulta» ni «motivo», que solas no son un dato de salud y son casillas comunes («consulta@estudio.com.ar» vale; en el nombre sí se buscan). Lo de antes de la @ se mira con esa lista, y el dominio entero (con la terminación y lo que venga en punycode) con la misma lista menos las especialidades y los servicios (ortodoncia, implantes, urgencia…), para que los dominios de clínicas («ortodoncia-palermo.com.ar») pasen. Las palabras pegadas en camelCase («dolorDeMuela») también cuentan, y las escritas con mayúsculas mezcladas («DOlor de MUela», «INFECCIóN»): cada palabra se mira entera y cortada por las mayúsculas. «muela», «muelas» y «diente» están en la lista aunque también son apellidos: quien se llama así reserva con la inicial del apellido.
+
+*(Ronda 3 del día 5.)* La lista sola no alcanzaba («Ana Pérez - gingivitis» pasaba). Ahora el nombre tiene también un freno por forma: un guion, un apóstrofo o un punto suelto da «En el nombre, los guiones, los apóstrofos y los puntos van pegados a una letra, como en «Pérez-García», «D'Angelo» o «Juan P.».», y más de 6 palabras (sin las partículas) da «En el nombre va solo el nombre y el apellido de quien va al turno (hasta 6 palabras), sin el motivo de la consulta.». La lista suma lo dental más común (gingivitis, bruxismo, sangre…), otros cuadros (gripe, migraña, ansiedad…), algunas partes del cuerpo (rodilla, espalda…) y, solo en el nombre, palabras que solo aparecen en una frase («tiene», «necesita», «sufre»…). Sigue siendo una red: lo que no esté en la lista y entre en 6 palabras pasa.
 
 Antes de guardar se vuelve a mirar en la base que el horario siga libre (reglas, excepciones, anticipación, días hacia adelante y bloques ocupados), y quién se queda con el horario lo decide el UNIQUE de `res_bloques`. Si el servicio no pide seña, la reserva queda `confirmada`.
 
@@ -251,7 +253,7 @@ En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `lin
 - `sena_pagada` es `true` cuando Mercado Pago confirmó el pago de la seña y no se devolvió (ver `ver_reserva`).
 - Sin seña: `estado: "confirmada"`, `vence: null`, `falta_pagar_sena: false`, `link_pago: null`, `sena_pagada: false` y `proximo_paso` «Turno confirmado. Te llega un mail con el código para ver o cancelar el turno…» (o el texto sin código, si no dejó email).
 - Cuando el turno queda confirmado (enseguida si no pide seña; al pagar la seña si la pide) sale un mail al negocio y, si dejó email, otro a la persona con el código para ver y cancelar. Si se cancela un turno confirmado, sale otro a cada uno. Ver «Avisos por mail» en decisiones.md.
-- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true` y el mismo `link_pago` (mientras todavía cobra), sin crear otro link en Mercado Pago, sin cambiar nada y sin estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su número. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve. Tampoco se puede ir probando nombres con el teléfono correcto: cada nombre equivocado con el teléfono de la reserva cuenta para esos mismos 5 (otro nombre con otro teléfono no cuenta: es otra persona que eligió el mismo horario).
+- **Idempotencia:** el mismo teléfono, el mismo horario y el mismo nombre (sin importar tildes ni mayúsculas), dentro de los 15 minutos de la primera, devuelven la misma reserva con `ya_existia: true` y el mismo `link_pago` (mientras todavía cobra), sin crear otro link en Mercado Pago, sin cambiar nada y sin estirar `vence`. Con otro nombre, o más tarde, la respuesta es la misma que recibe cualquiera para un horario tomado: así nadie averigua con solo el teléfono de otra persona si tiene un turno ni consigue su número. Ojo: con el nombre y el teléfono, durante esos 15 minutos, sí (ver «Límites conocidos» en decisiones.md). Y con el nombre y el horario no se puede ir probando teléfonos: cada teléfono equivocado con el mismo nombre cuenta para los 5 equivocados por día de esa reserva (los mismos de `ver_reserva`), y pasado eso ni el correcto la devuelve. Tampoco se puede ir probando nombres con el teléfono correcto: cada nombre equivocado con el teléfono de la reserva cuenta para esos mismos 5 (otro nombre con otro teléfono no cuenta: es otra persona que eligió el mismo horario). *(Ronda 3.)* El pedido repetido no cambia el email: si se cambiara, quien sabe el nombre, el teléfono y el horario se mandaría el código a sí mismo. Pero lo dice: si el pedido trae un email, coincida o no con el guardado (para que no sirva para probar direcciones), `avisos` trae «Esta reserva ya estaba hecha: no se hizo otra, y el email no se cambia en un pedido repetido (queda el del primer pedido). Si ese estaba mal escrito, el código para ver y cancelar no va a llegar por mail: para cancelar, hay que avisarle al negocio.». Con el código de la web (quien pide es la dueña) sale solo si el email es otro.
 
 Errores:
 
@@ -411,7 +413,7 @@ Lo que estas pruebas no dicen: los tres «modelos» fueron subagentes del mismo 
 
 ## Lo mismo por REST
 
-Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mismos datos y los mismos textos de error. El canal de las reservas hechas por acá es `web`. El teléfono y el código van siempre en el cuerpo de un POST, nunca en la dirección.
+Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mismos datos y los mismos textos de error. El canal de las reservas hechas por acá es `web`. El teléfono y el código van siempre en el cuerpo de un POST, nunca en la dirección. *(Ronda 3.)* Un pedido de más de 16 KB da 413 («El pedido es demasiado grande: puede tener hasta 16 KB.») sin leerse entero, antes del límite por IP; lo más largo que se manda es un email de 200 caracteres. Vale también para el panel.
 
 | Tool | REST | Respuesta |
 | --- | --- | --- |
@@ -452,7 +454,7 @@ Un aviso nunca confirma nada por sí solo: se consulta el pago a Mercado Pago co
 
 ## Panel (con `ADMIN_CLAVE`)
 
-Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. Sin `ADMIN_CLAVE` configurada responden 503 («Falta configurar ADMIN_CLAVE…»); con una clave equivocada, 401. Tienen el mismo límite por IP que los POST de arriba.
+Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. Sin `ADMIN_CLAVE` configurada responden 503 («Falta configurar ADMIN_CLAVE…»), y también si tiene menos de 32 caracteres («ADMIN_CLAVE es corta: el panel de reservas abre solo con una clave de al menos 32 caracteres al azar.», ronda 3: la misma clave se prueba sin tope en `/api/acceso`, fuera de este módulo); con una clave equivocada, 401. Tienen el mismo límite por IP que los POST de arriba.
 
 | Ruta | Qué hace |
 | --- | --- |

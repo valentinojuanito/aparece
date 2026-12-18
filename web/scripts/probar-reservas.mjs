@@ -475,6 +475,33 @@ prueba("si no se puede copiar el link, lo muestra para guardarlo", async ({ cont
   await capturar(pagina, "16-link-sin-portapapeles.png");
 });
 
+prueba("«Ver más días» con una semana sin horarios lo dice, y el siguiente trae los que siguen", async ({ contexto, base }) => {
+  // La primera tanda trae días; la segunda (vacaciones) viene vacía; la tercera, con un día. Antes, la segunda no
+  // cambiaba nada en la pantalla y parecía que no había más turnos.
+  const vacia = { ...copia(EJEMPLO.horarios), desde: "2026-12-23", hasta: "2026-12-29", horarios: [] };
+  const despues = copia(EJEMPLO.horarios);
+  despues.desde = "2026-12-30";
+  despues.hasta = "2027-01-05";
+  despues.horarios = despues.horarios.slice(0, 1).map((h) => ({ ...h, inicio: "2026-12-30" + h.inicio.slice(10),
+    fin: "2026-12-30" + h.fin.slice(10), dia_semana: "miércoles" }));
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios") && p.query.includes("desde=2026-12-23")) return [200, vacia];
+    if (p.ruta.endsWith("/horarios") && p.query.includes("desde=2026-12-30")) return [200, despues];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByRole("button", { name: "09:00", exact: true }).first().waitFor();
+  await pagina.getByRole("button", { name: "Ver más días" }).click();
+  await pagina.getByText(/^No hay horarios libres del .+ al .+\. Probá con los días que siguen\.$/).waitFor();
+  await pagina.getByRole("button", { name: "Ver más días" }).click();
+  await pagina.getByRole("button", { name: /^mié/ }).waitFor();
+  controlar(!(await pagina.getByText(/^No hay horarios libres del/).count()), "el aviso de la semana vacía queda después de traer más días");
+});
+
 prueba("los avisos escritos para agentes no se le muestran a la persona", async ({ contexto, base }) => {
   // Un negocio real con un servicio con seña y sin Mercado Pago conectado: la API manda en «avisos» un texto para
   // agentes («…se_puede_reservar = false… No los ofrezcas…»). Con más horarios de los que entran, manda otro.

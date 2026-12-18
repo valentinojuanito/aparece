@@ -10,8 +10,8 @@ Además, en routers aparte:
   de conectar su cuenta. Sin _Ruta: Mercado Pago manda sus propios parámetros en la dirección.
 - /api/reservas/admin/...: el panel (conectar y desconectar el Mercado Pago de un negocio, ver los avisos y los envíos
   de mail, cancelar un turno a pedido del negocio). Con la misma ADMIN_CLAVE del panel de Aparecé, en el encabezado
-  X-Clave. Si ADMIN_CLAVE no está configurada, responde 503: nunca queda abierto (con el link de conexión, alguien
-  podría conectar SU cuenta a un negocio ajeno y quedarse con las señas).
+  X-Clave. Si ADMIN_CLAVE no está configurada, o tiene menos de 32 caracteres, responde 503: nunca queda abierto (con
+  el link de conexión, alguien podría conectar SU cuenta a un negocio ajeno y quedarse con las señas).
 """
 
 import hmac
@@ -26,7 +26,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import avisos, catalogo, limites, pagos_mp, reservas
-from .ajustes import clave_admin
+from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
@@ -70,8 +70,16 @@ def _de_la_direccion(dependiente) -> set[str]:
     return nombres
 
 
+LARGO_MAXIMO_PEDIDO = 16 * 1024
+
+
+def _muy_grande() -> JSONResponse:
+    return JSONResponse({"detail": "El pedido es demasiado grande: puede tener hasta 16 KB."}, status_code=413)
+
+
 class _Ruta(APIRoute):
-    """Las rutas del módulo no aceptan parámetros de más en la dirección ni devuelven lo que se mandó en un error.
+    """Las rutas del módulo no aceptan parámetros de más en la dirección ni devuelven lo que se mandó en un error, y no
+    leen un pedido de más de LARGO_MAXIMO_PEDIDO.
 
     Sin esto, «?motivo=dolor de muela» en un POST se descartaría sin avisar (y alguien creería que quedó anotado), y
     el 422 de FastAPI copia el cuerpo entero en «input», con el motivo o el teléfono que vinieran.
@@ -84,6 +92,17 @@ class _Ruta(APIRoute):
         permitidos = _de_la_direccion(self.dependant)
 
         async def sin_eco(request: Request) -> Response:
+            # Antes de todo (FastAPI lee y parsea el cuerpo antes de las dependencias, también del límite por IP): un
+            # pedido de más de LARGO_MAXIMO_PEDIDO no se lee entero. Lo más largo que se manda es un email de 200.
+            largo = request.headers.get("content-length", "")
+            if largo.isdigit() and int(largo) > LARGO_MAXIMO_PEDIDO:
+                return _muy_grande()
+            cuerpo = b""
+            async for parte in request.stream():
+                cuerpo += parte
+                if len(cuerpo) > LARGO_MAXIMO_PEDIDO:
+                    return _muy_grande()
+            request._body = cuerpo  # lo que lee FastAPI después: el stream ya se consumió
             de_mas = set(request.query_params) - permitidos
             if de_mas:
                 nombres = nombres_de_mas(de_mas)
@@ -328,6 +347,11 @@ def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
     clave = clave_admin()
     if not clave:
         raise HTTPException(503, "Falta configurar ADMIN_CLAVE: sin ella el panel de reservas no se abre.")
+    # La misma clave se prueba sin tope en /api/acceso (el panel de siempre, fuera de este módulo): una clave corta se
+    # podría adivinar ahí y usar acá, donde decide en qué cuenta se cobran las señas. Con una larga al azar, no.
+    if len(clave) < LARGO_MINIMO_CLAVE_ADMIN:
+        raise HTTPException(503, f"ADMIN_CLAVE es corta: el panel de reservas abre solo con una clave de al menos "
+                                 f"{LARGO_MINIMO_CLAVE_ADMIN} caracteres al azar.")
     if not x_clave or not hmac.compare_digest(x_clave.encode(), clave.encode()):
         raise HTTPException(401, "Clave incorrecta.")
 

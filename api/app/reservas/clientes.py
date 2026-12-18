@@ -139,7 +139,19 @@ _PALABRAS_DE_SALUD = frozenset("""
     psoriasis dermatitis rosacea celulitis varices herpes hongos estrias flacidez verruga verrugas eccema eczema
     alopecia melasma vitiligo cicatriz cicatrices quemadura quemaduras
     asmatico asmatica celiaco celiaca epilepsia epileptico epileptica
+    gingivitis periodontitis periodontal bruxismo pulpitis halitosis sangre sangrado sangrar
+    anticoagulante anticoagulantes anticoagulado anticoagulada paciente oncologia oncologico oncologica
+    seropositivo seropositiva quimioterapia quimio radioterapia marcapasos gripe covid coronavirus migrana migranas
+    jaqueca ansiedad panico bipolar trastorno depresion deprimido deprimida amamantando lactancia gestante tiroides
+    hipotiroidismo rodilla rodillas hombro hombros espalda cadera tobillo tobillos
 """.split())
+# Palabras que en un nombre solo pueden ser el principio de una frase («Ana tiene…», «Juan necesita…»). Se buscan
+# solo en el nombre: en un email no dicen nada.
+_PALABRAS_DE_FRASE = frozenset("tiene tengo tenia tuvo siente siento sentia necesita necesito padece padezco sufre "
+                               "sufro".split())
+# Partículas de los apellidos compuestos: no cuentan para el tope de palabras del nombre.
+_PARTICULAS = frozenset("de del la las los y e da das do dos di van von der den".split())
+PALABRAS_DEL_NOMBRE = 6
 
 
 def _sin_tildes(texto: str) -> str:
@@ -155,6 +167,7 @@ _PALABRAS_DE_SALUD_EN_EMAIL = _PALABRAS_DE_SALUD - frozenset(("consulta", "motiv
 _PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD_EN_EMAIL - frozenset("""
     encia encias muela muelas diente dientes implante implantes conducto endodoncia extraccion ortodoncia brackets
     protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion
+    paciente oncologia oncologico oncologica quimioterapia radioterapia periodontal
 """.split())
 
 
@@ -209,7 +222,7 @@ def validar_nombre(texto: object) -> str:
         raise DatoInvalido("Falta el nombre de quien va al turno.")
     if len(nombre) > LARGO_NOMBRE:
         raise DatoInvalido(f"El nombre puede tener hasta {LARGO_NOMBRE} caracteres.")
-    if _tiene_datos_de_salud(nombre):
+    if _tiene_datos_de_salud(nombre, _PALABRAS_DE_SALUD | _PALABRAS_DE_FRASE):
         raise DatoInvalido("En el nombre va solo el nombre de quien va al turno: no escribas el motivo de la consulta "
                            "ni datos de salud, que no se guardan.")
     if any(letra.isdigit() for letra in nombre):
@@ -221,6 +234,20 @@ def validar_nombre(texto: object) -> str:
     for letra in nombre:
         if letra not in _SIGNOS_NOMBRE and unicodedata.category(letra)[0] not in "LM":
             raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")
+    # La lista de palabras nunca va a estar completa: también se mira la forma. Un guion, un apóstrofo o un punto van
+    # pegados a una letra («Pérez-García», «D'Angelo», «Juan P.»); suelto, separa el nombre de otra cosa («Ana Pérez -
+    # gingivitis»). Y un nombre tiene hasta PALABRAS_DEL_NOMBRE palabras, sin contar las partículas: más es una frase.
+    for posicion, letra in enumerate(nombre):
+        if letra in _SIGNOS_NOMBRE and letra != " ":
+            antes = nombre[posicion - 1] if posicion else " "
+            despues = nombre[posicion + 1] if posicion + 1 < len(nombre) else " "
+            if not antes.isalpha() or (letra != "." and not despues.isalpha()):
+                raise DatoInvalido("En el nombre, los guiones, los apóstrofos y los puntos van pegados a una letra, "
+                                   "como en «Pérez-García», «D'Angelo» o «Juan P.».")
+    palabras = [palabra for palabra in nombre.split() if _sin_tildes(palabra).lower() not in _PARTICULAS]
+    if len(palabras) > PALABRAS_DEL_NOMBRE:
+        raise DatoInvalido(f"En el nombre va solo el nombre y el apellido de quien va al turno (hasta "
+                           f"{PALABRAS_DEL_NOMBRE} palabras), sin el motivo de la consulta.")
     if sum(1 for letra in nombre if unicodedata.category(letra)[0] == "L") < 2:
         raise DatoInvalido("El nombre tiene que tener al menos 2 letras.")
     return nombre

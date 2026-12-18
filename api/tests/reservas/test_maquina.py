@@ -270,6 +270,42 @@ def test_el_mismo_telefono_en_el_mismo_horario_devuelve_la_misma_reserva(c):
     assert reservas_guardadas() == 1 and bloques() == 6
 
 
+def test_el_pedido_repetido_con_otro_email_no_lo_cambia_y_lo_dice(c):
+    """Ronda 3: la persona ve que escribió mal su email y el agente repite el pedido con el bueno. La reserva es la
+    misma y el email no cambia (si cambiara, quien sabe nombre, teléfono y horario se mandaría el código a sí mismo),
+    pero antes nadie se enteraba: el código para ver y cancelar iba a salir a la casilla equivocada."""
+    primera = reservar(c, email="ana@gmial.com", codigo=None)
+    segunda = reservar(c, email="ana@gmail.com", codigo=None, ahora=mas(3))
+
+    assert segunda.reserva_id == primera.reserva_id and segunda.ya_existia
+    assert en_base(primera.reserva_id).cliente_email == "ana@gmial.com"
+    assert any("el email no se cambia" in aviso for aviso in segunda.avisos)
+    assert segunda.cliente.email == "a***@gmial.com"
+
+
+def test_el_aviso_del_email_sale_aunque_coincida_para_no_confirmar_cual_es(c):
+    """Quien repite el pedido sabe el nombre, el teléfono y el horario; el aviso sale igual coincida o no el email,
+    así no sirve para probar direcciones."""
+    reservar(c, email="ana@gmail.com", codigo=None)
+    igual = reservar(c, email="ana@gmail.com", codigo=None, ahora=mas(3))
+    sin_email = reservar(c, codigo=None, ahora=mas(4))
+
+    assert any("el email no se cambia" in aviso for aviso in igual.avisos)
+    assert not any("email" in aviso for aviso in sin_email.avisos)
+
+
+def test_con_el_codigo_el_aviso_del_email_sale_solo_si_cambio(c):
+    """Con el código (la web, después de una respuesta perdida) quien pide es la dueña: se le dice solo si cambió."""
+    primera = reservar(c, email="ana@gmail.com")
+    misma = reservar(c, email="ana@gmail.com", ahora=mas(3))
+    otra = reservar(c, email="ana.perez@gmail.com", ahora=mas(4))
+
+    assert misma.reserva_id == otra.reserva_id == primera.reserva_id
+    assert not any("email" in aviso for aviso in misma.avisos)
+    assert any("el email no se cambia" in aviso for aviso in otra.avisos)
+    assert en_base(primera.reserva_id).cliente_email == "ana@gmail.com"
+
+
 def test_con_el_telefono_de_otra_persona_no_se_averigua_su_reserva(c):
     """La idempotencia no es un oráculo: con otro nombre se recibe lo mismo que cualquiera, sin id ni datos."""
     de_ana = reservar(c)

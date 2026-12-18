@@ -361,13 +361,13 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
         if reserva is None or reserva.estado != "confirmada" or reserva.inicio <= momento:
             return False
         return not s.scalar(select(exists().where(Pago.reserva_id == reserva.id, Pago.estado == "aprobado")))
-    if envio.tipo == "pago_doble":
-        # Pide devolver una de las dos señas y lleva el número de operación de la segunda. Si ya se devolvió una, ese
-        # pago quedó «devuelto» o pasó a ser la seña que vale («aprobado»): quien siga el mail devolvería la única
-        # que queda.
+    if envio.tipo in ("pago_doble", "pago_sin_turno"):
+        # Piden devolver un pago y llevan su número de operación. Si ese pago ya no está en ese estado, ya no es
+        # cierto: «pago_sin_turno» pasa a «devuelto» cuando el negocio lo devuelve; «pago_doble» pasa a «devuelto», o
+        # a «aprobado» si se devolvió el otro (quien siga el mail devolvería la única seña que queda).
         pago_id = s.scalar(select(Aviso.mp_payment_id).where(Aviso.id == envio.aviso_id)) if envio.aviso_id else None
         return pago_id is None or not s.scalar(select(exists().where(
-            Pago.mp_payment_id == pago_id, Pago.estado != "pago_doble")))
+            Pago.mp_payment_id == pago_id, Pago.estado != envio.tipo)))
     if envio.tipo in ("mp_reconectar", "mp_corte"):
         # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque
         # el permiso ya haya vencido: sigue sin tomar señas y tiene que saberlo.

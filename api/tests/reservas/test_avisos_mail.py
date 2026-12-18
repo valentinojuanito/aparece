@@ -127,8 +127,8 @@ def test_sin_proveedor_la_api_arranca_y_nunca_llama_a_la_red(base, cliente, monk
                      canal="web", ahora=AHORA)
     assert estados() == Counter({("reserva_confirmada", "negocio", "pendiente"): 1,
                                  ("reserva_confirmada", "persona", "pendiente"): 1})
-    monkeypatch.setenv("ADMIN_CLAVE", "clave-del-panel")
-    panel = cliente.get("/api/reservas/admin/envios", headers={"X-Clave": "clave-del-panel"})
+    monkeypatch.setenv("ADMIN_CLAVE", "clave-larga-del-panel-de-reservas-0001")
+    panel = cliente.get("/api/reservas/admin/envios", headers={"X-Clave": "clave-larga-del-panel-de-reservas-0001"})
     assert panel.status_code == 200
     assert panel.json()["mail_configurado"] is False
     assert panel.json()["faltan_variables"] == ["RESERVAS_MAIL_PROVEEDOR", "RESERVAS_MAIL_CLAVE",
@@ -699,12 +699,12 @@ def test_el_panel_muestra_los_envios_sin_direcciones_y_cancela_como_negocio(c, c
     ruta = f"/api/reservas/admin/reservas/{publica.reserva_id}/cancelacion"
     assert cliente.get("/api/reservas/admin/envios").status_code == 503  # sin ADMIN_CLAVE, el panel no abre
     assert cliente.post(ruta).status_code == 503
-    monkeypatch.setenv("ADMIN_CLAVE", "clave-del-panel")
+    monkeypatch.setenv("ADMIN_CLAVE", "clave-larga-del-panel-de-reservas-0001")
     assert cliente.get("/api/reservas/admin/envios").status_code == 401
     assert cliente.post(ruta, headers={"X-Clave": "otra"}).status_code == 401
     assert en_base(publica.reserva_id).estado == "confirmada"
 
-    clave = {"X-Clave": "clave-del-panel"}
+    clave = {"X-Clave": "clave-larga-del-panel-de-reservas-0001"}
     panel = cliente.get("/api/reservas/admin/envios", headers=clave)
     assert panel.status_code == 200 and panel.json()["mail_configurado"] is True
     assert {(e["tipo"], e["destinatario"], e["estado"]) for e in panel.json()["envios"]} == {

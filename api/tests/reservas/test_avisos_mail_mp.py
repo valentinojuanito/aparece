@@ -380,6 +380,44 @@ def test_el_pago_doble_atrasado_no_sale_si_ya_se_devolvio_una_de_las_dos(cm, mon
     assert cm.resend.a(NEGOCIO_EMAIL) == []
 
 
+def test_la_sena_sin_turno_atrasada_no_sale_si_ya_se_devolvio(cm, monkeypatch):
+    """Ronda 3: el mail «Entró una seña sin turno: hay que devolverla» se atrasa y, antes de que salga, el negocio ya la
+    devolvió desde su Mercado Pago (lo vio en el panel). Si saliera, le pediría devolver una plata que ya devolvió."""
+    publica = reservar(cm)
+    otra = reservar(cm, telefono="11 5555-0002", nombre="Beto Gómez", email=None, servicio=cm.control, ahora=mas(18))
+    assert otra.estado == "confirmada"
+    avisos.despachar(ahora=mas(19))
+    monkeypatch.delenv("RESERVAS_MAIL_CLAVE")
+    pago = cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(25)) == (200, "pago_sin_turno")
+    assert avisos.despachar(ahora=mas(26)) == {}
+    devolver(cm, pago, "refunded", mas(40))
+    assert pagos_de(publica.reserva_id) == [("devuelto", pago)]
+    cm.resend.entregados.clear()
+
+    monkeypatch.setenv("RESERVAS_MAIL_CLAVE", "re_clave_de_prueba_0001")
+    avisos.despachar(ahora=mas(41))
+
+    assert [e.estado for e in envios_de("pago_sin_turno")] == ["sin_efecto"]
+    assert cm.resend.a(NEGOCIO_EMAIL) == []
+
+
+def test_la_sena_sin_turno_atrasada_sale_si_todavia_no_se_devolvio(cm, monkeypatch):
+    publica = reservar(cm)
+    reservar(cm, telefono="11 5555-0002", nombre="Beto Gómez", email=None, servicio=cm.control, ahora=mas(18))
+    avisos.despachar(ahora=mas(19))
+    monkeypatch.delenv("RESERVAS_MAIL_CLAVE")
+    pago = cm.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(25)) == (200, "pago_sin_turno")
+    avisos.despachar(ahora=mas(26))
+    cm.resend.entregados.clear()
+
+    monkeypatch.setenv("RESERVAS_MAIL_CLAVE", "re_clave_de_prueba_0001")
+    assert avisos.despachar(ahora=mas(41)) == {"enviado": 1}
+    [mail] = cm.resend.a(NEGOCIO_EMAIL)
+    assert "sin turno" in mail.asunto and f"Operación en Mercado Pago: {pago}" in mail.texto
+
+
 def test_el_pago_doble_atrasado_sale_si_siguen_cobradas_las_dos(cm, monkeypatch):
     reserva_id, primero = confirmada_con_la_sena_paga(cm)
     monkeypatch.delenv("RESERVAS_MAIL_CLAVE")

@@ -19,9 +19,12 @@ class SinCodigoEnElLog(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         datos = record.args
-        if isinstance(datos, tuple) and len(datos) >= 3 and isinstance(datos[2], str) and datos[2].startswith(
-                _VUELTA + "?"):
-            record.args = (*datos[:2], _VUELTA + "?(oculto)", *datos[3:])
+        if isinstance(datos, tuple) and len(datos) >= 3 and isinstance(datos[2], str) and "?" in datos[2]:
+            # También con barras al final («…/vuelta/?code=…»): la app responde 307 a la dirección sin barra y las
+            # dos líneas llegan al log.
+            camino = datos[2].partition("?")[0]
+            if camino.rstrip("/") == _VUELTA:
+                record.args = (*datos[:2], camino + "?(oculto)", *datos[3:])
         return True
 
 

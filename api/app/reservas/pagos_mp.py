@@ -540,6 +540,12 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
             negocio.mp_user_id = user_id
             negocio.mp_token_vence = momento + expira
             s.execute(update(ConexionMP).where(ConexionMP.id == nonce).values(resultado="conectada"))
+            # Los avisos de esta cuenta que llegaron sin permiso (desconectada, o con el permiso vencido) se cerraron
+            # sin consultar el pago. La búsqueda periódica encuentra los pagos aprobados que faltan, pero no una
+            # devolución ni un contracargo de un pago ya anotado: se vuelven a abrir y los procesa la tarea periódica.
+            s.execute(update(EventoMP).where(
+                EventoMP.mp_user_id == user_id, EventoMP.resultado == "sin_token",
+                EventoMP.recibido > momento - timedelta(days=DIAS_PARA_REINTENTAR)).values(procesado=None, resultado=None))
             avisos.anotar(s, negocio.id, "mp_conectado")
             s.commit()
             nombre = limpiar(negocio.nombre)

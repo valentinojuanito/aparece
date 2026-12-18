@@ -22,7 +22,7 @@ CONFIG = {
     "MP_RESERVAS_REDIRECT_URI": "https://reservas.aparece.test/api/reservas/mp/oauth/vuelta",
     "MP_RESERVAS_WEBHOOK_SECRET": "clave-de-los-avisos-de-prueba-0001",
     "RESERVAS_CLAVE_CIFRADO": CLAVE_CIFRADO,
-    "ADMIN_CLAVE": "clave-del-panel-0001",
+    "ADMIN_CLAVE": "clave-larga-del-panel-de-reservas-0001",  # 32 caracteres o más: si no, el panel no abre
 }
 AVISOS_URL = "https://reservas.aparece.test/api/reservas/mp/avisos"
 

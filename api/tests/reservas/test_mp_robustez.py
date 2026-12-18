@@ -1255,20 +1255,79 @@ def test_desconectar_por_la_api_avisa_de_los_links_abiertos(c, cliente):
     assert "quedó 1 seña con el link de pago abierto hasta las 20:13" in respuesta.json()["aviso"]
 
 
-def test_lo_que_dice_el_aviso_de_desconectar_es_cierto(c):
+@pytest.mark.parametrize("llega_el_aviso", [True, False], ids=["con_aviso", "sin_aviso"])
+def test_lo_que_dice_el_aviso_de_desconectar_es_cierto(c, llega_el_aviso):
     """Pagan un link que quedó abierto: sin permiso no se ve (el aviso queda «sin_token»). Si se vuelve a conectar la
-    misma cuenta dentro de los 3 días, la búsqueda periódica lo encuentra y le avisa al negocio."""
+    misma cuenta dentro de los 3 días, se ve y se le avisa al negocio: el aviso de Mercado Pago se procesa de nuevo
+    (ronda 3) o, si no llegó, lo encuentra la búsqueda periódica."""
     publica = reservar(c)
     assert "dentro de los 3 días" in pagos_mp.desconectar(c.negocio, ahora=mas(1)).aviso
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
-    assert avisar(pago, mas(4)) == (200, "sin_token")
+    if llega_el_aviso:
+        assert avisar(pago, mas(4)) == (200, "sin_token")
     reservas.vencer_retenidas(ahora=mas(16))
     assert pagos_mp.tarea_periodica(ahora=mas(20))["conciliados"] == 0 and avisos_al_negocio() == []
 
     dos_dias = 2 * 24 * 60
     conectar(c.mp, c.negocio, USUARIO, ahora=mas(dos_dias))
-    assert pagos_mp.tarea_periodica(ahora=mas(dos_dias + 5))["conciliados"] == 1
+    hecho = pagos_mp.tarea_periodica(ahora=mas(dos_dias + 5))
+    assert (hecho["avisos"], hecho["conciliados"]) == ((1, 0) if llega_el_aviso else (0, 1))
 
     # El turno (lunes 9:00) ya pasó: queda como pago sin turno y el negocio se entera de que tiene esa plata.
     assert pagos_de(publica.reserva_id) == [("pago_sin_turno", pago)]
     assert avisos_al_negocio() == [("pago_sin_turno", pago)]
+
+
+# --- Ronda 3: avisos que llegaron sin permiso ---
+
+
+def _confirmada_con_su_sena(c) -> tuple[str, str]:
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(2)) == (200, "confirmada")
+    return publica.reserva_id, pago
+
+
+def _resultados_de(pago: str) -> list[tuple[str | None, bool]]:
+    with sesion() as s:
+        return [(e.resultado, e.procesado is not None) for e in s.scalars(
+            select(EventoMP).where(EventoMP.recurso_mp_id == pago).order_by(EventoMP.recibido))]
+
+
+@pytest.mark.parametrize("estado", ["refunded", "charged_back"])
+def test_la_devolucion_que_llego_desconectado_se_anota_al_volver_a_conectar_la_misma_cuenta(c, estado):
+    """El panel corta el permiso y lo vuelve a dar un rato después. En el medio, Mercado Pago avisa que la seña se
+    devolvió (o hubo un contracargo): sin permiso no se puede consultar el pago y el aviso se cierra «sin_token».
+    La búsqueda periódica solo busca pagos aprobados que no están anotados, así que nadie lo veía: la reserva seguía
+    diciendo «la seña está paga». Al volver a conectar la misma cuenta, esos avisos se procesan de nuevo."""
+    reserva_id, pago = _confirmada_con_su_sena(c)
+    pagos_mp.desconectar(c.negocio, ahora=mas(20))
+    c.mp.pagos[pago]["status"] = estado
+    assert avisar(pago, mas(21), accion="payment.updated") == (200, "sin_token")
+    pagos_mp.tarea_periodica(ahora=mas(23))
+    assert pagos_de(reserva_id) == [("aprobado", pago)]
+
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(25))
+    pagos_mp.tarea_periodica(ahora=mas(27))
+
+    assert pagos_de(reserva_id) == [("devuelto", pago)]
+    assert reservas.ver_reserva(reserva_id, TEL, ahora=mas(28)).sena_pagada is False
+    assert avisos_al_negocio() == [("sena_devuelta", pago)]
+    assert _resultados_de(pago)[-1] == ("devuelto", True)
+
+
+def test_volver_a_conectar_no_reabre_los_avisos_viejos_ni_los_de_otra_cuenta(c):
+    """Solo se reabren los avisos «sin_token» de esa misma cuenta y de los últimos DIAS_PARA_REINTENTAR días: los
+    demás quedan como estaban."""
+    reserva_id, pago = _confirmada_con_su_sena(c)
+    pagos_mp.desconectar(c.negocio, ahora=mas(20))
+    c.mp.pagos[pago]["status"] = "refunded"
+    assert avisar(pago, mas(21), accion="payment.updated") == (200, "sin_token")
+    assert avisar(pago, mas(22), accion="payment.updated", user_id="999999") == (200, "negocio_desconocido")
+
+    cuatro_dias = 4 * 24 * 60
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(cuatro_dias))
+    pagos_mp.tarea_periodica(ahora=mas(cuatro_dias + 2))
+
+    assert pagos_de(reserva_id) == [("aprobado", pago)]
+    assert _resultados_de(pago)[1:] == [("sin_token", True), ("negocio_desconocido", True)]
