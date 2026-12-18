@@ -203,16 +203,31 @@ def ver_pago(token: TokenDelNegocio, pago_id: str) -> dict:
     return _pedir("GET", f"/v1/payments/{pago_id}", token=_del_negocio(token).valor)
 
 
+# Mercado Pago devuelve la búsqueda de a 30. Cada intento de tarjeta rechazado de un link es un pago más con la misma
+# referencia: se pasa por todas las páginas, hasta este tope (300 pagos de una sola reserva ya es un bot).
+_POR_PAGINA, _PAGINAS = 30, 10
+
+
 def buscar_pagos(token: TokenDelNegocio, external_reference: str) -> list[dict]:
-    """Los pagos de los últimos 30 días con esa referencia (la reserva), en la cuenta del negocio.
+    """Los pagos de los últimos 30 días con esa referencia (la reserva), en la cuenta del negocio, de todas las páginas
+    (hasta _PAGINAS).
 
     Sirve para no perder un pago si su aviso no llegó (la API estaba caída o Mercado Pago no pudo entregarlo).
     """
-    datos = _pedir("GET", "/v1/payments/search", token=_del_negocio(token).valor, params={
-        "sort": "date_created", "criteria": "asc", "external_reference": external_reference,
-        "range": "date_created", "begin_date": "NOW-30DAYS", "end_date": "NOW"})
-    resultados = datos.get("results")
-    return [r for r in resultados if isinstance(r, dict)] if isinstance(resultados, list) else []
+    pagos: list[dict] = []
+    for pagina in range(_PAGINAS):
+        datos = _pedir("GET", "/v1/payments/search", token=_del_negocio(token).valor, params={
+            "sort": "date_created", "criteria": "asc", "external_reference": external_reference,
+            "range": "date_created", "begin_date": "NOW-30DAYS", "end_date": "NOW",
+            "limit": _POR_PAGINA, "offset": pagina * _POR_PAGINA})
+        resultados = datos.get("results")
+        resultados = [r for r in resultados if isinstance(r, dict)] if isinstance(resultados, list) else []
+        pagos += resultados
+        paginado = datos.get("paging")
+        total = paginado.get("total") if isinstance(paginado, dict) else None
+        if len(resultados) < _POR_PAGINA or not isinstance(total, int) or len(pagos) >= total:
+            break
+    return pagos
 
 
 # --- Firma de los avisos (x-signature) ---

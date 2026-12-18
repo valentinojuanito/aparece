@@ -450,6 +450,58 @@ def test_desconectar_borra_los_tokens(n):
         pagos_mp.desconectar("no-existe")
 
 
+# Día 5, ronda 5: lo que pasa en el panel mientras la vuelta del OAuth está canjeando el code (fuera de la base).
+
+
+def _vuelta_con_algo_en_el_medio(n, monkeypatch, en_el_medio, *, ya_conectado=False):
+    if ya_conectado:
+        conectar(n.mp, n.uno, USUARIO, ahora=AHORA)
+    link = pagos_mp.link_de_conexion(n.uno, ahora=AHORA)
+    code, state = n.mp.autorizar(link.link, USUARIO)
+    original = mp_api.canjear_code
+
+    def canje_lento(**kwargs):
+        datos = original(**kwargs)
+        monkeypatch.setattr(mp_api, "canjear_code", original)  # una sola vez
+        en_el_medio()  # mientras Mercado Pago responde
+        return datos
+
+    monkeypatch.setattr(mp_api, "canjear_code", canje_lento)
+    return pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA + timedelta(minutes=5))
+
+
+@pytest.mark.parametrize("ya_conectado", [False, True])
+def test_desconectar_mientras_se_canjea_el_code_corta_la_conexion(n, monkeypatch, ya_conectado):
+    estados = []
+    vuelta = _vuelta_con_algo_en_el_medio(
+        n, monkeypatch, lambda: estados.append(pagos_mp.desconectar(n.uno, ahora=AHORA + timedelta(minutes=5))),
+        ya_conectado=ya_conectado)
+
+    assert not estados[0].conectado  # el panel dijo que el permiso se cortó: queda cortado
+    assert not catalogo.mp_conectado(negocio(n.uno))
+    assert vuelta.titulo == "No se conectó Mercado Pago" and "link nuevo" in vuelta.texto
+    with sesion() as s:
+        assert s.scalars(select(ConexionMP.resultado)).all().count("reemplazada") == 1
+
+
+def test_un_link_nuevo_pedido_mientras_se_canjea_el_code_anula_la_vuelta_vieja(n, monkeypatch):
+    nuevos = []
+    vuelta = _vuelta_con_algo_en_el_medio(
+        n, monkeypatch, lambda: nuevos.append(pagos_mp.link_de_conexion(n.uno, ahora=AHORA + timedelta(minutes=5))))
+
+    assert vuelta.titulo == "No se conectó Mercado Pago" and not catalogo.mp_conectado(negocio(n.uno))
+    # El link nuevo sí sirve.
+    code, state = n.mp.autorizar(nuevos[0].link, USUARIO)
+    assert pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA + timedelta(minutes=6)).titulo == \
+        "Mercado Pago conectado"
+    assert catalogo.mp_conectado(negocio(n.uno))
+
+
+def test_sin_nada_en_el_medio_la_vuelta_conecta_igual(n, monkeypatch):
+    vuelta = _vuelta_con_algo_en_el_medio(n, monkeypatch, lambda: None)
+    assert vuelta.titulo == "Mercado Pago conectado" and catalogo.mp_conectado(negocio(n.uno))
+
+
 # --- Por la API: la vuelta y el panel ---
 
 

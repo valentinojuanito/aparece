@@ -130,9 +130,14 @@ class MercadoPagoFalso:
             return self._preferencia(pedido, usuario)
         if pedido.method == "GET" and ruta == "/v1/payments/search":
             referencia = pedido.url.params.get("external_reference")
-            resultados = [p for i, p in self.pagos.items()
-                          if p["external_reference"] == referencia and usuario in self._visible[i]]
-            return _json({"paging": {"total": len(resultados), "limit": 30, "offset": 0}, "results": resultados})
+            resultados = sorted((p for i, p in self.pagos.items()
+                                 if p["external_reference"] == referencia and usuario in self._visible[i]),
+                                key=lambda p: (p["date_created"], p["id"]),
+                                reverse=pedido.url.params.get("criteria") == "desc")
+            # Como Mercado Pago: de a «limit» (30 si no se dice), desde «offset».
+            limite, desde = int(pedido.url.params.get("limit", 30)), int(pedido.url.params.get("offset", 0))
+            return _json({"paging": {"total": len(resultados), "limit": limite, "offset": desde},
+                          "results": resultados[desde:desde + limite]})
         if pedido.method == "GET" and ruta.startswith("/v1/payments/"):
             pago = self.pagos.get(ruta.rsplit("/", 1)[1])
             if pago is None or usuario not in self._visible[str(pago["id"])]:

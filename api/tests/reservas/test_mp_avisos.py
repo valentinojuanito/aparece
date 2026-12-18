@@ -607,6 +607,28 @@ def test_la_sena_pagada_a_tiempo_procesada_con_el_turno_ya_terminado_no_confirma
     assert en_base(publica.reserva_id).estado != "confirmada"
 
 
+# --- Día 5, ronda 5: la búsqueda periódica pasa por todas las páginas ---
+
+
+@pytest.mark.parametrize("rechazados", [29, 31, 75])
+def test_la_busqueda_periodica_encuentra_la_sena_aprobada_despues_de_muchos_rechazos(c, rechazados):
+    """Con binary_mode cada intento rechazado queda como un pago con la misma referencia (un bot probando tarjetas,
+    o errores de tipeo). Mercado Pago devuelve la búsqueda de a 30: la seña aprobada puede estar en otra página."""
+    publica = reservar(c)
+    for i in range(rechazados):
+        rechazado = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id, estado="rejected")
+        c.mp.pagos[rechazado]["date_created"] = f"2026-12-13T20:00:{i % 60:02d}.{i:03d}-03:00"
+        c.mp.pagos[rechazado]["date_approved"] = None
+    aprobado = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[aprobado]["date_created"] = "2026-12-13T20:01:30.000-03:00"
+    c.mp.pagos[aprobado]["date_approved"] = "2026-12-13T20:01:30.000-03:00"
+
+    pagos_mp.tarea_periodica(ahora=mas(3))  # el aviso del pago aprobado no llegó
+
+    assert en_base(publica.reserva_id).estado == "confirmada"
+    assert pagos_de(publica.reserva_id) == [("aprobado", aprobado)]
+
+
 def test_pago_doble_confirma_con_el_primero_y_anota_el_segundo(c):
     publica = reservar(c)
     primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)

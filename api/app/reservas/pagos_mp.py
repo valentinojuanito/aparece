@@ -384,9 +384,12 @@ def _firma_del_state(nonce: str, negocio_id: str, vence: int) -> str:
 
 def _anular_links_sin_usar(s, negocio_id: str, momento: datetime) -> None:
     """Los links de conexión de ese negocio que todavía no volvieron de Mercado Pago (abiertos o no) dejan de
-    servir."""
+    servir. También el que está volviendo: marcado como usado («error») mientras se canjea su code, fuera de la base.
+    Así, desconectar o pedir un link nuevo en ese momento no queda pisado por la vuelta que termina después."""
     s.execute(update(ConexionMP).where(ConexionMP.negocio_id == negocio_id, ConexionMP.usado.is_(None))
               .values(usado=momento, resultado="reemplazada"))
+    s.execute(update(ConexionMP).where(ConexionMP.negocio_id == negocio_id, ConexionMP.resultado == "error",
+                                       ConexionMP.vence > momento).values(resultado="reemplazada"))
 
 
 def link_de_conexion(negocio_id: object, *, ahora: datetime | None = None) -> LinkDeConexion:
@@ -432,6 +435,9 @@ _LINK_USADO = Vuelta(400, "Este link ya se usó", "Este link de conexión ya se 
                                                  "Mercado Pago no quedó conectado, pedile a Aparecé un link nuevo.")
 _LINK_VENCIDO = Vuelta(400, "Este link venció", "Los links para conectar Mercado Pago duran "
                                                 f"{MINUTOS_LINK_DE_CONEXION} minutos. Pedile a Aparecé uno nuevo.")
+_LINK_ANULADO = Vuelta(409, "No se conectó Mercado Pago",
+                       "Mientras se conectaba, Aparecé anuló este link (se desconectó Mercado Pago o se pidió un link "
+                       "nuevo), así que no se guardó nada. Si querés conectar, pedile a Aparecé un link nuevo.")
 _SIN_CONFIRMAR = Vuelta(502, "No se pudo conectar", "Mercado Pago no confirmó la conexión. Pedile a Aparecé un link "
                                                     "nuevo y probá otra vez.")
 _CUENTA_DE_APARECE = Vuelta(409, "Esa cuenta no se puede conectar",
@@ -544,17 +550,27 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
         with _candado_del_negocio(negocio_id) as s:
             negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id)
                                 .execution_options(populate_existing=True)).one()
+            # Mientras se canjeaba el code, el panel pudo desconectar o pedir un link nuevo (_anular_links_sin_usar,
+            # con este mismo candado): entonces este link ya no vale y no se guarda nada.
+            if s.scalar(select(ConexionMP.resultado).where(ConexionMP.id == nonce)
+                        .execution_options(populate_existing=True)) != "error":
+                return _LINK_ANULADO
             rechazo = _no_se_conecta(s, negocio, user_id, momento)
             if rechazo is not None:
                 # No se guarda nada de esa cuenta: el negocio queda como estaba.
-                s.execute(update(ConexionMP).where(ConexionMP.id == nonce).values(resultado="rechazada"))
+                s.execute(update(ConexionMP).where(ConexionMP.id == nonce, ConexionMP.resultado == "error")
+                          .values(resultado="rechazada"))
                 s.commit()
                 return rechazo
+            # Decide la base: link_de_conexion anula sin este candado, así que también puede llegar justo ahora.
+            if s.execute(update(ConexionMP).where(ConexionMP.id == nonce, ConexionMP.resultado == "error")
+                         .values(resultado="conectada")).rowcount != 1:
+                s.rollback()
+                return _LINK_ANULADO
             negocio.mp_access_token_cifrado = cifrado.cifrar(access)
             negocio.mp_refresh_token_cifrado = cifrado.cifrar(refresh)
             negocio.mp_user_id = user_id
             negocio.mp_token_vence = momento + expira
-            s.execute(update(ConexionMP).where(ConexionMP.id == nonce).values(resultado="conectada"))
             # Los avisos de esta cuenta que llegaron sin permiso (desconectada, o con el permiso vencido) se cerraron
             # sin consultar el pago. La búsqueda periódica encuentra los pagos aprobados que faltan, pero no una
             # devolución ni un contracargo de un pago ya anotado: se vuelven a abrir y los procesa la tarea periódica.

@@ -286,6 +286,50 @@ def test_una_palabra_con_letras_de_dos_alfabetos_no_vale(escrito):
         validar_nombre(escrito)
 
 
+# Día 5, ronda 5: letras latinas que NFKD no cambia (versalitas, ı sin punto, ɑ) y alfabetos parecidos al latín.
+@pytest.mark.parametrize("escrito", [
+    "Ana \u1d07\u1d0d\u0299\u1d00\u0280\u1d00\u1d22\u1d00\u1d05\u1d00",  # ᴇᴍʙᴀʀᴀᴢᴀᴅᴀ: «embarazada»
+    "Ana \u1d05\u1d0f\u029f\u1d0f\u0280",                                # ᴅᴏʟᴏʀ: «dolor»
+    "Ana Pérez \u0131nfecc\u0131on",                                       # ı sin punto: «infeccion»
+    "Ana \u0251bsceso",                                                     # ɑ latina: «absceso»
+])
+def test_un_motivo_escrito_con_letras_latinas_parecidas_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="datos de salud"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("escrito", ["Ana \u13a0olor", "Ana P\u0565rez", "Ana \u2c9eérez"])  # cherokee, armenio, copto
+def test_una_palabra_con_letras_de_otro_alfabeto_parecido_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="alfabeto"):
+        validar_nombre(escrito)
+
+
+# Un guion, un apóstrofo o un punto dentro de una palabra no la esconde: también se lee unida.
+@pytest.mark.parametrize("escrito", ["Ana Pérez em-barazada", "Ana Pérez inf.eccion", "Ana Pérez do'lor de mu'ela",
+                                     "Ana Pérez Do-lor-De-Mue-la", "Ana Pérez fie-bre"])
+def test_un_motivo_partido_por_un_signo_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="datos de salud"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("email", ["ana.em.barazada@gmail.com", "ana.do-lor@gmail.com", "ana@fie-bre.com"])
+def test_un_motivo_partido_por_un_signo_en_el_email_no_vale(email):
+    with pytest.raises(DatoInvalido):
+        validar_email(email)
+
+
+@pytest.mark.parametrize("nombre", ["Yıldız Aydın", "Ana Pérez-García", "Jean-Pierre O'Connor", "Ma. José Pérez",
+                                    "J.P. Gómez", "Ana Lía D'Angelo", "Mary-Kate Olsen", "Hayk Petrosyan"])
+def test_los_nombres_con_signos_o_letras_de_otros_idiomas_siguen_valiendo(nombre):
+    assert validar_nombre(nombre) == nombre
+
+
+@pytest.mark.parametrize("email", ["juan.pablo@gmail.com", "ana.do@ejemplo.com", "mar.tin@gmail.com",
+                                   "turnos@ortodoncia-palermo.com.ar"])
+def test_los_emails_con_puntos_y_guiones_siguen_valiendo(email):
+    assert validar_email(email) == email
+
+
 @pytest.mark.parametrize("nombre", ["Иван Петров", "Νίκος Παπαδόπουλος", "Ana Иванова", "Zoë Müller", "Ñandú Pérez",
                                     "Łukasz Wałęsa", "Seo-yeon Kim"])
 def test_los_nombres_en_otro_alfabeto_o_con_letras_especiales_siguen_valiendo(nombre):

@@ -162,10 +162,24 @@ _PARTICULAS = frozenset("de del la las los y e da das do dos di van von der den"
 PALABRAS_DEL_NOMBRE = 6
 
 
+# Letras latinas que NFKD no lleva a la común y se leen igual: «ı» (sin punto, del turco), «ɑ», «ɩ», «ȷ», «ɡ». Las
+# versalitas («ᴅᴏʟᴏʀ») se resuelven por su nombre Unicode, en _letra_comun.
+_PARECIDAS = str.maketrans({"\u0131": "i", "\u0251": "a", "\u0269": "i", "\u0237": "j", "\u0261": "g"})
+
+
+def _letra_comun(letra: str) -> str:
+    nombre = unicodedata.name(letra, "")
+    if nombre.startswith("LATIN LETTER SMALL CAPITAL ") and len(nombre) == len("LATIN LETTER SMALL CAPITAL ") + 1:
+        return nombre[-1].lower()
+    return letra
+
+
 def _sin_tildes(texto: str) -> str:
     """Sin tildes ni marcas, y con las letras de formato especial en su forma común (NFKD): «ｄｏｌｏｒ» (anchas),
-    «𝐝𝐨𝐥𝐨𝐫» (negritas de símbolos) o «d⃝o⃝l⃝o⃝r⃝» (con marcas envolventes) se leen «dolor»."""
-    return "".join(letra for letra in unicodedata.normalize("NFKD", texto) if unicodedata.category(letra)[0] != "M")
+    «𝐝𝐨𝐥𝐨𝐫» (negritas de símbolos), «d⃝o⃝l⃝o⃝r⃝» (con marcas envolventes), «ᴅᴏʟᴏʀ» (versalitas) o «dolor» con una
+    «ı» sin punto se leen «dolor». Solo para buscar palabras: el nombre se guarda como se escribió."""
+    return "".join(_letra_comun(letra) for letra in unicodedata.normalize("NFKD", texto).translate(_PARECIDAS)
+                   if unicodedata.category(letra)[0] != "M")
 
 
 # En un email no se buscan «consulta» ni «motivo», ni en el usuario ni en el dominio: solas no son un dato de salud y
@@ -183,8 +197,8 @@ _PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD_EN_EMAIL - frozenset("""
 """.split())
 
 
-# Alfabetos con letras que se ven iguales entre sí («o», «о», «ο»): una palabra no los mezcla.
-_ALFABETOS_PARECIDOS = frozenset(("LATIN", "CYRILLIC", "GREEK"))
+# Alfabetos con letras que se ven iguales entre sí («o», «о», «ο», «Ꭰ» cherokee, «Ⲟ» copto): una palabra no los mezcla.
+_ALFABETOS_PARECIDOS = frozenset(("LATIN", "CYRILLIC", "GREEK", "CHEROKEE", "ARMENIAN", "COPTIC"))
 
 
 def _alfabeto(letra: str) -> str:
@@ -193,10 +207,18 @@ def _alfabeto(letra: str) -> str:
 
 
 def _palabras(texto: str) -> list[str]:
-    """Las palabras, sin tildes y en minúscula, leídas de dos maneras: separando las pegadas en camelCase
-    («dolorDeMuela») y enteras. El corte solo no alcanza: con una mayúscula de más parte «DOlor» en «D» y «olor»."""
+    """Las palabras, sin tildes y en minúscula, leídas de tres maneras: separando las pegadas en camelCase
+    («dolorDeMuela»), enteras, y unidas a través de un guion, un apóstrofo o un punto («em-barazada», «do'lor»,
+    «ana.em.barazada»: cada tramo seguido de pedazos). El corte solo no alcanza: con una mayúscula de más parte «DOlor»
+    en «D» y «olor»."""
     separado = re.sub(r"(?<=[^\W\d_])(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])|(?<=[a-záéíóúñ])(?=[A-ZÁÉÍÓÚÑ])", " ", texto)
-    return [palabra for forma in (separado, texto) for palabra in re.findall(r"[^\W\d_]+", _sin_tildes(forma).lower())]
+    palabras = [palabra for forma in (separado, texto)
+                for palabra in re.findall(r"[^\W\d_]+", _sin_tildes(forma).lower())]
+    for grupo in texto.split():
+        pedazos = re.findall(r"[^\W\d_]+", _sin_tildes(grupo).lower())
+        palabras += ["".join(pedazos[desde:hasta]) for desde in range(len(pedazos))
+                     for hasta in range(desde + 2, len(pedazos) + 1)]
+    return palabras
 
 
 def _tiene_datos_de_salud(texto: str, palabras_de_salud: frozenset[str] = _PALABRAS_DE_SALUD) -> bool:
