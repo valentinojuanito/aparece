@@ -136,3 +136,29 @@ def test_las_validaciones_tienen_nombre():
         "ck_res_reservas_rango", "ck_res_reservas_buffer", "ck_res_reservas_plata", "ck_res_reservas_retenida_vence"}
     assert nombres(modelos.Excepcion, CheckConstraint) == {"ck_res_excepciones_rango"}
     assert nombres(modelos.Pago, CheckConstraint) == {"ck_res_pagos_monto"}
+
+
+def test_las_columnas_nuevas_del_dia_6_se_agregan_solas_a_una_base_que_ya_estaba():
+    """create_all no agrega columnas a una tabla que ya existe: las agrega db._migrar (decisión de Valentino), y
+    correrla otra vez no cambia nada. Las reservas que ya estaban quedan con via vacía y sin confirmada_en."""
+    import os
+
+    from sqlalchemy import inspect, text
+
+    from app import db
+
+    with sesion() as s:
+        neg, ana, sv = _consultorio(s)
+        A.reservar(s, sv, ana, bsas(LUNES, "9:00"))
+    with db._engine.begin() as con:
+        for tabla, columna, _ in db._COLUMNAS_NUEVAS_RESERVAS:
+            con.execute(text(f"ALTER TABLE {tabla} DROP COLUMN {columna}"))
+    columnas = lambda tabla: {c["name"] for c in inspect(db._engine).get_columns(tabla)}  # noqa: E731
+    assert "via" not in columnas("res_reservas") and "prueba" not in columnas("res_negocios")
+
+    for _ in range(2):
+        db.iniciar(os.environ["DATABASE_URL"])
+        assert {"via", "confirmada_en"} <= columnas("res_reservas") and "prueba" in columnas("res_negocios")
+    with sesion() as s:
+        (reserva,) = s.scalars(select(Reserva)).all()
+        assert (reserva.via, reserva.confirmada_en, s.get(modelos.Negocio, reserva.negocio_id).prueba) == ("", None, False)

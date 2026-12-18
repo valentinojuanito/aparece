@@ -16,7 +16,7 @@ res_negocios ─┬─ res_recursos ──── res_reglas
 res_eventos_mp (avisos de Mercado Pago)
 ```
 
-**Día 6:** `res_contadores` es nueva y `create_all` la crea sola. Además hay tres columnas nuevas en tablas que ya existían: `res_reservas.via`, `res_reservas.confirmada_en` y `res_negocios.prueba`. Como `create_all` no agrega columnas a una tabla que ya está, las agrega `modelos.migrar()`, que corre sola al arrancar la API (la llama `db.iniciar()`): solo agrega lo que falta, nunca borra ni cambia nada, y correrla de nuevo no hace nada. No hay que tocar nada en Neon.
+**Día 6:** `res_contadores` es nueva y `create_all` la crea sola. Además hay tres columnas nuevas en tablas que ya existían: `res_reservas.via`, `res_reservas.confirmada_en` y `res_negocios.prueba`. Como `create_all` no agrega columnas a una tabla que ya está, las agrega `db._migrar()`, que corre sola al arrancar la API (después de `create_all`): solo agrega lo que falta, nunca borra ni cambia nada, y correrla de nuevo no hace nada. No hay que tocar nada en Neon.
 
 `res_accesos` y `res_envios` son del día 4. Como las del día 3, `create_all` las crea solas en una base que ya tiene las demás: el día 4 no le agregó columnas a ninguna tabla que ya existía, así que no hace falta migración.
 

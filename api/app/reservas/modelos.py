@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
-    inspect, text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -395,25 +394,3 @@ class Contador(Base):
     via: Mapped[str] = mapped_column(String(20), default="")  # el de metricas.VIAS, o vacío
     paso: Mapped[str] = mapped_column(String(20))  # visita | busqueda
     cantidad: Mapped[int] = mapped_column(Integer, default=1)
-
-
-# Columnas que se sumaron a tablas res_* que ya existían: create_all no las agrega a una tabla que ya está.
-# (tabla, columna, lo que va después del tipo). Solo se agregan; nunca se borra ni se cambia nada.
-_COLUMNAS_NUEVAS = (
-    ("res_reservas", "via", "NOT NULL DEFAULT ''"),
-    ("res_reservas", "confirmada_en", ""),
-    ("res_negocios", "prueba", "NOT NULL DEFAULT FALSE"),
-)
-
-
-def migrar(motor) -> None:
-    """Agrega las columnas nuevas del puente a una base que ya tenía sus tablas (día 6). Correrla de nuevo no cambia
-    nada. La llama db.iniciar() después de create_all, como la migración de los diagnósticos."""
-    revisor = inspect(motor)
-    tablas = set(revisor.get_table_names())
-    for tabla, columna, resto in _COLUMNAS_NUEVAS:
-        if tabla not in tablas or columna in {c["name"] for c in revisor.get_columns(tabla)}:
-            continue
-        tipo = Base.metadata.tables[tabla].c[columna].type.compile(dialect=motor.dialect)
-        with motor.begin() as con:
-            con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo} {resto}".rstrip()))
