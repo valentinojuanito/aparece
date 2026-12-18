@@ -171,7 +171,7 @@ Devuelve:
 - `horarios` es la lista de `{horario_id, inicio, fin, recurso}` (más `dia_semana`), ordenada por inicio. Son los únicos horarios que el agente puede ofrecer.
 - `horario_id` se pasa tal cual a `reservar`.
 - `precio` y `sena` están en pesos. `precio: null` = el negocio no lo publica. `sena: 0` = se reserva sin seña.
-- `hasta` es el último día que cubre la respuesta. Si `hay_mas` es `true`, la respuesta se cortó (tope de 120 horarios, en días enteros) y un aviso dice desde qué día seguir. *(18/12/2026: sin `hasta`, el tope es de 80 horarios (`TOPE_SIN_HASTA`), para que la respuesta no sea demasiado larga para leerle a una persona; la ventana sigue siendo de 7 días desde `desde`. Con `desde` y `hasta`, 120. La API REST de la web sigue con 120 también sin fechas.)*
+- `hasta` es el último día que cubre la respuesta. Si `hay_mas` es `true`, la respuesta se cortó (tope de 120 horarios, en días enteros) y un aviso dice desde qué día seguir. *(18/12/2026: sin `hasta`, el tope es de 80 horarios (`TOPE_SIN_HASTA`), para que la respuesta no sea demasiado larga para leerle a una persona; la ventana sigue siendo de 7 días desde `desde`. Con `desde` y `hasta`, 120. La API REST de la web devuelve lo mismo.)*
 - `avisos` son aclaraciones del sistema: negocio de demostración, rango que ya pasó, rango más allá de `reservable_hasta`, respuesta cortada.
 
 Errores:

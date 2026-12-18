@@ -91,9 +91,7 @@ def ver_horarios(
     ] = None,
 ) -> Annotated[CallToolResult, HorariosLibres]:
     def buscar() -> HorariosLibres:
-        # Sin «hasta», menos horarios: el agente no pidió un rango y se los tiene que leer a una persona.
-        libres = consultar_horarios(negocio_id, servicio_id, desde, hasta,
-                                    tope=TOPE_SIN_HASTA if hasta is None else None)
+        libres = consultar_horarios(negocio_id, servicio_id, desde, hasta)
         # Solo el número, por día y canal: nunca qué se buscó ni quién (metricas.py). Si falla, la búsqueda sigue.
         metricas.contar("busqueda", libres.negocio.id, _canal(ctx))
         return libres

@@ -20,9 +20,9 @@ from .textos import limpiar
 
 # Una respuesta trae como mucho esta cantidad de horarios, cortando en días enteros (el primer día entra siempre).
 TOPE_HORARIOS = 120
-# La tool ver_horarios, cuando el agente no manda «hasta», corta antes (arreglos del 18/12/2026): sin fechas devolvía más
-# de 100 horarios, demasiado para leerle a una persona. Con «desde» y «hasta» vale TOPE_HORARIOS. La API REST de la web
-# no lo usa: su página pasa de días con «Ver más días» y no cambia.
+# Sin «hasta», corta antes (arreglos del 18/12/2026): sin fechas devolvía más de 100 horarios, demasiado para leerle a
+# una persona. Con «desde» y «hasta» vale TOPE_HORARIOS. Igual para la tool ver_horarios y la API REST de la web, que
+# devuelven exactamente lo mismo (la web pasa de días con «Ver más días», desde el «hasta» de cada tanda).
 TOPE_SIN_HASTA = 80
 # Sin fechas, se muestran estos días contando desde hoy.
 DIAS_POR_DEFECTO = 7
@@ -271,12 +271,12 @@ def _dia(valor: str | date | None, nombre: str) -> date | None:
 
 
 def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | None = None,
-                       hasta: str | date | None = None, *, ahora: datetime | None = None,
-                       tope: int | None = None) -> HorariosLibres:
+                       hasta: str | date | None = None, *, ahora: datetime | None = None) -> HorariosLibres:
     """Horarios libres de un servicio de un negocio, listos para mostrar: en hora de Argentina y con los nombres limpios.
 
-    «desde» y «hasta» son días de Argentina (AAAA-MM-DD), los dos incluidos. Sin fechas, los próximos 7 días. «tope»:
-    cuántos horarios, como mucho, en días enteros (TOPE_HORARIOS si no se dice; el primer día con horarios entra igual).
+    «desde» y «hasta» son días de Argentina (AAAA-MM-DD), los dos incluidos. Sin fechas, los próximos 7 días. Como
+    mucho TOPE_HORARIOS horarios, o TOPE_SIN_HASTA si falta «hasta», en días enteros (el primer día con horarios entra
+    igual).
     """
     momento = ahora or _ahora()
     hoy = momento.astimezone(ZONA_HORARIA).date()
@@ -288,6 +288,7 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
     if ultimo_dia < primer_dia:
         raise DatoInvalido("«hasta» no puede ser anterior a «desde».")
     reservable_hasta = hoy + timedelta(days=ajustes().dias_adelante)
+    tope = TOPE_HORARIOS if ultimo_pedido is not None else TOPE_SIN_HASTA
 
     with sesion() as s:
         negocio = s.get(Negocio, negocio_id) if es_id(negocio_id) else None
@@ -301,7 +302,7 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         elegidos: list[Horario] = []
         sigue_en: date | None = None
         for dia, del_dia in _dia_por_dia(s, servicio, primer_dia, ultimo_dia, ahora=momento):
-            if elegidos and del_dia and len(elegidos) + len(del_dia) > (TOPE_HORARIOS if tope is None else tope):
+            if elegidos and del_dia and len(elegidos) + len(del_dia) > tope:
                 sigue_en = dia
                 break
             elegidos += del_dia

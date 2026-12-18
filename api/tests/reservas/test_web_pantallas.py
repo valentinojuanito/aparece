@@ -103,6 +103,7 @@ def test_la_web_reconoce_los_avisos_que_la_api_escribe_para_agentes(base, monkey
 
     # Un negocio real con un servicio con seña y sin Mercado Pago, y más horarios de los que entran en una respuesta.
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 10)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 10)  # el corte es el mismo con o sin «hasta»
     with sesion() as s:
         neg = A.negocio(s)
         A.recurso(s, neg, "Dra. Ana", horario=((range(7), "9:00", "11:00"),))

@@ -133,11 +133,14 @@ def test_sin_hasta_se_sigue_con_el_aviso_sin_perder_ni_repetir_horarios(demo):
     assert vistos[:len(hasta_el_corte)] == hasta_el_corte
 
 
-def test_la_api_rest_de_la_web_no_cambio_su_tope(demo, cliente):
-    """La web pide sin fechas y pasa de días con «Ver más días»: su tanda sigue siendo de 120 (no cambia la página)."""
-    rest = cliente.get("/api/reservas/negocios/consultorio-demo/horarios", params={"servicio_id": "demo-consulta"})
-    assert rest.status_code == 200
-    assert len(rest.json()["horarios"]) == 28 + 36 + 36 and rest.json()["hasta"] == "2026-12-17"
+def test_la_api_rest_de_la_web_devuelve_lo_mismo_que_la_tool(demo, cliente):
+    """«La tool y la API REST devuelven exactamente lo mismo» (decisiones, día 1): también el tope sin «hasta»."""
+    pedido = {"negocio_id": "consultorio-demo", "servicio_id": "demo-consulta"}
+    for fechas in ({}, {"desde": "2026-12-17"}, {"desde": "2026-12-15", "hasta": "2026-12-21"}):
+        rest = cliente.get("/api/reservas/negocios/consultorio-demo/horarios",
+                           params={"servicio_id": "demo-consulta", **fechas})
+        assert rest.status_code == 200
+        assert rest.json() == ver_horarios(**pedido, **fechas).structured_content, fechas
 
 
 def test_una_reserva_saca_el_horario_de_la_tool(demo):

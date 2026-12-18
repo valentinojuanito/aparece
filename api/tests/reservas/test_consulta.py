@@ -65,6 +65,7 @@ def test_solo_hasta_y_en_el_pasado_avisa_que_ya_paso():
 
 def test_se_corta_en_dias_enteros_y_avisa(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 10)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 10)  # el corte es el mismo con o sin «hasta»
     neg, sv, _ = _negocio()  # 4 horarios por día
     r = consultar_horarios(neg.id, sv.id, LUNES, VIERNES, ahora=AHORA)
 
@@ -81,6 +82,7 @@ def test_se_corta_en_dias_enteros_y_avisa(monkeypatch):
 
 def test_el_primer_dia_entra_aunque_pase_el_tope(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 3)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 3)  # el corte es el mismo con o sin «hasta»
     neg, sv, _ = _negocio()
     r = consultar_horarios(neg.id, sv.id, LUNES, MARTES, ahora=AHORA)
     assert len(r.horarios) == 4 and r.hay_mas is True and r.hasta == LUNES
@@ -93,6 +95,7 @@ def test_el_primer_dia_entra_aunque_pase_el_tope(monkeypatch):
 
 def test_llegar_justo_al_tope_no_corta(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 8)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 8)  # el corte es el mismo con o sin «hasta»
     neg, sv, _ = _negocio()  # 4 horarios por día
     r = consultar_horarios(neg.id, sv.id, LUNES, MIERCOLES, ahora=AHORA)
     assert len(r.horarios) == 8 and r.hasta == MARTES and r.hay_mas is True  # lunes y martes: justo 8
@@ -101,6 +104,7 @@ def test_llegar_justo_al_tope_no_corta(monkeypatch):
 def test_los_dias_sin_horarios_no_cortan_la_respuesta(monkeypatch):
     """«Hay más» es cierto solo si después del corte queda algún horario; un día vacío no corta ni cuenta."""
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 3)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 3)  # el corte es el mismo con o sin «hasta»
     solo_lunes, sv, _ = _negocio(horario=((LUN, "9:00", "11:00"),))
     r = consultar_horarios(solo_lunes.id, sv.id, LUNES, VIERNES, ahora=AHORA)
     assert (len(r.horarios), r.hay_mas, r.hasta, r.avisos) == (4, False, VIERNES, [])  # pasó el tope, pero no hay más
@@ -113,6 +117,7 @@ def test_los_dias_sin_horarios_no_cortan_la_respuesta(monkeypatch):
 
 def test_cuando_la_respuesta_se_llena_no_calcula_los_dias_que_siguen(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 8)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 8)  # el corte es el mismo con o sin «hasta»
     neg, sv, _ = _negocio()  # 4 horarios por día
     pedidos, armados, dia_por_dia, horario = [], [], disponibilidad._dia_por_dia, disponibilidad.Horario
 
@@ -151,6 +156,7 @@ def test_avisa_cuando_el_rango_no_se_puede_reservar():
 
 def test_si_ademas_la_respuesta_se_corta_van_los_dos_avisos(monkeypatch):
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 4)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 4)  # el corte es el mismo con o sin «hasta»
     neg, sv, _ = _negocio()  # 4 horarios por día
     r = consultar_horarios(neg.id, sv.id, LUNES, HOY + timedelta(days=40), ahora=AHORA)
     assert (len(r.horarios), r.hay_mas, r.hasta) == (4, True, LUNES)
@@ -170,6 +176,7 @@ def test_los_avisos_no_saltan_en_el_borde():
 def test_de_noche_la_consulta_sigue_en_el_dia_de_buenos_aires(monkeypatch):
     """De 21 a 24 en Buenos Aires ya es el día siguiente en UTC: hoy, el día de la semana y el corte son los de acá."""
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 4)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 4)  # el corte es el mismo con o sin «hasta»
     neg, sv, _ = _negocio(horario=((range(7), "20:00", "24:00"),), grilla=60)  # 4 por día: 20, 21, 22 y 23 (duran 30)
     r = consultar_horarios(neg.id, sv.id, ahora=bsas(LUNES, "22:30"))  # en UTC ya es martes 1:30
 
