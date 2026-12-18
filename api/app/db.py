@@ -172,6 +172,7 @@ def iniciar(url: str | None = None) -> None:
     from .reservas import modelos as _reservas  # noqa: F401  (registra las tablas res_* del puente de reservas)
     Base.metadata.create_all(_engine)
     _migrar(_engine)
+    _reservas.migrar(_engine)  # columnas nuevas de las tablas res_* (create_all no las agrega a una tabla que ya está)
 
 
 def sesion():

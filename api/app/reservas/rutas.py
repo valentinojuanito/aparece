@@ -17,6 +17,7 @@ Además, en routers aparte:
 import hmac
 import html
 import math
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -25,7 +26,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import avisos, catalogo, limites, pagos_mp, reservas
+from . import avisos, catalogo, limites, metricas, pagos_mp, reservas
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -186,6 +187,10 @@ class PedidoDeReserva(_Cuerpo):
     email: str | None = Field(None, description="Opcional.")
     codigo: str | None = Field(None, description="Opcional. " + _CODIGO + " Mandá el mismo en los reintentos del "
                                                  "mismo pedido: un pedido repetido no registra un código nuevo.")
+    via: str | None = Field(None, description="Opcional. De qué link llegó la persona: qr, instagram, whatsapp_link, "
+                                              "link u otro (lo que no es de la lista se guarda como «otro»; sin "
+                                              "via, «link»). La página lo saca del parámetro «via» de su dirección. "
+                                              "Sirve solo para contar: no cambia nada de la reserva.")
 
 
 class ConsultaDeReserva(_Cuerpo):
@@ -210,13 +215,20 @@ def negocios(rubro: str | None = None, zona: str | None = None, texto: str | Non
 
 @router.get("/negocios/{negocio_id}/servicios", response_model=ServiciosDelNegocio,
             dependencies=[Depends(_limite_lectura)])
-def servicios(negocio_id: str):
-    """Los servicios que se pueden reservar en un negocio, como la tool ver_servicios."""
+def servicios(negocio_id: str, via: str | None = None):
+    """Los servicios que se pueden reservar en un negocio, como la tool ver_servicios.
+
+    «via» (opcional) la manda la página para reservar, con el parámetro de su dirección: con via, cuenta una visita al
+    negocio (solo el número, por día y via; ver metricas.py). Sin via no cuenta nada. No cambia la respuesta.
+    """
     try:
         with reservas.errores_de_la_base():
-            return catalogo.ver_servicios(negocio_id)
+            ficha = catalogo.ver_servicios(negocio_id)
     except ErrorDeConsulta as error:
         raise _http(error) from None
+    if via is not None:
+        metricas.contar("visita", ficha.negocio.id, "web", metricas.via_para("web", via))
+    return ficha
 
 
 @router.get("/negocios/{negocio_id}/horarios", response_model=HorariosLibres, dependencies=[Depends(_limite_lectura)])
@@ -251,7 +263,7 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     _sin_campos_de_mas(pedido)
     try:
         publica = pagos_mp.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web",
-                                    codigo=pedido.codigo)
+                                    codigo=pedido.codigo, via=pedido.via)
     except ErrorDeConsulta as error:
         raise _http(error) from None
     if publica.ya_existia:
@@ -417,3 +429,39 @@ def cancelar_como_negocio(reserva_id: str):
         return reservas.cancelar_por_el_negocio(reserva_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
+
+
+class Asistencia(_Cuerpo):
+    estado: Literal["asistio", "ausente"] = Field(description="asistio (vino) o ausente (faltó). Nada más: sin notas.")
+
+
+@admin_router.post("/reservas/{reserva_id}/asistencia", response_model=ReservaPublica)
+def marcar_asistencia(reserva_id: str, cuerpo: Asistencia):
+    """El negocio marca si la persona vino o faltó, cuando el turno ya terminó. Solo un turno confirmado; marcar lo
+    mismo otra vez no cambia nada y cambiar de idea da 409. No confirma ni cancela nada: sirve para medir las faltas."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        return reservas.marcar_asistencia(reserva_id, cuerpo.estado)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/metricas", response_model=metricas.Metricas)
+def ver_metricas(desde: str | None = None, hasta: str | None = None, negocio_id: str | None = None,
+                 incluir_demo: bool = False, formato: Literal["json", "csv"] = "json"):
+    """De dónde vienen las reservas y cuántas se concretan, por canal y via (ver metricas.py). Solo números.
+
+    «desde» y «hasta»: días de Argentina (AAAA-MM-DD), incluidos; sin fechas, los últimos 30 días. El demo y los
+    negocios marcados como prueba quedan afuera salvo con incluir_demo=1, y aun así van aparte (de_prueba). Con
+    formato=csv, las mismas filas y totales en una planilla.
+    """
+    try:
+        with reservas.errores_de_la_base():
+            datos = metricas.calcular(desde, hasta, negocio_id, incluir_demo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+    if formato == "csv":
+        nombre = f"metricas-reservas-{datos.desde}-a-{datos.hasta}.csv"
+        return Response(metricas.a_csv(datos), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
+    return datos

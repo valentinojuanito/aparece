@@ -15,7 +15,7 @@ from app.reservas import modelos
 
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
-          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios"}
+          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -82,7 +82,9 @@ TEXTOS = {
     "res_reglas": {"id", "recurso_id"},
     "res_excepciones": {"id", "negocio_id", "recurso_id", "tipo"},
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
-                     "cliente_telefono", "cliente_email", "reprograma_de"},
+                     "cliente_telefono", "cliente_email", "reprograma_de",
+                     # Día 6: via es un código de una lista fija (metricas.VIAS), nunca lo que mandó la persona.
+                     "via"},
     "res_bloques": {"reserva_id", "recurso_id"},
     "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
     "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado"},
@@ -96,6 +98,8 @@ TEXTOS = {
     # y el texto del mail tampoco.
     "res_envios": {"id", "clave", "tipo", "destinatario", "canal", "negocio_id", "reserva_id", "aviso_id", "estado",
                    "error", "proveedor_id"},
+    # Día 6: los contadores. Canal, via y paso son códigos de listas fijas: solo números, nada de la persona.
+    "res_contadores": {"negocio_id", "canal", "via", "paso"},
 }
 # Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),
@@ -172,3 +176,21 @@ def test_cancelar_sin_codigo_solo_desde_el_panel():
     for otro in ("pagos_mp.py", "avisos.py", "accesos.py", "catalogo.py"):
         assert not [ll for ll in _llamadas(otro) if _nombre(ll) == "cancelar_por_el_negocio"], otro
 
+
+
+def test_marcar_asistencia_solo_desde_el_panel():
+    """Asistió o faltó lo marca el negocio: ninguna tool la llama, y en rutas.py solo una ruta del panel (día 6)."""
+    assert not [ll for ll in _llamadas("mcp_server.py") if _nombre(ll) == "marcar_asistencia"]
+    arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
+    funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
+                 and any(isinstance(n, ast.Call) and _nombre(n) == "marcar_asistencia" for n in ast.walk(f))]
+    assert [f.name for f in funciones] == ["marcar_asistencia"]
+    decoradores = [ast.unparse(d) for d in funciones[0].decorator_list]
+    assert decoradores and all(d.startswith("admin_router.") for d in decoradores)
+
+
+def test_via_y_los_contadores_no_cambian_ninguna_reserva():
+    """metricas.py solo lee y cuenta: no retiene, confirma, cancela ni marca nada (día 6, punto D)."""
+    cambian = {"retener", "confirmar", "cancelar", "_cancelar", "cancelar_por_el_negocio", "registrar_pago",
+               "marcar_asistencia", "ocupar_bloques", "reservar", "vencer_retenidas", "update", "delete"}
+    assert not [ll for ll in _llamadas("metricas.py") if _nombre(ll) in cambian]

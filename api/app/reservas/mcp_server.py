@@ -14,7 +14,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import PlainTextResponse
 
-from . import catalogo, limites, pagos_mp, reservas
+from . import catalogo, limites, metricas, pagos_mp, reservas
 from .ajustes import ajustes
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import canal_de_cliente_mcp, nombres_de_mas
@@ -81,8 +81,13 @@ def ver_horarios(
         str | None, Field(description="Último día a mirar, AAAA-MM-DD, incluido. Si falta, 6 días después de «desde».")
     ] = None,
 ) -> Annotated[CallToolResult, HorariosLibres]:
-    return _atender(ctx, ("negocio_id", "servicio_id", "desde", "hasta"),
-                    lambda: consultar_horarios(negocio_id, servicio_id, desde, hasta), solo_lee=True)
+    def buscar() -> HorariosLibres:
+        libres = consultar_horarios(negocio_id, servicio_id, desde, hasta)
+        # Solo el número, por día y canal: nunca qué se buscó ni quién (metricas.py). Si falla, la búsqueda sigue.
+        metricas.contar("busqueda", libres.negocio.id, _canal(ctx))
+        return libres
+
+    return _atender(ctx, ("negocio_id", "servicio_id", "desde", "hasta"), buscar, solo_lee=True)
 
 
 # --- Lo común a todas las tools ---

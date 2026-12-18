@@ -692,7 +692,7 @@ def _servicio_del_horario(horario_id: object) -> tuple[Servicio, Negocio] | None
 
 
 def reservar(horario_id: object, nombre: object, telefono: object, email: object = None, *, canal: str,
-             ahora: datetime | None = None, codigo: object = None) -> ReservaPublica:
+             ahora: datetime | None = None, codigo: object = None, via: object = None) -> ReservaPublica:
     """Lo que hacen la tool reservar y POST /api/reservas/reservas.
 
     Sin seña: la reserva queda confirmada, como siempre. Con seña:
@@ -702,15 +702,17 @@ def reservar(horario_id: object, nombre: object, telefono: object, email: object
     - Si Mercado Pago no puede crear el link: ErrorDePago y se suelta el horario.
     - El demo, si no cobra de verdad, retiene sin link (seña simulada).
     codigo: el código para ver y cancelar que generó la web (ver reservas.retener).
+    via: de qué link vino, solo la web (ver reservas.retener). No cambia nada del cobro.
     """
     if codigo is not None:
         accesos.validar_para_registrar(codigo)  # antes de pedirle nada a Mercado Pago
     with reservas.errores_de_la_base():
-        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora(), codigo=codigo)
+        return _reservar(horario_id, nombre, telefono, email, canal=canal, momento=ahora or _ahora(), codigo=codigo,
+                         via=via)
 
 
 def _reservar(horario_id: object, nombre: object, telefono: object, email: object, *, canal: str,
-              momento: datetime, codigo: object = None) -> ReservaPublica:
+              momento: datetime, codigo: object = None, via: object = None) -> ReservaPublica:
     token, sin_cobro = None, None
     del_horario = _servicio_del_horario(horario_id)
     if del_horario is not None:
@@ -730,7 +732,7 @@ def _reservar(horario_id: object, nombre: object, telefono: object, email: objec
                 sin_cobro = SinCobro(SIN_COBRO)
     # Sin cobro no se retiene nada nuevo; pero si es el mismo pedido repetido, se devuelve la reserva que ya existe.
     publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro,
-                               codigo=codigo)
+                               codigo=codigo, via=via)
     if token is None or publica.estado != "retenida":
         return publica
     return _con_link(publica, token, momento)

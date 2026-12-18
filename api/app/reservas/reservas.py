@@ -26,7 +26,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolAgotado
 
 from ..db import sesion
-from . import accesos, avisos, catalogo, disponibilidad, limites
+from . import accesos, avisos, catalogo, disponibilidad, limites, metricas
 from .ajustes import MINIMO_RETENCION, ajustes
 from .clientes import (
     enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_canal, validar_email, validar_nombre,
@@ -543,7 +543,7 @@ def _por_que_no_esta_libre(inicio: datetime, momento: datetime) -> ErrorDeConsul
 
 def retener(horario_id: object, nombre: object, telefono: object, email: object = None, *, canal: str,
             ahora: datetime | None = None, no_retener: Exception | None = None,
-            codigo: object = None) -> ReservaPublica:
+            codigo: object = None, via: object = None) -> ReservaPublica:
     """Reserva un horario que devolvió ver_horarios. Con seña queda retenida; sin seña, confirmada.
 
     Si ese teléfono ya tiene una reserva viva en ese mismo horario, la devuelve (ya_existia = true) sin cambiar nada.
@@ -553,6 +553,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
     crea la reserva: el pedido repetido no suma códigos (si no, con el nombre, el teléfono y el horario de otra persona
     alguien se agregaría un código para cancelar su turno). Con el código que ya es de la reserva viva de ese horario,
     la devuelve aunque cambien el nombre o el teléfono o haya pasado el rato (es su dueña).
+    via: de qué link vino (solo la web; metricas.via_para la lleva a la lista fija). Es una pista para contar, nunca un
+    permiso: no cambia nada de lo que sigue.
     Errores: DatoInvalido (datos del cliente, horario_id o código), NoExiste, HorarioOcupado, LimiteDeRetenidas,
     LimiteSinSena, BaseOcupada.
     """
@@ -668,6 +670,7 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             inicio=inicio, fin=inicio + timedelta(minutes=servicio.duracion_minutos),
             buffer_minutos=servicio.buffer_minutos, estado="retenida" if retiene else "confirmada",
             vence=min(momento + retencion, inicio) if retiene else None, origen=canal,
+            via=metricas.via_para(canal, via), confirmada_en=None if retiene else momento,
             cliente_nombre=nombre, cliente_telefono=telefono, cliente_email=email,
             precio=servicio.precio, sena=servicio.sena)
         ocupar_bloques(s, reserva, ahora=momento)
@@ -699,7 +702,7 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
         if reserva.estado in ("asistio", "ausente"):
             raise TransicionInvalida("Ese turno ya pasó: no se puede confirmar.")
         if reserva.estado in ("retenida", "vencida"):
-            reserva.estado = "confirmada"
+            reserva.estado, reserva.confirmada_en = "confirmada", momento
             try:
                 ocupar_bloques(s, reserva, ahora=momento)
             except HorarioOcupado:
@@ -752,6 +755,35 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime) -> Rese
         reserva.estado = "cancelada"
         s.flush()
         s.execute(delete(Bloque).where(Bloque.reserva_id == reserva.id))
+        publica = _publicar(s, reserva, momento, ya_existia=False)
+        s.commit()
+    return publica
+
+
+def marcar_asistencia(reserva_id: object, estado: object, *, ahora: datetime | None = None) -> ReservaPublica:
+    """El negocio marca si la persona vino (asistio) o faltó (ausente). Solo la llama la ruta del panel (con ADMIN_CLAVE).
+
+    Por la máquina de estados: solo una confirmada, y solo cuando el turno ya terminó. Marcar lo mismo otra vez es un
+    reintento y no cambia nada; cambiar de asistio a ausente (o al revés) no se puede. Solo el estado: sin notas.
+    Errores: DatoInvalido (estado), NoExiste, TransicionInvalida.
+    """
+    if estado not in ("asistio", "ausente"):
+        raise DatoInvalido("La asistencia es «asistio» o «ausente».")
+    momento = ahora or _ahora()
+    with _transaccion() as s:
+        reserva = _tomar(s, reserva_id)
+        if reserva is None:
+            raise NoExiste(_NO_EXISTE)
+        if reserva.estado == estado:
+            return _publicar(s, reserva, momento, ya_existia=False,
+                             aclaraciones=("La asistencia de ese turno ya estaba marcada así: no cambió nada.",))
+        if reserva.estado in ("asistio", "ausente"):
+            raise TransicionInvalida("La asistencia de ese turno ya está marcada: no se puede cambiar.")
+        if reserva.estado != "confirmada":
+            raise TransicionInvalida("Solo se marca la asistencia de un turno confirmado.")
+        if reserva.fin > momento:
+            raise TransicionInvalida("El turno todavía no terminó: la asistencia se marca cuando termina.")
+        reserva.estado = estado
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
     return publica
@@ -983,7 +1015,7 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             return "sin_lugar"
         if reserva.estado != "confirmada":
             # Primero un estado vivo y después los bloques: una vencida con bloques taparía el horario para siempre.
-            reserva.estado = "confirmada"
+            reserva.estado, reserva.confirmada_en = "confirmada", momento
             try:
                 ocupar_bloques(s, reserva, ahora=momento)
             except HorarioOcupado:
