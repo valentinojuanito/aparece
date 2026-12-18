@@ -201,11 +201,11 @@ const VIDA_PEDIDO_MS = 30 * 60 * 1000;
 // al vencer no hay ningún pago que esperar.
 type Guardada = { codigo: string; fin: string; vence: string | null; conLink?: boolean };
 type Pedido = { codigo: string; creado: number };
-type Guardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
+type LoGuardado = { reservas: Record<string, Guardada>; pedidos: Record<string, Pedido> };
 
 // Si el navegador no deja guardar, queda en memoria mientras no se recargue la página (la navegación de /reservar a
 // /turnos/ no la recarga).
-const memoria: Guardado = { reservas: {}, pedidos: {} };
+const memoria: LoGuardado = { reservas: {}, pedidos: {} };
 // El teléfono para ver sin código no se guarda nunca: queda en memoria. Si el navegador no deja usar sessionStorage,
 // lo de la pestaña también queda en memoria.
 const telefonos = new Map<string, string>();
@@ -232,10 +232,10 @@ function aPestana(clave: string, valor: string) {
   }
 }
 
-function leer(): Guardado {
+function leer(): LoGuardado {
   try {
     const texto = window.localStorage.getItem(CLAVE);
-    const datos = texto ? (JSON.parse(texto) as Partial<Guardado>) : {};
+    const datos = texto ? (JSON.parse(texto) as Partial<LoGuardado>) : {};
     return {
       reservas: { ...memoria.reservas, ...(datos.reservas ?? {}) },
       pedidos: { ...memoria.pedidos, ...(datos.pedidos ?? {}) },
@@ -245,7 +245,7 @@ function leer(): Guardado {
   }
 }
 
-function escribir(datos: Guardado) {
+function escribir(datos: LoGuardado) {
   memoria.reservas = datos.reservas;
   memoria.pedidos = datos.pedidos;
   try {
@@ -317,7 +317,7 @@ export function anotarLink(reserva: string) {
 }
 
 // Se tocó «Pagar la seña»: a la vuelta, el link de pago va como acción secundaria, con el aviso de no pagar dos veces.
-export function anotarPago(reserva: string) {
+export function anotarQueFueAPagar(reserva: string) {
   dePestana(CLAVE_NUEVA + reserva, true);
 }
 
@@ -344,6 +344,21 @@ export const avisoDePaso = {
   poner: (reserva: string, texto: string) => aPestana(CLAVE_AVISO + reserva, texto),
   tomar: (reserva: string) => dePestana(CLAVE_AVISO + reserva, true),
 };
+
+// --- Avisos ---
+// «avisos» lo leen también los agentes, y algunos textos la API los escribe para ellos: nombran campos y dan órdenes
+// («No los ofrezcas…», «pedilos de nuevo con desde = …»). Esos no se le muestran a la persona: la página ya lo dice a
+// su modo. La API no los marca, así que se reconocen por cómo empiezan; esta lista es el único lugar donde se
+// comparan textos, y api/tests/reservas/test_web_pantallas.py controla que siga al día con los de la API.
+const AVISOS_PARA_AGENTES = [
+  // catalogo.SIN_SENAS (api/app/reservas/catalogo.py): cada servicio que no se puede reservar lo dice en su botón.
+  "Este negocio todavía no toma reservas con seña",
+  // consultar_horarios (api/app/reservas/disponibilidad.py), cuando hay_mas: acá está el botón «Ver más días».
+  "Hay más horarios",
+];
+
+export const avisosParaPersonas = (avisos: string[]) =>
+  avisos.filter((a) => !AVISOS_PARA_AGENTES.some((comienzo) => a.startsWith(comienzo)));
 
 // --- Formatos ---
 // La API manda las horas en hora de Argentina con su desfase (2026-12-21T09:00:00-03:00): se muestran tal cual llegan,

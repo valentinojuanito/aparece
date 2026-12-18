@@ -121,21 +121,21 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
     ids = [r.id for r in recursos]
     grilla, duracion = negocio.grilla_minutos, servicio.duracion_minutos
     bloques_por_turno = (duracion + servicio.buffer_minutos) // MINUTOS_BLOQUE
-    abre, cierra = _instante(primer_dia, 0), _instante(ultimo_dia, 24 * 60)
+    rango_desde, rango_hasta = _instante(primer_dia, 0), _instante(ultimo_dia, 24 * 60)
     minimo = momento + timedelta(minutes=a.anticipacion_minutos)
 
     tramos = _tramos(s.scalars(select(Regla).where(Regla.recurso_id.in_(ids))).all())
     excepciones = s.execute(
         select(Excepcion.recurso_id, Excepcion.desde, Excepcion.hasta).where(
-            Excepcion.negocio_id == servicio.negocio_id, Excepcion.hasta > abre, Excepcion.desde < cierra,
+            Excepcion.negocio_id == servicio.negocio_id, Excepcion.hasta > rango_desde, Excepcion.desde < rango_hasta,
             or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id.in_(ids)),
         )
     ).all()
     # Ocupado = cualquier bloque, salvo los de una retenida vencida (los mismos que ocupar_bloques puede pisar).
     ocupados = {(recurso_id, inicio) for recurso_id, inicio in s.execute(
         select(Bloque.recurso_id, Bloque.inicio).outerjoin(Reserva, Reserva.id == Bloque.reserva_id).where(
-            Bloque.recurso_id.in_(ids), Bloque.inicio >= abre,
-            Bloque.inicio < cierra + timedelta(minutes=servicio.buffer_minutos),
+            Bloque.recurso_id.in_(ids), Bloque.inicio >= rango_desde,
+            Bloque.inicio < rango_hasta + timedelta(minutes=servicio.buffer_minutos),
             or_(Reserva.id.is_(None), Reserva.estado != "retenida", Reserva.vence.is_(None), Reserva.vence > momento),
         )
     )}
@@ -192,6 +192,10 @@ def leer_horario_id(horario_id: str) -> tuple[str, str, datetime]:
         if not (es_id(servicio_id) and es_id(recurso_id) and type(minutos) is int):
             raise ValueError
         inicio = datetime.fromtimestamp(minutos * 60, tz=timezone.utc)
+        # El id no es un secreto y se puede armar con cualquier fecha. Las primeras horas del año 1 en UTC, en Buenos
+        # Aires caen antes del año 1: eso no es una fecha, y acá se frena como cualquier otro id roto (si no, la
+        # primera cuenta que la pase a hora de Buenos Aires levanta un error de Python y sale un 500).
+        inicio.astimezone(ZONA_HORARIA)
         if armar_horario_id(servicio_id, recurso_id, inicio) != horario_id:  # una sola forma de escribir cada id
             raise ValueError
     except Exception:

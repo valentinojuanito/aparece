@@ -32,8 +32,8 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlencode
 
-AQUI = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(AQUI))
+CARPETA_API = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(CARPETA_API))
 
 PASOS_LOCAL = ("arrancar la API", "conectar el Mercado Pago (simulado) del negocio", "buscar el negocio",
                "ver los servicios", "ver los horarios", "reservar con seña", "ver la reserva con el código de la web",

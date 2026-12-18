@@ -120,6 +120,61 @@ def test_las_tools_nuevas_con_sus_anotaciones(demo):
     assert "buscar_negocios → ver_servicios → ver_horarios → reservar" in instrucciones
 
 
+def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
+    """Día 5: ChatGPT y Gemini no le pasan al modelo las instrucciones del servidor, solo las tools. Con agentes
+    simulados, sin ellas no avisaban que el nombre y el teléfono van al negocio ni qué es un negocio demo, y pasaban
+    la hora de retención en vez de la hora límite para pagar. Cada tool tiene que decir lo suyo."""
+    tools = {t.name: t for t in con_cliente(lambda cliente: cliente.list_tools()).tools}
+    descripcion = {nombre: tool.description for nombre, tool in tools.items()}
+    parametros = {nombre: {campo: datos.get("description", "") for campo, datos in tool.input_schema["properties"].items()}
+                  for nombre, tool in tools.items()}
+
+    assert "preguntale la zona antes de buscar" in descripcion["buscar_negocios"]
+    assert "Si demo es true" in descripcion["buscar_negocios"] and "sin turno real" in descripcion["buscar_negocios"]
+    assert "no le preguntes para qué es ni qué le pasa" in descripcion["ver_servicios"]
+    assert "teléfono" in descripcion["ver_servicios"] and "avisa_por_mail" in descripcion["ver_servicios"]
+    assert "más de un recurso" in descripcion["ver_horarios"]
+    assert "Si la lista viene vacía" in descripcion["ver_horarios"]
+    # Lo que antes estaba solo en las instrucciones del servidor.
+    # Día 5: el email también le llega al negocio (en el mail de la reserva), así que el aviso lo dice.
+    aviso = "su nombre, su teléfono y, si lo deja, su email se le pasan al negocio solo para el turno"
+    assert aviso in descripcion["reservar"]
+    async def las_instrucciones(cliente):
+        return cliente.instructions
+
+    assert aviso in con_cliente(las_instrucciones)
+    assert "Si la persona cuenta el motivo o síntomas, no preguntes más" in descripcion["reservar"]
+    assert "demo = true" in descripcion["reservar"]
+    assert "hora límite para pagar (pago_hasta" in descripcion["reservar"]
+    assert "retenido unos minutos" in descripcion["reservar"]
+    assert "código para ver y cancelar" in parametros["reservar"]["email"]
+    # Segunda ronda: prometían el código por mail en un negocio que no lo manda (avisa_por_mail = false).
+    assert "si es false, no se lo prometas" in descripcion["reservar"]
+    assert "avisa_por_mail" in parametros["reservar"]["email"]
+    assert "sin repetir sus síntomas ni dar consejos médicos" in descripcion["reservar"]
+    assert "solo si en ese rango no falta ninguno" in descripcion["ver_horarios"]
+    # Tercera ronda: nadie se equivocó, pero dudaron; lo que dedujeron solos quedó escrito.
+    assert "No prometas ni niegues una devolución" in descripcion["cancelar_reserva"]
+    assert "buscar_negocios" in descripcion["cancelar_reserva"]
+    assert "ese negocio no lo tiene para reservar por acá" in descripcion["ver_servicios"]
+    assert "Si ya nombró un servicio de la lista, seguí con ese" in descripcion["ver_servicios"]
+    assert "si le da igual, usá el primero de la lista a esa hora" in descripcion["ver_horarios"]
+    assert "ofrecelos igual que los demás" in descripcion["ver_horarios"]
+    assert "corre desde ahora y no tiene que ver con la hora del turno" in descripcion["reservar"]
+    assert "en ese negocio el email no trae el código" in descripcion["reservar"]
+    # Cuarta ronda: otra vez sin errores; se escribió lo que más dudaron.
+    assert "aunque estado venga «confirmada»" in descripcion["reservar"]
+    assert "a la persona decile solo pago_hasta" in descripcion["reservar"]
+    for nombre in ("reservar", "ver_reserva"):  # el campo se llama recurso, no profesional
+        assert "recurso (el profesional, el sillón o la cancha)" in descripcion[nombre], nombre
+    assert "Nunca digas que no hay horarios en un servicio que no consultaste" in descripcion["ver_horarios"]
+    assert "nunca se cancela" in descripcion["ver_reserva"]
+    assert "llamá a ver_reserva" in descripcion["cancelar_reserva"]
+    assert "pasale su teléfono" in descripcion["cancelar_reserva"]
+    # Si la persona pega el link del mail o de la web, el agente sabe sacar el número y el código.
+    assert "«r=»" in parametros["ver_reserva"]["reserva_id"] and "«c=»" in parametros["cancelar_reserva"]["codigo"]
+
+
 def test_ninguna_tool_tiene_campos_de_salud(demo):
     tools = con_cliente(lambda cliente: cliente.list_tools()).tools
     campos = {campo for tool in tools for campo in tool.input_schema["properties"]}
@@ -169,7 +224,10 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
     assert "5491155551234" not in pasos["reservar"].content[0].text  # el teléfono entero no sale nunca
 
     # Sin mail configurado (y en el demo, sin RESERVAS_DEMO_EMAIL), no le llega el código: se lo dice al agente.
-    assert reserva["recibe_codigo"] is False and "comunicate con el negocio" in reserva["proximo_paso"]
+    # Y como es una reserva de prueba, no la manda a llamar a un negocio inventado (que ni teléfono tiene).
+    assert reserva["recibe_codigo"] is False and "con ese número y tu teléfono se ve" in reserva["proximo_paso"]
+    assert "comunicate con el negocio" not in reserva["proximo_paso"]
+    assert reserva["proximo_paso"].endswith("No hace falta cancelarla.")
     assert pasos["ver"].structured_content["reserva_id"] == reserva["reserva_id"]
     assert pasos["ver"].structured_content["estado"] == "retenida"
     assert pasos["ver_con_codigo"].structured_content["reserva_id"] == reserva["reserva_id"]
@@ -187,7 +245,55 @@ def test_un_servicio_sin_sena_queda_confirmado(demo):
     datos = resultado.structured_content
     assert resultado.is_error is False
     assert (datos["estado"], datos["vence"], datos["falta_pagar_sena"]) == ("confirmada", None, False)
-    assert "Turno confirmado." in datos["proximo_paso"]
+    # En el demo no se dice «Turno confirmado»: no hay turno real (lo mismo que pide la descripción de la tool).
+    assert datos["proximo_paso"] == (
+        "Reserva de prueba en un negocio inventado: no hay turno real. La reserva de prueba quedó registrada. Guardá "
+        "el número de reserva: con ese número y tu teléfono se ve hasta que termina. No hace falta cancelarla.")
+
+
+def test_el_sexto_turno_sin_sena_del_mismo_telefono_es_un_error_con_texto(demo):
+    """El tope de 5 turnos sin seña por delante, por teléfono y nombre en cada negocio, le llega al agente como
+    texto."""
+    async def accion(c):
+        return [await c.call_tool("reservar", {"horario_id": horario("demo-limpieza", hora=hora), "nombre": "Ana Pérez",
+                                               "telefono": TEL})
+                for hora in ("9:00", "10:00", "11:00", "12:00", "13:00", "14:00")]
+
+    *cinco, sexto = con_cliente(accion)
+    assert [r.is_error for r in cinco] == [False] * 5 and sexto.is_error is True
+    assert sexto.content[0].text == ("Ya hay 5 reservas de prueba por delante a ese nombre y ese teléfono en este "
+                                     "negocio de demostración. Para hacer otra, cancelá alguna o esperá a que pasen.")
+    assert len(guardadas()) == 5
+
+
+def test_el_tope_sin_sena_no_le_confirma_al_agente_de_otra_persona_que_ese_telefono_tiene_turnos(demo):
+    """Con el teléfono de quien ya tiene sus 5 turnos y otro nombre, la tool reserva: el tope es de cada persona
+    (teléfono y nombre), así que quien solo sabe el teléfono no se entera de nada."""
+    async def accion(c):
+        horas = ("9:00", "10:00", "11:00", "12:00", "13:00", "14:00")
+        de_vera = [await c.call_tool("reservar", {"horario_id": horario("demo-limpieza", hora=hora),
+                                                  "nombre": "Vera Gómez", "telefono": TEL}) for hora in horas]
+        de_otro = await c.call_tool("reservar", {"horario_id": horario("demo-limpieza", hora="14:00"),
+                                                 "nombre": "Otro Nombre", "telefono": TEL})
+        return de_vera, de_otro
+
+    de_vera, de_otro = con_cliente(accion)
+    assert [r.is_error for r in de_vera] == [False] * 5 + [True]
+    assert de_otro.is_error is False and de_otro.structured_content["estado"] == "confirmada"
+    assert "por delante" not in de_otro.content[0].text
+
+
+def test_un_horario_id_armado_con_una_fecha_que_no_existe_es_un_error_con_texto(demo):
+    """El 1/1 del año 1 en UTC, en Buenos Aires cae antes del año 1: al agente le llega el texto de siempre para un
+    horario_id que no sirve, no el error genérico del SDK."""
+    from datetime import datetime, timezone
+
+    armado = armar_horario_id("demo-limpieza", "demo-dra-ana", datetime(1, 1, 1, tzinfo=timezone.utc))
+    resultado = reservar(horario_id=armado)
+    assert resultado.is_error is True
+    assert resultado.content[0].text == ("Ese horario_id no es válido. Pedí los horarios de nuevo y usá uno de esos, "
+                                         "tal cual.")
+    assert guardadas() == []
 
 
 def test_reservar_dos_veces_lo_mismo_devuelve_la_misma_reserva(demo):
@@ -253,6 +359,17 @@ def test_los_errores_de_datos_le_llegan_claros_al_agente(demo):
     assert resultado.is_error and "horario_id" in resultado.content[0].text
     resultado = llamar("ver_servicios", {"negocio_id": "no-existe"})
     assert resultado.is_error and "buscar_negocios" in resultado.content[0].text
+    assert guardadas() == []
+
+
+@pytest.mark.parametrize("nombre", [
+    "\u3164\u3164",  # rellenos coreanos: el turno quedaría sin nombre visible
+    "Ana" + "".join(chr(0xE0100 + byte) for byte in b"dolor de muela"),  # texto escondido en selectores de variación
+], ids=["relleno_hangul", "selectores_de_variacion"])
+def test_por_mcp_no_se_reserva_con_un_nombre_que_no_se_ve(demo, nombre):
+    resultado = reservar(nombre=nombre)
+
+    assert resultado.is_error and "solo puede tener letras" in resultado.content[0].text
     assert guardadas() == []
 
 
@@ -367,23 +484,76 @@ def test_sin_nombre_del_cliente_el_canal_sale_del_user_agent(demo, agente, canal
 
 
 def test_el_limite_por_ip_cuenta_solo_las_llamadas_a_tools(demo, monkeypatch):
-    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "3")
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "3")  # las tools que solo leen
+    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "1")  # las que escriben, en otro balde
 
     async def accion(c):
         resultados = [await c.call_tool("buscar_negocios", {"texto": "demo"}) for _ in range(4)]
         tools = (await c.list_tools()).tools  # listar no cuenta y sigue andando
+        # La única llamada de escribir del minuto se gasta en una cancelación que no encuentra nada.
+        cancelar = await c.call_tool("cancelar_reserva", {"reserva_id": "0" * 32, "codigo": COD})
         reservar = await c.call_tool("reservar", {"horario_id": horario(), "nombre": "Ana Pérez", "telefono": TEL})
-        return resultados, tools, reservar
+        return resultados, tools, cancelar, reservar
 
-    resultados, tools, rechazada = con_cliente(accion)
+    resultados, tools, cancelar, rechazada = con_cliente(accion)
     assert [r.is_error for r in resultados] == [False, False, False, True]
     texto = resultados[3].content[0].text
     assert texto.startswith("Llegaron muchos pedidos seguidos desde esta conexión: esperá ")
     assert "No se hizo nada." in texto
     assert len(tools) == 6
-    assert rechazada.is_error and guardadas() == []  # lo rechazado no reserva
+    assert cancelar.content[0].text == NO_ENCONTRADA_CON_CODIGO  # entró: el balde de escribir es aparte del de leer
+    assert rechazada.is_error and rechazada.content[0].text.startswith("Llegaron muchos pedidos seguidos")
+    assert guardadas() == []  # lo rechazado no reserva
     # Cada arranque de la app empieza de cero.
     assert llamar("buscar_negocios", {"texto": "demo"}).is_error is False
+
+
+def test_las_tools_que_leen_y_las_que_escriben_gastan_de_baldes_distintos(demo, monkeypatch):
+    """Por una misma IP pueden llegar muchas personas (la nube de un proveedor de agentes): las consultas de una no le
+    gastan a otra el balde de reservar y cancelar, ni al revés."""
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "4")
+    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "2")
+    datos = {"horario_id": horario("demo-limpieza"), "nombre": "Ana Pérez", "telefono": TEL}
+
+    async def accion(c):
+        reserva = await c.call_tool("reservar", datos)
+        numero = reserva.structured_content["reserva_id"]
+        lecturas = [await c.call_tool("buscar_negocios", {"texto": "demo"}),
+                    await c.call_tool("ver_servicios", {"negocio_id": "consultorio-demo"}),
+                    await c.call_tool("ver_horarios", {"negocio_id": "consultorio-demo",
+                                                       "servicio_id": "demo-consulta"}),
+                    await c.call_tool("ver_reserva", {"reserva_id": numero, "telefono": TEL}),
+                    await c.call_tool("buscar_negocios", {"texto": "demo"})]  # la quinta lectura: balde lleno
+        # Con el balde de leer lleno, lo que escribe sigue andando (el pedido repetido devuelve la misma reserva)...
+        otra_vez = await c.call_tool("reservar", datos)
+        # ...hasta su propio tope, que cuenta reservar y cancelar juntos.
+        cancelar = await c.call_tool("cancelar_reserva", {"reserva_id": numero, "codigo": COD})
+        return reserva, lecturas, otra_vez, cancelar
+
+    reserva, lecturas, otra_vez, cancelar = con_cliente(accion)
+    assert [r.is_error for r in lecturas] == [False, False, False, False, True]
+    assert lecturas[4].content[0].text.startswith("Llegaron muchos pedidos seguidos desde esta conexión: esperá ")
+    assert reserva.is_error is False and otra_vez.is_error is False
+    assert otra_vez.structured_content["ya_existia"] is True
+    assert cancelar.is_error and cancelar.content[0].text.startswith("Llegaron muchos pedidos seguidos")
+    assert [r.estado for r in guardadas()] == ["confirmada"]  # lo rechazado no canceló nada
+
+
+def test_con_los_limites_de_fabrica_30_consultas_no_dejan_a_otra_persona_sin_reservar(demo):
+    """Una persona le pide a su agente 30 ver_horarios en un minuto; otra, por el mismo agente (la misma IP), reserva
+    en ese minuto. Antes las 30 consultas llenaban el único balde."""
+    async def accion(c):
+        consultas = [await c.call_tool("ver_horarios", {"negocio_id": "consultorio-demo",
+                                                         "servicio_id": "demo-consulta"}) for _ in range(30)]
+        buscar = await c.call_tool("buscar_negocios", {"texto": "demo"})
+        reserva = await c.call_tool("reservar", {"horario_id": horario("demo-limpieza"), "nombre": "Beto Gómez",
+                                                 "telefono": "11 5555-9999"})
+        return consultas, buscar, reserva
+
+    consultas, buscar, reserva = con_cliente(accion)
+    assert [r.is_error for r in consultas] == [False] * 30
+    assert buscar.is_error is False and reserva.is_error is False
+    assert reserva.structured_content["estado"] == "confirmada"
 
 
 def llamadas_en_un_arranque(cadenas, por_cadena):
@@ -408,7 +578,7 @@ def test_en_render_cada_ip_real_tiene_su_balde(demo, monkeypatch):
 
     (El detalle de cómo se lee la cadena está en test_limites.py.)
     """
-    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "2")
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")  # buscar_negocios solo lee
     monkeypatch.setenv("RENDER", "true")
     borde = "104.16.0.10"  # Cloudflare, delante de Render
 
@@ -421,7 +591,7 @@ def test_en_render_cada_ip_real_tiene_su_balde(demo, monkeypatch):
 
 
 def test_fuera_de_render_x_forwarded_for_no_cuenta(demo, monkeypatch):
-    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "2")
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")  # buscar_negocios solo lee
 
     async def accion(c):
         return [(await c.call_tool("buscar_negocios", {})).is_error for _ in range(3)]

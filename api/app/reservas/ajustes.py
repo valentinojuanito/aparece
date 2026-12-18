@@ -37,8 +37,13 @@ class AjustesReservas:
     # Cuántos minutos se guarda el lugar de una reserva que espera el pago de la seña. Al menos 5: el link de pago deja
     # de cobrar 2 minutos antes, y con menos casi no queda tiempo para pagar.
     minutos_retencion: int
-    # Cuántos pedidos por minuto acepta /mcp de una misma IP.
+    # Cuántas llamadas por minuto a las tools que escriben (reservar, cancelar_reserva) acepta /mcp de una misma IP. Es
+    # también el número de lo que escribe en /api/reservas (en su propio balde).
     mcp_llamadas_por_minuto: int
+    # Lo mismo para las tools que solo leen (buscar_negocios, ver_servicios, ver_horarios, ver_reserva) y para lo que
+    # solo lee en /api/reservas. Más alto: por una misma IP pueden llegar muchas personas (la nube de un proveedor de
+    # agentes, el wifi de un negocio), cada reserva lleva varias lecturas y la página que espera un pago consulta seguido.
+    mcp_lecturas_por_minuto: int
 
 
 def ajustes() -> AjustesReservas:
@@ -48,6 +53,7 @@ def ajustes() -> AjustesReservas:
         mcp_hosts=_lista(os.getenv("RESERVAS_MCP_HOSTS", "") or HOSTS_LOCALES),
         minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, MINIMO_RETENCION, 24 * 60),
         mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
+        mcp_lecturas_por_minuto=_entero("RESERVAS_MCP_LECTURAS_POR_MINUTO", 120, 1, 100_000),
     )
 
 
@@ -132,6 +138,10 @@ def nombrar_faltantes(faltan: list[str]) -> str:
 
     return ", ".join(f"{nombre} (tiene que tener al menos {LARGO_MINIMO} caracteres)"
                      if nombre == VARIABLE and _texto(VARIABLE) else nombre for nombre in faltan)
+
+
+# El panel de reservas abre solo con una ADMIN_CLAVE de al menos este largo (ver rutas._solo_admin).
+LARGO_MINIMO_CLAVE_ADMIN = 32
 
 
 def clave_admin() -> str:

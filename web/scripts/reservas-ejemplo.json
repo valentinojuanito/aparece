@@ -62,6 +62,42 @@
     "avisa_por_mail": false,
     "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
   },
+  "servicios_sin_senas": {
+    "negocio": {
+      "id": "3f9a1c0e7b24",
+      "nombre": "Consultorio </script><b>Sonrisas</b>",
+      "demo": false,
+      "rubro": "odontologia",
+      "zona": "La Plata",
+      "direccion": "Calle 7 1234",
+      "telefono": "221 555-0000"
+    },
+    "toma_senas": false,
+    "servicios": [
+      {
+        "servicio_id": "5e1f0a7c2b93",
+        "nombre": "Limpieza",
+        "descripcion": "Limpieza completa con ultrasonido.",
+        "duracion_minutos": 45,
+        "precio": 30000,
+        "sena": 5000,
+        "pide_sena": true,
+        "se_puede_reservar": false
+      },
+      {
+        "servicio_id": "8b2d6f4a1c05",
+        "nombre": "Control",
+        "descripcion": null,
+        "duracion_minutos": 30,
+        "precio": null,
+        "sena": 0,
+        "pide_sena": false,
+        "se_puede_reservar": true
+      }
+    ],
+    "avisa_por_mail": true,
+    "avisos": ["Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí."]
+  },
   "horarios": {
     "negocio": { "id": "3f9a1c0e7b24", "nombre": "Consultorio </script><b>Sonrisas</b>", "demo": false },
     "servicio": { "id": "5e1f0a7c2b93", "nombre": "Limpieza", "duracion_minutos": 45, "precio": 30000, "sena": 5000 },
@@ -129,7 +165,7 @@
     "pago_sin_turno": false,
     "sin_cobro": false,
     "recibe_codigo": true,
-    "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 16/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Con el link que te mostramos al reservar ves o cancelás el turno; guardá también el número de reserva.",
+    "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 16/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Con el link que te dio la página web al reservar ves o cancelás el turno; guardá también el número de reserva.",
     "avisos": [],
     "codigo_vale": true
   }

@@ -13,25 +13,26 @@ import logging
 import random
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app import db
 from app.db import sesion
 from app.reservas import catalogo, cifrado, disponibilidad, mp_api, pagos_mp, reservas
-from app.reservas.modelos import ZONA_HORARIA, Aviso, ConexionMP, EventoMP, Negocio
+from app.reservas.modelos import ZONA_HORARIA, Aviso, ConexionMP, EventoMP, Negocio, Reserva
 from app.reservas.pagos_mp import ErrorDePago, SinCobro
 
 from .ayudas import AHORA
-from .mp_falso import CLAVE_CIFRADO
+from .mp_falso import CLAVE_CIFRADO, CONFIG, conectar
 from .test_mp_avisos import avisar, avisos_al_negocio, mas, pagos_de
 from .test_mp_sena import (  # noqa: F401  (c es la fixture, con la guardia de la regla 1)
-    TEL, USUARIO, c, cuantas, en_base, libres, preferencias, reservar, token_del_negocio,
+    OTRO_USUARIO, TEL, USUARIO, c, cuantas, en_base, hid, libres, preferencias, reservar, token_del_negocio,
 )
 
 POR_VENCER = AHORA + timedelta(days=151)  # al token le quedan 29 días: se renueva al usarlo
@@ -159,6 +160,60 @@ def test_si_la_base_no_guarda_el_token_renovado_no_hay_error_crudo_ni_queda_sin_
     assert catalogo.cobra_de_verdad(negocio(c)) and avisos_del_negocio(c) == ["mp_conectado", "mp_reconectar"]
     publica = reservar(c, ahora=AHORA)
     assert publica.link_pago
+
+
+@contextmanager
+def otro_proceso_antes_de_guardar_el_token(monkeypatch, valores: dict):
+    """Día 5, ronda 4. El commit del token renovado falla como una base ocupada; con el rollback se suelta la fila del
+    negocio y, antes del reintento de _guardar_renovacion, otro proceso (otra conexión) cambia el negocio y hace
+    commit. Así en SQLite y en Postgres: el otro proceso escribe cuando la fila ya está libre, como en la realidad."""
+    quedan = {"veces": 1}
+    original = pagos_mp._guardar_renovacion
+
+    def antes(_conexion, _cursor, sentencia, parametros, _contexto, _varias):
+        if quedan["veces"] > 0 and sentencia.lstrip().upper().startswith("UPDATE RES_NEGOCIOS") \
+                and "mp_access_token_cifrado" in sentencia:
+            quedan["veces"] -= 1
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = 5
+            raise OperationalError(sentencia, parametros, error)
+
+    def otro_proceso_y_despues_guardar(*args, **kwargs):
+        with db._engine.connect() as otra:
+            otra.execute(update(Negocio).where(Negocio.id == valores["_id"])
+                         .values(**{k: v for k, v in valores.items() if k != "_id"}))
+            otra.commit()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(pagos_mp, "_guardar_renovacion", otro_proceso_y_despues_guardar)
+    event.listen(db._engine, "before_cursor_execute", antes)
+    try:
+        yield quedan
+    finally:
+        event.remove(db._engine, "before_cursor_execute", antes)
+
+
+def test_el_reintento_del_token_renovado_no_reconecta_un_negocio_que_el_panel_desconecto(c, monkeypatch, caplog):
+    desconectar = {"_id": c.negocio, "mp_access_token_cifrado": None, "mp_refresh_token_cifrado": None,
+                   "mp_token_vence": None}
+    with caplog.at_level(logging.WARNING), otro_proceso_antes_de_guardar_el_token(monkeypatch, desconectar) as falla:
+        quedo = pagos_mp.renovar_token(c.negocio, ahora=POR_VENCER)
+    assert falla["veces"] == 0  # el commit de la renovación falló y el otro proceso desconectó antes del reintento
+    assert quedo is False and not catalogo.mp_conectado(negocio(c))
+    assert "gAAAA" not in caplog.text
+
+
+def test_el_reintento_del_token_renovado_no_mezcla_tokens_de_una_cuenta_con_otra(c, monkeypatch):
+    otra_cuenta = {"_id": c.negocio, "mp_user_id": OTRO_USUARIO,
+                   "mp_access_token_cifrado": cifrado.cifrar(f"APP_USR-otra-cuenta-{OTRO_USUARIO}"),
+                   "mp_refresh_token_cifrado": cifrado.cifrar("TG-otra-cuenta")}
+    with otro_proceso_antes_de_guardar_el_token(monkeypatch, otra_cuenta) as falla:
+        pagos_mp.renovar_token(c.negocio, ahora=POR_VENCER)
+    assert falla["veces"] == 0
+    n = negocio(c)
+    assert n.mp_user_id == OTRO_USUARIO
+    assert cifrado.descifrar(n.mp_access_token_cifrado) == f"APP_USR-otra-cuenta-{OTRO_USUARIO}"
+    assert cifrado.descifrar(n.mp_refresh_token_cifrado) == "TG-otra-cuenta"
 
 
 def test_la_vuelta_del_oauth_con_la_base_caida_da_una_pagina_clara(c, caplog):
@@ -585,6 +640,67 @@ def test_devolver_el_pago_doble_no_genera_otro_aviso(c):
     assert reservas.publicar_por_id(publica.reserva_id, ahora=mas(31)).sena_pagada is True
 
 
+@pytest.mark.parametrize("estado", ["refunded", "charged_back"])
+def test_devolver_el_primero_de_un_pago_doble_no_deja_la_reserva_sin_sena(c, estado):
+    """Los dos pagos se ven iguales en Mercado Pago, y un contracargo no lo elige el negocio: se devuelve el primero
+    y no el segundo. El negocio sigue teniendo una seña de esa reserva: el otro pago pasa a ser el que vale, y no se
+    avisa «seña devuelta: la plata ya no está en la cuenta»."""
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    segundo = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(primero, mas(2))[1] == "confirmada" and avisar(segundo, mas(3))[1] == "pago_doble"
+
+    c.mp.pagos[primero]["status"] = estado
+    assert avisar(primero, mas(30), accion="payment.updated") == (200, "devuelto")
+    assert avisar(primero, mas(31), accion="payment.updated") == (200, f"no_aprobado:{estado}")  # otra vez: nada
+
+    assert pagos_de(publica.reserva_id) == [("devuelto", primero), ("aprobado", segundo)]
+    assert avisos_al_negocio() == [("pago_doble", segundo)]  # sin «sena_devuelta»
+    vista = reservas.publicar_por_id(publica.reserva_id, ahora=mas(32))
+    assert vista.estado == "confirmada" and vista.sena_pagada is True
+
+    # Ya no queda otra seña: si ahora se devuelve la que vale, es una seña devuelta como cualquiera.
+    c.mp.pagos[segundo]["status"] = "refunded"
+    assert avisar(segundo, mas(40), accion="payment.updated") == (200, "devuelto")
+    assert pagos_de(publica.reserva_id) == [("devuelto", primero), ("devuelto", segundo)]
+    assert avisos_al_negocio() == [("pago_doble", segundo), ("sena_devuelta", segundo)]
+    assert reservas.publicar_por_id(publica.reserva_id, ahora=mas(41)).sena_pagada is False
+
+
+def test_con_tres_pagos_devolver_el_que_vale_promueve_uno_solo(c):
+    publica = reservar(c)
+    primero, segundo, tercero = (c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id) for _ in range(3))
+    assert [avisar(pago, mas(2 + i))[1] for i, pago in enumerate((primero, segundo, tercero))] == [
+        "confirmada", "pago_doble", "pago_doble"]
+
+    c.mp.pagos[primero]["status"] = "charged_back"
+    assert avisar(primero, mas(30), accion="payment.updated") == (200, "devuelto")
+
+    # Vale el más viejo de los que sobraban; el otro sigue para devolver.
+    assert pagos_de(publica.reserva_id) == [("devuelto", primero), ("aprobado", segundo), ("pago_doble", tercero)]
+    assert avisos_al_negocio() == [("pago_doble", segundo), ("pago_doble", tercero)]
+    assert reservas.publicar_por_id(publica.reserva_id, ahora=mas(31)).sena_pagada is True
+
+
+def test_devolver_el_primero_de_un_pago_doble_de_un_turno_cancelado_tampoco_avisa(c):
+    """Con el turno cancelado tampoco se avisa nada, y la cuenta sigue siendo cierta: de los dos pagos el negocio
+    todavía tiene uno, que queda como la seña de esa reserva (el mail de la cancelación le pidió devolverla si
+    corresponde)."""
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    segundo = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(primero, mas(2))[1] == "confirmada" and avisar(segundo, mas(3))[1] == "pago_doble"
+    reservas.cancelar_por_el_negocio(publica.reserva_id, ahora=mas(10))
+
+    c.mp.pagos[primero]["status"] = "refunded"
+    assert avisar(primero, mas(30), accion="payment.updated") == (200, "devuelto")
+
+    assert pagos_de(publica.reserva_id) == [("devuelto", primero), ("aprobado", segundo)]
+    assert avisos_al_negocio() == [("pago_doble", segundo)]
+    vista = reservas.publicar_por_id(publica.reserva_id, ahora=mas(31))
+    assert vista.estado == "cancelada" and vista.sena_pagada is True
+
+
 def test_una_devolucion_de_un_pago_que_no_se_anoto_no_cambia_nada(c):
     publica = reservar(c)
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id, estado="refunded")
@@ -858,3 +974,414 @@ def test_si_mercado_pago_rechaza_tambien_el_token_renovado_se_saltea_al_negocio(
     pagos_mp.tarea_periodica(ahora=mas(3))
     assert len(renovaciones(c)) - antes == 1 and len(busquedas(c)) == 2
     assert catalogo.mp_conectado(negocio(c))  # no se borra nada: puede ser un problema de Mercado Pago
+
+
+# --- Cambiar de cuenta de Mercado Pago con señas esperando el pago ---
+
+
+def volver_de_mercado_pago(c, user_id: str, ahora) -> pagos_mp.Vuelta:
+    """El dueño abre un link de conexión nuevo, entra a Mercado Pago con esa cuenta y acepta."""
+    link = pagos_mp.link_de_conexion(c.negocio, ahora=ahora).link
+    code, state = c.mp.autorizar(link, user_id)
+    return pagos_mp.recibir_vuelta(code=code, state=state, ahora=ahora)
+
+
+def test_no_se_conecta_otra_cuenta_mientras_hay_senas_esperando_el_pago(c):
+    """El link de una retenida cobra en la cuenta conectada. Si el negocio pasara a otra cuenta, un pago a tiempo en
+    ese link no se podría consultar: ni confirmaría el turno ni se le avisaría al negocio. Mientras ese link pueda
+    cobrar o su aviso pueda llegar (la retención y MARGEN_PARA_CONSULTAR), no se conecta otra cuenta."""
+    publica = reservar(c)  # 20:00: retenida hasta las 20:15, con el link de una preferencia de la cuenta USUARIO
+    assert publica.estado == "retenida" and publica.link_pago
+    antes = negocio(c)
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(2))
+
+    assert (vuelta.estado_http, vuelta.titulo) == (409, "No se cambió la cuenta de Mercado Pago")
+    assert "links de pago todavía pueden cobrar" in vuelta.texto
+    assert "después de las 20:45 (hora de Argentina) del 13/12" in vuelta.texto and "link nuevo" in vuelta.texto
+    despues = negocio(c)
+    assert despues.mp_user_id == USUARIO  # sigue conectado a la cuenta anterior, con sus tokens intactos
+    assert (despues.mp_access_token_cifrado, despues.mp_refresh_token_cifrado, despues.mp_token_vence) == (
+        antes.mp_access_token_cifrado, antes.mp_refresh_token_cifrado, antes.mp_token_vence)
+    assert avisos_del_negocio(c) == ["mp_conectado"]  # el de la primera conexión: no se anotó otra
+    with sesion() as s:
+        assert s.scalars(select(ConexionMP.resultado).order_by(ConexionMP.creado)).all() == ["conectada", "rechazada"]
+    for secreto in c.mp.emitidos:
+        assert secreto not in vuelta.texto
+
+    # El link se sigue entregando y un pago a tiempo ahí confirma el turno, como siempre.
+    assert reservas.ver_reserva(publica.reserva_id, TEL, ahora=mas(3)).link_pago == publica.link_pago
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(4)) == (200, "confirmada")
+    assert en_base(publica.reserva_id).estado == "confirmada" and pagos_de(publica.reserva_id) == [("aprobado", pago)]
+
+    # Con la seña paga el link sigue cobrando hasta que vence (un segundo pago ahí se anota como pago_doble): tampoco
+    # se cambia de cuenta. Recién pasada la retención y el margen.
+    assert volver_de_mercado_pago(c, OTRO_USUARIO, mas(5)).estado_http == 409 and negocio(c).mp_user_id == USUARIO
+    conectar(c.mp, c.negocio, OTRO_USUARIO, ahora=mas(45))
+    assert negocio(c).mp_user_id == OTRO_USUARIO
+
+
+def test_no_se_conecta_otra_cuenta_mientras_el_link_de_una_sena_ya_paga_todavia_cobra(c):
+    """Retenida a las 20:00 (el link cobra hasta las 20:13), paga a las 20:02 y queda confirmada. El link sigue abierto:
+    un segundo pago ahí entra en la cuenta de siempre y se tiene que anotar como pago_doble, con su aviso. Si el
+    negocio pasara a otra cuenta a las 20:03, ese pago no lo vería nadie."""
+    publica = reservar(c)
+    primero = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(primero, mas(2)) == (200, "confirmada")
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(3))
+
+    assert vuelta.estado_http == 409 and "después de las 20:45 (hora de Argentina) del 13/12" in vuelta.texto
+    assert negocio(c).mp_user_id == USUARIO
+    segundo = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)  # el mismo link, a las 20:05
+    assert avisar(segundo, mas(5)) == (200, "pago_doble")
+    assert pagos_de(publica.reserva_id) == [("aprobado", primero), ("pago_doble", segundo)]
+    assert avisos_al_negocio() == [("pago_doble", segundo)]
+
+
+def test_un_link_que_quedo_en_pago_sin_turno_tambien_frena_el_cambio_de_cuenta(c):
+    """La reserva se canceló y la persona pagó igual el link: queda pago_sin_turno. El link sigue abierto hasta las
+    20:13 (otro pago ahí también hay que anotarlo), así que tampoco se cambia de cuenta."""
+    publica = reservar(c)
+    reservas.cancelar_por_el_negocio(publica.reserva_id, ahora=mas(1))
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(2)) == (200, "pago_sin_turno")
+
+    assert volver_de_mercado_pago(c, OTRO_USUARIO, mas(3)).estado_http == 409
+    assert negocio(c).mp_user_id == USUARIO
+
+
+def sin_la_guardia(c, monkeypatch, antes_de_responder=None):
+    """El Mercado Pago simulado sin la guardia de la regla 1 del fixture: en estos tests el negocio cambia de cuenta en
+    el medio, y la guardia (que compara con el token guardado en ese momento) lo confundiría con un token ajeno. Acá
+    se comprueba lo que importa: que toda preferencia se cree con un token de una cuenta del negocio.
+    antes_de_responder(pedido) corre con la respuesta de Mercado Pago ya armada y todavía en viaje."""
+    def atender(pedido: httpx.Request) -> httpx.Response:
+        if pedido.method == "POST" and pedido.url.path == "/checkout/preferences":
+            assert c.mp.tokens.get(c.mp.token_de(pedido)) in (USUARIO, OTRO_USUARIO)
+        respuesta = c.mp.atender(pedido)
+        if antes_de_responder is not None:
+            antes_de_responder(pedido)
+        return respuesta
+
+    monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(atender))
+
+
+def cuenta_del_link(c, publica) -> str | None:
+    """En qué cuenta de Mercado Pago cobra el link que se entregó (None si no se entregó ninguno)."""
+    if publica is None or not publica.link_pago:
+        return None
+    return c.mp.preferencias[publica.link_pago.rsplit("pref_id=", 1)[1]]["usuario"]
+
+
+def test_no_se_conecta_otra_cuenta_mientras_se_crea_el_link_de_una_sena(c, monkeypatch):
+    """Un pedido de reservar ya retuvo el horario y le está pidiendo la preferencia a Mercado Pago con el permiso de la
+    cuenta de siempre: su Pago todavía no existe. Justo ahí el dueño vuelve del OAuth con OTRA cuenta. La retenida que
+    está creando su link cuenta como una seña en curso: no se cambia de cuenta, y el link que se entrega cobra en la
+    cuenta que sigue conectada."""
+    vueltas = []
+
+    def vuelve_el_duenio(pedido: httpx.Request) -> None:
+        if pedido.method == "POST" and pedido.url.path == "/checkout/preferences" and not vueltas:
+            vueltas.append(None)  # una sola vez (la vuelta también le habla a Mercado Pago)
+            vueltas[0] = volver_de_mercado_pago(c, OTRO_USUARIO, mas(0))
+
+    sin_la_guardia(c, monkeypatch, vuelve_el_duenio)
+    publica = reservar(c)
+
+    [vuelta] = vueltas
+    assert (vuelta.estado_http, vuelta.titulo) == (409, "No se cambió la cuenta de Mercado Pago")
+    assert "después de las 20:45 (hora de Argentina) del 13/12" in vuelta.texto
+    assert negocio(c).mp_user_id == USUARIO and cuenta_del_link(c, publica) == USUARIO
+    # La persona paga a tiempo en el link que le dieron: confirma, como siempre.
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(4)) == (200, "confirmada")
+    assert en_base(publica.reserva_id).estado == "confirmada" and pagos_de(publica.reserva_id) == [("aprobado", pago)]
+
+
+def test_una_reserva_que_se_solto_sin_link_no_frena_el_cambio_de_cuenta(c):
+    """Mercado Pago no pudo crear el link: el horario se soltó y la reserva quedó cancelada, sin Pago y con su vence a
+    15 minutos. Nunca se entregó ningún link, así que no hay ninguna seña en curso: la otra cuenta se conecta."""
+    c.mp.fallas[("POST", "/checkout/preferences")] = 500
+    with pytest.raises(ErrorDePago):
+        reservar(c)
+    del c.mp.fallas[("POST", "/checkout/preferences")]
+    with sesion() as s:
+        [suelta] = s.scalars(select(Reserva)).all()
+    assert suelta.estado == "cancelada" and suelta.vence > mas(1) and pagos_de(suelta.id) == []
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(1))
+
+    assert vuelta.estado_http == 200 and negocio(c).mp_user_id == OTRO_USUARIO
+
+
+def test_si_la_cuenta_cambio_antes_de_retener_no_se_entrega_un_link_de_la_cuenta_anterior(c, monkeypatch):
+    """El orden inverso: el pedido de reservar ya leyó el permiso de la cuenta de siempre, pero todavía no retuvo nada
+    (no hay ninguna seña en curso que frene el cambio), y en ese instante se conecta OTRA cuenta. La preferencia sale
+    en la cuenta anterior: ese link no se guarda ni se entrega, y el horario se suelta."""
+    token_para_cobrar = pagos_mp.token_para_cobrar
+    cambios = []
+
+    def leer_el_permiso_y_cambiar_de_cuenta(negocio_id, **resto):
+        token = token_para_cobrar(negocio_id, **resto)
+        if not cambios:
+            cambios.append(token.mp_user_id)
+            conectar(c.mp, c.negocio, OTRO_USUARIO, ahora=mas(0))
+        return token
+
+    sin_la_guardia(c, monkeypatch)
+    monkeypatch.setattr(pagos_mp, "token_para_cobrar", leer_el_permiso_y_cambiar_de_cuenta)
+
+    with pytest.raises(ErrorDePago) as error:
+        reservar(c)
+
+    assert cambios == [USUARIO] and negocio(c).mp_user_id == OTRO_USUARIO
+    assert "no se reservó el horario" in str(error.value)
+    [(_pref_id, preferencia)] = c.mp.preferencias.items()
+    assert preferencia["usuario"] == USUARIO  # se llegó a crear en la cuenta anterior, pero no la recibe nadie
+    assert cuantas(reservas.Pago) == 0 and "09:00" in libres(c)
+    with sesion() as s:
+        assert s.scalars(select(reservas.Reserva.estado)).all() == ["cancelada"]
+    # El mismo pedido otra vez: ahora sale con el permiso de la cuenta conectada.
+    otra_vez = reservar(c, ahora=mas(1))
+    assert otra_vez.estado == "retenida" and cuenta_del_link(c, otra_vez) == OTRO_USUARIO
+
+
+def test_un_reintento_no_guarda_un_link_de_la_cuenta_anterior_y_la_reserva_sigue_retenida(c, monkeypatch):
+    """Lo mismo, cuando la reserva ya existía (el mismo pedido repetido): no se suelta el horario, porque el primer
+    pedido puede estar creando su link; solo no se entrega el de la cuenta anterior."""
+    sin_la_guardia(c, monkeypatch)
+    token = pagos_mp.token_para_cobrar(c.negocio, ahora=mas(0))
+    conectar(c.mp, c.negocio, OTRO_USUARIO, ahora=mas(0))  # todavía no hay nada retenido: se conecta
+    publica = reservas.retener(hid(c), "Ana Pérez", TEL, None, canal="claude", ahora=mas(0))  # retenida, sin link
+
+    repetido = publica.model_copy(update={"ya_existia": True})
+    with pytest.raises(ErrorDePago) as error:
+        pagos_mp._con_link(repetido, token, mas(1))
+
+    assert "La reserva sigue retenida" in str(error.value)
+    assert en_base(publica.reserva_id).estado == "retenida" and cuantas(reservas.Pago) == 0
+
+
+def test_reservar_y_cambiar_de_cuenta_a_la_vez_nunca_deja_un_link_de_una_cuenta_que_no_es_la_conectada(c, monkeypatch):
+    """Con hilos de verdad (y, en Postgres, con los candados de verdad): en cada ronda una persona reserva con seña
+    mientras el dueño vuelve del OAuth con la otra cuenta. Gane quien gane, el link que se entrega cobra en la cuenta
+    que queda conectada, o no se entrega ninguno; y nadie se queda esperando al otro."""
+    def demora(pedido: httpx.Request) -> None:
+        if pedido.method == "POST" and pedido.url.path == "/checkout/preferences":
+            time.sleep(0.05)  # la ida y vuelta a Mercado Pago: el rato en que el pedido no tiene nada tomado
+
+    sin_la_guardia(c, monkeypatch, demora)
+    cuentas = [USUARIO, OTRO_USUARIO]
+    for ronda in range(4):
+        momento = mas(60 * ronda)  # las señas de la ronda anterior ya no frenan nada
+        otra = cuentas[(ronda + 1) % 2]
+        largada, hecho = threading.Barrier(2), {}
+
+        def reserva_la_persona():
+            largada.wait()
+            try:
+                hecho["publica"] = pagos_mp.reservar(hid(c, f"{9 + ronda // 2}:{30 * (ronda % 2):02d}"), "Ana Pérez",
+                                                     f"11 5555-01{ronda:02d}", canal="claude", ahora=momento)
+            except (ErrorDePago, SinCobro, reservas.BaseOcupada) as error:
+                hecho["publica"], hecho["error"] = None, error
+
+        def vuelve_el_duenio():
+            largada.wait()
+            hecho["vuelta"] = volver_de_mercado_pago(c, otra, momento)
+
+        hilos = [threading.Thread(target=reserva_la_persona), threading.Thread(target=vuelve_el_duenio)]
+        for hilo in hilos:
+            hilo.start()
+        for hilo in hilos:
+            hilo.join(timeout=30)
+        assert not any(hilo.is_alive() for hilo in hilos), "alguien quedó esperando un candado"
+        assert "publica" in hecho and "vuelta" in hecho, hecho
+
+        conectada, entregado = negocio(c).mp_user_id, cuenta_del_link(c, hecho["publica"])
+        assert entregado is None or entregado == conectada, (
+            f"ronda {ronda}: la vuelta dio {hecho['vuelta'].estado_http} «{hecho['vuelta'].titulo}», el negocio quedó "
+            f"en la cuenta {conectada} y se entregó un link que cobra en la {entregado}")
+        with sesion() as s:  # ni entregado ni guardado: ningún link de la ronda es de otra cuenta que la conectada
+            guardados = s.scalars(select(reservas.Pago.mp_preference_id).join(
+                reservas.Reserva, reservas.Reserva.id == reservas.Pago.reserva_id).where(
+                reservas.Reserva.creado == momento)).all()
+        assert all(c.mp.preferencias[pref]["usuario"] == conectada for pref in guardados), (ronda, guardados)
+        if hecho["vuelta"].estado_http != 200:
+            conectar(c.mp, c.negocio, otra, ahora=momento + timedelta(minutes=50))  # para que la ronda que sigue alterne
+
+
+def test_pasada_la_retencion_y_el_margen_se_puede_conectar_otra_cuenta(c):
+    publica = reservar(c)  # nadie paga: vence a las 20:15; su aviso podría llegar hasta las 20:45
+    reservas.vencer_retenidas(ahora=mas(16))
+    assert en_base(publica.reserva_id).estado == "vencida"
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(44))  # 20:44: vencida, pero todavía dentro del margen
+    assert vuelta.estado_http == 409 and "después de las 20:45 (hora de Argentina) del 13/12" in vuelta.texto
+    assert negocio(c).mp_user_id == USUARIO
+
+    conectar(c.mp, c.negocio, OTRO_USUARIO, ahora=mas(45))  # 20:45: ya pasó
+    assert negocio(c).mp_user_id == OTRO_USUARIO
+    assert avisos_del_negocio(c) == ["mp_conectado", "mp_conectado"]
+    nueva = reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(46))
+    assert c.mp.preferencias[nueva.link_pago.rsplit("pref_id=", 1)[1]]["usuario"] == OTRO_USUARIO
+
+
+def test_reconectar_la_misma_cuenta_con_senas_esperando_el_pago_anda_como_siempre(c):
+    publica = reservar(c)
+    viejo = token_del_negocio(c.negocio)
+
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(2))
+
+    assert negocio(c).mp_user_id == USUARIO and token_del_negocio(c.negocio) != viejo
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(4)) == (200, "confirmada")
+
+
+def test_desconectar_no_sirve_para_cambiar_de_cuenta_con_senas_esperando_el_pago(c):
+    """Desconectar borra los tokens pero no el link que ya se entregó: si después se conectara otra cuenta, un pago en
+    ese link tampoco se podría consultar. La misma cuenta sí se puede volver a conectar."""
+    reservar(c)
+    pagos_mp.desconectar(c.negocio)
+
+    vuelta = volver_de_mercado_pago(c, OTRO_USUARIO, mas(2))
+    assert vuelta.estado_http == 409 and not catalogo.mp_conectado(negocio(c))
+
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(3))
+    assert negocio(c).mp_user_id == USUARIO
+
+
+# --- Desconectar con señas esperando el pago ---
+
+
+SIN_CONECTAR = "No toma señas: el negocio todavía no conectó su Mercado Pago."
+
+
+def test_desconectar_con_senas_en_curso_dice_cuantos_links_quedan_abiertos_y_hasta_cuando(c):
+    """Desconectar no se frena (el panel tiene que poder cortar un permiso comprometido), pero los links que ya se
+    entregaron siguen cobrando en la cuenta del negocio hasta su hora límite, y sin permiso esos pagos no se ven:
+    la respuesta lo dice."""
+    paga = reservar(c)  # 20:00: su link cobra hasta las 20:13
+    assert avisar(c.mp.nuevo_pago(cobrador=USUARIO, referencia=paga.reserva_id), mas(2)) == (200, "confirmada")
+    reservar(c, hora="10:00", telefono="11 5555-0002", nombre="Otra Persona", ahora=mas(5))  # hasta las 20:18
+
+    estado = pagos_mp.desconectar(c.negocio, ahora=mas(6))
+
+    assert (estado.conectado, estado.toma_senas, estado.mp_user_id) == (False, False, USUARIO)
+    # La seña ya paga también cuenta: su link sigue abierto y un segundo pago ahí tampoco se vería.
+    assert estado.aviso == (
+        SIN_CONECTAR + " Ojo: quedaron 2 señas con el link de pago abierto, la última hasta las 20:18 (hora de "
+        "Argentina) del 13/12. Si alguien paga, la plata entra en la cuenta de Mercado Pago del negocio y Aparecé no "
+        "la va a ver (el turno no se confirma y al negocio no le llega ningún aviso), salvo que se vuelva a conectar "
+        "la misma cuenta: dentro de los 3 días si esa seña todavía no estaba paga, o dentro de la hora si ya lo "
+        "estaba.")
+    for secreto in c.mp.emitidos:
+        assert secreto not in estado.aviso
+    # Es lo que quedó al desconectar: el estado de después no lo repite.
+    assert pagos_mp.estado_de_cobro(c.negocio).aviso == SIN_CONECTAR
+
+
+def test_desconectar_con_una_sola_sena_en_curso_lo_dice_en_singular(c):
+    reservar(c)
+
+    estado = pagos_mp.desconectar(c.negocio, ahora=mas(1))
+
+    assert estado.aviso.startswith(SIN_CONECTAR + " Ojo: quedó 1 seña con el link de pago abierto hasta las 20:13 "
+                                   "(hora de Argentina) del 13/12. Si alguien paga, la plata entra en la cuenta")
+
+
+def test_desconectar_sin_links_que_puedan_cobrar_no_agrega_nada(c):
+    reservar(c)  # su link deja de cobrar a las 20:13
+    control = pagos_mp.reservar(hid(c, "10:00", c.control), "Otra Persona", "11 5555-0002", canal="claude", ahora=AHORA)
+    assert control.estado == "confirmada"  # sin seña: no tiene link
+
+    assert pagos_mp.desconectar(c.negocio, ahora=mas(13)).aviso == SIN_CONECTAR
+
+
+def test_desconectar_por_la_api_avisa_de_los_links_abiertos(c, cliente):
+    reservar(c)
+
+    respuesta = cliente.delete(f"/api/reservas/admin/negocios/{c.negocio}/mercadopago",
+                               headers={"X-Clave": CONFIG["ADMIN_CLAVE"]})
+
+    assert respuesta.status_code == 200 and respuesta.json()["conectado"] is False
+    assert "quedó 1 seña con el link de pago abierto hasta las 20:13" in respuesta.json()["aviso"]
+
+
+@pytest.mark.parametrize("llega_el_aviso", [True, False], ids=["con_aviso", "sin_aviso"])
+def test_lo_que_dice_el_aviso_de_desconectar_es_cierto(c, llega_el_aviso):
+    """Pagan un link que quedó abierto: sin permiso no se ve (el aviso queda «sin_token»). Si se vuelve a conectar la
+    misma cuenta dentro de los 3 días, se ve y se le avisa al negocio: el aviso de Mercado Pago se procesa de nuevo
+    (ronda 3) o, si no llegó, lo encuentra la búsqueda periódica."""
+    publica = reservar(c)
+    assert "dentro de los 3 días" in pagos_mp.desconectar(c.negocio, ahora=mas(1)).aviso
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    if llega_el_aviso:
+        assert avisar(pago, mas(4)) == (200, "sin_token")
+    reservas.vencer_retenidas(ahora=mas(16))
+    assert pagos_mp.tarea_periodica(ahora=mas(20))["conciliados"] == 0 and avisos_al_negocio() == []
+
+    dos_dias = 2 * 24 * 60
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(dos_dias))
+    hecho = pagos_mp.tarea_periodica(ahora=mas(dos_dias + 5))
+    assert (hecho["avisos"], hecho["conciliados"]) == ((1, 0) if llega_el_aviso else (0, 1))
+
+    # El turno (lunes 9:00) ya pasó: queda como pago sin turno y el negocio se entera de que tiene esa plata.
+    assert pagos_de(publica.reserva_id) == [("pago_sin_turno", pago)]
+    assert avisos_al_negocio() == [("pago_sin_turno", pago)]
+
+
+# --- Ronda 3: avisos que llegaron sin permiso ---
+
+
+def _confirmada_con_su_sena(c) -> tuple[str, str]:
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    assert avisar(pago, mas(2)) == (200, "confirmada")
+    return publica.reserva_id, pago
+
+
+def _resultados_de(pago: str) -> list[tuple[str | None, bool]]:
+    with sesion() as s:
+        return [(e.resultado, e.procesado is not None) for e in s.scalars(
+            select(EventoMP).where(EventoMP.recurso_mp_id == pago).order_by(EventoMP.recibido))]
+
+
+@pytest.mark.parametrize("estado", ["refunded", "charged_back"])
+def test_la_devolucion_que_llego_desconectado_se_anota_al_volver_a_conectar_la_misma_cuenta(c, estado):
+    """El panel corta el permiso y lo vuelve a dar un rato después. En el medio, Mercado Pago avisa que la seña se
+    devolvió (o hubo un contracargo): sin permiso no se puede consultar el pago y el aviso se cierra «sin_token».
+    La búsqueda periódica solo busca pagos aprobados que no están anotados, así que nadie lo veía: la reserva seguía
+    diciendo «la seña está paga». Al volver a conectar la misma cuenta, esos avisos se procesan de nuevo."""
+    reserva_id, pago = _confirmada_con_su_sena(c)
+    pagos_mp.desconectar(c.negocio, ahora=mas(20))
+    c.mp.pagos[pago]["status"] = estado
+    assert avisar(pago, mas(21), accion="payment.updated") == (200, "sin_token")
+    pagos_mp.tarea_periodica(ahora=mas(23))
+    assert pagos_de(reserva_id) == [("aprobado", pago)]
+
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(25))
+    pagos_mp.tarea_periodica(ahora=mas(27))
+
+    assert pagos_de(reserva_id) == [("devuelto", pago)]
+    assert reservas.ver_reserva(reserva_id, TEL, ahora=mas(28)).sena_pagada is False
+    assert avisos_al_negocio() == [("sena_devuelta", pago)]
+    assert _resultados_de(pago)[-1] == ("devuelto", True)
+
+
+def test_volver_a_conectar_no_reabre_los_avisos_viejos_ni_los_de_otra_cuenta(c):
+    """Solo se reabren los avisos «sin_token» de esa misma cuenta y de los últimos DIAS_PARA_REINTENTAR días: los
+    demás quedan como estaban."""
+    reserva_id, pago = _confirmada_con_su_sena(c)
+    pagos_mp.desconectar(c.negocio, ahora=mas(20))
+    c.mp.pagos[pago]["status"] = "refunded"
+    assert avisar(pago, mas(21), accion="payment.updated") == (200, "sin_token")
+    assert avisar(pago, mas(22), accion="payment.updated", user_id="999999") == (200, "negocio_desconocido")
+
+    cuatro_dias = 4 * 24 * 60
+    conectar(c.mp, c.negocio, USUARIO, ahora=mas(cuatro_dias))
+    pagos_mp.tarea_periodica(ahora=mas(cuatro_dias + 2))
+
+    assert pagos_de(reserva_id) == [("aprobado", pago)]
+    assert _resultados_de(pago)[1:] == [("sin_token", True), ("negocio_desconocido", True)]

@@ -52,7 +52,7 @@ class ErrorMercadoPago(Exception):
         return self.estado is None or self.estado == 429 or self.estado >= 500
 
     @property
-    def permiso_vencido(self) -> bool:
+    def no_deja_renovar(self) -> bool:
         """El refresh token ya no sirve (se usó, venció o el negocio quitó el permiso): hay que volver a conectar."""
         return self.estado == 400 and self.codigo in ("invalid_grant", "expired_grant")
 
@@ -69,10 +69,34 @@ class TokenDelNegocio:
 # aplicación de reservas. Se miran en cada cobro como última barrera (regla 1).
 _CREDENCIALES_DE_APARECE = ("MP_ACCESS_TOKEN", "MP_RESERVAS_CLIENT_SECRET", "MP_RESERVAS_WEBHOOK_SECRET",
                             "MP_WEBHOOK_SECRETO")
+# Los tokens de producción de Mercado Pago terminan en «-<user_id de la cuenta>».
+_CUENTA_DEL_TOKEN = re.compile(r"-([1-9][0-9]{0,19})$")
 
 
 class CredencialDeAparece(PermissionError):
-    """Se quiso cobrar o consultar una seña con una credencial de Aparecé. Nunca pasa a Mercado Pago."""
+    """Se quiso cobrar o consultar una seña con una credencial de Aparecé, o en una cuenta de Mercado Pago de Aparecé.
+    Nunca pasa a Mercado Pago."""
+
+
+def cuentas_de_aparece() -> frozenset[str]:
+    """Los user_id de las cuentas de Mercado Pago de Aparecé, donde nunca se cobra una seña (regla 1): la del token de
+    cobros (el final de MP_ACCESS_TOKEN) y las de MP_RESERVAS_CUENTAS_DE_APARECE (ids separados por coma: la cuenta
+    dueña de la aplicación de reservas si es otra, o la de cobros si su token no termina en el user_id). Se lee del
+    entorno, sin llamar a Mercado Pago."""
+    cuentas = set()
+    del_token = _CUENTA_DEL_TOKEN.search((os.getenv("MP_ACCESS_TOKEN") or "").strip())
+    if del_token:
+        cuentas.add(del_token.group(1))
+    for cuenta in (os.getenv("MP_RESERVAS_CUENTAS_DE_APARECE") or "").split(","):
+        cuenta = cuenta.strip()
+        if cuenta.isascii() and cuenta.isdigit():
+            cuentas.add(str(int(cuenta)))
+    return frozenset(cuentas)
+
+
+def es_cuenta_de_aparece(mp_user_id: object) -> bool:
+    cuenta = str(mp_user_id or "").strip()
+    return cuenta.isascii() and cuenta.isdigit() and str(int(cuenta)) in cuentas_de_aparece()
 
 
 def _del_negocio(token: object) -> TokenDelNegocio:
@@ -83,6 +107,10 @@ def _del_negocio(token: object) -> TokenDelNegocio:
         if propia and hmac.compare_digest(propia.encode(), token.valor.encode()):
             raise CredencialDeAparece("Ese token es una credencial de Aparecé: las señas se cobran solo con el token "
                                       "del negocio (regla 1).")
+    if es_cuenta_de_aparece(token.mp_user_id):
+        # Otro token, la misma cuenta: un permiso de OAuth que alguien dio con la cuenta de Aparecé.
+        raise CredencialDeAparece("Ese token es de una cuenta de Mercado Pago de Aparecé: las señas se cobran solo en "
+                                  "la cuenta del negocio (regla 1).")
     return token
 
 
@@ -175,16 +203,31 @@ def ver_pago(token: TokenDelNegocio, pago_id: str) -> dict:
     return _pedir("GET", f"/v1/payments/{pago_id}", token=_del_negocio(token).valor)
 
 
+# Mercado Pago devuelve la búsqueda de a 30. Cada intento de tarjeta rechazado de un link es un pago más con la misma
+# referencia: se pasa por todas las páginas, hasta este tope (300 pagos de una sola reserva ya es un bot).
+_POR_PAGINA, _PAGINAS = 30, 10
+
+
 def buscar_pagos(token: TokenDelNegocio, external_reference: str) -> list[dict]:
-    """Los pagos de los últimos 30 días con esa referencia (la reserva), en la cuenta del negocio.
+    """Los pagos de los últimos 30 días con esa referencia (la reserva), en la cuenta del negocio, de todas las páginas
+    (hasta _PAGINAS).
 
     Sirve para no perder un pago si su aviso no llegó (la API estaba caída o Mercado Pago no pudo entregarlo).
     """
-    datos = _pedir("GET", "/v1/payments/search", token=_del_negocio(token).valor, params={
-        "sort": "date_created", "criteria": "asc", "external_reference": external_reference,
-        "range": "date_created", "begin_date": "NOW-30DAYS", "end_date": "NOW"})
-    resultados = datos.get("results")
-    return [r for r in resultados if isinstance(r, dict)] if isinstance(resultados, list) else []
+    pagos: list[dict] = []
+    for pagina in range(_PAGINAS):
+        datos = _pedir("GET", "/v1/payments/search", token=_del_negocio(token).valor, params={
+            "sort": "date_created", "criteria": "asc", "external_reference": external_reference,
+            "range": "date_created", "begin_date": "NOW-30DAYS", "end_date": "NOW",
+            "limit": _POR_PAGINA, "offset": pagina * _POR_PAGINA})
+        resultados = datos.get("results")
+        resultados = [r for r in resultados if isinstance(r, dict)] if isinstance(resultados, list) else []
+        pagos += resultados
+        paginado = datos.get("paging")
+        total = paginado.get("total") if isinstance(paginado, dict) else None
+        if len(resultados) < _POR_PAGINA or not isinstance(total, int) or len(pagos) >= total:
+            break
+    return pagos
 
 
 # --- Firma de los avisos (x-signature) ---

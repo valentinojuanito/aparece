@@ -14,7 +14,7 @@ import json
 import logging
 import time
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
@@ -517,8 +517,116 @@ def test_pago_que_llega_cuando_el_turno_ya_empezo(c):
     publica = reservar(c)
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
     momento = bsas(LUNES, "9:10")
+    c.mp.pagos[pago]["date_approved"] = momento.isoformat()  # pagado con el turno empezado, no solo avisado
     assert avisar(pago, momento) == (200, "pago_sin_turno")
     assert en_base(publica.reserva_id).estado != "confirmada"
+
+
+def _reservar_las_nueve_sin_anticipacion(c, monkeypatch):
+    """Lunes 8:50, con RESERVAS_ANTICIPACION_MINUTOS=0 (turnos «ya») y la retención de fábrica (15): se pide el turno
+    de las 9:00."""
+    monkeypatch.setenv("RESERVAS_ANTICIPACION_MINUTOS", "0")
+    publica = pagos_mp.reservar(hid(c, "9:00"), "Ana Pérez", TEL, canal="claude", ahora=bsas(LUNES, "8:50"))
+    assert publica.estado == "retenida" and publica.link_pago and publica.inicio == bsas(LUNES, "9:00")
+    return publica
+
+
+def test_la_retencion_y_el_link_no_pasan_el_inicio_del_turno(c, monkeypatch):
+    """Un pago después del inicio nunca confirma, así que ni la retención ni el link prometen más allá del inicio."""
+    publica = _reservar_las_nueve_sin_anticipacion(c, monkeypatch)
+
+    [pedido] = c.mp.pedidos_a("POST", "/checkout/preferences")
+    cobra_hasta = datetime.fromisoformat(json.loads(pedido.content)["expiration_date_to"])
+    assert publica.vence == bsas(LUNES, "9:00")  # y no 9:05
+    assert publica.pago_hasta == cobra_hasta == bsas(LUNES, "8:58")  # 2 minutos antes, como siempre
+    assert "El turno queda retenido 10 minutos, hasta las 09:00" in publica.proximo_paso
+    assert "El link cobra hasta las 08:58" in publica.proximo_paso
+    assert en_base(publica.reserva_id).vence.astimezone(A.ZONA_HORARIA) == bsas(LUNES, "9:00")
+
+
+def test_la_sena_pagada_dentro_del_plazo_del_link_no_queda_sin_turno(c, monkeypatch):
+    publica = _reservar_las_nueve_sin_anticipacion(c, monkeypatch)
+    a_tiempo = publica.pago_hasta - timedelta(minutes=1)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+
+    assert avisar(pago, a_tiempo) == (200, "confirmada")
+
+    assert en_base(publica.reserva_id).estado == "confirmada"
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)] and avisos_al_negocio() == []
+
+
+# --- Día 5, ronda 4: la seña pagada a tiempo cuyo aviso se procesa con el turno ya empezado ---
+
+
+def test_la_sena_pagada_a_tiempo_con_el_aviso_procesado_despues_del_inicio_confirma(c, monkeypatch):
+    """Lo que vale es cuándo se pagó, no cuándo se pudo consultar el pago: con anticipación de 10 minutos se reserva a
+    las 8:45 el turno de las 9:00, se paga a las 8:57 (dentro del link) y Mercado Pago no contesta hasta las 9:01."""
+    monkeypatch.setenv("RESERVAS_ANTICIPACION_MINUTOS", "10")
+    publica = pagos_mp.reservar(hid(c, "9:00"), "Ana Pérez", TEL, canal="claude", ahora=bsas(LUNES, "8:45"))
+    assert publica.estado == "retenida" and publica.pago_hasta == bsas(LUNES, "8:58")
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[pago]["date_approved"] = bsas(LUNES, "8:57").isoformat()
+
+    c.mp.fallas[("GET", "/v1/payments/")] = 503
+    assert avisar(pago, bsas(LUNES, "8:57")) == (200, None)
+    del c.mp.fallas[("GET", "/v1/payments/")]
+    assert pagos_mp.tarea_periodica(ahora=bsas(LUNES, "9:01"))["avisos"] == 1
+
+    assert eventos()[0].resultado == "confirmada"
+    assert en_base(publica.reserva_id).estado == "confirmada"
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)]
+    assert ("pago_sin_turno", pago) not in avisos_al_negocio()
+    visto = reservas.ver_reserva(publica.reserva_id, TEL, ahora=bsas(LUNES, "9:02"))
+    assert visto.estado == "confirmada" and "ya no estaba disponible" not in (visto.proximo_paso or "")
+
+
+def test_la_sena_pagada_a_tiempo_no_confirma_si_otra_persona_tomo_el_horario(c):
+    """Pagada antes de que venciera la retención, pero procesada cuando la reserva ya había vencido y otra persona
+    había tomado el horario: no hay doble reserva, queda sin turno y se avisa al negocio (eso sí es cierto)."""
+    publica = reservar(c)  # domingo 20:00, vence 20:15
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[pago]["date_approved"] = (AHORA + timedelta(minutes=10)).isoformat()
+    otra = reservar(c, telefono="11 5555-0002", nombre="Beto Gómez", ahora=AHORA + timedelta(minutes=30))
+    pago_de_otra = c.mp.nuevo_pago(cobrador=USUARIO, referencia=otra.reserva_id)
+    assert avisar(pago_de_otra, AHORA + timedelta(minutes=31)) == (200, "confirmada")
+
+    assert avisar(pago, bsas(LUNES, "9:05")) == (200, "pago_sin_turno")
+    assert en_base(publica.reserva_id).estado != "confirmada"
+    assert en_base(otra.reserva_id).estado == "confirmada"
+    assert avisos_al_negocio() == [("pago_sin_turno", pago)]
+
+
+def test_la_sena_pagada_a_tiempo_procesada_con_el_turno_ya_terminado_no_confirma(c):
+    """Un turno que ya terminó no se confirma (el aviso llega después del fin): queda sin turno y decide el negocio."""
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[pago]["date_approved"] = (AHORA + timedelta(minutes=10)).isoformat()
+    fin = en_base(publica.reserva_id).fin
+
+    assert avisar(pago, fin + timedelta(minutes=1)) == (200, "pago_sin_turno")
+    assert en_base(publica.reserva_id).estado != "confirmada"
+
+
+# --- Día 5, ronda 5: la búsqueda periódica pasa por todas las páginas ---
+
+
+@pytest.mark.parametrize("rechazados", [29, 31, 75])
+def test_la_busqueda_periodica_encuentra_la_sena_aprobada_despues_de_muchos_rechazos(c, rechazados):
+    """Con binary_mode cada intento rechazado queda como un pago con la misma referencia (un bot probando tarjetas,
+    o errores de tipeo). Mercado Pago devuelve la búsqueda de a 30: la seña aprobada puede estar en otra página."""
+    publica = reservar(c)
+    for i in range(rechazados):
+        rechazado = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id, estado="rejected")
+        c.mp.pagos[rechazado]["date_created"] = f"2026-12-13T20:00:{i % 60:02d}.{i:03d}-03:00"
+        c.mp.pagos[rechazado]["date_approved"] = None
+    aprobado = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[aprobado]["date_created"] = "2026-12-13T20:01:30.000-03:00"
+    c.mp.pagos[aprobado]["date_approved"] = "2026-12-13T20:01:30.000-03:00"
+
+    pagos_mp.tarea_periodica(ahora=mas(3))  # el aviso del pago aprobado no llegó
+
+    assert en_base(publica.reserva_id).estado == "confirmada"
+    assert pagos_de(publica.reserva_id) == [("aprobado", aprobado)]
 
 
 def test_pago_doble_confirma_con_el_primero_y_anota_el_segundo(c):
@@ -670,6 +778,20 @@ def test_el_log_de_accesos_tapa_el_code(c):
                              ("203.0.113.9:1", "GET", "/api/reservas/negocios?zona=CABA", "1.1", 200), None)
     SinCodigoEnElLog().filter(otro)
     assert "zona=CABA" in otro.getMessage()
+
+
+@pytest.mark.parametrize("direccion", ["/api/reservas/mp/oauth/vuelta/?code=TG-123&state=a.b.c",
+                                       "/api/reservas/mp/oauth/vuelta//?code=TG-123&state=a.b.c"])
+def test_el_log_de_accesos_tapa_el_code_tambien_con_barra_final(direccion):
+    """Ronda 3: con MP_RESERVAS_REDIRECT_URI cargada con «/» al final, Mercado Pago vuelve a «…/vuelta/?code=…»;
+    la app responde 307 a la dirección sin barra y el log de accesos escribía la primera con el code y el state."""
+    from app.reservas import SinCodigoEnElLog
+
+    registro = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                                 ("203.0.113.9:1", "GET", direccion, "1.1", 307), None)
+    assert SinCodigoEnElLog().filter(registro)
+    assert "TG-123" not in registro.getMessage() and "a.b.c" not in registro.getMessage()
+    assert "(oculto)" in registro.getMessage()
 
 
 def test_dos_avisos_iguales_a_la_vez_se_guardan_una_vez(c):

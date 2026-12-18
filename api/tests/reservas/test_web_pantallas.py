@@ -5,6 +5,8 @@
   web/scripts/probar-reservas.mjs.
 - Las respuestas de ejemplo que usa ese recorrido tienen exactamente los campos de los modelos de la API: si la API
   cambia, este test avisa que hay que cambiar el ejemplo (y seguramente la pantalla).
+- Los avisos que la API escribe para agentes y la página no le muestra a la persona se reconocen por cómo empiezan:
+  si la API cambia uno de esos textos, este test avisa que la lista de la web quedó vieja.
 """
 
 import json
@@ -13,9 +15,14 @@ from pathlib import Path
 
 import pytest
 
-from app.reservas.catalogo import ServiciosDelNegocio
-from app.reservas.disponibilidad import HorariosLibres
+from app.db import sesion
+from app.reservas import catalogo, disponibilidad
+from app.reservas.catalogo import SIN_SENAS, ServiciosDelNegocio
+from app.reservas.disponibilidad import AVISO_DEMO, HorariosLibres, consultar_horarios
 from app.reservas.rutas import ReservaDeLaWeb
+
+from . import ayudas as A
+from .ayudas import AHORA, LUNES, VIERNES
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 PANTALLAS = WEB / "app"
@@ -75,6 +82,39 @@ def test_el_fragmento_solo_se_lee_con_una_forma_fija():
 def test_las_respuestas_de_ejemplo_son_las_de_la_api():
     ejemplo = json.loads((WEB / "scripts" / "reservas-ejemplo.json").read_text(encoding="utf-8"))
     for clave, modelo in [("servicios", ServiciosDelNegocio), ("servicios_demo", ServiciosDelNegocio),
-                          ("horarios", HorariosLibres), ("reserva", ReservaDeLaWeb)]:
+                          ("servicios_sin_senas", ServiciosDelNegocio), ("horarios", HorariosLibres),
+                          ("reserva", ReservaDeLaWeb)]:
         # Ida y vuelta por el modelo: ni un campo de más ni uno de menos, y con los mismos valores.
         assert modelo.model_validate(ejemplo[clave]).model_dump(mode="json") == ejemplo[clave], clave
+    # El aviso para agentes del ejemplo es, letra por letra, el que manda la API.
+    assert ejemplo["servicios_sin_senas"]["avisos"] == [SIN_SENAS]
+    assert ejemplo["servicios_demo"]["avisos"] == [AVISO_DEMO]
+
+
+def test_la_web_reconoce_los_avisos_que_la_api_escribe_para_agentes(base, monkeypatch):
+    """La página no le muestra a la persona los avisos para agentes («…se_puede_reservar = false… No los ofrezcas…»,
+    «Hay más horarios: pedilos de nuevo con desde = …»). Los reconoce por cómo empiezan, con AVISOS_PARA_AGENTES de
+    _lib/api.ts: acá se compara esa lista con lo que la API manda de verdad, en los dos sentidos."""
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    lista = re.search(r"AVISOS_PARA_AGENTES\s*=\s*\[(.*?)\]", api, flags=re.S)
+    assert lista, "falta AVISOS_PARA_AGENTES en web/app/reservar/_lib/api.ts"
+    comienzos = re.findall(r'"([^"]+)"', lista.group(1))
+
+    # Un negocio real con un servicio con seña y sin Mercado Pago, y más horarios de los que entran en una respuesta.
+    monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 10)
+    with sesion() as s:
+        neg = A.negocio(s)
+        A.recurso(s, neg, "Dra. Ana", horario=((range(7), "9:00", "11:00"),))
+        sv = A.servicio(s, neg, sena=5000)
+        s.commit()
+        negocio_id, servicio_id = neg.id, sv.id
+    de_agentes = [*catalogo.ver_servicios(negocio_id).avisos,
+                  *consultar_horarios(negocio_id, servicio_id, LUNES, VIERNES, ahora=AHORA).avisos]
+    assert len(de_agentes) == 2 and de_agentes[0] == SIN_SENAS and de_agentes[1].startswith("Hay más horarios")
+
+    for aviso in de_agentes:
+        assert any(aviso.startswith(c) for c in comienzos), f"la web le mostraría a la persona: {aviso}"
+    for comienzo in comienzos:
+        assert any(a.startswith(comienzo) for a in de_agentes), f"la API ya no manda un aviso que empiece así: {comienzo}"
+    # Y no se lleva puesto el que sí es para la persona.
+    assert not any(AVISO_DEMO.startswith(c) for c in comienzos)

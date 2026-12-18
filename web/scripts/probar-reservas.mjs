@@ -475,6 +475,141 @@ prueba("si no se puede copiar el link, lo muestra para guardarlo", async ({ cont
   await capturar(pagina, "16-link-sin-portapapeles.png");
 });
 
+prueba("«Ver más días» con una semana sin horarios lo dice, y el siguiente trae los que siguen", async ({ contexto, base }) => {
+  // La primera tanda trae días; la segunda (vacaciones) viene vacía; la tercera, con un día. Antes, la segunda no
+  // cambiaba nada en la pantalla y parecía que no había más turnos.
+  const vacia = { ...copia(EJEMPLO.horarios), desde: "2026-12-23", hasta: "2026-12-29", horarios: [] };
+  const despues = copia(EJEMPLO.horarios);
+  despues.desde = "2026-12-30";
+  despues.hasta = "2027-01-05";
+  despues.horarios = despues.horarios.slice(0, 1).map((h) => ({ ...h, inicio: "2026-12-30" + h.inicio.slice(10),
+    fin: "2026-12-30" + h.fin.slice(10), dia_semana: "miércoles" }));
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios") && p.query.includes("desde=2026-12-23")) return [200, vacia];
+    if (p.ruta.endsWith("/horarios") && p.query.includes("desde=2026-12-30")) return [200, despues];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByRole("button", { name: "09:00", exact: true }).first().waitFor();
+  await pagina.getByRole("button", { name: "Ver más días" }).click();
+  await pagina.getByText(/^No hay horarios libres del .+ al .+\. Probá con los días que siguen\.$/).waitFor();
+  await pagina.getByRole("button", { name: "Ver más días" }).click();
+  await pagina.getByRole("button", { name: /^mié/ }).waitFor();
+  controlar(!(await pagina.getByText(/^No hay horarios libres del/).count()), "el aviso de la semana vacía queda después de traer más días");
+});
+
+prueba("los avisos escritos para agentes no se le muestran a la persona", async ({ contexto, base }) => {
+  // Un negocio real con un servicio con seña y sin Mercado Pago conectado: la API manda en «avisos» un texto para
+  // agentes («…se_puede_reservar = false… No los ofrezcas…»). Con más horarios de los que entran, manda otro.
+  const sinSenas = EJEMPLO.servicios_sin_senas;
+  const control = sinSenas.servicios.find((s) => s.nombre === "Control");
+  const paraLaPersona = "Hoy se puede reservar hasta el 2027-02-14: los días que siguen todavía no se ofrecen.";
+  const horarios = copia(EJEMPLO.horarios);
+  horarios.servicio = { ...horarios.servicio, id: control.servicio_id, nombre: "Control", sena: 0 };
+  horarios.hay_mas = true;
+  horarios.avisos = ["Hay más horarios: pedilos de nuevo con desde = 2026-12-23.", paraLaPersona];
+  let ficha = sinSenas;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, ficha];
+    if (p.ruta.endsWith("/horarios")) return [200, horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  const deAgentes = async () => /se_puede_reservar|No los ofrezcas|pedilos de nuevo|desde =/.test(await pagina.locator("body").innerText());
+  await pagina.goto(`${base}/reservar/?n=${sinSenas.negocio.id}`);
+  await pagina.getByRole("heading", { name: "1. Elegí el servicio" }).waitFor();
+  controlar(!(await deAgentes()), "muestra el aviso de las señas, que es para agentes");
+  // Lo que la persona necesita saber lo dice el servicio, que sigue sin poder elegirse. Arriba no queda un recuadro vacío.
+  controlar(await pagina.getByRole("button", { name: /Limpieza/ }).isDisabled(), "deja elegir un servicio que no se puede reservar");
+  controlar((await pagina.getByText("Este negocio todavía no toma reservas con seña").count()) === 1,
+    "el servicio sin seña disponible no lo dice una sola vez");
+  controlar(!(await pagina.getByRole("note").count()), "queda el recuadro de avisos sin nada para decir");
+  await capturar(pagina, "17-servicio-sin-senas.png");
+  // En los horarios, lo mismo: el aviso para la persona se muestra y el de «pedilos de nuevo con desde», no.
+  await pagina.getByRole("button", { name: /Control/ }).click();
+  await pagina.getByText(paraLaPersona).waitFor();
+  controlar(!(await deAgentes()), "muestra el aviso de «hay más horarios», que es para agentes");
+  // En el demo, el aviso de demostración sigue saliendo aunque llegue junto con el de agentes.
+  const deDemo = EJEMPLO.servicios_demo.avisos[0];
+  ficha = { ...copia(sinSenas), negocio: { ...sinSenas.negocio, demo: true }, avisos: [deDemo, ...sinSenas.avisos] };
+  await pagina.goto(`${base}/reservar/?n=${sinSenas.negocio.id}`);
+  await pagina.getByText(deDemo).waitFor();
+  controlar(!(await deAgentes()), "en el demo muestra el aviso de las señas, que es para agentes");
+  controlar((await pagina.getByRole("note").locator("p").count()) === 1, "en el demo, el recuadro no trae solo el aviso de demostración");
+});
+
+prueba("en el negocio de demostración, la confirmada es una reserva de prueba: nunca dice «Turno confirmado»", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO, null, { conLink: false });
+  // Lo que contesta la API en el demo con un servicio sin seña: estado «confirmada», pero no hay turno real.
+  const demo = EJEMPLO.servicios_demo;
+  const dePrueba = reservaEn("confirmada", {
+    negocio: { ...EJEMPLO.reserva.negocio, id: demo.negocio.id, nombre: demo.negocio.nombre, direccion: null, telefono: null, demo: true },
+    servicio: { ...EJEMPLO.reserva.servicio, sena: 0 },
+    sena_pagada: false,
+    proximo_paso: "Reserva de prueba en un negocio inventado: no hay turno real. La reserva de prueba quedó registrada. " +
+      "Con el link que te dio la página web al reservar ves o cancelás el turno; guardá también el número de reserva.",
+    avisos: demo.avisos,
+  });
+  await conApi(contexto, async () => [200, dePrueba]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  await pagina.getByText("La reserva de prueba quedó registrada").waitFor();
+  const texto = await pagina.locator("body").innerText();
+  controlar(!/turno confirmado/i.test(texto), "dice «Turno confirmado» y no hay turno real");
+  controlar(await pagina.getByText("Reserva de prueba registrada", { exact: true }).isVisible(), "el título no dice que es una reserva de prueba");
+  controlar(texto.includes("no hay turno real"), "no muestra lo que dice la API");
+  controlar((await pagina.getByText(/Negocio de demostración/).count()) === 1, "el aviso de demostración no sale una sola vez");
+  // Lo demás, como en cualquier confirmada: con quién y cuándo, el link y cancelar.
+  controlar(texto.includes(`con ${dePrueba.recurso.nombre}`) && texto.includes(dePrueba.inicio.slice(11, 16)), "no dice cuándo ni con quién");
+  controlar(await pagina.getByRole("button", { name: "Copiar el link" }).isVisible(), "no ofrece guardar el link");
+  controlar(await pagina.getByRole("button", { name: "Cancelar el turno" }).isVisible(), "no ofrece cancelar");
+  await capturar(pagina, "18-reserva-de-prueba.png");
+});
+
+prueba("con el turno terminado (410) muestra lo que dice la API y no manda a buscar con el teléfono", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  // Lo que contesta la API con el código de esa reserva cuando el turno ya terminó. Con el teléfono daría 404.
+  const vencido = "Ese código venció cuando terminó el turno: ya no sirve para ver ni cancelar la reserva. Si " +
+    "necesitás algo de ese turno, comunicate con el negocio.";
+  const pedidos = await conApi(contexto, async (p) =>
+    p.cuerpo?.codigo === CODIGO ? [410, { detail: vencido }] : [404, { detail: "No existe." }],
+  );
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText(vencido).waitFor();
+  // Es una pantalla final: no sigue buscando ni consultando, y no ofrece el teléfono (que para un turno terminado tampoco sirve).
+  await pagina.waitForTimeout(6000);
+  const texto = await pagina.locator("body").innerText();
+  controlar(!/Buscando tu turno/.test(texto), "sigue diciendo «Buscando tu turno…»");
+  controlar(pedidos.length === 1, `siguió consultando: ${pedidos.length} pedidos`);
+  controlar(!/buscarla con tu teléfono|No encontramos/i.test(texto), "manda a buscarla con el teléfono");
+  controlar(!(await pagina.getByLabel("Teléfono con el que reservaste").count()), "abre el formulario del teléfono");
+  await capturar(pagina, "19-codigo-vencido.png");
+  // El código no se borra a ciegas: al recargar, la pestaña pregunta de nuevo con él y muestra lo mismo.
+  await pagina.reload();
+  await pagina.getByText(vencido).waitFor();
+  controlar(pedidos.length === 2 && pedidos[1].cuerpo?.codigo === CODIGO, "al recargar no consultó con el código");
+});
+
+prueba("con un código que no es de esa reserva (404), avisa y pasa a pedir el teléfono", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  const pedidos = await conApi(contexto, async (p) =>
+    p.cuerpo?.telefono === "221 555-1234" ? [200, reservaEn("confirmada")] : [404, { detail: "No existe." }],
+  );
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("No encontramos una reserva con ese número y ese código").waitFor();
+  controlar(pedidos.length === 1 && pedidos[0].cuerpo?.codigo === CODIGO, "no consultó con el código del link");
+  await pagina.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Ver el turno" }).click();
+  await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
+});
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();

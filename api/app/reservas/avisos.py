@@ -27,14 +27,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, or_, select, update
+from sqlalchemy import and_, event, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..db import _id, sesion
 from . import accesos, catalogo, mensajes
 from .ajustes import _entero, _texto
 from .canales import Canal, FallaDeEnvio
-from .clientes import _EMAIL
+from .clientes import _EMAIL, LARGO_EMAIL
 from .mail import CanalMail, ajustes_mail
 from .modelos import ZONA_HORARIA, Aviso, Envio, Negocio, Pago, Recurso, Reserva, Servicio
 
@@ -54,8 +54,9 @@ TEXTOS = {
     "pago_sin_turno": "Entró el pago de una seña cuando el horario ya no estaba disponible (venció la retención y otra "
                       "persona lo tomó, o la reserva estaba cancelada). La plata está en la cuenta de Mercado Pago del "
                       "negocio: tiene que devolverla desde ahí o acordar otro horario con la persona.",
-    "pago_doble": "Entró un segundo pago para una reserva que ya tenía la seña paga. La reserva quedó confirmada con el "
-                  "primero; el segundo hay que devolverlo desde la cuenta de Mercado Pago del negocio.",
+    "pago_doble": "Entró un segundo pago para una reserva que ya tenía la seña paga. Vale una sola seña: la otra hay "
+                  "que devolverla desde la cuenta de Mercado Pago del negocio. Da lo mismo cuál de las dos se devuelva "
+                  "(el número de operación de este aviso es el del segundo pago).",
     "sena_devuelta": "Se devolvió la seña de una reserva confirmada, o tuvo un contracargo: la plata ya no está en la "
                      "cuenta de Mercado Pago del negocio. La reserva sigue confirmada: decidí si la mantenés o la "
                      "cancelás.",
@@ -179,22 +180,22 @@ def _direccion(canal: Canal, envio: Envio, negocio: Negocio, reserva: Reserva | 
     reservó con esa misma dirección): así el demo, que cualquiera puede usar, no sirve para mandarle mails a otro.
     Con el remitente de prueba de Resend, lo mismo para todos los negocios."""
     cliente_email = reserva.cliente_email if reserva is not None else None
-    demo = _email_del_demo()
+    email_demo = _email_del_demo()
     if negocio.demo:
-        if not demo:
+        if not email_demo:
             return None
         # Los de una reserva, solo si la hizo quien prueba (con RESERVAS_DEMO_EMAIL): las de otros no le llenan la
         # casilla ni gastan la cuota del día.
-        if reserva is not None and (not cliente_email or cliente_email.lower() != demo):
+        if reserva is not None and (not cliente_email or cliente_email.lower() != email_demo):
             return None
         if envio.destinatario == "negocio":
-            return demo if canal.nombre == "mail" else None
+            return email_demo if canal.nombre == "mail" else None
         return cliente_email
     para = canal.direccion(negocio_email=_email_valido(negocio.email), negocio_telefono=negocio.telefono,
                            cliente_email=cliente_email,
                            cliente_telefono=reserva.cliente_telefono if reserva is not None else None,
                            destinatario=envio.destinatario)
-    if para and canal.nombre == "mail" and remitente_de_prueba() and para.lower() != demo:
+    if para and canal.nombre == "mail" and remitente_de_prueba() and para.lower() != email_demo:
         return None
     return para
 
@@ -202,7 +203,7 @@ def _direccion(canal: Canal, envio: Envio, negocio: Negocio, reserva: Reserva | 
 def _email_valido(email: str | None) -> str | None:
     """El email que cargó el negocio, si tiene forma de email (va al «para» o al «responder a»)."""
     email = (email or "").strip()
-    return email if email and len(email) <= 200 and _EMAIL.fullmatch(email) and ".." not in email else None
+    return email if email and len(email) <= LARGO_EMAIL and _EMAIL.fullmatch(email) and ".." not in email else None
 
 
 def avisa_por_mail(negocio: Negocio) -> bool:
@@ -233,7 +234,7 @@ def buzon(email: str) -> str:
     return f"{local}@{dominio}"
 
 
-def _limitado(s, para: str, momento: datetime) -> str | None:
+def _tope_alcanzado(s, para: str, momento: datetime) -> str | None:
     """¿Pasa el tope de mails a personas? Devuelve cuál (tope_direccion o tope_del_dia), o None. Solo cuenta los que
     salieron en las últimas 24 horas (como mucho el tope del día: se comparan en Python, con la casilla)."""
     desde = momento - timedelta(days=1)
@@ -255,7 +256,7 @@ def _limitado(s, para: str, momento: datetime) -> str | None:
 _despachando = threading.Lock()
 
 
-def despachar(*, ahora: datetime | None = None, cantidad: int = POR_VUELTA, esperar: bool = False) -> dict[str, int]:
+def despachar(*, ahora: datetime | None = None, esperar: bool = False) -> dict[str, int]:
     """Manda los envíos que están para salir, de a uno, del más viejo al más nuevo. Devuelve cuántos terminaron en
     cada estado. Sin ningún canal configurado no hace nada (quedan guardados). Si ya hay un despacho andando en este
     proceso, no hace nada (los manda ese), salvo con «esperar» (el hilo: lo nuevo puede no estar en lo que leyó el
@@ -265,18 +266,18 @@ def despachar(*, ahora: datetime | None = None, cantidad: int = POR_VUELTA, espe
     if not listos or not _despachando.acquire(timeout=60 if esperar else -1, blocking=esperar):
         return {}
     try:
-        return _despachar(listos, ahora, cantidad)
+        return _despachar(listos, ahora)
     finally:
         _despachando.release()
 
 
-def _despachar(listos: list[str], ahora: datetime | None, cantidad: int) -> dict[str, int]:
+def _despachar(listos: list[str], ahora: datetime | None) -> dict[str, int]:
     reloj = (lambda: ahora) if ahora is not None else _ahora
     momento = reloj()
     try:
         with sesion() as s:
             ids = s.scalars(select(Envio.id).where(Envio.canal.in_(listos), _para_tomar(momento))
-                            .order_by(Envio.creado, Envio.id).limit(cantidad)).all()
+                            .order_by(Envio.creado, Envio.id).limit(POR_VUELTA)).all()
     except Exception as error:  # noqa: BLE001  la base no responde: la vuelta que viene
         registro.warning("Reservas: no se pudieron leer los envíos pendientes (%s)", type(error).__name__)
         return {}
@@ -352,6 +353,21 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
     volvió a conectar."""
     if envio.tipo == "reserva_confirmada":
         return reserva is not None and reserva.estado == "confirmada"
+    if envio.tipo == "sena_devuelta":
+        # Dice que el turno sigue confirmado y que el negocio decide si lo mantiene: si se canceló o ya empezó antes de
+        # que salga el mail, no hay nada que decidir. (Los de una reserva caducan solos al empezar el turno; este es
+        # un aviso al negocio, que caduca a los CADUCA_AVISO.) Y dice que la plata ya no está en la cuenta: si
+        # entretanto entró otra seña de esa reserva (el aviso atrasado de un segundo pago), tampoco es cierto.
+        if reserva is None or reserva.estado != "confirmada" or reserva.inicio <= momento:
+            return False
+        return not s.scalar(select(exists().where(Pago.reserva_id == reserva.id, Pago.estado == "aprobado")))
+    if envio.tipo in ("pago_doble", "pago_sin_turno"):
+        # Piden devolver un pago y llevan su número de operación. Si ese pago ya no está en ese estado, ya no es
+        # cierto: «pago_sin_turno» pasa a «devuelto» cuando el negocio lo devuelve; «pago_doble» pasa a «devuelto», o
+        # a «aprobado» si se devolvió el otro (quien siga el mail devolvería la única seña que queda).
+        pago_id = s.scalar(select(Aviso.mp_payment_id).where(Aviso.id == envio.aviso_id)) if envio.aviso_id else None
+        return pago_id is None or not s.scalar(select(exists().where(
+            Pago.mp_payment_id == pago_id, Pago.estado != envio.tipo)))
     if envio.tipo in ("mp_reconectar", "mp_corte"):
         # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque
         # el permiso ya haya vencido: sigue sin tomar señas y tiene que saberlo.
@@ -382,7 +398,7 @@ def _preparar(s, envio: Envio, momento: datetime):
     para = _direccion(canal, envio, negocio, reserva)
     if not para:
         return "sin_destino"
-    tope = _limitado(s, para, momento) if envio.destinatario == "persona" else None
+    tope = _tope_alcanzado(s, para, momento) if envio.destinatario == "persona" else None
     if tope:
         return Limitado(tope)
     turno = _turno(s, reserva, negocio) if reserva is not None else None
@@ -555,6 +571,19 @@ def _trabajar() -> None:
 # --- Para el panel ---
 
 
+def _ultimas_filas(modelo, negocio_id: str | None) -> list:
+    """Las últimas 100 filas de avisos o de envíos, de la más nueva a la más vieja (de un negocio o de todos)."""
+    with sesion() as s:
+        consulta = select(modelo).order_by(modelo.creado.desc(), modelo.id).limit(100)
+        if negocio_id:
+            consulta = consulta.where(modelo.negocio_id == negocio_id)
+        return s.scalars(consulta).all()
+
+
+def _local(momento: datetime | None) -> datetime | None:
+    return momento.astimezone(ZONA_HORARIA) if momento else None
+
+
 class AvisoAlNegocio(BaseModel):
     id: str
     creado: datetime = Field(description="En hora de Argentina.")
@@ -567,17 +596,12 @@ class AvisoAlNegocio(BaseModel):
                                                                "todavía no salió (ver /admin/envios).")
 
 
-def ultimos(negocio_id: str | None = None, cantidad: int = 100) -> list[AvisoAlNegocio]:
+def ultimos(negocio_id: str | None = None) -> list[AvisoAlNegocio]:
     """Los últimos avisos, del más nuevo al más viejo (de un negocio o de todos)."""
-    with sesion() as s:
-        consulta = select(Aviso).order_by(Aviso.creado.desc(), Aviso.id).limit(cantidad)
-        if negocio_id:
-            consulta = consulta.where(Aviso.negocio_id == negocio_id)
-        filas = s.scalars(consulta).all()
-    return [AvisoAlNegocio(id=a.id, creado=a.creado.astimezone(ZONA_HORARIA), negocio_id=a.negocio_id, tipo=a.tipo,
+    return [AvisoAlNegocio(id=a.id, creado=_local(a.creado), negocio_id=a.negocio_id, tipo=a.tipo,
                            texto=TEXTOS.get(a.tipo, a.tipo), reserva_id=a.reserva_id, mp_payment_id=a.mp_payment_id,
-                           enviado=a.enviado.astimezone(ZONA_HORARIA) if a.enviado else None)
-            for a in filas]
+                           enviado=_local(a.enviado))
+            for a in _ultimas_filas(Aviso, negocio_id)]
 
 
 class EnvioDelPanel(BaseModel):
@@ -608,7 +632,7 @@ class EstadoDeLosAvisos(BaseModel):
     envios: list[EnvioDelPanel]
 
 
-def estado(negocio_id: str | None = None, cantidad: int = 100) -> EstadoDeLosAvisos:
+def estado(negocio_id: str | None = None) -> EstadoDeLosAvisos:
     canal = CANALES["mail"]
     faltan = canal.faltan()
     con_link = mensajes.web_url() is not None
@@ -619,19 +643,11 @@ def estado(negocio_id: str | None = None, cantidad: int = 100) -> EstadoDeLosAvi
         aviso = "Los mails salen, pero sin link: falta RESERVAS_WEB_URL con https (la web de Aparecé)."
     else:
         aviso = "Los mails salen."
-    with sesion() as s:
-        consulta = select(Envio).order_by(Envio.creado.desc(), Envio.id).limit(cantidad)
-        if negocio_id:
-            consulta = consulta.where(Envio.negocio_id == negocio_id)
-        filas = s.scalars(consulta).all()
-
-    def local(momento: datetime | None) -> datetime | None:
-        return momento.astimezone(ZONA_HORARIA) if momento else None
-
     return EstadoDeLosAvisos(
         mail_configurado=not faltan, faltan_variables=faltan, link_en_los_mails=con_link, aviso=aviso,
-        envios=[EnvioDelPanel(id=e.id, creado=local(e.creado), tipo=e.tipo, destinatario=e.destinatario,
+        envios=[EnvioDelPanel(id=e.id, creado=_local(e.creado), tipo=e.tipo, destinatario=e.destinatario,
                               canal=e.canal, negocio_id=e.negocio_id, reserva_id=e.reserva_id, estado=e.estado,
-                              intentos=e.intentos, proximo=local(e.proximo) if e.estado == "pendiente" else None,
-                              enviado=local(e.enviado), error=e.error, proveedor_id=e.proveedor_id) for e in filas])
+                              intentos=e.intentos, proximo=_local(e.proximo) if e.estado == "pendiente" else None,
+                              enviado=_local(e.enviado), error=e.error, proveedor_id=e.proveedor_id)
+                for e in _ultimas_filas(Envio, negocio_id)])
 

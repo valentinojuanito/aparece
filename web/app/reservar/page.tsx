@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiReservas,
   avisoDePaso,
+  avisosParaPersonas,
   codigoDelPedido,
   conDemora,
   conMayuscula,
@@ -205,10 +206,9 @@ function Reservar() {
   const recursos = Array.from(new Map(horarios.map((h) => [h.recurso.id, h.recurso.nombre])));
   // Si quien estaba elegido ya no tiene horarios (se recargaron), vuelve a «Cualquiera».
   const conQuien = recursos.some(([id]) => id === quien) ? quien : "";
-  // Los avisos de la última tanda, menos el de «hay más horarios» (es para agentes: acá está «Ver más días»).
-  const avisosHorarios = (ultima?.avisos ?? []).filter(
-    (a) => !ficha.avisos.includes(a) && !a.startsWith("Hay más horarios"),
-  );
+  // Los avisos de la última tanda que son para la persona (el de «hay más horarios» es para agentes: acá está «Ver
+  // más días»), sin repetir los de arriba.
+  const avisosHorarios = avisosParaPersonas(ultima?.avisos ?? []).filter((a) => !ficha.avisos.includes(a));
   const dias = agruparPorDia(horarios);
   const diaElegido = dias.find(([fecha]) => fecha === dia) ?? dias[0];
   const delDia = diaElegido?.[1] ?? [];
@@ -366,6 +366,13 @@ function Reservar() {
               {puedeVerMas ? " Probá con los días que siguen." : ""}
             </p>
           )}
+          {/* «Ver más días» trajo una semana sin horarios (vacaciones, o todo tomado): sin esto, la pantalla no cambiaba. */}
+          {!cargandoHorarios && ultima && horarios.length > 0 && tandas.length > 1 && ultima.horarios.length === 0 && (
+            <p role="status" className="mt-4 text-[15px] text-slate-600">
+              No hay horarios libres del {diaCorto(ultima.desde)} al {diaCorto(ultima.hasta)}.
+              {puedeVerMas ? " Probá con los días que siguen." : ""}
+            </p>
+          )}
           <Falla texto={fallaHorarios} />
           {cargandoHorarios && (
             <p role="status" className="mt-4 text-[15px] text-slate-600">
@@ -450,8 +457,8 @@ function Reservar() {
               </span>
             </label>
             <p className="text-[14px] leading-snug text-slate-500">
-              Tu nombre y tu teléfono le llegan al negocio solo para este turno. No escribas el motivo de la consulta ni
-              datos de salud.
+              Tu nombre, tu teléfono y, si lo dejás, tu email le llegan al negocio solo para este turno. No escribas el
+              motivo de la consulta ni datos de salud.
             </p>
             {sena > 0 && (
               <p className="text-[15px] leading-snug text-slate-700">

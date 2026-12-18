@@ -1,16 +1,17 @@
 """API REST del puente de reservas (/api/reservas/...): lo mismo que las tools MCP, para la web.
 
-Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y el mismo
-límite por IP para lo que escribe. El canal de origen de una reserva hecha desde acá es «web».
+Mismo motor y mismas reglas que las tools: los mismos datos, los mismos errores (con su código HTTP) y los mismos
+límites por IP, en baldes propios: uno para lo que escribe (RESERVAS_MCP_LLAMADAS_POR_MINUTO) y otro para lo que lee
+(RESERVAS_MCP_LECTURAS_POR_MINUTO). El canal de origen de una reserva hecha desde acá es «web».
 El teléfono viaja siempre en el cuerpo de un POST, nunca en la dirección: así no queda en logs ni en el historial.
 
 Además, en routers aparte:
 - /api/reservas/mp/...: lo que llama Mercado Pago (los avisos de pago) y adonde vuelve el dueño de un negocio después
   de conectar su cuenta. Sin _Ruta: Mercado Pago manda sus propios parámetros en la dirección.
-- /api/reservas/admin/...: el panel (conectar y desconectar el Mercado Pago de un negocio, ver los avisos). Con la
-  misma ADMIN_CLAVE del panel de Aparecé, en el encabezado X-Clave. Si ADMIN_CLAVE no está configurada, responde 503:
-  nunca queda abierto (con el link de conexión, alguien podría conectar SU cuenta a un negocio ajeno y quedarse con
-  las señas).
+- /api/reservas/admin/...: el panel (conectar y desconectar el Mercado Pago de un negocio, ver los avisos y los envíos
+  de mail, cancelar un turno a pedido del negocio). Con la misma ADMIN_CLAVE del panel de Aparecé, en el encabezado
+  X-Clave. Si ADMIN_CLAVE no está configurada, o tiene menos de 32 caracteres, responde 503: nunca queda abierto (con
+  el link de conexión, alguien podría conectar SU cuenta a un negocio ajeno y quedarse con las señas).
 """
 
 import hmac
@@ -25,13 +26,14 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import avisos, catalogo, limites, pagos_mp, reservas
-from .ajustes import clave_admin
+from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
 from .reservas import (
-    BaseOcupada, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, ReservaPublica, TransicionInvalida,
+    BaseOcupada, CodigoVencido, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, ReservaPublica,
+    TransicionInvalida,
 )
 from .textos import limpiar
 
@@ -68,8 +70,16 @@ def _de_la_direccion(dependiente) -> set[str]:
     return nombres
 
 
+LARGO_MAXIMO_PEDIDO = 16 * 1024
+
+
+def _muy_grande() -> JSONResponse:
+    return JSONResponse({"detail": "El pedido es demasiado grande: puede tener hasta 16 KB."}, status_code=413)
+
+
 class _Ruta(APIRoute):
-    """Las rutas del módulo no aceptan parámetros de más en la dirección ni devuelven lo que se mandó en un error.
+    """Las rutas del módulo no aceptan parámetros de más en la dirección ni devuelven lo que se mandó en un error, y no
+    leen un pedido de más de LARGO_MAXIMO_PEDIDO.
 
     Sin esto, «?motivo=dolor de muela» en un POST se descartaría sin avisar (y alguien creería que quedó anotado), y
     el 422 de FastAPI copia el cuerpo entero en «input», con el motivo o el teléfono que vinieran.
@@ -82,6 +92,17 @@ class _Ruta(APIRoute):
         permitidos = _de_la_direccion(self.dependant)
 
         async def sin_eco(request: Request) -> Response:
+            # Antes de todo (FastAPI lee y parsea el cuerpo antes de las dependencias, también del límite por IP): un
+            # pedido de más de LARGO_MAXIMO_PEDIDO no se lee entero. Lo más largo que se manda es un email de 200.
+            largo = request.headers.get("content-length", "")
+            if largo.isdigit() and int(largo) > LARGO_MAXIMO_PEDIDO:
+                return _muy_grande()
+            cuerpo = b""
+            async for parte in request.stream():
+                cuerpo += parte
+                if len(cuerpo) > LARGO_MAXIMO_PEDIDO:
+                    return _muy_grande()
+            request._body = cuerpo  # lo que lee FastAPI después: el stream ya se consumió
             de_mas = set(request.query_params) - permitidos
             if de_mas:
                 nombres = nombres_de_mas(de_mas)
@@ -101,11 +122,15 @@ router = APIRouter(prefix="/api/reservas", tags=["reservas"], route_class=_Ruta)
 
 def _http(error: ErrorDeConsulta) -> HTTPException:
     """El error del motor, con su código HTTP y el mismo texto que recibe un agente por MCP."""
+    if isinstance(error, CodigoVencido):
+        # Aparte del 404: solo lo recibe quien tiene el código de esa reserva, y así la página distingue «terminó el
+        # turno» de «no existe» sin comparar textos (y no manda a buscar con el teléfono, que tampoco sirve ya).
+        return HTTPException(410, str(error))
     if isinstance(error, NoExiste):
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
-    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, SinCobro)):
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro)):
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})
@@ -116,14 +141,15 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
     return HTTPException(400, str(error))
 
 
-def _limite(request: Request) -> None:
-    """El mismo límite por IP que /mcp (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en un balde aparte, para lo que escribe:
-    reservar, cancelar y el panel."""
+def _limite_escritura(request: Request) -> None:
+    """El límite por IP de las tools de /mcp que escriben (RESERVAS_MCP_LLAMADAS_POR_MINUTO), en un balde aparte, para
+    lo que escribe: reservar, cancelar y el panel."""
     _pasar(limites.actuales().rest, request)
 
 
 def _limite_lectura(request: Request) -> None:
-    """El mismo límite por IP, en otro balde, para lo que solo lee: negocios, servicios, horarios y ver una reserva."""
+    """El límite por IP de las tools de /mcp que leen (RESERVAS_MCP_LECTURAS_POR_MINUTO), en un balde aparte, para lo
+    que solo lee: negocios, servicios, horarios y ver una reserva."""
     _pasar(limites.actuales().lectura, request)
 
 
@@ -213,13 +239,14 @@ class ReservaDeLaWeb(ReservaPublica):
                                                  "crearla. null si no vino código.")
 
 
-@router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201, dependencies=[Depends(_limite)])
+@router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201,
+             dependencies=[Depends(_limite_escritura)])
 def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
     Con seña queda retenida hasta «vence» y trae link_pago (Mercado Pago del negocio); sin seña, confirmada. Errores:
-    404, 409 (ocupado, tope de 3 retenidas por teléfono o el negocio no toma señas), 422 (datos), 429 (muchos
-    pedidos), 503 (probá de nuevo: la base o Mercado Pago).
+    404, 409 (ocupado, tope de 3 retenidas por teléfono, tope de 5 turnos sin seña a ese nombre y ese teléfono o el
+    negocio no toma señas), 422 (datos), 429 (muchos pedidos), 503 (probá de nuevo: la base o Mercado Pago).
     """
     _sin_campos_de_mas(pedido)
     try:
@@ -242,8 +269,8 @@ def reservar(pedido: PedidoDeReserva, response: Response):
              dependencies=[Depends(_limite_lectura)])
 def ver_reserva(reserva_id: str, cuerpo: ConsultaDeReserva):
     """Una reserva, como la tool ver_reserva: con el número de reserva y el código para ver y cancelar, o el teléfono.
-    Si no coinciden, 404 (igual que si no existiera). Es POST para que el código y el teléfono no viajen en la
-    dirección."""
+    Si no coinciden, 404 (igual que si no existiera); con el código de esa reserva y el turno ya terminado, 410. Es
+    POST para que el código y el teléfono no viajen en la dirección."""
     _sin_campos_de_mas(cuerpo)
     try:
         return reservas.ver_reserva(reserva_id, cuerpo.telefono, codigo=cuerpo.codigo)
@@ -251,11 +278,12 @@ def ver_reserva(reserva_id: str, cuerpo: ConsultaDeReserva):
         raise _http(error) from None
 
 
-@router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica, dependencies=[Depends(_limite)])
+@router.post("/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
 def cancelar_reserva(reserva_id: str, cuerpo: CodigoDeLaReserva):
     """Cancela una reserva, como la tool cancelar_reserva: con el número de reserva y el código para ver y cancelar (el
-    teléfono no alcanza). Cancelar de nuevo devuelve la reserva con un aviso. 404 si no coinciden o el código venció;
-    409 si ya venció o el turno ya empezó."""
+    teléfono no alcanza). Cancelar de nuevo devuelve la reserva con un aviso. 404 si no coinciden; 410 si el código
+    es de esa reserva pero el turno ya terminó; 409 si la reserva ya venció o el turno ya empezó."""
     _sin_campos_de_mas(cuerpo)
     try:
         return reservas.cancelar(reserva_id, codigo=cuerpo.codigo)
@@ -319,12 +347,17 @@ def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
     clave = clave_admin()
     if not clave:
         raise HTTPException(503, "Falta configurar ADMIN_CLAVE: sin ella el panel de reservas no se abre.")
+    # La misma clave se prueba sin tope en /api/acceso (el panel de siempre, fuera de este módulo): una clave corta se
+    # podría adivinar ahí y usar acá, donde decide en qué cuenta se cobran las señas. Con una larga al azar, no.
+    if len(clave) < LARGO_MINIMO_CLAVE_ADMIN:
+        raise HTTPException(503, f"ADMIN_CLAVE es corta: el panel de reservas abre solo con una clave de al menos "
+                                 f"{LARGO_MINIMO_CLAVE_ADMIN} caracteres al azar.")
     if not x_clave or not hmac.compare_digest(x_clave.encode(), clave.encode()):
         raise HTTPException(401, "Clave incorrecta.")
 
 
 admin_router = APIRouter(prefix="/api/reservas/admin", tags=["reservas"], route_class=_Ruta,
-                         dependencies=[Depends(_limite), Depends(_solo_admin)])
+                         dependencies=[Depends(_limite_escritura), Depends(_solo_admin)])
 
 
 @admin_router.post("/negocios/{negocio_id}/mercadopago/conexion", response_model=LinkDeConexion)

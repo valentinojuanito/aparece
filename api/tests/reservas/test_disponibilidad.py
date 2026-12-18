@@ -1,6 +1,6 @@
 """Horarios libres = reglas semanales - excepciones - bloques ocupados, con duración, buffer, anticipación y tope."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -424,6 +424,40 @@ def test_horario_id_va_y_vuelve():
 def test_horario_id_inventado_o_roto_se_rechaza(roto):
     with pytest.raises(disponibilidad.HorarioInvalido):
         disponibilidad.leer_horario_id(roto)
+
+
+@pytest.mark.parametrize("inicio", [
+    datetime(1, 1, 1, tzinfo=timezone.utc),
+    datetime(1, 1, 1, 3, 53, tzinfo=timezone.utc),  # en el año 1 Buenos Aires iba 3 h 53 min 48 s detrás de UTC
+], ids=["el_primer_minuto_que_existe", "el_ultimo_que_en_buenos_aires_cae_antes_del_anio_1"])
+def test_horario_id_con_una_fecha_que_no_existe_en_buenos_aires_se_rechaza(inicio):
+    """Bien armado, pero al pasarlo a hora de Buenos Aires cae antes del año 1: más adelante, cualquier cuenta con esa
+    fecha rompería con un error de Python en vez de un texto para la persona."""
+    armado = disponibilidad.armar_horario_id("servicio1", "recurso1", inicio)
+    with pytest.raises(disponibilidad.HorarioInvalido):
+        disponibilidad.leer_horario_id(armado)
+
+
+@pytest.mark.parametrize("inicio", [
+    datetime(1, 1, 1, 3, 54, tzinfo=timezone.utc), datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc),
+], ids=["el_primer_minuto_del_anio_1_en_buenos_aires", "el_ultimo_minuto_que_existe"])
+def test_horario_id_en_los_extremos_del_calendario_se_lee(inicio):
+    """Los extremos que sí existen se leen: que ya pasaron o que falta demasiado lo dice después el motor."""
+    armado = disponibilidad.armar_horario_id("servicio1", "recurso1", inicio)
+    assert disponibilidad.leer_horario_id(armado) == ("servicio1", "recurso1", inicio)
+
+
+def test_horario_id_con_minutos_fuera_del_calendario_se_rechaza():
+    """Más allá del año 9999 (o antes del 1) ni siquiera hay fecha: el id se arma a mano, con su suma de control."""
+    import base64
+    import hashlib
+    import json
+
+    for minutos in (-(10 ** 12), 10 ** 12, 253402300800 // 60):
+        cuerpo = json.dumps(["servicio1", "recurso1", minutos], separators=(",", ":")).encode()
+        armado = "h1_" + base64.urlsafe_b64encode(cuerpo + hashlib.sha256(cuerpo).digest()[:4]).decode().rstrip("=")
+        with pytest.raises(disponibilidad.HorarioInvalido):
+            disponibilidad.leer_horario_id(armado)
 
 
 @pytest.mark.parametrize("servicio_id, recurso_id", [

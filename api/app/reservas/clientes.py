@@ -10,6 +10,7 @@ import unicodedata
 import phonenumbers
 
 from .disponibilidad import DatoInvalido
+from .textos import limpiar
 
 # --- Canal de origen ---
 
@@ -118,6 +119,12 @@ LARGO_NOMBRE = 80
 _SIGNOS_NOMBRE = set(" '’ʼ-.")
 # Palabras enteras (sin tildes, en minúscula) que en un nombre solo pueden ser un motivo de consulta o un dato de salud.
 # No es un filtro perfecto: es el freno para el caso común (un agente que pega «dolor de muela» en el nombre).
+# Primero lo general y odontología; después las formas en adjetivo, kinesiología y estética. Antes de sumar una palabra,
+# mirar que no sea también un nombre o un apellido: por eso no están «dolores», «remedios» ni «asma». La excepción son
+# «muela», «muelas» y «diente», que también son apellidos (poco frecuentes) y se quedan: sin ellas pasaría «Ana Pérez
+# muela», y la regla 3 pesa más. Quien se llama así reserva con la inicial del apellido.
+# Al final, inglés y portugués (día 5): los agentes escriben en el idioma de la charla. Quedan afuera las que también son
+# nombres o apellidos: «ache», «sick» y «dent» en inglés; «dor», «dores» (María das Dores) y «siso» en portugués.
 _PALABRAS_DE_SALUD = frozenset("""
     dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon
     hinchado hinchada inflamacion inflamado inflamada sangrado sangra encia encias muela muelas diente dientes caries
@@ -126,25 +133,92 @@ _PALABRAS_DE_SALUD = frozenset("""
     tratamiento medicacion medicamento medicamentos antibiotico antibioticos diabetes diabetico diabetica hipertension
     presion cancer hiv vih cirugia operacion operado operada internado internada enfermo enferma enfermedad
     consulta motivo acne
+    hipertenso hipertensa infectado infectada infecciones fracturas fracturado fracturada sangrando
+    lesion lesiones lesionado lesionada herida heridas lastimado lastimada dolorido dolorida adolorido adolorida
+    lumbalgia lumbago cervicalgia dorsalgia ciatica ciatico esguince esguinces contractura contracturas contracturado
+    contracturada tendinitis bursitis fascitis artrosis artritis escoliosis osteoporosis fibromialgia torticolis
+    hernia hernias desgarro desgarros desgarrado desgarrada luxacion fisura
+    psoriasis dermatitis rosacea celulitis varices herpes hongos estrias flacidez verruga verrugas eccema eczema
+    alopecia melasma vitiligo cicatriz cicatrices quemadura quemaduras
+    asmatico asmatica celiaco celiaca epilepsia epileptico epileptica
+    gingivitis periodontitis periodontal bruxismo pulpitis halitosis sangre sangrado sangrar
+    anticoagulante anticoagulantes anticoagulado anticoagulada paciente oncologia oncologico oncologica
+    seropositivo seropositiva quimioterapia quimio radioterapia marcapasos gripe covid coronavirus migrana migranas
+    jaqueca ansiedad panico bipolar trastorno depresion deprimido deprimida amamantando lactancia gestante tiroides
+    hipotiroidismo rodilla rodillas hombro hombros espalda cadera tobillo tobillos
+    toothache toothaches tooth teeth pain pains painful pregnant pregnancy allergy allergies allergic fever infection
+    infected swelling swollen bleeding diabetic surgery emergency urgent cavity cavities braces rootcanal filling
+    migraine headache anxiety depression depressed injury injured sore wound cough flu illness disease symptom
+    symptoms treatment checkup implant implants extraction gums asthma asthmatic arthritis
+    dente dentes gravida gravidez inflamacao inchaco inchada febre sangramento cirurgia doente doenca gengiva
+    gengivas carie tratamento machucado machucada ferida feridas alergica
 """.split())
+# Palabras que en un nombre solo pueden ser el principio de una frase («Ana tiene…», «Juan necesita…»). Se buscan
+# solo en el nombre: en un email no dicen nada.
+_PALABRAS_DE_FRASE = frozenset("tiene tengo tenia tuvo siente siento sentia necesita necesito padece padezco sufre "
+                               "sufro".split())
+# Partículas de los apellidos compuestos: no cuentan para el tope de palabras del nombre.
+_PARTICULAS = frozenset("de del la las los y e da das do dos di van von der den".split())
+PALABRAS_DEL_NOMBRE = 6
+
+
+# Letras latinas que NFKD no lleva a la común y se leen igual: «ı» (sin punto, del turco), «ɑ», «ɩ», «ȷ», «ɡ». Las
+# versalitas («ᴅᴏʟᴏʀ») se resuelven por su nombre Unicode, en _letra_comun.
+_PARECIDAS = str.maketrans({"\u0131": "i", "\u0251": "a", "\u0269": "i", "\u0237": "j", "\u0261": "g"})
+
+
+def _letra_comun(letra: str) -> str:
+    nombre = unicodedata.name(letra, "")
+    if nombre.startswith("LATIN LETTER SMALL CAPITAL ") and len(nombre) == len("LATIN LETTER SMALL CAPITAL ") + 1:
+        return nombre[-1].lower()
+    return letra
 
 
 def _sin_tildes(texto: str) -> str:
-    return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
+    """Sin tildes ni marcas, y con las letras de formato especial en su forma común (NFKD): «ｄｏｌｏｒ» (anchas),
+    «𝐝𝐨𝐥𝐨𝐫» (negritas de símbolos), «d⃝o⃝l⃝o⃝r⃝» (con marcas envolventes), «ᴅᴏʟᴏʀ» (versalitas) o «dolor» con una
+    «ı» sin punto se leen «dolor». Solo para buscar palabras: el nombre se guarda como se escribió."""
+    return "".join(_letra_comun(letra) for letra in unicodedata.normalize("NFKD", texto).translate(_PARECIDAS)
+                   if unicodedata.category(letra)[0] != "M")
 
 
-# En el dominio de un email no se buscan las especialidades ni los servicios: son justo los nombres de los dominios de
+# En un email no se buscan «consulta» ni «motivo», ni en el usuario ni en el dominio: solas no son un dato de salud y
+# son casillas comunes («consulta@estudio.com.ar»). En el nombre sí se buscan: ahí solo pueden ser el principio de un
+# motivo («Sofía - consulta por fiebre»).
+_PALABRAS_DE_SALUD_EN_EMAIL = _PALABRAS_DE_SALUD - frozenset(("consulta", "motivo"))
+# En el dominio tampoco se buscan las especialidades ni los servicios: son justo los nombres de los dominios de
 # clínicas («ortodoncia-palermo.com.ar», «cirugia-plastica.com.ar»). Los síntomas y las enfermedades sí.
-_PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD - frozenset("""
+_PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD_EN_EMAIL - frozenset("""
     encia encias muela muelas diente dientes implante implantes conducto endodoncia extraccion ortodoncia brackets
-    protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion consulta
+    protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion
+    paciente oncologia oncologico oncologica quimioterapia radioterapia periodontal
+    tooth teeth emergency urgent braces rootcanal implant implants extraction surgery treatment checkup gums
+    dente dentes cirurgia tratamento gengiva gengivas
 """.split())
 
 
+# Alfabetos con letras que se ven iguales entre sí («o», «о», «ο», «Ꭰ» cherokee, «Ⲟ» copto): una palabra no los mezcla.
+_ALFABETOS_PARECIDOS = frozenset(("LATIN", "CYRILLIC", "GREEK", "CHEROKEE", "ARMENIAN", "COPTIC"))
+
+
+def _alfabeto(letra: str) -> str:
+    """«LATIN», «CYRILLIC», «GREEK»…: la primera palabra del nombre Unicode de la letra (las marcas no tienen)."""
+    return unicodedata.name(letra, "").split(" ", 1)[0] if unicodedata.category(letra)[0] == "L" else ""
+
+
 def _palabras(texto: str) -> list[str]:
-    """Las palabras, sin tildes y en minúscula. Separa también las pegadas en camelCase («dolorDeMuela»)."""
+    """Las palabras, sin tildes y en minúscula, leídas de tres maneras: separando las pegadas en camelCase
+    («dolorDeMuela»), enteras, y unidas a través de un guion, un apóstrofo o un punto («em-barazada», «do'lor»,
+    «ana.em.barazada»: cada tramo seguido de pedazos). El corte solo no alcanza: con una mayúscula de más parte «DOlor»
+    en «D» y «olor»."""
     separado = re.sub(r"(?<=[^\W\d_])(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])|(?<=[a-záéíóúñ])(?=[A-ZÁÉÍÓÚÑ])", " ", texto)
-    return re.findall(r"[^\W\d_]+", _sin_tildes(separado).lower())
+    palabras = [palabra for forma in (separado, texto)
+                for palabra in re.findall(r"[^\W\d_]+", _sin_tildes(forma).lower())]
+    for grupo in texto.split():
+        pedazos = re.findall(r"[^\W\d_]+", _sin_tildes(grupo).lower())
+        palabras += ["".join(pedazos[desde:hasta]) for desde in range(len(pedazos))
+                     for hasta in range(desde + 2, len(pedazos) + 1)]
+    return palabras
 
 
 def _tiene_datos_de_salud(texto: str, palabras_de_salud: frozenset[str] = _PALABRAS_DE_SALUD) -> bool:
@@ -191,14 +265,38 @@ def validar_nombre(texto: object) -> str:
         raise DatoInvalido("Falta el nombre de quien va al turno.")
     if len(nombre) > LARGO_NOMBRE:
         raise DatoInvalido(f"El nombre puede tener hasta {LARGO_NOMBRE} caracteres.")
-    if _tiene_datos_de_salud(nombre):
+    if _tiene_datos_de_salud(nombre, _PALABRAS_DE_SALUD | _PALABRAS_DE_FRASE):
         raise DatoInvalido("En el nombre va solo el nombre de quien va al turno: no escribas el motivo de la consulta "
                            "ni datos de salud, que no se guardan.")
     if any(letra.isdigit() for letra in nombre):
         raise DatoInvalido("El nombre no puede tener números.")
+    # Lo que limpiar() saca al mostrar (rellenos coreanos, unidor de grafemas, selectores de variación) para Unicode son
+    # letras o marcas, pero no se ven: tampoco valen acá. Ni el selector de emoji, que limpiar() deja para los «❤️».
+    if limpiar(nombre, LARGO_NOMBRE) != nombre or "\ufe0f" in nombre:
+        raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")
     for letra in nombre:
         if letra not in _SIGNOS_NOMBRE and unicodedata.category(letra)[0] not in "LM":
             raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")
+    # Una «о» cirílica se ve igual que una «o»: «dоlor» pasaría la lista de palabras. Un nombre puede estar escrito en
+    # otro alfabeto («Иван Петров»), pero cada palabra va en uno solo.
+    for palabra in re.findall(r"[^\W\d_]+", nombre):
+        if len({_alfabeto(letra) for letra in palabra} & _ALFABETOS_PARECIDOS) > 1:
+            raise DatoInvalido("En el nombre, cada palabra va escrita con letras de un mismo alfabeto: hay una con "
+                               "letras mezcladas (por ejemplo, una «о» cirílica en lugar de una «o»).")
+    # La lista de palabras nunca va a estar completa: también se mira la forma. Un guion, un apóstrofo o un punto van
+    # pegados a una letra («Pérez-García», «D'Angelo», «Juan P.»); suelto, separa el nombre de otra cosa («Ana Pérez -
+    # gingivitis»). Y un nombre tiene hasta PALABRAS_DEL_NOMBRE palabras, sin contar las partículas: más es una frase.
+    for posicion, letra in enumerate(nombre):
+        if letra in _SIGNOS_NOMBRE and letra != " ":
+            antes = nombre[posicion - 1] if posicion else " "
+            despues = nombre[posicion + 1] if posicion + 1 < len(nombre) else " "
+            if not antes.isalpha() or (letra != "." and not despues.isalpha()):
+                raise DatoInvalido("En el nombre, los guiones, los apóstrofos y los puntos van pegados a una letra, "
+                                   "como en «Pérez-García», «D'Angelo» o «Juan P.».")
+    palabras = [palabra for palabra in nombre.split() if _sin_tildes(palabra).lower() not in _PARTICULAS]
+    if len(palabras) > PALABRAS_DEL_NOMBRE:
+        raise DatoInvalido(f"En el nombre va solo el nombre y el apellido de quien va al turno (hasta "
+                           f"{PALABRAS_DEL_NOMBRE} palabras), sin el motivo de la consulta.")
     if sum(1 for letra in nombre if unicodedata.category(letra)[0] == "L") < 2:
         raise DatoInvalido("El nombre tiene que tener al menos 2 letras.")
     return nombre
@@ -225,7 +323,8 @@ def validar_email(texto: object) -> str | None:
     # El dominio también es texto libre («ana@dolor-de-muela.com», «ana@gmail.embarazada»): se miran todas sus partes,
     # también la terminación y las que vienen en punycode, con la lista sin especialidades ni servicios.
     legible = " ".join(_etiqueta_legible(etiqueta) for etiqueta in dominio.split("."))
-    if _tiene_datos_de_salud(usuario) or _tiene_datos_de_salud(legible, _PALABRAS_DE_SALUD_EN_DOMINIO):
+    if _tiene_datos_de_salud(usuario, _PALABRAS_DE_SALUD_EN_EMAIL) \
+            or _tiene_datos_de_salud(legible, _PALABRAS_DE_SALUD_EN_DOMINIO):
         raise DatoInvalido("En el email va solo la dirección de la persona: no escribas el motivo de la consulta ni "
                            "datos de salud, que no se guardan.")
     return f"{usuario}@{dominio.lower()}"

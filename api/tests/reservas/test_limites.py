@@ -3,6 +3,7 @@
 import pytest
 
 from app.reservas import limites
+from app.reservas.ajustes import ajustes
 from app.reservas.limites import PorMinuto, ip_del_pedido
 
 BORDE = "104.16.0.10"  # una IP del borde de Cloudflare
@@ -97,6 +98,38 @@ def test_cada_arranque_empieza_con_los_baldes_vacios(monkeypatch):
     assert limites.actuales().mcp.pasar("a") == 0.0
 
 
+def test_mcp_tiene_un_balde_para_leer_y_otro_para_escribir(monkeypatch):
+    """Como REST: las tools que solo leen gastan de RESERVAS_MCP_LECTURAS_POR_MINUTO (120) y las que escriben, de
+    RESERVAS_MCP_LLAMADAS_POR_MINUTO (30). La clave sigue siendo la IP. Un solo número para leer por los dos canales
+    y otro para escribir: cada /turnos que espera un pago consulta 10 veces por minuto, y con 30 lecturas tres
+    personas en la misma IP le cerraban /reservar a la cuarta."""
+    monkeypatch.delenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", raising=False)
+    monkeypatch.delenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", raising=False)
+    monkeypatch.setattr(limites, "_actuales", None)  # al terminar, vuelven los de antes
+    assert (ajustes().mcp_lecturas_por_minuto, ajustes().mcp_llamadas_por_minuto) == (120, 30)
+    limites.arrancar()
+    de_fabrica = limites.actuales()
+    assert (de_fabrica.mcp_lectura.por_minuto, de_fabrica.mcp.por_minuto) == (120, 30)
+    assert (de_fabrica.rest.por_minuto, de_fabrica.lectura.por_minuto) == (30, 120)  # los de la web, lo mismo
+
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")
+    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "1")
+    limites.arrancar()
+    baldes = limites.actuales()
+    assert [baldes.mcp_lectura.pasar("a") > 0 for _ in range(3)] == [False, False, True]
+    assert baldes.mcp.pasar("a") == 0.0 and baldes.mcp.pasar("a") > 0  # el de escribir es otro balde
+    assert baldes.mcp_lectura.pasar("b") == 0.0  # y cada IP tiene los suyos
+    assert (baldes.rest.por_minuto, baldes.lectura.por_minuto) == (1, 2)  # la web sigue a las mismas dos variables
+    assert baldes.lectura.pasar("a") == 0.0  # pero en sus propios baldes
+
+
+@pytest.mark.parametrize("valor, queda", [("", 120), ("no-es-un-numero", 120), ("0", 1), ("-5", 1), ("500", 500),
+                                          ("9999999", 100_000)])
+def test_las_lecturas_por_minuto_de_mcp_se_validan_como_las_llamadas(monkeypatch, valor, queda):
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", valor)
+    assert ajustes().mcp_lecturas_por_minuto == queda
+
+
 def test_intentos_fallidos_vencen_y_tienen_tope():
     reloj = [0.0]
     intentos = limites.IntentosFallidos(maximo=2, segundos=60, reloj=lambda: reloj[0], tope_claves=10)
@@ -129,6 +162,84 @@ def test_una_reserva_trabada_no_se_olvida_por_el_tope_de_claves():
         intentos.fallo(f"t{n}")
         intentos.fallo(f"t{n}")
     assert list(intentos._trabadas) == ["t1", "t2", "t3"]
+
+
+def test_el_tope_de_claves_no_le_devuelve_intentos_a_una_reserva_que_va_por_menos_de_5():
+    """Con los números de producción: 4 teléfonos equivocados para una reserva ajena, uno en cada una de 20.000
+    reservas propias y otro más para la ajena. Si el tope olvidara a la más vieja, ese quinto contaría como el primero
+    y quien ataca tendría 4 intentos más por vuelta."""
+    reloj = [0.0]
+    intentos = limites.IntentosFallidos(reloj=lambda: reloj[0])
+    for _ in range(4):
+        reloj[0] += 1
+        intentos.fallo("victima")
+    for n in range(20_000):
+        intentos.fallo(f"propia-{n}")
+    reloj[0] += 3600
+    intentos.fallo("victima")
+    assert intentos.bloqueada("victima")
+    assert len(intentos._fallos) <= 20_000  # el tope de memoria sigue
+
+
+def test_la_que_no_entra_en_el_tope_queda_trabada_hasta_que_vencen_sus_fallos():
+    """Falla hacia cerrado: la que el tope saca de la fila no se olvida, deja de verse con el teléfono mientras tenga
+    fallos sin vencer (la dueña sigue entrando con el código). Después arranca de cero."""
+    reloj = [0.0]
+    intentos = limites.IntentosFallidos(maximo=5, segundos=60, reloj=lambda: reloj[0], tope_claves=3)
+    intentos.fallo("victima")
+    reloj[0] = 10
+    intentos.fallo("victima")
+    for clave in ("a", "b", "c"):
+        assert not intentos.bloqueada("victima")
+        intentos.fallo(clave)
+    assert intentos.bloqueada("victima") and len(intentos._fallos) == 3
+    assert not any(intentos.bloqueada(clave) for clave in ("a", "b", "c"))  # las que entran siguen como siempre
+    reloj[0] = 65  # venció el primero de sus dos fallos: sigue trabada por el otro
+    assert intentos.bloqueada("victima")
+    reloj[0] = 71  # vencieron los dos: se destraba sola y no queda nada anotado
+    assert not intentos.bloqueada("victima")
+    assert "victima" not in intentos._sin_lugar and "victima" not in intentos._fallos
+
+
+def test_un_fallo_nuevo_no_destraba_a_la_que_no_entro_ni_la_deja_trabada_de_mas():
+    reloj = [0.0]
+    intentos = limites.IntentosFallidos(maximo=5, segundos=60, reloj=lambda: reloj[0], tope_claves=1)
+    intentos.fallo("victima")
+    intentos.fallo("otra")  # la víctima ya no entra: queda apartada con su fallo
+    reloj[0] = 30
+    intentos.fallo("victima")  # sumar otro fallo no la devuelve a la fila común
+    assert intentos.bloqueada("victima") and list(intentos._fallos) == ["otra"]
+    reloj[0] = 95  # vencieron sus dos fallos; el que llega ahora es el primero de una cuenta nueva
+    intentos.fallo("victima")
+    assert not intentos.bloqueada("victima") and "victima" in intentos._fallos
+
+
+def test_al_pasar_el_tope_primero_se_van_las_que_ya_vencieron():
+    reloj = [0.0]
+    intentos = limites.IntentosFallidos(maximo=5, segundos=60, reloj=lambda: reloj[0], tope_claves=3)
+    intentos.fallo("vencida-1")
+    intentos.fallo("vencida-2")
+    reloj[0] = 30
+    intentos.fallo("vigente")
+    reloj[0] = 61  # las dos primeras ya no tienen fallos vigentes
+    intentos.fallo("nueva-1")
+    intentos.fallo("nueva-2")
+    assert list(intentos._fallos) == ["vigente", "nueva-1", "nueva-2"]
+    assert not intentos._sin_lugar  # había lugar: nadie quedó trabada de más
+    assert not any(intentos.bloqueada(clave) for clave in ("vencida-1", "vencida-2", "vigente"))
+
+
+def test_las_que_no_entran_tambien_tienen_tope_y_no_sacan_a_las_trabadas():
+    reloj = [0.0]
+    intentos = limites.IntentosFallidos(maximo=2, segundos=60, reloj=lambda: reloj[0], tope_claves=2,
+                                        tope_trabadas=3)
+    intentos.fallo("trabada")
+    intentos.fallo("trabada")
+    for n in range(100):
+        intentos.fallo(f"propia-{n}")
+    assert intentos.bloqueada("trabada")  # las que desbordan van a otra lista: no empujan a las de 5 equivocados
+    assert len(intentos._fallos) == 2 and len(intentos._sin_lugar) == 3 and len(intentos._trabadas) == 1
+    assert list(intentos._sin_lugar) == ["propia-95", "propia-96", "propia-97"]  # se olvidan las más viejas
 
 
 def test_los_intentos_fallidos_alcanzan_para_que_no_se_adivine_el_telefono():
