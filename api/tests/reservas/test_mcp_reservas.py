@@ -340,6 +340,29 @@ def test_cancelar_por_mcp_sin_codigo_no_cancela_nada(demo, argumentos):
     resultado = llamar("cancelar_reserva", {"reserva_id": numero} | argumentos)
     assert resultado.is_error is True
     assert guardadas()[0].estado == "retenida"
+    # Arreglos del 18/12: además de explicar el código, dice qué hacer sin él (comunicarse con el negocio). También
+    # cuando el error lo arma el SDK (falta «codigo» o viene null) y sin repetir lo que se mandó.
+    texto = resultado.content[0].text
+    assert "código para ver y cancelar" in texto
+    assert "comunique con el negocio" in texto and "negocio.telefono" in texto
+    assert "5555" not in texto
+
+
+@pytest.mark.parametrize("codigo", ["no tengo", "ABC123", " " * 3])
+def test_cancelar_con_un_codigo_mal_copiado_tambien_dice_que_hacer_sin_el(demo, codigo):
+    numero = reservar().structured_content["reserva_id"]
+    resultado = llamar("cancelar_reserva", {"reserva_id": numero, "codigo": codigo})
+    assert resultado.is_error is True
+    assert "comunique con el negocio" in resultado.content[0].text
+    assert guardadas()[0].estado == "retenida"
+
+
+def test_la_web_sigue_con_su_error_de_codigo_sin_los_textos_para_el_agente(demo, cliente):
+    """El «comunicate con el negocio (negocio.telefono…)» es para el agente: la API REST de la web no cambió."""
+    numero = reservar().structured_content["reserva_id"]
+    respuesta = cliente.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"codigo": "ABC123"})
+    assert respuesta.status_code == 422 and "negocio.telefono" not in respuesta.text
+    assert guardadas()[0].estado == "retenida"
 
 
 def test_el_agente_que_pasa_el_numero_como_codigo_recibe_una_explicacion(demo):

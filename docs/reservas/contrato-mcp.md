@@ -1,6 +1,6 @@
 # Contrato MCP del puente de reservas
 
-El servidor MCP vive en `/mcp` de la API (por ejemplo `http://localhost:8000/mcp`, sin barra al final: `/mcp/` responde con una redirección). Transporte: Streamable HTTP, solo POST, sin estado y con respuestas JSON (sin SSE). Código: `api/app/reservas/mcp_server.py`.
+El servidor MCP vive en `/mcp` de la API (por ejemplo `http://localhost:8000/mcp`, sin barra al final: `/mcp/` responde con una redirección). Transporte: Streamable HTTP, solo POST, sin estado y con respuestas JSON (sin SSE). Código: `api/app/reservas/mcp_server.py`. En `initialize` se presenta como `serverInfo.version` con la versión de la API (la de `main.py`; 18/12/2026: antes iba vacía).
 
 Para probarlo a mano, con la API andando en el puerto 8000:
 
@@ -171,7 +171,7 @@ Devuelve:
 - `horarios` es la lista de `{horario_id, inicio, fin, recurso}` (más `dia_semana`), ordenada por inicio. Son los únicos horarios que el agente puede ofrecer.
 - `horario_id` se pasa tal cual a `reservar`.
 - `precio` y `sena` están en pesos. `precio: null` = el negocio no lo publica. `sena: 0` = se reserva sin seña.
-- `hasta` es el último día que cubre la respuesta. Si `hay_mas` es `true`, la respuesta se cortó (tope de 120 horarios, en días enteros) y un aviso dice desde qué día seguir.
+- `hasta` es el último día que cubre la respuesta. Si `hay_mas` es `true`, la respuesta se cortó (tope de 120 horarios, en días enteros) y un aviso dice desde qué día seguir. *(18/12/2026: sin `hasta`, el tope es de 80 horarios (`TOPE_SIN_HASTA`), para que la respuesta no sea demasiado larga para leerle a una persona; la ventana sigue siendo de 7 días desde `desde`. Con `desde` y `hasta`, 120. La API REST de la web sigue con 120 también sin fechas.)*
 - `avisos` son aclaraciones del sistema: negocio de demostración, rango que ya pasó, rango más allá de `reservable_hasta`, respuesta cortada.
 
 Errores:
@@ -334,7 +334,7 @@ Cancela una reserva y libera el horario. Destructiva (`destructiveHint`) e idemp
 | `reserva_id` | sí | El número de reserva que devolvió `reservar`. |
 | `codigo` | sí | El código para ver y cancelar que le llegó a la persona por mail (o el del link de la web). **El teléfono no alcanza** (día 4). |
 
-Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel.
+Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel. *(18/12/2026: los errores de código que falta, vacío o mal copiado ahora lo dicen también: «Para cancelar hace falta el código para ver y cancelar: le llega a la persona por mail cuando el turno queda confirmado, si dejó su email, o está en el link que le dio la página web al reservar. Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (su teléfono viene en negocio.telefono, en ver_reserva o en ver_servicios), que cancela el turno desde su panel. No se canceló nada.». Si falta el argumento, el SDK le antepone «Error executing tool cancelar_reserva: 1 validation error…».)*
 
 Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "codigo": "<los 32 caracteres del mail>"}` devuelve la reserva con `estado: "cancelada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «La reserva está cancelada y el horario quedó libre.». El horario vuelve a aparecer en `ver_horarios`.
 

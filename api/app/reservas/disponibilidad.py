@@ -20,6 +20,10 @@ from .textos import limpiar
 
 # Una respuesta trae como mucho esta cantidad de horarios, cortando en días enteros (el primer día entra siempre).
 TOPE_HORARIOS = 120
+# La tool ver_horarios, cuando el agente no manda «hasta», corta antes (arreglos del 18/12/2026): sin fechas devolvía más
+# de 100 horarios, demasiado para leerle a una persona. Con «desde» y «hasta» vale TOPE_HORARIOS. La API REST de la web
+# no lo usa: su página pasa de días con «Ver más días» y no cambia.
+TOPE_SIN_HASTA = 80
 # Sin fechas, se muestran estos días contando desde hoy.
 DIAS_POR_DEFECTO = 7
 DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -267,10 +271,12 @@ def _dia(valor: str | date | None, nombre: str) -> date | None:
 
 
 def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | None = None,
-                       hasta: str | date | None = None, *, ahora: datetime | None = None) -> HorariosLibres:
+                       hasta: str | date | None = None, *, ahora: datetime | None = None,
+                       tope: int | None = None) -> HorariosLibres:
     """Horarios libres de un servicio de un negocio, listos para mostrar: en hora de Argentina y con los nombres limpios.
 
-    «desde» y «hasta» son días de Argentina (AAAA-MM-DD), los dos incluidos. Sin fechas, los próximos 7 días.
+    «desde» y «hasta» son días de Argentina (AAAA-MM-DD), los dos incluidos. Sin fechas, los próximos 7 días. «tope»:
+    cuántos horarios, como mucho, en días enteros (TOPE_HORARIOS si no se dice; el primer día con horarios entra igual).
     """
     momento = ahora or _ahora()
     hoy = momento.astimezone(ZONA_HORARIA).date()
@@ -295,7 +301,7 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         elegidos: list[Horario] = []
         sigue_en: date | None = None
         for dia, del_dia in _dia_por_dia(s, servicio, primer_dia, ultimo_dia, ahora=momento):
-            if elegidos and del_dia and len(elegidos) + len(del_dia) > TOPE_HORARIOS:
+            if elegidos and del_dia and len(elegidos) + len(del_dia) > (TOPE_HORARIOS if tope is None else tope):
                 sigue_en = dia
                 break
             elegidos += del_dia

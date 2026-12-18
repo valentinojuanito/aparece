@@ -375,6 +375,17 @@ Lo pidió el día 6: que la gente común llegue al puente sin saber qué es un a
 
 - **Al crear la aplicación (18/12/2026), Mercado Pago avisó que la API de Preferences «será descontinuada pronto», sin fecha.** Seguimos con Preferencias hasta el 31/1/2027, por lo mismo del día 3 (la única guía de marketplace es la de Preferencias). Pasar a la API de Orders queda para un PR aparte. No se migró nada.
 
+## Arreglos de la prueba en Windows (18/12/2026, rama `puente-arreglos`)
+
+Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma reservas ni cambia cómo se cobra.
+
+### MCP (punto F)
+
+- **`ver_horarios` sin «hasta» corta en 80 horarios (`TOPE_SIN_HASTA`), no en 120.** Sin fechas devolvía 100 o más (el demo, un martes a las 10: 28 + 36 + 36), demasiado para leerle a una persona. No se achicó la ventana a 3 días: un consultorio con dos profesionales cada 30 minutos da unos 36 por día hábil y 3 días seguían pasando los 100. 80 son unos 2 días para dos profesionales y unos 4 para uno. Se corta en días enteros, como siempre (el primer día con horarios entra igual), y si se corta, `hay_mas: true` y el aviso «Hay más horarios: pedilos de nuevo con desde = …». Vale también cuando viene «desde» sin «hasta», que es como el agente sigue el aviso: así cada tanda es igual de chica. Con «desde» y «hasta» el tope sigue en 120. El contrato no cambia: los mismos campos, y sin «hasta» la ventana sigue siendo de 7 días desde «desde».
+  - **Choca con «La tool y la API REST devuelven exactamente lo mismo» (día 1).** La API REST que usa la web no cambió (120): la página pide sin fechas y pasa con «Ver más días», y achicarle la tanda cambiaba la pantalla, que no se pidió. La tool y la REST siguen saliendo de `consultar_horarios` con los mismos campos; lo único distinto es el tope cuando falta «hasta».
+- **El servidor MCP se presenta con la versión de la API** (`serverInfo.version`, la de `FastAPI(version=…)` en `main.py`; antes iba vacía). `registrar(app)` se la pasa al servidor (`mcp_server.presentarse`): el módulo sigue sin importar `main` ni `config`. El SDK no deja cambiarla después de crear el servidor, así que se escribe en su servidor de bajo nivel; un test avisa si una versión nueva del SDK lo rompe.
+- **`cancelar_reserva` sin código dice qué hacer sin él.** Si el código falta, viene vacío o mal copiado, el error explica de dónde sale el código (el mail de confirmación o el link de la web) y además que sin él no se cancela desde acá: que la persona se comunique con el negocio (`negocio.telefono`), que cancela desde su panel. Si el argumento falta del todo, el error lo sigue armando el SDK («Error executing tool cancelar_reserva: …»), ahora con ese texto en lugar de «Field required». El esquema no cambió: `codigo` sigue obligatorio. Es solo para el agente: la API REST de la web sigue con su error de código de siempre (la web manda el código de su link y sus textos son para la persona).
+
 ## Para el día de los pagos: lo que ya se sabe
 
 *(17/12/2026: hecho el día 3, ver la sección de arriba. Se deja como estaba.)*
