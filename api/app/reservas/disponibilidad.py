@@ -165,6 +165,9 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
 # --- horario_id ---
 
 _PREFIJO = "h1_"
+# El cero de los minutos del horario_id. Se suma a mano y no con datetime.fromtimestamp: esa usa el reloj de la
+# plataforma, que en Windows solo conoce de 1970 al año 3000 y rompía con fechas que sí existen (decisiones.md, día 6).
+_EPOCA = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def armar_horario_id(servicio_id: str, recurso_id: str, inicio: datetime) -> str:
@@ -191,7 +194,7 @@ def leer_horario_id(horario_id: str) -> tuple[str, str, datetime]:
         servicio_id, recurso_id, minutos = json.loads(cuerpo)
         if not (es_id(servicio_id) and es_id(recurso_id) and type(minutos) is int):
             raise ValueError
-        inicio = datetime.fromtimestamp(minutos * 60, tz=timezone.utc)
+        inicio = _EPOCA + timedelta(minutes=minutos)  # fuera del calendario, OverflowError: no es un id
         # El id no es un secreto y se puede armar con cualquier fecha. Las primeras horas del año 1 en UTC, en Buenos
         # Aires caen antes del año 1: eso no es una fecha, y acá se frena como cualquier otro id roto (si no, la
         # primera cuenta que la pase a hora de Buenos Aires levanta un error de Python y sale un 500).

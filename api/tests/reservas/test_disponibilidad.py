@@ -447,6 +447,36 @@ def test_horario_id_en_los_extremos_del_calendario_se_lee(inicio):
     assert disponibilidad.leer_horario_id(armado) == ("servicio1", "recurso1", inicio)
 
 
+class _FechaComoEnWindows(datetime):
+    """datetime.fromtimestamp como en Windows: usa el reloj de la plataforma, que solo conoce de 1970 al año 3000 y fuera
+    de eso levanta OSError (Errno 22). En Linux y macOS no pasa; así se reproduce acá lo que encontró Codex con Windows y
+    Python 3.14 (decisiones.md, día 6)."""
+
+    @classmethod
+    def fromtimestamp(cls, t, tz=None):
+        if t < 0 or t > 32536799999:
+            raise OSError(22, "Invalid argument")
+        return super().fromtimestamp(t, tz)
+
+
+@pytest.mark.parametrize("inicio, se_lee", [
+    (datetime(1, 1, 1, tzinfo=timezone.utc), False),
+    (datetime(1, 1, 1, 3, 54, tzinfo=timezone.utc), True),
+    (datetime(1969, 12, 31, 23, 55, tzinfo=timezone.utc), True),
+    (datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc), True),
+], ids=["antes_del_anio_1_en_buenos_aires", "anio_1", "antes_de_1970", "anio_9999"])
+def test_horario_id_no_depende_del_reloj_de_la_plataforma(monkeypatch, inicio, se_lee):
+    """Leer un horario_id es pura cuenta: rechaza lo mismo en Windows que en Linux. Antes, en Windows, los extremos
+    que sí existen daban «no es válido» porque fromtimestamp rompía antes de la validación."""
+    armado = disponibilidad.armar_horario_id("servicio1", "recurso1", inicio)
+    monkeypatch.setattr(disponibilidad, "datetime", _FechaComoEnWindows)
+    if se_lee:
+        assert disponibilidad.leer_horario_id(armado) == ("servicio1", "recurso1", inicio)
+    else:
+        with pytest.raises(disponibilidad.HorarioInvalido):
+            disponibilidad.leer_horario_id(armado)
+
+
 def test_horario_id_con_minutos_fuera_del_calendario_se_rechaza():
     """Más allá del año 9999 (o antes del 1) ni siquiera hay fecha: el id se arma a mano, con su suma de control."""
     import base64
