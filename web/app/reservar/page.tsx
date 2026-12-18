@@ -29,6 +29,7 @@ import {
   type HorariosLibres,
   type ServicioOfrecido,
   type ServiciosDelNegocio,
+  viaDeLaDireccion,
 } from "./_lib/api";
 import { datosEstructurados, jsonLd } from "./_lib/jsonld";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cabecera, CAMPO, Falla, Marco, Mensaje } from "./_lib/ui";
@@ -46,7 +47,10 @@ export default function Pagina() {
 const LENTO = "Puede tardar hasta un minuto la primera vez.";
 
 function Reservar() {
-  const negocioId = useSearchParams().get("n") ?? "";
+  const parametros = useSearchParams();
+  const negocioId = parametros.get("n") ?? "";
+  // De qué link llegó (QR, Instagram, WhatsApp…): solo para contar. Ver viaDeLaDireccion.
+  const via = viaDeLaDireccion(parametros.get("via"));
   const router = useRouter();
 
   const [ficha, setFicha] = useState<ServiciosDelNegocio | null>(null);
@@ -81,7 +85,7 @@ function Reservar() {
       return;
     }
     let vivo = true;
-    conDemora(apiReservas.servicios(negocioId), (l) => vivo && setLento(l))
+    conDemora(apiReservas.servicios(negocioId, via), (l) => vivo && setLento(l))
       .then((f) => vivo && setFicha(f))
       .catch((e) => {
         if (!vivo) return;
@@ -96,7 +100,7 @@ function Reservar() {
     return () => {
       vivo = false;
     };
-  }, [negocioId]);
+  }, [negocioId, via]);
 
   async function cargarHorarios(s: ServicioOfrecido, desde?: string) {
     const numero = ++pedidoHorarios.current;
@@ -158,6 +162,7 @@ function Reservar() {
         telefono: telefono.trim(),
         email: email.trim() || null,
         codigo,
+        via,
       });
       olvidarPedido(horario.horario_id);
       if (r.codigo_vale) {

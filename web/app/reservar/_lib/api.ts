@@ -133,12 +133,21 @@ async function pedir<T>(ruta: string, cuerpo?: unknown): Promise<T> {
 const enc = encodeURIComponent;
 
 export const apiReservas = {
-  servicios: (negocio: string) => pedir<ServiciosDelNegocio>(`/negocios/${enc(negocio)}/servicios`),
+  // Con via (solo la página para reservar), la API cuenta una visita: solo el número, por día y via. Sin via, no cuenta.
+  servicios: (negocio: string, via?: Via) =>
+    pedir<ServiciosDelNegocio>(`/negocios/${enc(negocio)}/servicios${via ? `?via=${enc(via)}` : ""}`),
   horarios: (negocio: string, servicio: string, desde?: string) =>
     pedir<HorariosLibres>(
       `/negocios/${enc(negocio)}/horarios?servicio_id=${enc(servicio)}${desde ? `&desde=${enc(desde)}` : ""}`,
     ),
-  reservar: (pedido: { horario_id: string; nombre: string; telefono: string; email: string | null; codigo: string }) =>
+  reservar: (pedido: {
+    horario_id: string;
+    nombre: string;
+    telefono: string;
+    email: string | null;
+    codigo: string;
+    via: Via;
+  }) =>
     pedir<ReservaDeLaWeb>("/reservas", pedido),
   // POST para que el código y el teléfono no viajen en la dirección.
   ver: (reserva: string, dato: { codigo: string } | { telefono: string }) =>
@@ -156,6 +165,20 @@ export async function conDemora<T>(pedido: Promise<T>, avisar: (lento: boolean) 
     clearTimeout(t);
     avisar(false);
   }
+}
+
+// --- De qué link llegó la persona (via) ---
+// La misma lista fija que la API (api/app/reservas/metricas.py, VIAS). Sale del parámetro «via» de la dirección de
+// /reservar: lo que no es de la lista cuenta como «otro» y, sin parámetro, «link». Es una pista para contar: no cambia
+// nada de la reserva. No se usa «r», que en /turnos/ es el número de reserva.
+
+export const VIAS = ["qr", "instagram", "whatsapp_link", "link", "otro"] as const;
+export type Via = (typeof VIAS)[number];
+
+export function viaDeLaDireccion(valor: string | null): Via {
+  const limpio = (valor ?? "").trim().toLowerCase();
+  if (!limpio) return "link";
+  return (VIAS as readonly string[]).includes(limpio) ? (limpio as Via) : "otro";
 }
 
 // --- Ids y código para ver y cancelar ---

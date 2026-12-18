@@ -598,6 +598,20 @@ def test_las_cuentas_de_aparece_salen_del_token_de_cobros_y_de_la_variable(monke
     assert mp_api.cuentas_de_aparece() == {"22222222", "33333333"}
 
 
+def test_las_cuentas_de_aparece_son_el_user_id_y_no_el_client_id(monkeypatch):
+    """deploy.md (corrección del 18/12): MP_RESERVAS_CUENTAS_DE_APARECE es el User ID, los números después del último
+    guion del Access Token de producción. El número de la tarjeta de la aplicación es el Client ID: cargado por error,
+    la guardia no reconoce la cuenta de Aparecé."""
+    monkeypatch.delenv("MP_ACCESS_TOKEN", raising=False)
+    client_id = TOKEN_DE_COBROS_REAL.split("-")[1]  # APP_USR-<Client ID>-<fecha>-<hash>-<User ID>
+    user_id = TOKEN_DE_COBROS_REAL.rsplit("-", 1)[1]
+    assert user_id == CUENTA_DE_APARECE and client_id != user_id
+    monkeypatch.setenv("MP_RESERVAS_CUENTAS_DE_APARECE", client_id)
+    assert not mp_api.es_cuenta_de_aparece(CUENTA_DE_APARECE)
+    monkeypatch.setenv("MP_RESERVAS_CUENTAS_DE_APARECE", user_id)
+    assert mp_api.es_cuenta_de_aparece(CUENTA_DE_APARECE)
+
+
 def test_no_se_puede_conectar_la_cuenta_de_aparece_a_un_negocio(aparece, caplog):
     with sesion() as s:
         nuevo = A.negocio(s, "Estética Luna")  # real, todavía sin Mercado Pago

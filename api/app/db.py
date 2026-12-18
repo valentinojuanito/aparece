@@ -144,8 +144,31 @@ def _url(url: str) -> str:
     return url
 
 
+# Columnas que se sumaron a tablas res_* del puente de reservas que ya existían (día 6): create_all no las agrega a una
+# tabla que ya está. (tabla, columna, lo que va después del tipo). Solo se agregan; nunca se borra ni se cambia nada.
+_COLUMNAS_NUEVAS_RESERVAS = (
+    ("res_reservas", "via", "NOT NULL DEFAULT ''"),
+    ("res_reservas", "confirmada_en", ""),
+    ("res_negocios", "prueba", "NOT NULL DEFAULT FALSE"),
+)
+
+
+def _migrar_reservas(motor) -> None:
+    """Agrega las columnas nuevas de las tablas res_* si faltan. Correrla de nuevo no cambia nada."""
+    revisor = inspect(motor)
+    tablas = set(revisor.get_table_names())
+    for tabla, columna, resto in _COLUMNAS_NUEVAS_RESERVAS:
+        if tabla not in tablas or columna in {c["name"] for c in revisor.get_columns(tabla)}:
+            continue
+        tipo = Base.metadata.tables[tabla].c[columna].type.compile(dialect=motor.dialect)
+        with motor.begin() as con:
+            con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo} {resto}".rstrip()))
+
+
 def _migrar(motor) -> None:
-    """Agrega la columna local_id a bases creadas antes del historial y agrupa los diagnósticos viejos por local."""
+    """Agrega la columna local_id a bases creadas antes del historial y agrupa los diagnósticos viejos por local, y las
+    columnas nuevas del puente de reservas."""
+    _migrar_reservas(motor)
     columnas = {c["name"] for c in inspect(motor).get_columns("diagnosticos")}
     if "local_id" not in columnas:
         with motor.begin() as con:

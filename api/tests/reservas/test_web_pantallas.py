@@ -49,7 +49,8 @@ def test_las_pantallas_estan_dentro_del_modulo():
         assert "x-clave" not in codigo.lower() and "ADMIN_CLAVE" not in codigo, archivo
 
 
-@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}), ("reservar", {"n"})])
+# Día 6: /reservar también lee «via» (de qué link llegó, de una lista fija: viaDeLaDireccion), solo para contar.
+@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}), ("reservar", {"n", "via"})])
 def test_de_la_direccion_solo_se_lee_el_numero(pantalla, permitidos):
     for archivo in sorted((PANTALLAS / pantalla).rglob("*.ts*")):
         codigo = _codigo(archivo)

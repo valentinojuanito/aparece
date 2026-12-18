@@ -1,11 +1,11 @@
 """Tablas del puente de reservas. Todas empiezan con res_ y se crean solas con db.iniciar() (create_all), como las demás."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -75,6 +75,9 @@ class Negocio(Base):
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     # Negocio inventado para probar: se avisa en cada respuesta («lo simulado se dice»).
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Negocio real que está probando (por ejemplo, el de un amigo antes de pagar): anda igual que cualquiera, pero sus
+    # números quedan afuera de las métricas, como los del demo (día 6). Se marca a mano, con SQL.
+    prueba: Mapped[bool] = mapped_column(Boolean, default=False)
     # Mercado Pago del negocio, conectado por OAuth.
     mp_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     mp_access_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -186,6 +189,12 @@ class Reserva(Base):
     # Hasta cuándo se guarda el lugar de una retenida.
     vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     origen: Mapped[str] = mapped_column(String(40), default="")  # canal: claude, chatgpt, gemini, web, whatsapp u otro
+    # Solo en las reservas de la web: de qué link llegó (qr, instagram, whatsapp_link, link u otro; metricas.VIAS). Lo
+    # pone el código desde el parámetro «via» de la dirección. Es una pista para contar, nunca un permiso. Vacío por MCP.
+    via: Mapped[str] = mapped_column(String(20), default="")
+    # Cuándo pasó a confirmada (con seña, cuando entró el pago; sin seña, al reservar). Para las métricas: se guarda
+    # aunque después se cancele o se marque la asistencia.
+    confirmada_en: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     cliente_nombre: Mapped[str] = mapped_column(String(120))
     cliente_telefono: Mapped[str] = mapped_column(String(40))
     cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -363,3 +372,25 @@ class Envio(Base):
 
     # Solo para que el aviso se guarde antes que su envío en el mismo commit (sin esto, el orden no está garantizado).
     aviso: Mapped["Aviso | None"] = relationship()
+
+
+class Contador(Base):
+    """Cuántas veces pasó algo, por día (de Argentina), negocio, canal, via y paso: solo números (ver metricas.py).
+
+    Pasos: «visita» (la página /reservar cargó los servicios de un negocio) y «busqueda» (un agente pidió ver_horarios).
+    Nada de IP, teléfono, user agent ni texto del cliente. El UNIQUE va sobre todo menos «cantidad», que se suma con un
+    upsert atómico; por eso «via» es texto vacío y nunca NULL (con NULL, el UNIQUE no frena duplicados en Postgres).
+    """
+    __tablename__ = "res_contadores"
+    __table_args__ = (
+        UniqueConstraint("fecha", "negocio_id", "canal", "via", "paso", name="uq_res_contadores_clave"),
+        CheckConstraint("cantidad > 0", name="ck_res_contadores_cantidad"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    fecha: Mapped[date] = mapped_column(Date)  # el día en hora de Argentina
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    canal: Mapped[str] = mapped_column(String(20))  # el de clientes.CANALES
+    via: Mapped[str] = mapped_column(String(20), default="")  # el de metricas.VIAS, o vacío
+    paso: Mapped[str] = mapped_column(String(20))  # visita | busqueda
+    cantidad: Mapped[int] = mapped_column(Integer, default=1)
