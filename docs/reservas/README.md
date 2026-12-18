@@ -152,6 +152,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno y no del informe. No importa nada del módulo. |
 | `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador (`SOLO=texto` corre solo las que lo tienen en el nombre). |
 | `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
+| `docs/reservas/capturas-arreglos/` | Capturas de los arreglos de la prueba en Windows: `/turnos` (seña simulada, «Con este link…», con el teléfono, 404) y `/reservar/compartir` con la dirección de prueba. |
 | `docs/reservas/` | Este README, `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.
