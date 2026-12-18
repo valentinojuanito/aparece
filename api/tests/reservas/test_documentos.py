@@ -36,7 +36,7 @@ def test_env_example_pide_una_admin_clave_larga_y_dice_como_generarla():
 
 
 def _bloques(texto: str, lenguaje: str) -> list[str]:
-    return re.findall(rf"```{lenguaje}\n(.*?)```", texto, flags=re.S)
+    return re.findall(rf"```{lenguaje}\n(.*?)```", texto, flags=re.DOTALL)
 
 
 def test_el_readme_del_puente_tiene_los_comandos_de_powershell_al_lado_de_los_de_bash():
@@ -55,7 +55,7 @@ def test_el_readme_del_puente_tiene_los_comandos_de_powershell_al_lado_de_los_de
     assert "npm run dev" in powershell
     # PowerShell 5.1 (el que viene con Windows) no entiende «&&» ni «VARIABLE=valor comando».
     assert "&&" not in powershell
-    assert not re.search(r"^[A-Z_]+=\S+ ", powershell, flags=re.M)
+    assert not re.search(r"^[A-Z_]+=\S+ ", powershell, flags=re.MULTILINE)
     # La versión de Python para la compu: la de Render y la del CI.
     assert "Python 3.13" in readme and "py -3.13 -m venv" in powershell
     ci = (RAIZ / ".github" / "workflows" / "reservas-tests.yml").read_text(encoding="utf-8")

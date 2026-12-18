@@ -19,7 +19,13 @@ from . import accesos, catalogo, limites, metricas, pagos_mp, reservas
 from .ajustes import ajustes
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import canal_de_cliente_mcp, nombres_de_mas
-from .disponibilidad import TOPE_SIN_HASTA, DatoInvalido, ErrorDeConsulta, HorariosLibres, consultar_horarios
+from .disponibilidad import (
+    TOPE_SIN_HASTA,
+    DatoInvalido,
+    ErrorDeConsulta,
+    HorariosLibres,
+    consultar_horarios,
+)
 from .reservas import ReservaPublica
 
 servidor = MCPServer(
