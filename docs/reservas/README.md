@@ -9,6 +9,8 @@
 3. La reserva queda retenida 15 minutos y se confirma sola cuando el pago se comprueba. Lo comprueba el aviso de Mercado Pago (con la firma verificada y el pago consultado con el permiso del negocio) o una búsqueda de pagos cada 2 minutos.
 4. Nunca hay dos reservas en el mismo horario: cada reserva ocupa bloques de 5 minutos con `UNIQUE(recurso_id, inicio)` en la base, en la misma transacción.
 5. A quien reservó le llega por mail un código para ver y cancelar el turno, y al negocio un mail por cada turno y por cada cosa que tiene que resolver. Del cliente se guarda solo nombre, teléfono y email: nunca datos de salud.
+6. Cada negocio tiene su página para compartir (`/reservar/compartir/?n=negocio`): links para Instagram, WhatsApp y el mostrador, su QR, un cartel para imprimir y una imagen para historia. Cada link lleva `via` (qr, instagram, whatsapp_link, link), que solo sirve para contar de dónde llegó la reserva: no cambia precios, límites ni nada del recorrido.
+7. Se cuenta, sin datos personales, cuántas veces se abrió la página de un negocio y cuántas veces un agente pidió horarios (`res_contadores`), y el panel muestra por canal y `via` cuántas reservas se hicieron, se pagaron, vencieron, se cancelaron, vinieron o faltaron (esto último lo marca el panel cuando terminó el turno, con `POST /api/reservas/admin/reservas/{id}/asistencia`) (`GET /api/reservas/admin/metricas`, en JSON o en planilla CSV). El demo y los negocios marcados como `prueba` quedan afuera salvo que se pidan.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -40,7 +42,7 @@ La web, en otra terminal:
 cd web && npm ci && NEXT_PUBLIC_RESERVAS_API_URL=http://localhost:8000 npm run dev
 ```
 
-Abrí `http://localhost:3000/reservar/?n=consultorio-demo`.
+Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. La página para compartir del demo está en `http://localhost:3000/reservar/compartir/?n=consultorio-demo`; para que el QR apunte a la dirección pública de verdad, al armar la web va `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (ver [`deploy.md`](deploy.md), paso 8). Sin esa variable la página avisa que el QR es de prueba.
 
 ## Pruebas
 
@@ -94,6 +96,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `mcp_server.py` | Las tools MCP que usan los agentes (ver [`contrato-mcp.md`](contrato-mcp.md)). |
 | `rutas.py` | La API REST `/api/reservas/...`: la web, el panel con `X-Clave` y los avisos de Mercado Pago. |
 | `limites.py` | Pedidos por minuto por IP y teléfonos equivocados por reserva. |
+| `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
 | `semilla.py` | Carga el Consultorio Demo. |
@@ -105,8 +108,10 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
+| `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
 | `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador. |
+| `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
 | `docs/reservas/` | Este README, `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.

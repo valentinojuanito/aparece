@@ -11,9 +11,12 @@ res_negocios ─┬─ res_recursos ──── res_reglas
               │                └─ res_accesos   (huellas de los códigos para ver y cancelar)
               ├─ res_conexiones_mp (links para conectar su Mercado Pago)
               ├─ res_avisos        (lo que el negocio tiene que saber o hacer)
-              └─ res_envios        (mails para mandar: la bandeja de salida)
+              ├─ res_envios        (mails para mandar: la bandeja de salida)
+              └─ res_contadores    (visitas y búsquedas por día: solo números)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+**Día 6:** `res_contadores` es nueva y `create_all` la crea sola. Además hay tres columnas nuevas en tablas que ya existían: `res_reservas.via`, `res_reservas.confirmada_en` y `res_negocios.prueba`. Como `create_all` no agrega columnas a una tabla que ya está, las agrega `modelos.migrar()`, que corre sola al arrancar la API (la llama `db.iniciar()`): solo agrega lo que falta, nunca borra ni cambia nada, y correrla de nuevo no hace nada. No hay que tocar nada en Neon.
 
 `res_accesos` y `res_envios` son del día 4. Como las del día 3, `create_all` las crea solas en una base que ya tiene las demás: el día 4 no le agregó columnas a ninguna tabla que ya existía, así que no hace falta migración.
 
@@ -37,6 +40,7 @@ res_eventos_mp (avisos de Mercado Pago)
 | `grilla_minutos` | Cada cuántos minutos puede empezar un turno (30 por defecto, múltiplo de 5). |
 | `activo` | Si está dado de baja, no se muestra. |
 | `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
+| `prueba` | (Día 6.) Negocio real que está probando (por ejemplo, el de un amigo antes de pagar). Anda igual que cualquiera; sus números quedan afuera de las métricas, como los del demo, salvo que se pidan con `incluir_demo=1`. `false` por defecto; se marca a mano: `UPDATE res_negocios SET prueba = true WHERE id = '…';`. |
 | `mp_user_id` | La cuenta de Mercado Pago del negocio (su número de usuario). Se guarda al conectar y es el cobrador que tiene que figurar en cada pago para confirmar una reserva. Desconectar no la borra: sirve para reconocer pagos que entren después. |
 | `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso cuando el token ya venció, los borra. Si Mercado Pago no deja renovar pero el access token todavía vale, se borra solo el refresh (queda vacío) y se sigue cobrando hasta `mp_token_vence`: el negocio tiene que volver a conectar antes. Para cobrar alcanza con el access token y el `mp_user_id`; además tiene que poder leerse con la `RESERVAS_CLAVE_CIFRADO` de ahora y no estar vencido. |
 | `mp_token_vence` | Cuándo vence el access token (Mercado Pago lo da por 180 días). Se renueva solo cuando le quedan menos de 30. |
@@ -76,6 +80,8 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. |
 | `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
 | `origen` | El canal por donde entró, de una lista fija: `claude`, `chatgpt`, `gemini`, `web`, `whatsapp` u `otro`. Por MCP sale del nombre del cliente (o, si no alcanza, de su User-Agent); el texto que manda el cliente nunca se guarda. |
+| `via` | (Día 6.) Solo en las de la web: de qué link llegó la persona, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `link` u `otro`. Sale del parámetro `via` de la dirección de `/reservar`; lo que no es de la lista queda `otro`, y sin parámetro, `link`. Vacía (`''`, nunca NULL) en las de los agentes y en las de antes del día 6. Es una pista para contar: no cambia nada de la reserva. |
+| `confirmada_en` | (Día 6.) Cuándo pasó a confirmada: sin seña, al reservar; con seña, cuando entró el pago verificado. Se queda aunque después se cancele o se marque la asistencia. Vacía si nunca se confirmó (y en las de antes del día 6). Sirve para las métricas. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
 
@@ -138,6 +144,21 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | `proveedor_id` | El id que le dio Resend al aceptarlo, para buscarlo en su panel (si llegó o rebotó). |
 
 Índice por (`estado`, `proximo`) para encontrar los pendientes. Se ven en el panel: `GET /api/reservas/admin/envios`, sin direcciones.
+
+### res_contadores: visitas y búsquedas, solo números (día 6)
+
+Una fila por día, negocio, canal, via y paso, con cuántas veces pasó. **Nada de la persona:** ni IP, ni teléfono, ni user agent, ni lo que escribió.
+
+| Columna | Qué guarda |
+| --- | --- |
+| `fecha` | El día, en hora de Argentina. |
+| `negocio_id` | De qué negocio. |
+| `canal` | El de `res_reservas.origen`: `web` para las visitas, el del agente para las búsquedas. |
+| `via` | En las visitas, la de la dirección de `/reservar` (`qr`, `instagram`, `whatsapp_link`, `link` u `otro`). En las búsquedas, vacía (`''`, nunca NULL). |
+| `paso` | `visita` (la página `/reservar` cargó los servicios del negocio) o `busqueda` (un agente pidió `ver_horarios`). |
+| `cantidad` | Cuántas veces. Siempre mayor que cero. |
+
+UNIQUE (`uq_res_contadores_clave`) en todo menos `cantidad`: así cada combinación tiene una sola fila, y se suma con `INSERT … ON CONFLICT DO UPDATE SET cantidad = cantidad + 1`, sin leer antes (20 pedidos a la vez dan 20). Por eso `via` es texto vacío y nunca NULL: con NULL, el UNIQUE de Postgres dejaría pasar filas repetidas. Si la tabla falla, la página y la búsqueda siguen igual. Se leen en `GET /api/reservas/admin/metricas`.
 
 ## Cómo sale un horario libre
 

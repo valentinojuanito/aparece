@@ -15,6 +15,7 @@ Al terminar vas a tener:
 | Avisos de Mercado Pago (webhook) | `https://aparece-reservas-api.onrender.com/api/reservas/mp/avisos` |
 | La web del puente (paso 8; si Render te da otro nombre, cambiá `aparece-reservas-web.onrender.com`) | `https://aparece-reservas-web.onrender.com` |
 | Página para reservar en el Consultorio Demo | `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` |
+| Página para compartir el link del Consultorio Demo (links, QR, cartel e historia) | `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo` |
 
 **Las claves se pegan solo en los paneles** de Neon, Render, Mercado Pago y Resend. Nunca en un chat, en un mail ni en el código.
 
@@ -27,8 +28,9 @@ Generalas con el generador de contraseñas de tu navegador o de tu gestor de con
 
 ## 1. Base de datos aparte, en Neon
 
-1. Entrá a Neon con tu cuenta y tocá *New Project*. Nombre: `aparece-reservas`. Región: *AWS US East 1 (N. Virginia)*, la misma de la API.
-2. Copiá la *connection string* (empieza con `postgresql://`). Es la `DATABASE_URL` de este servicio.
+1. Entrá a Neon con tu cuenta y tocá *New Project*. Nombre del proyecto: `aparece-reservas`. Versión de Postgres: **16** (la misma con la que corren los tests en GitHub). Región: *AWS US East 1 (N. Virginia)*, la misma de la API. *(Ya creado el 18/12.)*
+2. Neon crea adentro una base que se llama **`neondb`**: esa es la base. `aparece-reservas` es el nombre del proyecto, no de la base.
+3. Tocá *Connect* y **apagá *Connection pooling***: la dirección tiene que ser la directa, sin `-pooler` en el nombre del host (por ejemplo `ep-algo-123456.us-east-1.aws.neon.tech`, no `ep-algo-123456-pooler…`). El puente usa candados de la base que van mejor con la conexión directa, como en los tests. Copiá la *connection string* (empieza con `postgresql://` y termina en `/neondb?sslmode=require`). Es la `DATABASE_URL` de este servicio.
 
 **No uses la base de `aparece-api`.** Este servicio crea sus tablas al arrancar con el código de `puente`, que todavía puede cambiar; y las reservas, los negocios y los pagos de prueba no se tienen que mezclar con los datos de los clientes. Cuando el puente llegue a `main`, sus tablas se crean solas en la base de producción.
 
@@ -69,7 +71,7 @@ El Start Command carga primero el **Consultorio Demo** (un negocio inventado, pa
 | `MP_RESERVAS_CLIENT_SECRET` | El *Client Secret* de esa aplicación (paso 4) | |
 | `MP_RESERVAS_REDIRECT_URI` | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` | Tiene que ser **idéntica** a la que cargues en Mercado Pago. De su dominio sale también la dirección de los avisos. |
 | `MP_RESERVAS_WEBHOOK_SECRET` | La *clave secreta* de Webhooks (paso 4) | Para comprobar que un aviso viene de Mercado Pago. |
-| `MP_RESERVAS_CUENTAS_DE_APARECE` | El *User ID* de la cuenta de Mercado Pago dueña de la aplicación (paso 4). Si Aparecé cobra sus planes con otra cuenta, los dos, separados por coma: `123456789,987654321` | Las cuentas de Mercado Pago de Aparecé, donde nunca se cobra una seña: si alguien abre el link de conexión con una de esas cuentas, no se conecta, y ninguna seña se cobra ahí. Solo números (el *User ID* figura en los datos de la aplicación, en *Tus integraciones*, y es el número con el que termina el *Access Token* de producción, después del último guion): nunca pegues un token. Como en esta copia no va `MP_ACCESS_TOKEN`, es la única forma de que la API sepa cuáles son; donde sí está, la cuenta de ese token se reconoce sola. |
+| `MP_RESERVAS_CUENTAS_DE_APARECE` | El *User ID* de la cuenta de Mercado Pago dueña de la aplicación (paso 4). Si Aparecé cobra sus planes con otra cuenta, los dos, separados por coma: `123456789,987654321` | Las cuentas de Mercado Pago de Aparecé, donde nunca se cobra una seña: si alguien abre el link de conexión con una de esas cuentas, no se conecta, y ninguna seña se cobra ahí. Solo números. **El *User ID* no figura en los datos de la aplicación:** se saca del *Access Token* de producción (paso 4, *Credenciales de producción*): son los números que van después del último guion (`APP_USR-1234567890123456-121812-abc…-`**`987654321`**). Nunca pegues el token. **Ojo: el número que muestra la tarjeta de la aplicación es el *Client ID*, no el User ID:** si cargás ese, la guardia que impide cobrar señas en la cuenta de Aparecé no la reconoce. Como en esta copia no va `MP_ACCESS_TOKEN`, es la única forma de que la API sepa cuáles son; donde sí está, la cuenta de ese token se reconoce sola. |
 
 **No cargues** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` ni `GEMINI_API_KEY`: esta copia no necesita hacer diagnósticos, y sin ellas no gasta créditos. Tampoco `MP_ACCESS_TOKEN` ni ninguna credencial de cobros de Aparecé: las señas se cobran con el Mercado Pago de cada negocio, nunca con el de Aparecé.
 
@@ -112,9 +114,10 @@ Cada vez que guardes variables, Render vuelve a publicar el servicio (elegí *Sa
 
 Todo con la **cuenta real** de Mercado Pago que va a ser dueña de la aplicación (la doc dice que una cuenta de prueba no ve las credenciales). La aplicación no cobra nada: solo pide permiso a cada negocio para crear el link de pago en **su** cuenta.
 
-1. **Crear la aplicación.** Entrá a [Tus integraciones](https://www.mercadopago.com.ar/developers/panel/app) y tocá *Crear aplicación*. Solución: *Checkout Pro* (Pagos online). Tipo de API: *Preferencias* (no Órdenes). Si te pregunta el modelo de integración, elegí *Marketplace*; si no, fijate después en *Editar datos* y marcalo si aparece. Nombre: por ejemplo «Aparecé reservas». Puede que te pida volver a validar tu identidad.
-2. **Credenciales de producción.** En el menú de la aplicación: *Credenciales de producción* (o *Credenciales > Producción*) y *Activar credenciales*. Te pide rubro y sitio web: el sitio es `https://aparece.com.ar` (o la web de Aparecé que tengas publicada). Copiá **Client ID** (el número de la aplicación) y **Client Secret** a `MP_RESERVAS_CLIENT_ID` y `MP_RESERVAS_CLIENT_SECRET` en Render. El *Access Token* y la *Public Key* de esa pantalla **no se usan**: no los cargues en ningún lado.
-3. **Configuración avanzada.** *Editar* la aplicación, *Configuración avanzada*:
+1. **Crear la aplicación.** *(Ya creada el 18/12.)* Entrá a [Integraciones](https://www.mercadopago.com.ar/developers/panel/app) (antes se llamaba «Tus integraciones») y tocá *Crear aplicación*. Solución: *Checkout Pro*. API: *API de Preferences* (no Orders). Nombre: por ejemplo «Aparecé reservas». Puede que te pida volver a validar tu identidad. **No aparece ninguna opción *Marketplace*, y no hace falta:** el cobro para cada negocio va igual por OAuth (paso 5), con el permiso que da cada dueño. Al crearla, Mercado Pago avisa que la API de Preferences «será descontinuada pronto», sin fecha: seguimos con Preferences hasta el 31/1 y pasar a Orders queda para otro PR (decisiones.md, día 6).
+2. **Credenciales de producción.** En el menú de la aplicación: *Credenciales de producción* (o *Credenciales > Producción*) y *Activar credenciales*. Te pide *Industria* y sitio web: el sitio es `https://aparece.com.ar` (o la web de Aparecé que tengas publicada). Copiá **Client ID** (el número de la aplicación) y **Client Secret** a `MP_RESERVAS_CLIENT_ID` y `MP_RESERVAS_CLIENT_SECRET` en Render. El *Access Token* y la *Public Key* de esa pantalla **no se usan**: no los cargues en ningún lado.
+   En esa misma pantalla está el *Access Token* de producción: **no lo cargues**, pero copiá los números del final, después del último guion. Son el *User ID* de la cuenta, para `MP_RESERVAS_CUENTAS_DE_APARECE` (paso 3).
+3. **Configuración avanzada.** *Editar aplicación*, *Configuración avanzada*:
    - *URLs de redireccionamiento*: `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta`, idéntica a `MP_RESERVAS_REDIRECT_URI`.
    - *Usar el flujo de código de autorización con PKCE*: prendido. (Si no lo prendés, poné `MP_RESERVAS_PKCE=0` en Render.)
    - *Permisos*: lectura, acceso offline y escritura, los tres. Sin «acceso offline» el permiso de un negocio no se puede renovar: si Mercado Pago no da con qué renovarlo, la conexión falla («No se pudo conectar»); si conecta igual, la página le avisa al dueño que en unos meses va a tener que volver a conectar.
@@ -141,7 +144,7 @@ Para desconectar un negocio: **DELETE** en la misma dirección (borra su permiso
 
 **Cancelar un turno a pedido del negocio** (por ejemplo, alguien que reservó por Claude sin dejar email y llamó para cancelar): en `/docs`, **POST `/api/reservas/admin/reservas/{reserva_id}/cancelacion`** con el número de reserva y tu `ADMIN_CLAVE`. No pide el código. Si el turno estaba confirmado, le avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails, como cuando vence.
 
-**Cargar el email de un negocio real** (para que le lleguen los avisos): hoy los negocios se cargan en la base. En Neon, *SQL Editor*, sobre la base `aparece-reservas`: `UPDATE res_negocios SET email = 'turnos@ejemplo.com' WHERE id = 'el-id-del-negocio';`.
+**Cargar el email de un negocio real** (para que le lleguen los avisos): hoy los negocios se cargan en la base. En Neon, *SQL Editor*, en el proyecto `aparece-reservas`, sobre la base `neondb`: `UPDATE res_negocios SET email = 'turnos@ejemplo.com' WHERE id = 'el-id-del-negocio';`.
 
 Si preferís la terminal, el paso 2 es:
 
@@ -161,9 +164,9 @@ Cualquiera que tenga la dirección `/mcp` puede ver horarios y reservar: es lo e
 
 Los mails (turno confirmado y cancelado, a la persona y al negocio, y los avisos de plata y Mercado Pago al negocio) salen por Resend, un servicio para mandar mails desde una aplicación. El plan gratis alcanza para probar y para los primeros negocios: 100 mails por día y 3.000 por mes, sin vencimiento.
 
-1. **Cuenta.** Entrá a [resend.com](https://resend.com) y creá una cuenta con el mail de Aparecé. Prendé la verificación en dos pasos en la configuración de tu cuenta: en Resend queda una copia de cada mail, con el link para cancelar el turno.
-2. **Para probar enseguida (sin dominio):** no hace falta nada más. El remitente de prueba es `Aparecé Reservas <onboarding@resend.dev>`, y Resend entrega esos mails **solo al mail con el que creaste la cuenta**. Poné ese mismo mail en `RESERVAS_DEMO_EMAIL`: con este remitente, Aparecé manda solo a esa dirección (a las demás no lo intenta; en el panel quedan `sin_destino`).
-3. **Para mandarle a cualquiera (negocios de verdad):** *Domains > Add Domain*. Conviene un subdominio, por ejemplo `avisos.aparece.com.ar`: si algún mail cae en spam, no afecta a los mails de `aparece.com.ar`. Resend te muestra unos registros (TXT y MX): cargalos donde manejás el DNS de `aparece.com.ar` y tocá *Verify* (puede tardar desde minutos hasta unas horas).
+1. **Cuenta.** *(Ya creada el 18/12.)* Entrá a [resend.com](https://resend.com) y creá una cuenta con el mail de Aparecé. **La región se elige a mano: *North Virginia* (us-east-1)**, la misma de la API y de la base. Prendé la verificación en dos pasos en la configuración de tu cuenta (en Resend queda una copia de cada mail, con el link para cancelar el turno) y **guardá el código de recuperación** que te da al prenderla, en dos lugares distintos: sin él, si perdés el celular, no entrás más.
+2. **Para probar enseguida (sin dominio):** no hace falta nada más. Sin dominio propio se usa el remitente de prueba `Aparecé Reservas <onboarding@resend.dev>`, y Resend entrega esos mails **solo a la casilla de la cuenta** (el mail con el que la creaste). Poné ese mismo mail en `RESERVAS_DEMO_EMAIL`: con este remitente, Aparecé manda solo a esa dirección (a las demás no lo intenta; en el panel quedan `sin_destino`).
+3. **Para mandarle a cualquiera (negocios de verdad):** *Domains > Add Domain*. Conviene un subdominio, por ejemplo `avisos.aparece.com.ar`: si algún mail cae en spam, no afecta a los mails de `aparece.com.ar`. Resend te muestra unos registros en *Records* (TXT y MX; el SPF puede venir como CNAME): cargá exactamente lo que diga *Records*, con el tipo que diga, donde manejás el DNS de `aparece.com.ar`, y tocá *Verify* (puede tardar desde minutos hasta unas horas).
 4. **Apagá el seguimiento de clics:** en el dominio, *Configuration*, apagá *Click tracking* (y *Open tracking*). Con el seguimiento prendido, Resend cambia cada link del mail por uno suyo, y el código para ver y cancelar el turno pasaría por sus servidores. (Con el remitente de prueba no hay dominio que configurar.)
 5. **La clave:** *API Keys > Create API Key*. Nombre: `aparece-reservas`. Permiso: *Sending access* (solo mandar). Si ya verificaste el dominio, elegilo en *Domain* para que la clave sirva solo para ese. Copiala (se ve una sola vez) a `RESERVAS_MAIL_CLAVE` en Render.
 6. **En Render** (paso 3): `RESERVAS_MAIL_PROVEEDOR=resend`, `RESERVAS_MAIL_CLAVE`, `RESERVAS_MAIL_REMITENTE` (el de prueba, o `Aparecé Reservas <reservas@avisos.aparece.com.ar>` con tu dominio) y `RESERVAS_DEMO_EMAIL`. *Save and deploy*.
@@ -184,7 +187,9 @@ Es una copia de la web armada desde la rama `puente`, para usar `/reservar` y `/
 | Build Command | `npm ci && npm run build` |
 | Publish Directory | `out` |
 
-3. En *Environment*, una sola variable: `NEXT_PUBLIC_RESERVAS_API_URL` = `https://aparece-reservas-api.onrender.com` (la dirección de la API del paso 2, sin barra al final). Se lee al armar la web: si la cambiás, Render la tiene que volver a armar (*Save, rebuild and deploy*). No hace falta `NEXT_PUBLIC_API_URL`: de esta copia solo se usan `/reservar` y `/turnos`.
+3. En *Environment*: `NEXT_PUBLIC_RESERVAS_API_URL` = `https://aparece-reservas-api.onrender.com` (la dirección de la API del paso 2, sin barra al final). Se lee al armar la web: si la cambiás, Render la tiene que volver a armar (*Save, rebuild and deploy*). No hace falta `NEXT_PUBLIC_API_URL`: de esta copia solo se usan `/reservar` y `/turnos`.
+
+   **`NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`: todavía no.** Es la dirección que va adentro de los QR y de los links de la página para compartir (`/reservar/compartir/?n=…`). Un QR impreso no se puede cambiar, así que tiene que ser la definitiva, con el dominio propio (por ejemplo `https://aparece.com.ar`, sin barra al final), **y esa dirección ya tiene que abrir `/reservar`**. Se carga recién cuando el puente esté publicado en ese dominio (cuando llegue a `main`, o con un dominio propio para esta web), y después de cargarla hay que volver a armar la web (*Save, rebuild and deploy*). Mientras no esté, o si es una dirección de `onrender.com`, la página para compartir usa su propia dirección y dice arriba, bien grande, «Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.» (en el demo, una línea chica). Para el video y las charlas alcanza así.
 4. Crealo. Después, en *Settings*:
    - *Headers*: agregá Path `/*`, Name `X-Robots-Tag`, Value `noindex`. Esta copia tiene también la portada y el resto de la web: así los buscadores no la muestran ni compite con `aparece.com.ar`. (Además, `/reservar` y `/turnos` ya dicen `noindex` adentro.)
    - *Auto-Deploy*: *On Commit*, como la API.
@@ -221,7 +226,7 @@ La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero 
 ### Con un pago real chico (si las cuentas de prueba no andan)
 
 1. Sacá `MP_RESERVAS_TOKENS_DE_PRUEBA` en Render (dejá `RESERVAS_DEMO_COBRA=1`).
-2. Bajá la seña del demo. En Neon, *SQL Editor*, sobre la base `aparece-reservas`:
+2. Bajá la seña del demo. En Neon, *SQL Editor*, en el proyecto `aparece-reservas`, sobre la base `neondb`:
    ```sql
    UPDATE res_servicios SET sena = 500 WHERE id = 'demo-consulta';
    ```
@@ -244,6 +249,16 @@ python scripts/prueba_reserva.py --url https://aparece-reservas-api.onrender.com
 ```
 
 Reserva el primer horario libre del primer servicio con seña del demo (`--negocio` para otro), imprime el número de reserva, el link para ver y cancelar y el link de Mercado Pago, y espera hasta 15 minutos (`--minutos`) a que pagues desde el celular. Termina con «OK: el pago se verificó con Mercado Pago y el turno quedó confirmado.» cuando la API confirma el turno, después de verificar el pago con Mercado Pago: por su aviso o por la búsqueda de pagos cada 2 minutos. **Nunca confirma nada por su cuenta.** El OK no dice cuál de los dos fue: para saber si el aviso anduvo, mirá en el log de Render (*Logs*) que no diga «aviso de Mercado Pago con firma inválida», como en el paso 4 de arriba. `python scripts/prueba_reserva.py --local` hace el recorrido entero en la compu, con Mercado Pago y el mail simulados, sin tocar Render.
+
+## 10. Compartir el link y ver de dónde vienen las reservas (día 6)
+
+1. **La página para compartir:** `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo` (para otro negocio, su id). Tiene el link para la bio de Instagram, el mensaje para WhatsApp, el link común, el QR (PNG y SVG), el cartel para imprimir (A5 o A6) y la imagen para historia. Cada link lleva su `via` (`instagram`, `whatsapp_link`, `link`, `qr`), que sirve solo para contar de dónde llega la gente.
+2. **Antes de imprimir un QR para un negocio real:** cargá `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (paso 8). Si la página dice arriba «Este QR apunta a una dirección de prueba», no lo imprimas.
+3. **Los números:** en `/docs`, **GET `/api/reservas/admin/metricas`** con tu `ADMIN_CLAVE` (botón *Authorize* o el campo `X-Clave`). Sin nada más, los últimos 30 días de los negocios reales. Para ver el demo: `incluir_demo` = `1` (sale aparte, con `de_prueba: true`). Para una planilla: `formato` = `csv`. Qué es cada número: contrato-mcp.md, «Métricas».
+4. **Marcar si la persona vino o faltó** (cuando ya terminó el turno): **POST `/api/reservas/admin/reservas/{reserva_id}/asistencia`** con `{"estado": "asistio"}` o `{"estado": "ausente"}`.
+5. **Un negocio real que prueba antes de pagar** (el de un amigo): para que sus números no se mezclen con los reales, en Neon, *SQL Editor*, sobre la base `neondb`: `UPDATE res_negocios SET prueba = true WHERE id = 'el-id-del-negocio';`.
+
+Las columnas y la tabla nuevas del día 6 se agregan solas al arrancar la API: no hay que tocar nada en Neon.
 
 ## El plan gratis
 

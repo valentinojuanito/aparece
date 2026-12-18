@@ -134,7 +134,7 @@ Errores: «No existe ese negocio: buscalo con buscar_negocios y usá el negocio_
 
 ## ver_horarios
 
-Muestra los horarios libres para reservar un servicio. No reserva nada. Sus argumentos y su respuesta no cambiaron desde el día 1; el día 5 cambiaron su descripción y las de sus argumentos.
+Muestra los horarios libres para reservar un servicio. No reserva nada. Sus argumentos y su respuesta no cambiaron desde el día 1; el día 5 cambiaron su descripción y las de sus argumentos. *(Día 6.)* Cada llamada que responde bien suma 1 a las búsquedas del día de ese negocio, con el canal del agente (solo el número: nada de lo que se pidió ni de quién). Si contar falla, la respuesta es la misma.
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
@@ -420,11 +420,19 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 | Tool | REST | Respuesta |
 | --- | --- | --- |
 | `buscar_negocios` | `GET /api/reservas/negocios?rubro=…&zona=…&texto=…` | 200; 422 (filtro demasiado largo); 429 |
-| `ver_servicios` | `GET /api/reservas/negocios/{negocio_id}/servicios` | 200; 404; 429 |
+| `ver_servicios` | `GET /api/reservas/negocios/{negocio_id}/servicios?via=…` (`via` opcional, día 6: con `via` cuenta una visita) | 200; 404; 429 |
 | `ver_horarios` | `GET /api/reservas/negocios/{negocio_id}/horarios?servicio_id=…&desde=…&hasta=…` | 200; 404; 422; 429 |
-| `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email", "codigo"}` (`email` y `codigo` opcionales) | 201 si la creó, 200 si ya estaba; 404; 409 (ocupado, tope de 3 retenidas, tope de 5 turnos sin seña a ese nombre y ese teléfono o el negocio no toma señas); 422 (datos, código o un `horario_id` que no es válido, también si está bien armado con una fecha que no existe); 429; 503 (base ocupada, con `Retry-After: 2`, o Mercado Pago no creó el link, con `Retry-After: 60`) |
+| `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email", "codigo", "via"}` (`email`, `codigo` y `via` opcionales) | 201 si la creó, 200 si ya estaba; 404; 409 (ocupado, tope de 3 retenidas, tope de 5 turnos sin seña a ese nombre y ese teléfono o el negocio no toma señas); 422 (datos, código o un `horario_id` que no es válido, también si está bien armado con una fecha que no existe); 429; 503 (base ocupada, con `Retry-After: 2`, o Mercado Pago no creó el link, con `Retry-After: 60`) |
 | `ver_reserva` | `POST /api/reservas/reservas/{reserva_id}/consulta` con `{"codigo"}` o `{"telefono"}` | 200; 404 (no coincide); 410 (el código es de esa reserva pero el turno ya terminó); 422 (código o teléfono mal escrito, o ninguno de los dos); 429 |
 | `cancelar_reserva` | `POST /api/reservas/reservas/{reserva_id}/cancelacion` con `{"codigo"}` | 200; 404 (no coincide); 410 (el código es de esa reserva pero el turno ya terminó); 409 (vencida o ya empezó); 422 (código mal escrito o que falta); 429 |
+
+**De qué link vino: `via` (día 6).** Solo por REST, para la web. Es una pista para contar, nunca un permiso: no cambia nada de la reserva ni de la respuesta.
+
+- La página `/reservar/?n=…&via=…` lee `via` de su dirección y la manda en dos lugares: en `GET …/servicios?via=…` (cuenta una visita a ese negocio ese día, con esa via) y en el cuerpo de `POST /reservas` (se guarda en la reserva). Sin `via` en la dirección manda `link`.
+- Valores: `qr`, `instagram`, `whatsapp_link`, `link`, `otro`. Sin mayúsculas ni espacios de los costados. Cualquier otro texto se guarda como `otro` (no da error y no se repite en ningún lado); vacío o sin `via`, `link`.
+- Por MCP no hay `via`: las reservas de los agentes la tienen vacía y se cuentan por su canal (`origen`).
+- No se usa `r` (en `/turnos/` es el número de reserva): un `r` en el cuerpo da 422, como cualquier campo de más.
+- `GET …/servicios` sin `via` no cuenta nada (es otro programa, o la página para compartir).
 
 **El código de la web (día 4).** La página `/reservar` genera el código para ver y cancelar en el navegador de la persona (24 bytes al azar, en base64 para URL: 32 caracteres) y lo manda en `codigo` al reservar. La API guarda solo su huella y nunca lo devuelve:
 
@@ -465,6 +473,8 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | `DELETE /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Desconecta: borra los tokens del negocio y deja de tomar señas. Lo mismo que el GET. El permiso en Mercado Pago lo quita el dueño desde su cuenta. No se frena aunque haya señas en curso: si quedan links de pago que todavía pueden cobrar, el `aviso` de esta respuesta lo dice (ver abajo). |
 | `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada que todavía no empezó (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`), que llegó esa fecha de corte (`mp_corte`, día 4) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. Desde el día 4, cada uno sale además por mail al negocio. |
 | `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado` o `sin_efecto`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`, `tope_direccion`, `tope_del_dia`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
+| `POST /api/reservas/admin/reservas/{reserva_id}/asistencia` | (Día 6.) Con `{"estado": "asistio"}` o `{"estado": "ausente"}`, y nada más (sin notas). Marca si la persona vino o faltó, solo en una reserva confirmada y solo cuando el turno ya terminó. Devuelve la reserva. Marcar lo mismo otra vez da 200 sin cambiar nada; 409 si el turno todavía no terminó («El turno todavía no terminó: la asistencia se marca cuando termina.»), si ya estaba marcada al revés o si la reserva no está confirmada; 404 si no existe; 422 con otro estado o un campo de más (sin repetir lo que se mandó). No confirma ni cancela nada. |
+| `GET /api/reservas/admin/metricas?desde=…&hasta=…&negocio_id=…&incluir_demo=1&formato=csv` | (Día 6.) De dónde vienen las reservas y cuántas se concretan, por canal y via. Todo opcional: `desde` y `hasta` son días de Argentina (`AAAA-MM-DD`, incluidos; sin fechas, los últimos 30 días; hasta 366 días); `negocio_id`, uno solo (404 si no existe); `incluir_demo=1` suma el demo y los negocios marcados como prueba, siempre aparte; `formato=csv` devuelve una planilla con las mismas columnas. 422 con fechas mal escritas o al revés, un rango largo, otro formato o un parámetro de más. Ver abajo. |
 | `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Si el turno estaba confirmado, les avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails. Mismos errores que `cancelar_reserva`, salvo los del código. |
 
 Ejemplo de `GET …/mercadopago` con el negocio conectado:
@@ -493,3 +503,44 @@ Ejemplo de `GET …/mercadopago` con el negocio conectado:
 - «No toma señas: el permiso de Mercado Pago venció y no se pudo renovar (…)…»: Mercado Pago no responde o rechaza las credenciales de la aplicación; se reintenta solo.
 - «No toma señas: su permiso de Mercado Pago no se puede leer con la RESERVAS_CLAVE_CIFRADO de ahora (¿cambió?)…».
 - En el demo: «Negocio de demostración: su seña es simulada (para cobrar de verdad, RESERVAS_DEMO_COBRA=1).», o con `RESERVAS_DEMO_COBRA=1`, «Negocio de demostración: su seña sigue simulada (no hay link de pago) hasta que conecte su Mercado Pago.» (o hasta que se configure lo que falta).
+
+### Métricas (día 6)
+
+`GET /api/reservas/admin/metricas` responde:
+
+- `desde`, `hasta`, `negocio_id` (el pedido, o `null`), `incluye_demo_y_prueba`.
+- `negocios`: los que entran en la cuenta, con `id`, `nombre` y `de_prueba` (demo o marcado como prueba).
+- `filas`: una por canal y via con algo para contar, ordenadas (las de prueba al final).
+- `totales`: el total de los negocios reales y, con `incluir_demo=1`, otro aparte con `de_prueba: true`. Nunca se suman entre sí.
+- `avisos`: por ejemplo, que se pidió un negocio de prueba sin `incluir_demo=1`, o que la respuesta incluye negocios de prueba.
+
+Cada fila (y cada total, con `canal: "total"` y `via: ""`):
+
+| Campo | Qué cuenta |
+| --- | --- |
+| `canal`, `via`, `de_prueba` | De dónde llegó (`via` solo en la web). |
+| `visitas` | Veces que la página para reservar cargó los servicios del negocio (con su via). |
+| `busquedas` | Veces que un agente pidió `ver_horarios` (con su canal). |
+| `reservas` | Reservas hechas en el rango, en cualquier estado. Se cuentan por el día en que se hicieron. |
+| `retenidas` | De esas, las que pidieron seña (empezaron esperando el pago). |
+| `confirmadas` | Las que llegaron a confirmadas (sin seña, al reservar; con seña, al pagarla), aunque después se hayan cancelado o se haya marcado la asistencia. |
+| `vencidas_sin_pagar`, `canceladas`, `asistio`, `ausente` | Por estado. |
+| `senas_cobradas`, `senas_pesos` | Pagos de seña aprobados por Mercado Pago y su suma, en pesos. |
+| `porcentaje_retenidas_confirmadas` | De las retenidas, qué porcentaje se confirmó, con un decimal. `null` sin retenidas. |
+| `minutos_promedio_retener_a_confirmar` | Entre las retenidas que se confirmaron, minutos promedio entre reservar y pagar. `null` si no hubo. |
+| `fuera_de_horario` | Reservas hechas en un momento en que el negocio no atiende (según sus horarios semanales de hoy). |
+
+Ejemplo de una fila:
+
+```json
+{
+  "canal": "web", "via": "qr", "de_prueba": false,
+  "visitas": 10, "busquedas": 0, "reservas": 4, "retenidas": 2, "confirmadas": 3,
+  "vencidas_sin_pagar": 1, "canceladas": 0, "asistio": 1, "ausente": 1,
+  "senas_cobradas": 1, "senas_pesos": 3000,
+  "porcentaje_retenidas_confirmadas": 50.0, "minutos_promedio_retener_a_confirmar": 6.0,
+  "fuera_de_horario": 1
+}
+```
+
+Con `formato=csv`: las filas y después los totales, con las mismas columnas en el mismo orden, `si`/`no` en lugar de `true`/`false`, vacío en lugar de `null`, coma entre columnas y punto en los decimales. Se descarga como `metricas-reservas-<desde>-a-<hasta>.csv`. Captura de una respuesta con el demo: `capturas-dia6/06-metricas-con-demo.png`.
