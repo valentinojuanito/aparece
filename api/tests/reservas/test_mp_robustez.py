@@ -19,7 +19,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app import db
@@ -160,6 +160,60 @@ def test_si_la_base_no_guarda_el_token_renovado_no_hay_error_crudo_ni_queda_sin_
     assert catalogo.cobra_de_verdad(negocio(c)) and avisos_del_negocio(c) == ["mp_conectado", "mp_reconectar"]
     publica = reservar(c, ahora=AHORA)
     assert publica.link_pago
+
+
+@contextmanager
+def otro_proceso_antes_de_guardar_el_token(monkeypatch, valores: dict):
+    """Día 5, ronda 4. El commit del token renovado falla como una base ocupada; con el rollback se suelta la fila del
+    negocio y, antes del reintento de _guardar_renovacion, otro proceso (otra conexión) cambia el negocio y hace
+    commit. Así en SQLite y en Postgres: el otro proceso escribe cuando la fila ya está libre, como en la realidad."""
+    quedan = {"veces": 1}
+    original = pagos_mp._guardar_renovacion
+
+    def antes(_conexion, _cursor, sentencia, parametros, _contexto, _varias):
+        if quedan["veces"] > 0 and sentencia.lstrip().upper().startswith("UPDATE RES_NEGOCIOS") \
+                and "mp_access_token_cifrado" in sentencia:
+            quedan["veces"] -= 1
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = 5
+            raise OperationalError(sentencia, parametros, error)
+
+    def otro_proceso_y_despues_guardar(*args, **kwargs):
+        with db._engine.connect() as otra:
+            otra.execute(update(Negocio).where(Negocio.id == valores["_id"])
+                         .values(**{k: v for k, v in valores.items() if k != "_id"}))
+            otra.commit()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(pagos_mp, "_guardar_renovacion", otro_proceso_y_despues_guardar)
+    event.listen(db._engine, "before_cursor_execute", antes)
+    try:
+        yield quedan
+    finally:
+        event.remove(db._engine, "before_cursor_execute", antes)
+
+
+def test_el_reintento_del_token_renovado_no_reconecta_un_negocio_que_el_panel_desconecto(c, monkeypatch, caplog):
+    desconectar = {"_id": c.negocio, "mp_access_token_cifrado": None, "mp_refresh_token_cifrado": None,
+                   "mp_token_vence": None}
+    with caplog.at_level(logging.WARNING), otro_proceso_antes_de_guardar_el_token(monkeypatch, desconectar) as falla:
+        quedo = pagos_mp.renovar_token(c.negocio, ahora=POR_VENCER)
+    assert falla["veces"] == 0  # el commit de la renovación falló y el otro proceso desconectó antes del reintento
+    assert quedo is False and not catalogo.mp_conectado(negocio(c))
+    assert "gAAAA" not in caplog.text
+
+
+def test_el_reintento_del_token_renovado_no_mezcla_tokens_de_una_cuenta_con_otra(c, monkeypatch):
+    otra_cuenta = {"_id": c.negocio, "mp_user_id": OTRO_USUARIO,
+                   "mp_access_token_cifrado": cifrado.cifrar(f"APP_USR-otra-cuenta-{OTRO_USUARIO}"),
+                   "mp_refresh_token_cifrado": cifrado.cifrar("TG-otra-cuenta")}
+    with otro_proceso_antes_de_guardar_el_token(monkeypatch, otra_cuenta) as falla:
+        pagos_mp.renovar_token(c.negocio, ahora=POR_VENCER)
+    assert falla["veces"] == 0
+    n = negocio(c)
+    assert n.mp_user_id == OTRO_USUARIO
+    assert cifrado.descifrar(n.mp_access_token_cifrado) == f"APP_USR-otra-cuenta-{OTRO_USUARIO}"
+    assert cifrado.descifrar(n.mp_refresh_token_cifrado) == "TG-otra-cuenta"
 
 
 def test_la_vuelta_del_oauth_con_la_base_caida_da_una_pagina_clara(c, caplog):

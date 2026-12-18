@@ -97,7 +97,7 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 | --- | --- |
 | `pendiente` | Se creó el link y todavía no entró un pago que valga. |
 | `aprobado` | Mercado Pago lo aprobó y coincide todo: confirmó la reserva. Una reserva tiene como mucho uno. |
-| `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada o el turno ya había empezado). El negocio lo devuelve o acuerda otro horario. |
+| `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada, se pagó con el turno ya empezado, o el aviso se procesó con el turno ya terminado). El negocio lo devuelve o acuerda otro horario. |
 | `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale una sola seña y el negocio devuelve la otra, cualquiera de las dos: si devuelve el `aprobado` (o tiene un contracargo), el `pago_doble` más viejo pasa a `aprobado` (día 5). |
 | `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada cuyo turno todavía no empezó, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). Si la reserva ya estaba cancelada o el turno ya empezó, queda `devuelto` sin aviso (día 5). Si la reserva tenía además un `pago_doble`, ese pasa a ser el `aprobado`: `sena_pagada` sigue en `true` y no se avisa (día 5). |
 

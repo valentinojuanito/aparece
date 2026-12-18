@@ -624,7 +624,7 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
 
         retiene = servicio.sena > 0
         if retiene:
-            # La retención nunca pasa del inicio del turno (un pago que llega con el turno empezado no confirma). Solo
+            # La retención nunca pasa del inicio del turno (un pago hecho con el turno empezado no confirma). Solo
             # se nota con RESERVAS_ANTICIPACION_MINUTOS menor que la retención; y si ya casi no queda tiempo para
             # pagar, no se entrega un link que vence enseguida.
             if inicio - momento < timedelta(minutes=MINIMO_RETENCION):
@@ -942,8 +942,9 @@ def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: d
     la moneda de la seña, cobrado por la cuenta del negocio). Devuelve qué pasó:
 
     - «confirmada»: la reserva quedó confirmada (también si había vencido y su horario seguía libre: pago tardío).
-    - «pago_sin_turno»: el horario ya era de otra persona, la reserva estaba cancelada o el turno ya empezó. La
-      reserva no cambia y se avisa al negocio para que devuelva la plata o reprograme.
+    - «pago_sin_turno»: el horario ya era de otra persona, la reserva estaba cancelada, se pagó con el turno ya
+      empezado o el turno ya terminó. La reserva no cambia y se avisa al negocio para que devuelva la plata o
+      reprograme. Una seña pagada antes del inicio confirma aunque el aviso se procese con el turno empezado.
     - «pago_doble»: la reserva ya tenía un pago aprobado. Vale el primero; este se anota para que el negocio lo devuelva.
     - «ya_registrado»: ese pago ya estaba anotado (el mismo aviso dos veces). No cambia nada.
 
@@ -974,7 +975,11 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
                           ahora=momento)
             _guardar_pago(s)
             return "pago_doble"
-        if reserva.estado not in ("retenida", "vencida", "confirmada") or reserva.inicio <= momento:
+        # Cuenta cuándo se pagó, no cuándo se pudo consultar el pago: una seña pagada antes del inicio confirma aunque
+        # el aviso se procese con el turno empezado (Mercado Pago no contestaba, o la búsqueda periódica la encontró
+        # después). Un turno que ya terminó no se confirma: queda sin turno y decide el negocio.
+        empezado_al_pagar = reserva.inicio <= (pagado or momento)
+        if reserva.estado not in ("retenida", "vencida", "confirmada") or empezado_al_pagar or reserva.fin <= momento:
             return "sin_lugar"
         if reserva.estado != "confirmada":
             # Primero un estado vivo y después los bloques: una vencida con bloques taparía el horario para siempre.

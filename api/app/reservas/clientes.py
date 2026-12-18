@@ -123,6 +123,8 @@ _SIGNOS_NOMBRE = set(" '’ʼ-.")
 # mirar que no sea también un nombre o un apellido: por eso no están «dolores», «remedios» ni «asma». La excepción son
 # «muela», «muelas» y «diente», que también son apellidos (poco frecuentes) y se quedan: sin ellas pasaría «Ana Pérez
 # muela», y la regla 3 pesa más. Quien se llama así reserva con la inicial del apellido.
+# Al final, inglés y portugués (día 5): los agentes escriben en el idioma de la charla. Quedan afuera las que también son
+# nombres o apellidos: «ache», «sick» y «dent» en inglés; «dor», «dores» (María das Dores) y «siso» en portugués.
 _PALABRAS_DE_SALUD = frozenset("""
     dolor duele duelen molestia molestias sintoma sintomas fiebre infeccion absceso flemon hinchazon
     hinchado hinchada inflamacion inflamado inflamada sangrado sangra encia encias muela muelas diente dientes caries
@@ -144,6 +146,12 @@ _PALABRAS_DE_SALUD = frozenset("""
     seropositivo seropositiva quimioterapia quimio radioterapia marcapasos gripe covid coronavirus migrana migranas
     jaqueca ansiedad panico bipolar trastorno depresion deprimido deprimida amamantando lactancia gestante tiroides
     hipotiroidismo rodilla rodillas hombro hombros espalda cadera tobillo tobillos
+    toothache toothaches tooth teeth pain pains painful pregnant pregnancy allergy allergies allergic fever infection
+    infected swelling swollen bleeding diabetic surgery emergency urgent cavity cavities braces rootcanal filling
+    migraine headache anxiety depression depressed injury injured sore wound cough flu illness disease symptom
+    symptoms treatment checkup implant implants extraction gums asthma asthmatic arthritis
+    dente dentes gravida gravidez inflamacao inchaco inchada febre sangramento cirurgia doente doenca gengiva
+    gengivas carie tratamento machucado machucada ferida feridas alergica
 """.split())
 # Palabras que en un nombre solo pueden ser el principio de una frase («Ana tiene…», «Juan necesita…»). Se buscan
 # solo en el nombre: en un email no dicen nada.
@@ -155,7 +163,9 @@ PALABRAS_DEL_NOMBRE = 6
 
 
 def _sin_tildes(texto: str) -> str:
-    return "".join(letra for letra in unicodedata.normalize("NFD", texto) if unicodedata.category(letra) != "Mn")
+    """Sin tildes ni marcas, y con las letras de formato especial en su forma común (NFKD): «ｄｏｌｏｒ» (anchas),
+    «𝐝𝐨𝐥𝐨𝐫» (negritas de símbolos) o «d⃝o⃝l⃝o⃝r⃝» (con marcas envolventes) se leen «dolor»."""
+    return "".join(letra for letra in unicodedata.normalize("NFKD", texto) if unicodedata.category(letra)[0] != "M")
 
 
 # En un email no se buscan «consulta» ni «motivo», ni en el usuario ni en el dominio: solas no son un dato de salud y
@@ -168,7 +178,18 @@ _PALABRAS_DE_SALUD_EN_DOMINIO = _PALABRAS_DE_SALUD_EN_EMAIL - frozenset("""
     encia encias muela muelas diente dientes implante implantes conducto endodoncia extraccion ortodoncia brackets
     protesis urgencia urgente emergencia diagnostico tratamiento cirugia operacion
     paciente oncologia oncologico oncologica quimioterapia radioterapia periodontal
+    tooth teeth emergency urgent braces rootcanal implant implants extraction surgery treatment checkup gums
+    dente dentes cirurgia tratamento gengiva gengivas
 """.split())
+
+
+# Alfabetos con letras que se ven iguales entre sí («o», «о», «ο»): una palabra no los mezcla.
+_ALFABETOS_PARECIDOS = frozenset(("LATIN", "CYRILLIC", "GREEK"))
+
+
+def _alfabeto(letra: str) -> str:
+    """«LATIN», «CYRILLIC», «GREEK»…: la primera palabra del nombre Unicode de la letra (las marcas no tienen)."""
+    return unicodedata.name(letra, "").split(" ", 1)[0] if unicodedata.category(letra)[0] == "L" else ""
 
 
 def _palabras(texto: str) -> list[str]:
@@ -234,6 +255,12 @@ def validar_nombre(texto: object) -> str:
     for letra in nombre:
         if letra not in _SIGNOS_NOMBRE and unicodedata.category(letra)[0] not in "LM":
             raise DatoInvalido("El nombre solo puede tener letras, espacios, apóstrofos, guiones y puntos.")
+    # Una «о» cirílica se ve igual que una «o»: «dоlor» pasaría la lista de palabras. Un nombre puede estar escrito en
+    # otro alfabeto («Иван Петров»), pero cada palabra va en uno solo.
+    for palabra in re.findall(r"[^\W\d_]+", nombre):
+        if len({_alfabeto(letra) for letra in palabra} & _ALFABETOS_PARECIDOS) > 1:
+            raise DatoInvalido("En el nombre, cada palabra va escrita con letras de un mismo alfabeto: hay una con "
+                               "letras mezcladas (por ejemplo, una «о» cirílica en lugar de una «o»).")
     # La lista de palabras nunca va a estar completa: también se mira la forma. Un guion, un apóstrofo o un punto van
     # pegados a una letra («Pérez-García», «D'Angelo», «Juan P.»); suelto, separa el nombre de otra cosa («Ana Pérez -
     # gingivitis»). Y un nombre tiene hasta PALABRAS_DEL_NOMBRE palabras, sin contar las partículas: más es una frase.

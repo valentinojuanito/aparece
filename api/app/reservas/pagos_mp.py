@@ -156,18 +156,28 @@ def _dejar_sin_renovacion(s, negocio: Negocio) -> None:
 _INTENTOS_DE_GUARDAR = 3
 
 
-def _guardar_renovacion(negocio_id: str, access: str, refresh: str, vence: datetime) -> None:
-    """Guarda el par nuevo en una sesión nueva (la del candado ya falló). Si no se puede, ErrorInterno o BaseOcupada,
-    y queda en el log que se perdió (sin los tokens)."""
+def _guardar_renovacion(negocio_id: str, access: str, refresh: str, vence: datetime, *, user_id: str,
+                        refresh_gastado: str) -> bool:
+    """Guarda el par nuevo en una sesión nueva (la del candado ya falló). Devuelve si lo guardó. Si no se puede,
+    ErrorInterno o BaseOcupada, y queda en el log que se perdió (sin los tokens).
+
+    Al fallar el commit se soltó la fila del negocio: entretanto, otro proceso pudo desconectar Mercado Pago (el panel
+    cortando un permiso) o conectar otra cuenta. Por eso solo se escribe si el negocio sigue con la misma cuenta y el
+    mismo refresh token que se gastó (refresh_gastado, el cifrado que se leyó con el candado); si no, no se toca."""
     valores = {"mp_access_token_cifrado": cifrado.cifrar(access), "mp_refresh_token_cifrado": cifrado.cifrar(refresh),
                "mp_token_vence": vence}
     for intento in range(_INTENTOS_DE_GUARDAR):
         time.sleep(0.2 * intento)
         try:
             with sesion() as s:
-                s.execute(update(Negocio).where(Negocio.id == negocio_id).values(**valores))
+                cambiadas = s.execute(update(Negocio).where(
+                    Negocio.id == negocio_id, Negocio.mp_user_id == user_id,
+                    Negocio.mp_refresh_token_cifrado == refresh_gastado).values(**valores)).rowcount
                 s.commit()
-            return
+            if not cambiadas:
+                registro.warning("Reservas: el token renovado del negocio %s no se guardó: mientras tanto se desconectó "
+                                 "o se conectó otra cuenta de Mercado Pago", negocio_id)
+            return bool(cambiadas)
         except (PoolAgotado, DBAPIError) as error:
             ultimo = error
     registro.error("Reservas: no se pudo guardar el token renovado del negocio %s: se perdió. Seguirá cobrando con el "
@@ -249,6 +259,7 @@ def renovar_token(negocio_id: str, *, forzar: bool = False, ahora: datetime | No
             s.commit()
             return False
         # El refresh token viejo ya se gastó: el par nuevo se guarda enseguida (y se reintenta si la base falla).
+        refresh_gastado, cuenta = negocio.mp_refresh_token_cifrado, negocio.mp_user_id
         negocio.mp_access_token_cifrado = cifrado.cifrar(access)
         negocio.mp_refresh_token_cifrado = cifrado.cifrar(nuevo_refresh)
         negocio.mp_token_vence = momento + expira
@@ -257,7 +268,11 @@ def renovar_token(negocio_id: str, *, forzar: bool = False, ahora: datetime | No
         except (PoolAgotado, DBAPIError):
             with suppress(DBAPIError):
                 s.rollback()
-            _guardar_renovacion(negocio_id, access, nuevo_refresh, momento + expira)
+            if not _guardar_renovacion(negocio_id, access, nuevo_refresh, momento + expira, user_id=cuenta,
+                                       refresh_gastado=refresh_gastado):
+                with reservas.errores_de_la_base(), sesion() as otra:
+                    actual = otra.get(Negocio, negocio_id)
+                    return actual is not None and mp_conectado(actual)
     return True
 
 

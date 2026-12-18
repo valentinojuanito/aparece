@@ -230,6 +230,68 @@ def test_los_dominios_de_centros_oncologicos_siguen_valiendo(email):
     assert validar_email(email) == email
 
 
+# Día 5, ronda 4: los agentes escriben en el idioma de la charla (turistas, pacientes de Brasil), y un motivo se puede
+# disfrazar con letras que se ven igual (anchas, negritas de símbolos, cirílicas o con marcas encima).
+@pytest.mark.parametrize("escrito", [
+    "John Smith toothache", "Mary Jones pregnant", "John Smith tooth pain", "Mary Jones broken tooth",
+    "John Smith fever", "Mary Jones migraine", "John Smith allergic", "Mary Jones swollen gums",
+    "Ana Silva dor de dente", "Ana Silva grávida", "Ana Silva inflamação", "Ana Silva gengiva inchada",
+    "Ana Silva febre", "João Souza cirurgia", "João Souza doente",
+])
+def test_un_nombre_con_un_motivo_en_ingles_o_portugues_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="datos de salud"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("email", ["john.toothache@gmail.com", "mary+pregnant@ejemplo.com", "ana.gravida@gmail.com",
+                                   "john@fever-clinic.com"])
+def test_un_email_con_un_motivo_en_ingles_o_portugues_no_vale(email):
+    with pytest.raises(DatoInvalido):
+        validar_email(email)
+
+
+@pytest.mark.parametrize("nombre", [
+    "John Smith", "Mary Jones", "Arthur Dent", "Sophie Payne", "Gray Bell", "Ana Silva", "João Gonçalves",
+    "Maria das Dores Silva", "Dor Cohen", "Ana Siso", "Erwin Sick",
+])
+def test_los_nombres_en_ingles_y_portugues_siguen_valiendo(nombre):
+    assert validar_nombre(nombre) == nombre
+
+
+@pytest.mark.parametrize("email", ["turnos@dentist-palermo.com", "ana@implant-center.com.ar",
+                                   "turnos@cirurgia-plastica.com.br", "ana@emergency-dental.com"])
+def test_los_dominios_de_clinicas_en_ingles_o_portugues_siguen_valiendo(email):
+    assert validar_email(email) == email
+
+
+@pytest.mark.parametrize("escrito", [
+    "Ana \uff44\uff4f\uff4c\uff4f\uff52",                                # letras anchas: «ｄｏｌｏｒ»
+    "Ana P\u00e9rez \uff44\uff4f\uff4c\uff4f\uff52 \uff4d\uff55\uff45\uff4c\uff41",
+    "Ana \U0001d41d\U0001d428\U0001d425\U0001d428\U0001d42b \U0001d426\U0001d42e\U0001d41e\U0001d425\U0001d41a",
+    "Juan \U0001d627\U0001d62a\U0001d626\U0001d623\U0001d633\U0001d626",  # cursiva de símbolos: «fiebre»
+    "Ana d\u20ddo\u20ddl\u20ddo\u20ddr\u20dd",                       # marcas envolventes entre las letras
+])
+def test_un_motivo_escrito_con_letras_de_formato_especial_no_vale(escrito):
+    with pytest.raises(DatoInvalido):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("escrito", [
+    "Ana Pérez d\u043elor mu\u0435la",  # «о» y «е» cirílicas: se lee «dolor muela»
+    "Ana P\u0435rez",                    # una «е» cirílica en el apellido
+    "\u0391na Pérez",                    # una «Α» griega al principio
+])
+def test_una_palabra_con_letras_de_dos_alfabetos_no_vale(escrito):
+    with pytest.raises(DatoInvalido, match="alfabeto"):
+        validar_nombre(escrito)
+
+
+@pytest.mark.parametrize("nombre", ["Иван Петров", "Νίκος Παπαδόπουλος", "Ana Иванова", "Zoë Müller", "Ñandú Pérez",
+                                    "Łukasz Wałęsa", "Seo-yeon Kim"])
+def test_los_nombres_en_otro_alfabeto_o_con_letras_especiales_siguen_valiendo(nombre):
+    assert validar_nombre(nombre) == nombre
+
+
 @pytest.mark.parametrize("valor", [None, 123, ["Ana"]])
 def test_un_nombre_que_no_es_texto_no_vale(valor):
     with pytest.raises(DatoInvalido):

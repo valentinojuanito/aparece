@@ -5,9 +5,11 @@ import unicodedata
 # Caracteres de marcado que ningún nombre necesita y que sirven para simular etiquetas o bloques de código.
 _MARCADO = "<>`"
 # Signos que se ven igual que «<» y «>» y que Unicode no da por equivalentes a ellos: ˂ ˃ (modificadores), ᐸ ᐳ (silabario
-# canadiense), ⟨ ⟩ (ángulos matemáticos), 〈 〉 y 〈 〉 (ángulos de CJK y técnicos). Las comillas ‹ › y « » no van acá:
-# son de uso normal.
-_PARECIDOS_AL_MARCADO = {0x02C2, 0x02C3, 0x1438, 0x1433, 0x27E8, 0x27E9, 0x3008, 0x3009, 0x2329, 0x232A}
+# canadiense), ⟨ ⟩ (ángulos matemáticos), 〈 〉 y 〈 〉 (ángulos de CJK y técnicos), ❬ ❭ ❮ ❯ ❰ ❱ (ornamentales) y ⧼ ⧽
+# (ángulos curvos); y los que se ven como «`»: ˋ ‵ ˴. Las comillas ‹ › y « », y las de título del chino 《 》, no van
+# acá: son de uso normal.
+_PARECIDOS_AL_MARCADO = {0x02C2, 0x02C3, 0x1438, 0x1433, 0x27E8, 0x27E9, 0x3008, 0x3009, 0x2329, 0x232A,
+                         *range(0x276C, 0x2772), 0x29FC, 0x29FD, 0x02CB, 0x2035, 0x02F4}
 # Invisibles que Unicode no pone en la categoría C (los cuenta como letras, símbolos o marcas): rellenos coreanos, braille
 # en blanco, unidor de grafemas y selectores de variación, que detrás de un emoji esconden un byte cada uno.
 # U+FE0F queda afuera de la lista: es el que hace que «❤️» se vea como emoji y, siendo uno solo, no esconde nada.

@@ -517,6 +517,7 @@ def test_pago_que_llega_cuando_el_turno_ya_empezo(c):
     publica = reservar(c)
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
     momento = bsas(LUNES, "9:10")
+    c.mp.pagos[pago]["date_approved"] = momento.isoformat()  # pagado con el turno empezado, no solo avisado
     assert avisar(pago, momento) == (200, "pago_sin_turno")
     assert en_base(publica.reserva_id).estado != "confirmada"
 
@@ -552,6 +553,58 @@ def test_la_sena_pagada_dentro_del_plazo_del_link_no_queda_sin_turno(c, monkeypa
 
     assert en_base(publica.reserva_id).estado == "confirmada"
     assert pagos_de(publica.reserva_id) == [("aprobado", pago)] and avisos_al_negocio() == []
+
+
+# --- Día 5, ronda 4: la seña pagada a tiempo cuyo aviso se procesa con el turno ya empezado ---
+
+
+def test_la_sena_pagada_a_tiempo_con_el_aviso_procesado_despues_del_inicio_confirma(c, monkeypatch):
+    """Lo que vale es cuándo se pagó, no cuándo se pudo consultar el pago: con anticipación de 10 minutos se reserva a
+    las 8:45 el turno de las 9:00, se paga a las 8:57 (dentro del link) y Mercado Pago no contesta hasta las 9:01."""
+    monkeypatch.setenv("RESERVAS_ANTICIPACION_MINUTOS", "10")
+    publica = pagos_mp.reservar(hid(c, "9:00"), "Ana Pérez", TEL, canal="claude", ahora=bsas(LUNES, "8:45"))
+    assert publica.estado == "retenida" and publica.pago_hasta == bsas(LUNES, "8:58")
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[pago]["date_approved"] = bsas(LUNES, "8:57").isoformat()
+
+    c.mp.fallas[("GET", "/v1/payments/")] = 503
+    assert avisar(pago, bsas(LUNES, "8:57")) == (200, None)
+    del c.mp.fallas[("GET", "/v1/payments/")]
+    assert pagos_mp.tarea_periodica(ahora=bsas(LUNES, "9:01"))["avisos"] == 1
+
+    assert eventos()[0].resultado == "confirmada"
+    assert en_base(publica.reserva_id).estado == "confirmada"
+    assert pagos_de(publica.reserva_id) == [("aprobado", pago)]
+    assert ("pago_sin_turno", pago) not in avisos_al_negocio()
+    visto = reservas.ver_reserva(publica.reserva_id, TEL, ahora=bsas(LUNES, "9:02"))
+    assert visto.estado == "confirmada" and "ya no estaba disponible" not in (visto.proximo_paso or "")
+
+
+def test_la_sena_pagada_a_tiempo_no_confirma_si_otra_persona_tomo_el_horario(c):
+    """Pagada antes de que venciera la retención, pero procesada cuando la reserva ya había vencido y otra persona
+    había tomado el horario: no hay doble reserva, queda sin turno y se avisa al negocio (eso sí es cierto)."""
+    publica = reservar(c)  # domingo 20:00, vence 20:15
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[pago]["date_approved"] = (AHORA + timedelta(minutes=10)).isoformat()
+    otra = reservar(c, telefono="11 5555-0002", nombre="Beto Gómez", ahora=AHORA + timedelta(minutes=30))
+    pago_de_otra = c.mp.nuevo_pago(cobrador=USUARIO, referencia=otra.reserva_id)
+    assert avisar(pago_de_otra, AHORA + timedelta(minutes=31)) == (200, "confirmada")
+
+    assert avisar(pago, bsas(LUNES, "9:05")) == (200, "pago_sin_turno")
+    assert en_base(publica.reserva_id).estado != "confirmada"
+    assert en_base(otra.reserva_id).estado == "confirmada"
+    assert avisos_al_negocio() == [("pago_sin_turno", pago)]
+
+
+def test_la_sena_pagada_a_tiempo_procesada_con_el_turno_ya_terminado_no_confirma(c):
+    """Un turno que ya terminó no se confirma (el aviso llega después del fin): queda sin turno y decide el negocio."""
+    publica = reservar(c)
+    pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
+    c.mp.pagos[pago]["date_approved"] = (AHORA + timedelta(minutes=10)).isoformat()
+    fin = en_base(publica.reserva_id).fin
+
+    assert avisar(pago, fin + timedelta(minutes=1)) == (200, "pago_sin_turno")
+    assert en_base(publica.reserva_id).estado != "confirmada"
 
 
 def test_pago_doble_confirma_con_el_primero_y_anota_el_segundo(c):
