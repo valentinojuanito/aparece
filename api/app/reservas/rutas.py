@@ -448,20 +448,22 @@ def marcar_asistencia(reserva_id: str, cuerpo: Asistencia):
 
 @admin_router.get("/metricas", response_model=metricas.Metricas)
 def ver_metricas(desde: str | None = None, hasta: str | None = None, negocio_id: str | None = None,
-                 incluir_demo: bool = False, formato: Literal["json", "csv"] = "json"):
+                 incluir_demo: bool = False, formato: Literal["json", "csv", "csv_ar"] = "json"):
     """De dónde vienen las reservas y cuántas se concretan, por canal y via (ver metricas.py). Solo números.
 
     «desde» y «hasta»: días de Argentina (AAAA-MM-DD), incluidos; sin fechas, los últimos 30 días. El demo y los
     negocios marcados como prueba quedan afuera salvo con incluir_demo=1, y aun así van aparte (de_prueba). Con
-    formato=csv, las mismas filas y totales en una planilla.
+    formato=csv, las mismas filas y totales en una planilla (coma entre columnas, punto decimal); con formato=csv_ar, la
+    misma planilla para Excel en castellano (punto y coma, coma decimal y BOM UTF-8).
     """
     try:
         with reservas.errores_de_la_base():
             datos = metricas.calcular(desde, hasta, negocio_id, incluir_demo)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
-    if formato == "csv":
+    if formato in ("csv", "csv_ar"):
         nombre = f"metricas-reservas-{datos.desde}-a-{datos.hasta}.csv"
-        return Response(metricas.a_csv(datos), media_type="text/csv; charset=utf-8",
+        planilla = metricas.a_csv(datos, para_excel_en_castellano=formato == "csv_ar")
+        return Response(planilla, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
     return datos
