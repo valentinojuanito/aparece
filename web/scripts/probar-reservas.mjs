@@ -11,7 +11,7 @@
 //
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -284,8 +284,11 @@ prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción
   controlar(/^[A-Za-z0-9_-]{32}$/.test(codigoMandado ?? ""), "no mandó un código de 32 caracteres");
   const post = pedidos.find((p) => p.metodo === "POST" && p.ruta.endsWith("/reservas"));
   controlar(post.cuerpo.horario_id === EJEMPLO.horarios.horarios[0].horario_id, "reservó otro horario que el elegido");
-  controlar(JSON.stringify(Object.keys(post.cuerpo).sort()) === JSON.stringify(["codigo", "email", "horario_id", "nombre", "telefono"]),
+  controlar(JSON.stringify(Object.keys(post.cuerpo).sort()) === JSON.stringify(["codigo", "email", "horario_id", "nombre", "telefono", "via"]),
     "el pedido de reserva lleva campos de más");
+  // Sin «via» en la dirección, la reserva cuenta como llegada por el link común.
+  controlar(post.cuerpo.via === "link", `mandó via=${post.cuerpo.via} sin via en la dirección`);
+  controlar(pedidos.find((p) => p.ruta.endsWith("/servicios")).query === "?via=link", "la visita no se contó con via=link");
   const consulta = pedidos.find((p) => p.ruta.endsWith("/consulta"));
   controlar(consulta?.cuerpo?.codigo === codigoMandado, "/turnos/ no consultó con el código de la reserva");
   const guardado = JSON.parse(await pagina.evaluate(() => window.localStorage.getItem("aparece-reservas")));
@@ -608,6 +611,139 @@ prueba("con un código que no es de esa reserva (404), avisa y pasa a pedir el t
   await pagina.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Ver el turno" }).click();
   await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
+});
+
+// --- Día 6: via y la página para compartir ---
+
+const JSQR = createRequire(import.meta.url).resolve("jsqr/dist/jsQR.js");
+
+// Lee el QR de una imagen de la página con jsQR, en el navegador (como lo leería la cámara de otro celular).
+async function leerQr(pagina, selector, lado = 0) {
+  await pagina.addScriptTag({ path: JSQR });
+  return pagina.evaluate(
+    async ([sel, ladoPedido]) => {
+      const img = document.querySelector(sel);
+      if (!img) return null;
+      await img.decode();
+      const ancho = ladoPedido || img.naturalWidth;
+      const alto = ladoPedido || img.naturalHeight;
+      const lienzo = document.createElement("canvas");
+      lienzo.width = ancho;
+      lienzo.height = alto;
+      const ctx = lienzo.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, ancho, alto);
+      ctx.drawImage(img, 0, 0, ancho, alto);
+      const leido = window.jsQR(ctx.getImageData(0, 0, ancho, alto).data, ancho, alto);
+      return leido ? leido.data : null;
+    },
+    [selector, lado],
+  );
+}
+
+prueba("la página para reservar manda la via de su dirección, de la lista fija", async ({ contexto, base }) => {
+  const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+  const id = EJEMPLO.servicios.negocio.id;
+  for (const [enLaDireccion, mandada] of [["QR", "qr"], ["whatsapp_link", "whatsapp_link"], ["tiktok", "otro"], ["", "link"]]) {
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${base}/reservar/?n=${id}&via=${encodeURIComponent(enLaDireccion)}`);
+    await pagina.getByRole("heading", { name: "1. Elegí el servicio" }).waitFor();
+    const ultimo = pedidos.filter((p) => p.ruta.endsWith("/servicios")).at(-1);
+    controlar(ultimo.query === `?via=${mandada}`, `con via=${enLaDireccion} pidió ${ultimo.query}`);
+    // El JSON-LD sigue con el link limpio, sin via.
+    const ld = JSON.parse(await pagina.locator('script[type="application/ld+json"]').textContent());
+    controlar(!ld.url.includes("via="), "el JSON-LD lleva via");
+    await pagina.close();
+  }
+});
+
+prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con via=qr", async ({ contexto, base }) => {
+  await contexto.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+  const id = EJEMPLO.servicios.negocio.id;
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=${id}`);
+  await pagina.getByRole("heading", { name: "Código QR" }).waitFor();
+  await pagina.locator('img[data-qr="pantalla"]').waitFor();
+  await pagina.locator('img[data-qr="historia"]').waitFor();
+  // Mirar esta página no cuenta como visita: pide los servicios sin via.
+  const servicios = pedidos.filter((p) => p.ruta.endsWith("/servicios"));
+  controlar(servicios.length === 1 && servicios[0].query === "", `pidió los servicios con ${servicios[0]?.query}`);
+  // Sin NEXT_PUBLIC_RESERVAS_WEB_PUBLICA (la build de la prueba no la tiene), el aviso grande de dirección de prueba.
+  const alerta = pagina.getByRole("alert").filter({ hasText: "Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real." });
+  controlar(await alerta.isVisible(), "no avisa que el QR apunta a una dirección de prueba");
+  const texto = await pagina.locator("body").innerText();
+  controlar(texto.includes(EJEMPLO.servicios.negocio.nombre), "no muestra el nombre del negocio");
+  controlar(!(await pagina.locator("b").count()), "el nombre del negocio metió HTML en la página");
+  const esperado = (via) => `${base}/reservar/?n=${id}&via=${via}`;
+  for (const via of ["instagram", "whatsapp_link", "link"]) controlar(texto.includes(esperado(via)), `falta el link con via=${via}`);
+  // Copiar deja en el portapapeles el link tal cual.
+  await pagina.getByRole("button", { name: "Copiar el link para Instagram" }).click();
+  await pagina.getByRole("button", { name: "Copiar el link para Instagram" }).filter({ hasText: "¡Copiado!" }).waitFor();
+  controlar((await pagina.evaluate(() => navigator.clipboard.readText())) === esperado("instagram"), "copió otra cosa para Instagram");
+  await pagina.getByRole("button", { name: "Copiar el mensaje para WhatsApp" }).click();
+  const mensaje = await pagina.evaluate(() => navigator.clipboard.readText());
+  controlar(mensaje.endsWith(esperado("whatsapp_link")) && mensaje.includes(EJEMPLO.servicios.negocio.nombre), "el mensaje de WhatsApp no lleva el link");
+  const wa = await pagina.getByRole("link", { name: "Abrir WhatsApp" }).getAttribute("href");
+  controlar(wa === `https://wa.me/?text=${encodeURIComponent(mensaje)}`, "Abrir WhatsApp no lleva el mismo mensaje");
+  // El QR de la pantalla (SVG), leído como lo leería otro celular.
+  const delQr = await leerQr(pagina, 'img[data-qr="pantalla"]', 600);
+  controlar(delQr === esperado("qr"), `el QR lleva a ${delQr}`);
+  // La imagen para historia: 1080 × 1920, con el mismo QR.
+  const medidas = await pagina.locator('img[data-qr="historia"]').evaluate((i) => [i.naturalWidth, i.naturalHeight]);
+  controlar(medidas[0] === 1080 && medidas[1] === 1920, `la historia mide ${medidas}`);
+  const deLaHistoria = await leerQr(pagina, 'img[data-qr="historia"]');
+  controlar(deLaHistoria === esperado("qr"), `el QR de la historia lleva a ${deLaHistoria}`);
+  // El PNG para descargar, en alta resolución y con el mismo QR.
+  const [bajada] = await Promise.all([pagina.waitForEvent("download"), pagina.getByRole("button", { name: "Descargar PNG" }).click()]);
+  controlar(bajada.suggestedFilename() === `qr-reservas-${id}.png`, `el PNG se llama ${bajada.suggestedFilename()}`);
+  const [svg] = await Promise.all([pagina.waitForEvent("download"), pagina.getByRole("button", { name: "Descargar SVG" }).click()]);
+  controlar(svg.suggestedFilename() === `qr-reservas-${id}.svg`, `el SVG se llama ${svg.suggestedFilename()}`);
+  await capturar(pagina, "20-compartir.png");
+  if (process.env.CAPTURAS) {
+    await pagina.locator('[data-vista="cartel"]').screenshot({ path: path.join(process.env.CAPTURAS, "21-cartel-vista-previa.png") });
+    const png = await pagina.locator('img[data-qr="historia"]').getAttribute("src");
+    await writeFile(path.join(process.env.CAPTURAS, "23-historia-1080x1920.png"), Buffer.from(png.split(",")[1], "base64"));
+  }
+  // Al imprimir sale solo el cartel: el nombre, el texto, el QR y el link escrito (con el aviso de dirección de prueba).
+  await pagina.emulateMedia({ media: "print" });
+  const cartel = pagina.locator(".cartel-impreso [data-cartel]");
+  controlar(await cartel.isVisible(), "al imprimir no sale el cartel");
+  controlar(!(await pagina.getByRole("heading", { name: "Código QR" }).isVisible()), "al imprimir sale la página entera");
+  const delCartel = await cartel.innerText();
+  controlar(delCartel.includes("Reservá tu turno y dejá la seña desde el celu"), "el cartel no tiene el texto");
+  controlar(delCartel.includes(`${base.replace(/^https?:\/\//, "")}/reservar/?n=${id}&via=qr`), "el cartel no tiene el link escrito");
+  controlar(delCartel.includes("Dirección de prueba"), "el cartel de prueba no lo dice");
+  const delQrImpreso = await leerQr(pagina, ".cartel-impreso [data-cartel] img", 600);
+  controlar(delQrImpreso === esperado("qr"), `el QR del cartel lleva a ${delQrImpreso}`);
+  if (process.env.CAPTURAS) {
+    await cartel.screenshot({ path: path.join(process.env.CAPTURAS, "22-cartel-impreso-a5.png") });
+  }
+});
+
+prueba("compartir el negocio demo: lo dice, y lo de la dirección de prueba es una línea chica", async ({ contexto, base }) => {
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios_demo] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=${EJEMPLO.servicios_demo.negocio.id}`);
+  await pagina.getByText(EJEMPLO.servicios_demo.avisos[0]).waitFor();
+  await pagina.locator('img[data-qr="pantalla"]').waitFor();
+  controlar(!(await pagina.getByText("No lo imprimas para un negocio real").count()), "el demo lleva el aviso grande");
+  controlar(await pagina.getByText("El QR apunta a una dirección de prueba.").isVisible(), "el demo no tiene la línea chica");
+  await pagina.emulateMedia({ media: "print" });
+  controlar((await pagina.locator(".cartel-impreso").innerText()).includes("Negocio de demostración"), "el cartel del demo no lo dice");
+  await pagina.emulateMedia({ media: "screen" });
+  await capturar(pagina, "24-compartir-demo.png");
+});
+
+prueba("compartir un negocio que no existe o no está activo: no arma ningún link", async ({ contexto, base }) => {
+  await conApi(contexto, async () => [404, { detail: "No existe ese negocio." }]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=no-existe`);
+  await pagina.getByText("No pudimos armar los links").waitFor();
+  const texto = await pagina.locator("body").innerText();
+  controlar(!texto.includes("via=") && !(await pagina.locator("img[data-qr]").count()), "armó links o un QR");
+  await pagina.goto(`${base}/reservar/compartir/`);
+  await pagina.getByText("Al link le falta el negocio").waitFor();
 });
 
 // --- Correr ---
