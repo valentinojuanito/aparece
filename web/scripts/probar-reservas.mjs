@@ -207,7 +207,7 @@ prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto,
   controlar(pedidos.length === 0, "consultó sin código ni teléfono");
   // Arreglos del 18/12: dice qué reserva se está buscando, por si hay dos abiertas.
   controlar(await pagina.getByText(`Reserva número ${id}`).isVisible(), "no dice qué número de reserva consulta");
-  await capturar(pagina, "21-turno-con-telefono.png");
+  await capturar(pagina, "26-turno-con-telefono.png");
   await pagina.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Ver el turno" }).click();
   await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
@@ -663,7 +663,7 @@ prueba("demo con seña simulada: el título dice «Seña simulada», no «Falta 
   await pagina.goto(`${base}/turnos/?r=${id}`);
   await pagina.getByText("Seña simulada", { exact: true }).waitFor();
   controlar(!(await pagina.getByText("Falta pagar la seña").count()), "en el demo dice «Falta pagar la seña»");
-  await capturar(pagina, "20-sena-simulada.png");
+  await capturar(pagina, "25-sena-simulada.png");
   // En un negocio real sin link de pago sigue diciendo «Falta pagar la seña».
   await conApi(contexto, async () => [200, reservaEn("retenida", { link_pago: null, pago_hasta: null })]);
   await pagina.reload();
@@ -687,7 +687,7 @@ prueba("la pantalla de la reserva dice «Con este link…» y el bloque del link
   controlar(delBloque.includes(confirmada.servicio.nombre), `el bloque del link no dice el servicio: ${delBloque}`);
   controlar(delBloque.includes(confirmada.dia_semana) && delBloque.includes(confirmada.inicio.slice(11, 16)),
     `el bloque del link no dice el día y la hora: ${delBloque}`);
-  await capturar(pagina, "22-turno-con-el-link.png");
+  await capturar(pagina, "27-turno-con-el-link.png");
 });
 
 prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no cambia", async ({ contexto, base }) => {
@@ -699,7 +699,7 @@ prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no ca
   controlar(/revisá el link/i.test(texto) && /comunicate con el negocio/i.test(texto), "no dice qué hacer con el turno");
   controlar(!/informe|diagn[oó]stico/i.test(texto), "habla del informe o del diagnóstico");
   controlar(!(await pagina.locator('a[href*="wa.me"], a[href*="whatsapp"]').count()), "manda al WhatsApp de Aparecé");
-  await capturar(pagina, "23-turno-404.png");
+  await capturar(pagina, "28-turno-404.png");
   await pagina.goto(`${base}/no-existe/`);
   await pagina.getByText("Esta página no existe").waitFor();
   controlar((await pagina.locator("body").innerText()).includes("informe"), "el 404 del resto del sitio cambió");
@@ -736,6 +736,17 @@ prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con 
   // Sin NEXT_PUBLIC_RESERVAS_WEB_PUBLICA (la build de la prueba no la tiene), el aviso grande de dirección de prueba.
   const alerta = pagina.getByRole("alert").filter({ hasText: "Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real." });
   controlar(await alerta.isVisible(), "no avisa que el QR apunta a una dirección de prueba");
+  // Arreglos del 18/12: más grande, arriba de todo, y repetido en la historia y en el cartel.
+  const tamAviso = await alerta.locator("p").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  controlar(tamAviso >= 22, `el aviso de dirección de prueba es chico: ${tamAviso}px`);
+  const arriba = await pagina.evaluate(() => {
+    const aviso = document.querySelector('[role="alert"]');
+    const titulo = document.querySelector("h1");
+    return !!aviso && !!titulo && !!(aviso.compareDocumentPosition(titulo) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  controlar(arriba, "el aviso de dirección de prueba no está arriba de todo");
+  const altHistoria = await pagina.locator('img[data-qr="historia"]').getAttribute("alt");
+  controlar(/dirección de prueba/i.test(altHistoria) && altHistoria.includes("dejá la seña"), `la historia no lo dice: ${altHistoria}`);
   const texto = await pagina.locator("body").innerText();
   controlar(texto.includes(EJEMPLO.servicios.negocio.nombre), "no muestra el nombre del negocio");
   controlar(!(await pagina.locator("b").count()), "el nombre del negocio metió HTML en la página");
@@ -778,11 +789,27 @@ prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con 
   controlar(delCartel.includes("Reservá tu turno y dejá la seña desde el celu"), "el cartel no tiene el texto");
   controlar(delCartel.includes(`${base.replace(/^https?:\/\//, "")}/reservar/?n=${id}&via=qr`), "el cartel no tiene el link escrito");
   controlar(delCartel.includes("Dirección de prueba"), "el cartel de prueba no lo dice");
+  controlar(delCartel.trim().startsWith("Dirección de prueba"), "en el cartel, el aviso de prueba no está arriba");
+  const tamEnCartel = await cartel.locator("[data-aviso-prueba]").evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  controlar(tamEnCartel >= 18, `en el cartel, el aviso de prueba es chico: ${tamEnCartel}px`);
   const delQrImpreso = await leerQr(pagina, ".cartel-impreso [data-cartel] img", 600);
   controlar(delQrImpreso === esperado("qr"), `el QR del cartel lleva a ${delQrImpreso}`);
   if (process.env.CAPTURAS) {
     await cartel.screenshot({ path: path.join(process.env.CAPTURAS, "22-cartel-impreso-a5.png") });
   }
+});
+
+prueba("compartir sin servicios que se puedan reservar con seña: el cartel y la historia no hablan de seña", async ({ contexto, base }) => {
+  // El negocio tiene un servicio con seña pero todavía no toma señas: ese servicio no se puede reservar.
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios_sin_senas] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=${EJEMPLO.servicios_sin_senas.negocio.id}`);
+  await pagina.locator('img[data-qr="historia"]').waitFor();
+  const altHistoria = await pagina.locator('img[data-qr="historia"]').getAttribute("alt");
+  controlar(altHistoria.includes("Reservá tu turno desde el celu") && !/seña/i.test(altHistoria), `la historia dice: ${altHistoria}`);
+  await pagina.emulateMedia({ media: "print" });
+  const delCartel = await pagina.locator(".cartel-impreso [data-cartel]").innerText();
+  controlar(delCartel.includes("Reservá tu turno desde el celu") && !/seña/i.test(delCartel), `el cartel dice: ${delCartel}`);
 });
 
 prueba("compartir el negocio demo: lo dice, y lo de la dirección de prueba es una línea chica", async ({ contexto, base }) => {

@@ -394,6 +394,11 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **Con el teléfono, la pantalla dice qué número de reserva busca** («Reserva número …»).
 - **El 404 de `/turnos/…` habla del turno.** El sitio es estático y tiene un solo 404 (`out/404.html`), así que no se puede hacer uno propio dentro de `web/app/turnos/` sin tocar la configuración de Render (que no se toca en este PR). Se tocó `web/app/not-found.tsx`, fuera del módulo: si la dirección empieza con `/turnos/`, muestra «No encontramos ese turno» y «revisá el link… si no lo tenés, comunicate con el negocio», sin el informe ni el WhatsApp del diagnóstico. El texto vive en `web/app/_no-encontrada.tsx` y no importa nada del módulo, así el módulo sigue separable (regla 6). Se elige en el navegador: sin JavaScript, o el primer instante, se ve el 404 de siempre. El servidor de `probar-reservas.mjs` ahora responde lo que no existe con `out/404.html` y 404, como Render.
 
+### `/reservar/compartir` (punto E)
+
+- **El cartel y la historia hablan de seña solo si algún servicio activo la pide y se puede reservar.** Ya miraba `pide_sena` de los servicios activos; faltaba `se_puede_reservar`: un negocio que todavía no toma señas no ofrece sus servicios con seña, así que su cartel decía «dejá la seña» de un servicio que no se puede reservar. Ahora dice «Reservá tu turno desde el celu».
+- **El aviso de dirección de prueba, más grande y repetido.** Arriba de todo, en 24 px con borde rojo, y dice que el link puede no abrir en el celular de los clientes. En el cartel, arriba del nombre y en un recuadro rojo («Dirección de prueba: este QR puede no abrir. No lo imprimas para un negocio real.»; antes era una línea chica abajo). En la historia, una franja roja arriba («DIRECCIÓN DE PRUEBA: NO LA PUBLIQUES»), fuera del QR. El demo sigue con su línea chica: ahí el QR es de prueba a propósito.
+
 ## Para el día de los pagos: lo que ya se sabe
 
 *(17/12/2026: hecho el día 3, ver la sección de arriba. Se deja como estaba.)*
