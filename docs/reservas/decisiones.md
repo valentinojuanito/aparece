@@ -399,6 +399,13 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **El cartel y la historia hablan de seña solo si algún servicio activo la pide y se puede reservar.** Ya miraba `pide_sena` de los servicios activos; faltaba `se_puede_reservar`: un negocio que todavía no toma señas no ofrece sus servicios con seña, así que su cartel decía «dejá la seña» de un servicio que no se puede reservar. Ahora dice «Reservá tu turno desde el celu».
 - **El aviso de dirección de prueba, más grande y repetido.** Arriba de todo, en 24 px con borde rojo, y dice que el link puede no abrir en el celular de los clientes. En el cartel, arriba del nombre y en un recuadro rojo («Dirección de prueba: este QR puede no abrir. No lo imprimas para un negocio real.»; antes era una línea chica abajo). En la historia, una franja roja arriba («DIRECCIÓN DE PRUEBA: NO LA PUBLIQUES»), fuera del QR. El demo sigue con su línea chica: ahí el QR es de prueba a propósito.
 
+### `npm audit` de la web (punto G)
+
+`npm ci` avisaba 4 vulnerabilidades (1 baja, 1 moderada, 1 alta, 1 crítica). Todas son de herramientas de la compilación, no de lo que se le sirve a la gente (el sitio es estático):
+
+- **cross-spawn 7.1.0 (crítica, inyección de comandos en Windows) y minimatch 11.0.x (moderada):** las trae eslint. `npm audit fix`, sin `--force`, las pasa a cross-spawn 7.1.2 y minimatch 11.0.18. Solo cambia `package-lock.json`.
+- **postcss 8.4.31 adentro de Next (alta) y Next por depender de esa versión (baja):** Next 15 fija postcss 8.4.31 exacto (también la 15.5.31, la última de la 15); `npm audit fix --force` lo arregla pasando a Next 16, que es una versión mayor y cambia la compilación de todo el sitio: no va en un PR de arreglos. Se puso un `overrides` en `web/package.json` (`next` → `postcss ^8.5.35`, la misma versión mayor). Las fallas de postcss son al procesar CSS o mapas de fuente de otros, y acá solo procesa el CSS nuestro al compilar. Con el override, `npm run build` y el lint pasan, el CSS que sale es idéntico byte a byte al de antes y las pruebas de las pantallas pasan. `npm audit`: 0 vulnerabilidades. Cuando se pase a Next 16 (que ya trae postcss 8.5.23 o más), el override se saca.
+
 ## Para el día de los pagos: lo que ya se sabe
 
 *(17/12/2026: hecho el día 3, ver la sección de arriba. Se deja como estaba.)*
