@@ -10,7 +10,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 
 - Los paneles (Render, Neon, Mercado Pago, Resend, Claude, ChatGPT) los manejó Valentino, de a un paso. El asistente guió y no vio ningún panel ni ninguna clave.
 - El chequeo (`api/scripts/chequeo_render.py`) y las pruebas del límite por IP las corrió el asistente desde su sesión. Al principio esa sesión no llegaba a `onrender.com`; Valentino aprobó sumar la dirección de la API a lo que la sesión puede abrir.
-- Código de partida: `puente` en `4a3bb0e` (PR 13). No se tocaron `aparece-api`, `aparece-web` ni `render.yaml`.
+- Código de partida: `puente` en `4a3bb0e` (PR 13). En el paso B.3 entró el arreglo del límite por IP (PR 14, `88a3e54`), mergeado a `puente` en medio del ensayo porque Render publica desde esa rama. No se tocaron `aparece-api`, `aparece-web`, `render.yaml` ni `main`.
 
 ## Antes de empezar
 
@@ -27,7 +27,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | B.1 | Las dos claves inventadas (`ADMIN_CLAVE` y `RESERVAS_CLAVE_CIFRADO`), en el gestor de contraseñas | ✔ |
 | B.2 | Base en Neon: proyecto `aparece-reservas`, Postgres 16, US East 1, conexión directa (sin `-pooler`) | ✔ |
 | B.3 | `aparece-reservas-api` en Render desde `puente`, con `RESERVAS_SOLO_DEMO=1`. Primer deploy en 1 minuto y medio; chequeo en ✔, salvo mails y Mercado Pago, que todavía no se cargaron | ✔ |
-| B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | ✘ a medias: cada IP tiene su balde, pero un `X-Forwarded-For` inventado lo esquivaba. Arreglo en este PR; falta probarlo en Render (ver «Qué falló») |
+| B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | ✔ después del arreglo (PR 14). Antes: cada IP tenía su balde, pero un `X-Forwarded-For` inventado lo esquivaba (ver «Qué falló») |
 | B.4 | `aparece-reservas-web`, `RESERVAS_WEB_URL` y `CORS_ORIGINS` | pendiente |
 | B.5 | Resend con el remitente de prueba; reserva sin seña desde el celular, cuatro mails «[Prueba]» | pendiente |
 | B.6 | Aplicación de Mercado Pago: credenciales, redirección, PKCE, permisos, Webhooks, Simular | pendiente |
@@ -66,7 +66,18 @@ Pruebas contra `GET /api/reservas/salud` (120 lecturas por minuto por IP), todas
 - **Por qué:** en Render la conexión le llega a la app desde `127.0.0.1`, uvicorn confía en esa dirección y reemplaza la IP de la conexión por la de `X-Forwarded-For`, que en Render trae lo primero que escribió el cliente. `FORWARDED_ALLOW_IPS` no estaba cargada: no hizo falta para que pasara.
 - **Qué se podía hacer:** saltearse el límite por IP, o gastarle el balde a otra IP. No daba acceso a nada.
 - **El arreglo** (`api/app/reservas/limites.py`, con sus tests): en Render la IP es la de `CF-Connecting-IP`, que anota Cloudflare. El detalle está en [`decisiones.md`](decisiones.md), «Ensayo en Render».
-- **Falta:** que el arreglo llegue a `puente`, que Render lo publique y repetir las tres ráfagas (una IP, otra IP y la primera con `X-Forwarded-For` inventado). Hasta entonces este paso queda en ✘.
+
+Las mismas pruebas con el arreglo publicado (`88a3e54`, PR 14):
+
+| Prueba | Resultado |
+| --- | --- |
+| 121 pedidos por una sola conexión (una sola IP) | Entran 120 y el 121 recibe 429 |
+| Esa IP, con `X-Forwarded-For` inventado: una IP, dos IP, una cadena con Cloudflare y una interna, «abc», una IP interna, `127.0.0.1` | 429 en todos: ya no se esquiva |
+| Esa IP, con `True-Client-IP`, `X-Real-IP` o `Forwarded` inventados | 429 |
+| En ese mismo minuto, 10 pedidos por conexiones nuevas | 9 entran y 1 recibe 429: le tocó salir por la misma IP que ya había gastado su balde |
+| `CF-Connecting-IP: 1.2.3.4` | 403 de Cloudflare, como antes |
+
+Con esto queda confirmado que Render le pasa `CF-Connecting-IP` a la app, que no estaba en su documentación.
 
 ## Lo que dijo ChatGPT
 

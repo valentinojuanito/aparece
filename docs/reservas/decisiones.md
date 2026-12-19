@@ -754,3 +754,6 @@ El informe del ensayo está en [`ensayo-render.md`](ensayo-render.md). Acá, lo 
 - **De qué depende.** De que Render siga poniendo Cloudflare delante y de que a la app no se llegue de afuera por
   otro lado. Si el puente se muda de proveedor, `ip_del_pedido` se revisa antes de publicar: la prueba son las tres
   ráfagas de `ensayo-render.md` (una IP, otra IP y la primera con `X-Forwarded-For` inventado).
+- **Probado en Render** el mismo 19/12/2026, con el arreglo publicado (PR 14): la IP que ya recibe 429 lo sigue
+  recibiendo con cualquier `X-Forwarded-For`, `True-Client-IP`, `X-Real-IP` o `Forwarded` inventado, y las demás IP
+  siguen entrando. Render le pasa `CF-Connecting-IP` a la app, aunque su documentación no lo dice.
