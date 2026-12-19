@@ -147,6 +147,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | --- | --- |
 | `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
+| `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, el demo por REST, el panel cerrado y, con `--web`, las páginas y CORS (día 6). |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |

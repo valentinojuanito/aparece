@@ -22,11 +22,6 @@ CAMPOS = {"commit", "base_responde", "solo_demo", "mails_configurados", "remiten
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
-@pytest.fixture(autouse=True)
-def sin_busqueda(monkeypatch):
-    monkeypatch.setattr(pagos_mp, "_ultima_busqueda", None)
-
-
 def test_sin_nada_configurado_dice_que_no_a_todo_y_que_esta_cerrado(cliente):
     respuesta = cliente.get("/api/reservas/salud")
     assert respuesta.status_code == 200

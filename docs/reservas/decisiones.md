@@ -257,6 +257,8 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
   - **El commit, solo si tiene forma de commit** (7 a 40 letras hexadecimales), y solo sus primeros 7: así no repite cualquier texto que alguien cargue en la variable.
   - **La última búsqueda se guarda en memoria del proceso**, sin columna nueva. Después de un reinicio dice `null` hasta la vuelta siguiente (2 minutos). Una vuelta que falla no cuenta: si Mercado Pago no anda, los minutos siguen subiendo.
 
+- **`api/scripts/chequeo_render.py` (día 6, punto A).** `--url` (la API) y `--web` (opcional). Solo lee: `/salud`, `initialize` y `tools/list` de `/mcp`, buscar el demo, sus servicios (sin `via`, así no cuenta una visita) y sus horarios, el panel sin clave (tiene que dar 401) y, con `--web`, tres páginas y el CORS. Cada línea lleva ✔, ✘ o · (un dato, como el interruptor o si el demo cobra), y termina con 1 si hubo alguna ✘. Las tools esperadas salen de `mcp_server.py`, no de una lista escrita a mano: si Render publicó otro commit, se nota. Lo que decidí yo: el commit que falta y la búsqueda de pagos que no corrió hace más de 10 minutos cuentan como ✘. Con el interruptor cerrado no se marca nada, porque los dos estados pueden estar bien. Su test corre contra la API en memoria y comprueba que ninguna fila `res_*` cambie.
+
 ## Revisión y limpieza (día 5)
 
 ### Descripciones de las tools

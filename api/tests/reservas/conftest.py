@@ -23,7 +23,9 @@ def base(tmp_path, monkeypatch):
     from sqlalchemy.engine import Engine
 
     from app import db
-    from app.reservas import avisos, mail, modelos  # noqa: F401  (modelos registra las tablas res_*)
+    from app.reservas import avisos, mail, modelos, pagos_mp  # noqa: F401  (modelos registra las tablas res_*)
+
+    monkeypatch.setattr(pagos_mp, "_ultima_busqueda", None)  # la búsqueda de pagos de otro test no cuenta (/salud)
 
     # Los mails no salen solos en un hilo: cada test llama a avisos.despachar() cuando quiere, y nunca a Resend.
     # Si un test intenta mandar un mail sin el fixture «resend», el pedido queda anotado y el test falla al terminar
