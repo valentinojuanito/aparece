@@ -90,6 +90,10 @@ export default function Privacidad() {
           dato tuyo, para que el negocio sepa cuántos turnos tuvo.
         </p>
         <p>
+          Si dejaste email, los mails del turno los manda un proveedor de mails (Resend), que guarda una copia de cada
+          mensaje según su propio plazo (hoy, 30 días), no el nuestro.
+        </p>
+        <p>
           Lo de la seña (el monto, la fecha y el número de operación de Mercado Pago) se guarda más tiempo, porque el
           negocio lo necesita para sus cuentas. No tiene datos tuyos.
         </p>
