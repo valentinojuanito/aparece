@@ -1,0 +1,96 @@
+import type { Metadata } from "next";
+import { Marco } from "../_lib/ui";
+
+// Privacidad de las reservas: solo lo que el código guarda de verdad (api/app/reservas/modelos.py, limites.py,
+// metricas.py y web/app/reservar/_lib/api.ts). Si cambia lo que se guarda, cambia esta página. Vive adentro de
+// /reservar (regla 6 del módulo: sus pantallas en web/app/reservar/ y web/app/turnos/), sin indexar como el resto.
+export const metadata: Metadata = {
+  title: "Privacidad de las reservas · Aparecé",
+  description: "Qué datos se guardan cuando reservás un turno y para qué.",
+  robots: { index: false, follow: false },
+};
+
+function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="r-tarjeta mt-4 p-5">
+      <h2 className="text-[18px] font-bold text-(--r-texto)">{titulo}</h2>
+      <div className="mt-2 space-y-2 text-[15px] leading-relaxed text-(--r-texto-2)">{children}</div>
+    </section>
+  );
+}
+
+export default function Privacidad() {
+  return (
+    <Marco>
+      <p className="text-[14px] font-semibold uppercase tracking-wide text-(--r-marca)">Reservas</p>
+      <h1 className="mt-1 text-[26px] leading-tight font-bold text-(--r-texto)">Privacidad de las reservas</h1>
+      <p className="mt-2 text-[16px] leading-relaxed text-(--r-texto-2)">
+        Cuando reservás un turno con Aparecé, esto es lo que se guarda y para qué. Nada más.
+      </p>
+
+      <Seccion titulo="Lo que dejás al reservar">
+        <ul className="list-disc space-y-1.5 pl-5">
+          <li>Tu nombre y tu teléfono.</li>
+          <li>Tu email, solo si lo escribís.</li>
+          <li>El servicio, el día y el horario, el estado del turno y por dónde llegó la reserva (esta página o un
+            asistente de IA).</li>
+          <li>El precio y la seña del servicio en ese momento.</li>
+        </ul>
+        <p>
+          No hay ningún lugar para contar el motivo de la consulta ni nada de salud, y no lo pedimos nunca.
+        </p>
+        <p>
+          Se usan para tu turno: reservarlo, mostrártelo y, si dejaste email, mandarte la confirmación. En la agenda
+          que el negocio mira en el mostrador se ve solo la inicial de tu nombre.
+        </p>
+      </Seccion>
+
+      <Seccion titulo="La seña">
+        <p>
+          Si el servicio pide seña, la pagás en Mercado Pago, en la cuenta del negocio. La plata no pasa por
+          Aparecé y nunca vemos tu tarjeta ni tu cuenta.
+        </p>
+        <p>Guardamos el monto, el estado del pago y el número de operación de Mercado Pago, para confirmar el turno.</p>
+      </Seccion>
+
+      <Seccion titulo="El link para ver y cancelar">
+        <p>
+          El código del link va después de «#»: esa parte no viaja en la dirección, así que no queda en los registros
+          de los servidores. La página lo manda a Aparecé solo para mostrarte o cancelar tu turno, y en la base queda
+          una huella que no se puede dar vuelta, nunca el código. Deja de valer cuando termina el turno.
+        </p>
+      </Seccion>
+
+      <Seccion titulo="En tu celular o tu compu">
+        <ul className="list-disc space-y-1.5 pl-5">
+          <li>
+            El navegador guarda el código de los turnos que reservaste desde ahí, para que puedas volver a verlos.
+            Cuando el turno terminó, se borra la próxima vez que abrís la página de reservas o la de tu turno.
+          </li>
+          <li>Si abrís el link de un mail, el código queda solo en esa pestaña.</li>
+          <li>El teléfono que escribís para ver un turno no se guarda: se olvida al cerrar la página.</li>
+          <li>No usamos cookies de publicidad ni herramientas que te sigan de una página a otra.</li>
+        </ul>
+      </Seccion>
+
+      <Seccion titulo="Lo que contamos sin saber quién sos">
+        <p>
+          Contamos cuántas veces por día se abre la página de reservas de cada negocio: solo el número, sin tu IP, tu
+          teléfono ni nada tuyo.
+        </p>
+        <p>
+          Para frenar abusos, el servidor cuenta los pedidos por minuto de cada conexión. Esa cuenta vive en memoria y
+          no se guarda en la base. Como cualquier sitio, el servidor lleva además un registro técnico de los pedidos.
+        </p>
+      </Seccion>
+
+      <Seccion titulo="Cuánto tiempo y cómo borrarlos">
+        <p>
+          Hoy las reservas no se borran solas. Si querés que se borren tus datos o cancelar un turno sin el link,
+          comunicate con el negocio que te dio el turno.
+        </p>
+      </Seccion>
+
+    </Marco>
+  );
+}

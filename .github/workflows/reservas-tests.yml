@@ -54,12 +54,14 @@ jobs:
       - name: pytest (el resto de la API en SQLite; el puente de reservas en Postgres 16)
         run: python -m pytest -q
 
-  # La web del puente (/reservar y /turnos): que compile (npm run build incluye lint y tipos) y que las pantallas
-  # anden en un Chromium de celular, con la API interceptada (scripts/probar-reservas.mjs). Lo central de esa prueba:
-  # la pantalla de vuelta de Mercado Pago nunca confirma por lo que diga la dirección, solo por lo que contesta la API.
+  # La web del puente (/reservar y /turnos): que el contraste y los tamaños de letra cumplan (scripts/contraste.mjs),
+  # que compile (npm run build incluye lint y tipos) y que las pantallas anden en un Chromium de celular, con la API
+  # interceptada (scripts/probar-reservas.mjs). Lo central de esa prueba: la pantalla de vuelta de Mercado Pago nunca
+  # confirma por lo que diga la dirección, solo por lo que contesta la API. Al final, de punta a punta con la API local
+  # de verdad y los negocios demo (scripts/grabar-demo.mjs): una reserva desde el QR aparece sola en la agenda.
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: web
@@ -72,6 +74,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Instalar dependencias
         run: npm ci
+      - name: Contraste de colores y tamaños de letra (docs/reservas/diseno.md)
+        run: node scripts/contraste.mjs
       - name: npm run build
         run: npm run build
       - name: Instalar Playwright y Chromium (solo para la prueba; no va en package.json)
@@ -80,3 +84,31 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Pantallas de reservas en un celular (API interceptada)
         run: node scripts/probar-reservas.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+      - name: API local con los negocios demo (SQLite, sin Mercado Pago ni mails)
+        working-directory: api
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/demo.db
+        run: |
+          pip install -r requirements.txt
+          python -m app.reservas.semilla
+          nohup python -m uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8000/api/reservas/salud > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+      - name: De punta a punta con la API local (si el demo no tiene horarios hoy ni mañana, avisa y sigue)
+        env:
+          SIN_HORARIO: omitir
+          VIDEOS: ${{ runner.temp }}/videos
+        run: node scripts/grabar-demo.mjs || { cat "$RUNNER_TEMP/api.log"; exit 1; }
+      - name: Guardar el video
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-agenda
+          path: ${{ runner.temp }}/videos
+          if-no-files-found: ignore
+          retention-days: 7

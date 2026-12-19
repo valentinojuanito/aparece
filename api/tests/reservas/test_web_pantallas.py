@@ -79,9 +79,10 @@ def test_no_mira_lo_que_agrega_mercado_pago(archivo):
                       "collection_status", "collection_id", "payment_id", "payment_type", "preference_id",
                       "merchant_order_id", "external_reference", "approved"):
         assert prohibido not in codigo, (archivo.name, prohibido)
-    # useSearchParams solo en las dos páginas, una vez cada una.
+    # useSearchParams solo en las páginas que leen la dirección, una vez cada una. La de privacidad es fija: no lee nada.
     usos = codigo.count("useSearchParams()")
-    assert usos == (1 if archivo.name == "page.tsx" else 0), archivo
+    lee_la_direccion = archivo.name == "page.tsx" and archivo.parent.name != "privacidad"
+    assert usos == (1 if lee_la_direccion else 0), archivo
 
 
 def test_el_fragmento_solo_se_lee_con_una_forma_fija():
