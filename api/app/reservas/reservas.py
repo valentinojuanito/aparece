@@ -292,8 +292,7 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
                     f"pagues el link de la seña. {retenido} Después se libera sola. Si ya lo pagaste, comunicate con el "
                     "negocio: la plata está en su cuenta de Mercado Pago.")
         if demo:
-            return (f"Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. "
-                    f"{retenido} Después vence sola." + como_seguir)
+            return (f"{SENA_SIMULADA}: no hay link de pago. {retenido} Después vence sola." + como_seguir)
         return (f"Falta pagar la seña y todavía no hay link de pago: pedí la reserva de nuevo con los mismos datos para "
                 f"recibirlo. {retenido}" + como_seguir)
     if estado == "confirmada" and demo:  # no hay turno real: no se dice «Turno confirmado»
@@ -317,6 +316,9 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
 
 
 _PRUEBA = "Reserva de prueba en un negocio inventado: no hay turno real. "
+# Esto dice proximo_paso cuando el demo no cobra la seña. /turnos lo busca para titular «Seña simulada» (no alcanza con
+# que falte link_pago: un demo que cobra de verdad y tiene el link vencido tampoco lo trae). test_web_pantallas lo controla.
+SENA_SIMULADA = "Falta pagar la seña, pero en este negocio de demostración no se cobra"
 
 
 AVISO_EMAIL_SIN_CAMBIAR = (

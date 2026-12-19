@@ -24,6 +24,9 @@ def test_env_example_pide_una_admin_clave_larga_y_dice_como_generarla():
     no puede decir que se deja vacía. Dice el largo y cómo sacar una al azar en PowerShell y en bash."""
     bloque = _bloque_de((RAIZ / "api" / ".env.example").read_text(encoding="utf-8"), "ADMIN_CLAVE")
     assert "podés dejarla vacía" not in bloque
+    # Vacía, el panel de Aparecé (/admin) queda abierto: requiere_clave en main.py solo mira la clave si hay una
+    # (revisión del PR 7). El ejemplo lo dice y sigue diciendo que en producción es obligatoria.
+    assert "en producción es obligatoria" in bloque.lower() and "/admin" in bloque and "abierto" in bloque
     assert "32 caracteres" in bloque
     assert "al azar" in bloque
     # PowerShell (Windows): sin instalar nada.

@@ -380,7 +380,9 @@ function Cartel(props: {
         {props.texto}
       </p>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={props.qr} alt="" style={{ width: mm(100), height: mm(100), marginTop: mm(6), imageRendering: "pixelated" }} />
+      {/* Con el aviso de prueba arriba, el QR se achica para dejar margen en la hoja (revisión del PR 7). */}
+      <img src={props.qr} alt="" style={{ width: mm(props.deprueba ? 88 : 100), height: mm(props.deprueba ? 88 : 100),
+        marginTop: mm(6), imageRendering: "pixelated" }} />
       <p style={{ fontSize: mm(4.2), marginTop: mm(3), overflowWrap: "anywhere" }}>{linkParaLeer(props.link)}</p>
       {props.demo && <p style={{ fontSize: mm(3.2), marginTop: mm(3) }}>Negocio de demostración: los datos son inventados.</p>}
     </div>

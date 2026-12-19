@@ -388,9 +388,11 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 
 - **El SDK de MCP queda fijo en `mcp==2.4.0`** (19/12/2026, pedido de Valentino; antes `mcp>=2.3,<3`). La 2.4.0 salió el 19/12, la CI la instaló sola y cambió cómo se arman los errores de las tools (ver el punto de cancelar sin código). Render instala `requirements.txt` en cada deploy: sin el pin, una versión nueva podía entrar en medio de la prueba con plata real. Es la versión con la que pasan la CI y el pytest entero. Para subirla: cambiar el pin, correr el pytest entero (SQLite y Postgres) y anotarlo acá; `test_el_sdk_de_mcp_esta_fijo_en_la_version_probada` controla el pin.
 
+- **`.env.example` (punto A, revisión del 19/12):** con `ADMIN_CLAVE` vacía, el panel de Aparecé (`/admin`) queda abierto para cualquiera (`requiere_clave` en `main.py` solo mira la clave si hay una) y el de reservas responde 503. El texto nuevo lo dice y vuelve a decir que en producción es obligatoria. No cambié `main.py`: es de Aparecé, no del módulo.
+
 ### Textos de `/turnos` (punto D)
 
-- **Demo con seña simulada: el título dice «Seña simulada»** en lugar de «Falta pagar la seña» (no hay nada que pagar). En un negocio real sin link de pago sigue diciendo «Falta pagar la seña».
+- **Demo con seña simulada: el título dice «Seña simulada»** en lugar de «Falta pagar la seña» (no hay nada que pagar). En un negocio real sin link de pago sigue diciendo «Falta pagar la seña». *(19/12, revisión con /code-review: no alcanza con que falte `link_pago`, porque un demo que cobra de verdad con el link vencido tampoco lo trae y ahí la seña no es simulada. `/turnos` busca en `proximo_paso` el texto de la API `reservas.SENA_SIMULADA`; `test_web_pantallas` controla que sea el mismo.)*
 - **«Con este link…» solo en la pantalla.** La API sigue diciendo «Con el link que te dio la página web al reservar…»: ese texto lo lee también el agente por `ver_reserva`, y el día 5 se cambió justamente porque «el link que te mostramos» lo confundía. `/turnos` lo cambia por «Con este link…» cuando tiene el código y el turno está activo, que es cuando el bloque «Copiar el link» está justo abajo. Con el teléfono queda el texto de la API.
 - **El bloque «Copiar el link» dice de qué turno es** (servicio, día y hora), para no confundir dos reservas abiertas en el mismo navegador. Lo que se copia sigue siendo solo el link.
 - **Con el teléfono, la pantalla dice qué número de reserva busca** («Reserva número …»).
@@ -399,7 +401,7 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 ### `/reservar/compartir` (punto E)
 
 - **El cartel y la historia hablan de seña solo si algún servicio activo la pide y se puede reservar.** Ya miraba `pide_sena` de los servicios activos; faltaba `se_puede_reservar`: un negocio que todavía no toma señas no ofrece sus servicios con seña, así que su cartel decía «dejá la seña» de un servicio que no se puede reservar. Ahora dice «Reservá tu turno desde el celu».
-- **El aviso de dirección de prueba, más grande y repetido.** Arriba de todo, en 24 px con borde rojo, y dice que el link puede no abrir en el celular de los clientes. En el cartel, arriba del nombre y en un recuadro rojo («Dirección de prueba: este QR puede no abrir. No lo imprimas para un negocio real.»; antes era una línea chica abajo). En la historia, una franja roja arriba («DIRECCIÓN DE PRUEBA: NO LA PUBLIQUES»), fuera del QR. El demo sigue con su línea chica: ahí el QR es de prueba a propósito.
+- **El aviso de dirección de prueba, más grande y repetido.** Arriba de todo, en 24 px con borde rojo, y dice que el link puede no abrir en el celular de los clientes. En el cartel, arriba del nombre y en un recuadro rojo («Dirección de prueba: este QR puede no abrir. No lo imprimas para un negocio real.»; antes era una línea chica abajo). Con el aviso, el QR del cartel pasa de 100 a 88 mm, para que todo entre con margen: medido con un nombre de 40 caracteres y un link de onrender.com, el contenido entraba pero se comía casi todo el margen *(19/12, revisión)*. En la historia, una franja roja arriba («DIRECCIÓN DE PRUEBA: NO LA PUBLIQUES»), fuera del QR. El demo sigue con su línea chica: ahí el QR es de prueba a propósito.
 
 ### `npm audit` de la web (punto G)
 

@@ -657,13 +657,24 @@ const negocioDemo = () => {
 prueba("demo con seña simulada: el título dice «Seña simulada», no «Falta pagar la seña»", async ({ contexto, base }) => {
   const id = EJEMPLO.reserva.reserva_id;
   await sembrar(contexto, id, CODIGO, iso(ahora + 14 * MINUTO), { conLink: false });
-  const simulada = reservaEn("retenida", { negocio: negocioDemo(), link_pago: null, pago_hasta: null, avisos: EJEMPLO.servicios_demo.avisos });
+  const simulada = reservaEn("retenida", { negocio: negocioDemo(), link_pago: null, pago_hasta: null, avisos: EJEMPLO.servicios_demo.avisos,
+    proximo_paso: "Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda " +
+      "retenido 15 minutos. Después vence sola." });
   await conApi(contexto, async () => [200, simulada]);
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/turnos/?r=${id}`);
   await pagina.getByText("Seña simulada", { exact: true }).waitFor();
-  controlar(!(await pagina.getByText("Falta pagar la seña").count()), "en el demo dice «Falta pagar la seña»");
+  controlar(!(await pagina.getByText("Falta pagar la seña", { exact: true }).count()), "en el demo dice «Falta pagar la seña»");
   await capturar(pagina, "25-sena-simulada.png");
+  // El demo con Mercado Pago conectado y el link vencido también llega sin link_pago: ahí no es una seña simulada
+  // (revisión del PR 7).
+  const vencido = "El link de la seña ya no cobra (cobraba hasta las 10:12), así que esta reserva ya no se puede " +
+    "confirmar. Se libera sola a las 10:15: después de esa hora podés reservar de nuevo. Si ya pagaste, la " +
+    "confirmación puede tardar un par de minutos.";
+  await conApi(contexto, async () => [200, { ...simulada, proximo_paso: vencido }]);
+  await pagina.reload();
+  await pagina.getByText(vencido).waitFor();
+  controlar(!(await pagina.getByText("Seña simulada").count()), "con el link vencido dice «Seña simulada»");
   // En un negocio real sin link de pago sigue diciendo «Falta pagar la seña».
   await conApi(contexto, async () => [200, reservaEn("retenida", { link_pago: null, pago_hasta: null })]);
   await pagina.reload();
@@ -797,6 +808,30 @@ prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con 
   if (process.env.CAPTURAS) {
     await cartel.screenshot({ path: path.join(process.env.CAPTURAS, "22-cartel-impreso-a5.png") });
   }
+});
+
+prueba("compartir: con el aviso de prueba, el cartel entra en la hoja aunque el nombre sea largo", async ({ contexto, base }) => {
+  // 40 caracteres: el nombre más largo que va con la letra grande (revisión del PR 7).
+  const ficha = { ...copia(EJEMPLO.servicios), negocio: { ...EJEMPLO.servicios.negocio, nombre: "Consultorio Odontológico Sonrisas Platen" } };
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, ficha] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=${ficha.negocio.id}`);
+  await pagina.locator('img[data-qr="pantalla"]').waitFor();
+  const cartel = pagina.locator(".cartel-impreso [data-cartel]");
+  for (const tam of ["A5", "A6"]) {
+    await pagina.emulateMedia({ media: "screen" });
+    await pagina.evaluate(() => { window.print = () => {}; });
+    await pagina.getByRole("button", { name: `Imprimir en ${tam}` }).click();
+    await pagina.emulateMedia({ media: "print" });
+    const margen = await cartel.evaluate((e) => {
+      const caja = e.getBoundingClientRect();
+      const hijos = [...e.children].map((h) => h.getBoundingClientRect());
+      return Math.min(hijos[0].top - caja.top, caja.bottom - hijos.at(-1).bottom) / caja.width;
+    });
+    // Al menos un 8 % del ancho libre arriba y abajo (12 mm en A5, lo que pide el cartel); con menos, se come el borde.
+    controlar(margen >= 0.08, `en ${tam}, el cartel de prueba queda sin margen: ${margen.toFixed(3)} del ancho`);
+  }
+  if (process.env.CAPTURAS) await cartel.screenshot({ path: path.join(process.env.CAPTURAS, "29-cartel-nombre-largo-a6.png") });
 });
 
 prueba("compartir sin servicios que se puedan reservar con seña: el cartel y la historia no hablan de seña", async ({ contexto, base }) => {

@@ -328,6 +328,8 @@ function ConTelefono({
 // La API le dice a la persona (y al agente que la lee por ver_reserva) «Con el link que te dio la página web al
 // reservar…». En esta pantalla, con el código, ese link es el de «Copiar el link», justo abajo: «Con este link…».
 const DEL_AGENTE = "Con el link que te dio la página web al reservar";
+// Lo que dice proximo_paso cuando el demo no cobra la seña (reservas.SENA_SIMULADA; test_web_pantallas lo compara).
+const SENA_SIMULADA = "Falta pagar la seña, pero en este negocio de demostración no se cobra";
 const paraEstaPantalla = (texto: string) => texto.replace(DEL_AGENTE, "Con este link");
 
 function PantallaDelTurno({
@@ -545,8 +547,9 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
       if (!d.link_pago) {
         return (
           <>
-            {/* En el demo la seña es simulada: no hay nada que pagar (arreglos del 18/12). */}
-            <p className={titulo}>{d.negocio.demo ? "Seña simulada" : "Falta pagar la seña"}</p>
+            {/* En el demo que no cobra, la seña es simulada: no hay nada que pagar (arreglos del 18/12). Se reconoce por el
+                texto de la API: un demo que cobra de verdad y tiene el link vencido también llega sin link_pago. */}
+            <p className={titulo}>{d.negocio.demo && d.proximo_paso.includes(SENA_SIMULADA) ? "Seña simulada" : "Falta pagar la seña"}</p>
             <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
           </>
         );

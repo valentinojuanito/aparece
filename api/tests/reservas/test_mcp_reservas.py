@@ -10,7 +10,7 @@ from mcp.types import Implementation
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import accesos, disponibilidad, semilla
+from app.reservas import accesos, disponibilidad, reservas, semilla
 from app.reservas.disponibilidad import AVISO_DEMO, armar_horario_id
 from app.reservas.modelos import Reserva
 
@@ -218,6 +218,8 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
     assert reserva["vence"] == "2026-12-15T10:15:00-03:00"  # 15 minutos, en hora argentina
     # El demo no cobra: su seña es simulada y lo dice (lo simulado se dice).
     assert "en este negocio de demostración no se cobra: no hay link de pago" in reserva["proximo_paso"]
+    # Dice SENA_SIMULADA: con eso /turnos titula «Seña simulada» (test_web_pantallas).
+    assert reservas.SENA_SIMULADA in reserva["proximo_paso"]
     assert "retenido 15 minutos, hasta las 10:15 (hora de Argentina)" in reserva["proximo_paso"]
     assert pasos["servicios"].structured_content["toma_senas"] is True
     assert reserva["cliente"] == {"nombre": "Ana Pérez", "telefono": "+549******1234", "email": "a***@ejemplo.com"}
