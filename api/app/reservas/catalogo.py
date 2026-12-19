@@ -125,14 +125,13 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
 
     rubro: con sinónimos (dentista → odontologia). zona: en la zona o la dirección del negocio. texto: cada palabra
     tiene que aparecer en el nombre, el rubro, la zona o la dirección.
-    Los negocios de demostración salen solo si el texto dice «demo», o si en la base no hay ninguno real: así nunca
-    se mezclan con negocios de verdad (tampoco buscando «consultorio», que es parte del nombre del demo).
+    Los negocios de demostración salen solo si el texto dice «demo» (día 7: también en una base sin negocios reales):
+    así nunca se mezclan con negocios de verdad (tampoco buscando «consultorio», que es parte del nombre del demo).
     """
     rubro, zona = _canonico(_filtro(rubro, "rubro", 60), RUBROS), _filtro(zona, "zona", 60)
     palabras = _filtro(texto, "texto", 100).split()
     with sesion() as s:
         activos = s.scalars(select(Negocio).where(Negocio.activo.is_(True))).all()
-    todos_demo = all(n.demo for n in activos)
     pide_demo = "demo" in palabras
     # Se filtra acá y no en la base: hoy son pocos negocios y así «odontología» encuentra a «odontologia» en SQLite y
     # en Postgres por igual. Con muchos negocios, esto pasa a la base.
@@ -147,7 +146,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
             continue
         if pide_demo and not negocio.demo:  # «demo» adentro de un nombre real (Demonte) no lo vuelve de prueba
             continue
-        if negocio.demo and not todos_demo and not pide_demo:
+        if negocio.demo and not pide_demo:
             continue
         elegidos.append(negocio)
     elegidos.sort(key=lambda n: (_normal(n.nombre), n.id))
@@ -185,6 +184,14 @@ def permiso_legible(negocio: Negocio) -> bool:
     return True
 
 
+def cobra_con_demo_cobra(negocio: Negocio) -> bool:
+    """¿Puede cobrar de verdad con RESERVAS_DEMO_COBRA=1? Todos los demos menos la Estética Demo (día 7), que simula
+    siempre: así nunca cobra aunque el consultorio sí."""
+    from .semilla import SIEMPRE_SIMULADA
+
+    return negocio.id not in SIEMPRE_SIMULADA
+
+
 def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> bool:
     """¿Las señas de este negocio se cobran con Mercado Pago? Un negocio real, conectado, con todo configurado y con un
     permiso que se puede leer y no venció.
@@ -194,7 +201,7 @@ def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> b
     aunque_haya_vencido: con el permiso vencido igual intenta renovarlo antes de decir que no (el catálogo no llama a
     Mercado Pago).
     """
-    if negocio.demo and not ajustes_mp().demo_cobra:
+    if negocio.demo and (not ajustes_mp().demo_cobra or not cobra_con_demo_cobra(negocio)):
         return False
     if not negocio.demo and solo_demo():  # RESERVAS_SOLO_DEMO: hasta la prueba real, solo el demo cobra
         return False

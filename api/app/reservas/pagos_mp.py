@@ -39,7 +39,7 @@ from ..db import sesion
 from . import accesos, avisos, cifrado, mensajes, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes, solo_demo
 from .catalogo import (
-    MARGEN_PARA_CONSULTAR, alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible,
+    MARGEN_PARA_CONSULTAR, alcanza_para_una_sena, cobra_con_demo_cobra, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible,
     permiso_vencido, toma_senas,
 )
 from .cifrado import ClaveDistinta, SinClave
@@ -619,7 +619,9 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
     faltan = faltan_para_cobrar()
     conectado = mp_conectado(negocio)
     vence = negocio.mp_token_vence.astimezone(ZONA_HORARIA) if negocio.mp_token_vence else None
-    if negocio.demo and not ajustes_mp().demo_cobra:
+    if negocio.demo and not cobra_con_demo_cobra(negocio):
+        aviso = "Negocio de demostración: su seña es siempre simulada, aunque RESERVAS_DEMO_COBRA=1."
+    elif negocio.demo and not ajustes_mp().demo_cobra:
         aviso = "Negocio de demostración: su seña es simulada (para cobrar de verdad, RESERVAS_DEMO_COBRA=1)."
     elif negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True):
         # Con RESERVAS_DEMO_COBRA=1 el demo cobra cuando está conectado y configurado; mientras tanto, simulada.

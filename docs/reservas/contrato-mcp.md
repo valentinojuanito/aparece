@@ -57,7 +57,7 @@ Busca negocios activos que toman turnos con Aparecé. Solo lee (`readOnlyHint`, 
 
 Ninguno distingue tildes ni mayúsculas. Sin filtros, devuelve todos los negocios activos (como mucho 20, por nombre).
 
-Los negocios de demostración salen solo si `texto` tiene la palabra «demo» (por ejemplo «Consultorio Demo» o «demo»), o si en la base no hay ningún negocio real: así nunca se mezclan con negocios de verdad, tampoco buscando «consultorio». Y si `texto` tiene «demo», salen solo los de demostración, aunque un negocio real tenga «demo» adentro del nombre (Estética Demonte).
+Los negocios de demostración (Consultorio Demo y, desde el día 7, Estética Demo) salen solo si `texto` tiene la palabra «demo» (por ejemplo «Consultorio Demo», «estética demo» o «demo»), también en una base sin negocios reales: así nunca se mezclan con negocios de verdad, tampoco buscando «consultorio». Y si `texto` tiene «demo», salen solo los de demostración, aunque un negocio real tenga «demo» adentro del nombre (Estética Demonte).
 
 Ejemplo: `{"texto": "Consultorio Demo"}` devuelve
 
