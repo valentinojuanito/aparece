@@ -12,7 +12,8 @@
 //
 // El video queda en web/videos/ (fuera de git: está en .gitignore), como demo-agenda-AAAA-MM-DD-HHMM.webm.
 // Variables: API (por defecto http://localhost:8000), NEGOCIO (consultorio-demo), SERVICIO (Limpieza),
-// VIDEOS (carpeta), PLAYWRIGHT y CHROMIUM como en probar-reservas.mjs.
+// VIDEOS (carpeta), PLAYWRIGHT y CHROMIUM como en probar-reservas.mjs. Con SIN_HORARIO=omitir (lo usa la CI), si el
+// demo no tiene horarios hoy ni mañana (el sábado a la tarde y el domingo) avisa y termina bien, sin grabar.
 //
 // Nunca contra la API de Render ni con un negocio real: es una reserva de prueba de verdad en la base que use la API.
 
@@ -86,10 +87,12 @@ async function hayHorarioHoyOManana() {
   const manana = new Date(`${libres.hoy}T12:00:00-03:00`);
   manana.setUTCDate(manana.getUTCDate() + 1);
   if (!primero || primero.inicio.slice(0, 10) > manana.toISOString().slice(0, 10)) {
-    throw new Error(`El primer horario libre de «${SERVICIO}» es ${primero ? primero.inicio.slice(0, 16) : "ninguno"}: la ` +
+    throw new SinHorario(`El primer horario libre de «${SERVICIO}» es ${primero ? primero.inicio.slice(0, 16) : "ninguno"}: la ` +
       "agenda muestra solo hoy y mañana. Grabá otro día (no el sábado a la tarde) o con otro NEGOCIO.");
   }
 }
+
+class SinHorario extends Error {}
 
 const pausa = (ms) => new Promise((listo) => setTimeout(listo, ms));
 
@@ -185,6 +188,10 @@ async function main() {
 }
 
 main().catch((e) => {
+  if (e instanceof SinHorario && process.env.SIN_HORARIO === "omitir") {
+    console.log(`::notice::Grabación omitida: ${e.message}`);
+    process.exit(0);
+  }
   console.error(`✘ ${e.message}`);
   process.exit(1);
 });

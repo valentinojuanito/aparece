@@ -574,3 +574,42 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **No se paga en vivo:** el paso de la seña es el video del pago real, grabado una vez con el recorrido de deploy.md (pago real chico) y después se vuelve a la seña simulada. Así una demo no depende de Mercado Pago ni de una tarjeta.
 - **Se dice siempre que es de demostración** y no se promete que la IA nombre al negocio: lo que se muestra es que, con el puente conectado, el asistente reserva con los horarios reales.
 - Sin `ensayo-render.md`, como pidió Valentino: no hay nada que dependa de él.
+
+## Diseño de la web (rama `puente-diseno`)
+
+Solo web: los pedidos a la API, el QR, el noindex, el export estático y el refresco de 15 s de la agenda quedan
+iguales. El sistema y sus reglas están en [`diseno.md`](diseno.md).
+
+- **Todo en `_lib/diseno.css`, adentro del módulo,** y no en `globals.css`: así el diseño de reservas no toca la
+  portada ni el informe (regla 6), y se lleva con el módulo si se separa.
+- **La letra es la de la portada (Encode Sans por `@fontsource`), no Plus Jakarta Sans con `next/font`:** ya está en
+  el sitio, sale del mismo dominio y no necesita red al compilar. El prompt dejaba elegir.
+- **Un color más, `--r-borde-campo` (#8b849c):** el borde de la lista (#e7e3f0) da 1,2:1 contra el blanco y no
+  alcanza para ver dónde se toca o se escribe (WCAG pide 3:1 para eso). Queda solo en campos y píldoras sin elegir;
+  las tarjetas siguen con el de la lista.
+- **`/reservar` en tres pasos de una sola página,** sin cambiar la dirección: tocar un horario ya pasa al paso 3, y
+  «Cambiar el servicio» y «Cambiar el horario» vuelven. No se usa el historial del navegador para los pasos: con el
+  export estático, el «atrás» de Next recarga la página y se perdería lo escrito.
+- **Si el horario se ocupa al reservar** (409 o 404), el error ofrece «Elegir otro horario», que vuelve al paso 2 con
+  nombre, teléfono y email intactos (prueba nueva en `probar-reservas.mjs`).
+- **El aviso «tarda más de lo normal» sale a los 3 s** (antes 5 s), en `/reservar`, `/turnos`, compartir y la
+  agenda. Explica que la primera vez del día puede tardar hasta un minuto (Render despierta el servicio).
+- **La agenda:** las acciones de cada turno (vino, faltó, cancelar) van en un bloque plegable por turno, y bajar el
+  CSV y salir en otro al final; cancelar sigue pidiendo confirmación. Lo nuevo se resalta 2 s solo con color (fondo
+  amarillo y anillo del acento): no cambia el alto, así no salta nada (lo controla la prueba). Lo «nuevo» se reconoce
+  por el número de reserva o, sin la clave, por hora, servicio, profesional e inicial; al cambiar la clave se empieza
+  de cero para no resaltar todo.
+- **El aviso de prueba nunca más chico:** en compartir, la línea de «dirección de prueba» pasó de 13 px a un chip del
+  tamaño del texto, y en el cartel la línea del demo se agrandó (4,2 mm, en negrita).
+- **El cartel y la historia** llevan los colores escritos a mano (salen impresos o como PNG y no leen CSS): banda
+  violeta de la marca, franja del acento y el QR en una tarjeta blanca.
+- **La privacidad vive en `/reservar/privacidad/` y no en `/privacidad`:** la regla 6 deja las pantallas del módulo
+  en `web/app/reservar/` y `web/app/turnos/`. El link está en el pie de todas sus pantallas. Dice solo lo que el
+  código guarda (revisado en `modelos.py`, `limites.py`, `metricas.py`, `accesos.py` y `_lib/api.ts`). **Para
+  Valentino:** hoy las reservas no se borran nunca y no hay forma de borrar los datos de una persona; la página lo
+  dice así y manda a pedírselo al negocio. Falta decidir cuánto se guardan.
+- **La prueba de la regla del módulo** (`test_web_pantallas.py`) pedía `useSearchParams` en todo `page.tsx`; la de
+  privacidad no lee la dirección, así que queda exceptuada por nombre.
+- **CI:** suma `contraste.mjs` (antes del build) y `grabar-demo.mjs` contra una API local con SQLite y la semilla. El
+  demo no tiene horarios el sábado a la tarde ni el domingo; esos días, con `SIN_HORARIO=omitir`, el script avisa
+  (`::notice::`) y termina bien en vez de fallar. El video queda como artefacto del run por 7 días.

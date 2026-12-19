@@ -116,7 +116,7 @@ node scripts/probar-reservas.mjs
 node scripts/grabar-demo.mjs
 ```
 
-Reserva *Limpieza* del Consultorio Demo desde el QR como «Juana Prueba» en un celular de 390×844 y graba la agenda mostrándola. Si la agenda que ya estaba abierta no la muestra en menos de 20 segundos, falla. Solo anda contra `localhost`. El video queda en `web/videos/`, que no va a git. La agenda muestra hoy y mañana: el sábado a la tarde el próximo horario del demo es el lunes y el script avisa que no lo graba. Cómo usarlo en un video o una charla: [`demo.md`](demo.md).
+Reserva *Limpieza* del Consultorio Demo desde el QR como «Juana Prueba» en un celular de 390×844 y graba la agenda mostrándola. Si la agenda que ya estaba abierta no la muestra en menos de 20 segundos, falla. Solo anda contra `localhost`. El video queda en `web/videos/`, que no va a git. La agenda muestra hoy y mañana: el sábado a la tarde el próximo horario del demo es el lunes y el script avisa que no lo graba. La CI lo corre en cada PR con `SIN_HORARIO=omitir`: esos días avisa y sigue, sin fallar. Cómo usarlo en un video o una charla: [`demo.md`](demo.md).
 
 **Contra la API publicada en Render**, con un pago de verdad: los pasos están en [`deploy.md`](deploy.md) (paso 9).
 
@@ -161,13 +161,17 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña). |
+| `web/app/reservar/privacidad/` | Qué se guarda al reservar, solo lo que el código guarda de verdad. Link en el pie de `/reservar` y `/turnos`. |
+| `web/app/reservar/_lib/` | Lo común de las pantallas: `diseno.css` (colores, botones, píldoras, estados), `ui.tsx` (piezas), `iconos.tsx` (íconos SVG en línea) y `api.ts` (pedidos a la API y lo que guarda el navegador). Cómo se usa: [`diseno.md`](diseno.md). |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
 | `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno y no del informe. No importa nada del módulo. |
 | `web/scripts/probar-reservas.mjs` | La prueba de esas pantallas en el navegador, con la API interceptada (`SOLO=texto` corre solo las que lo tienen en el nombre). |
 | `web/scripts/grabar-demo.mjs` | Graba el video del demo contra la API local y controla que la reserva llegue a la agenda en menos de 20 s (día 7). |
+| `web/scripts/contraste.mjs` | Controla que los colores de `diseno.css` lleguen a 4.5:1 (3:1 los bordes de campos) y que ninguna pantalla del módulo use letra de menos de 13 px. Corre en la CI. |
 | `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
 | `docs/reservas/capturas-arreglos/` | Capturas de los arreglos de la prueba en Windows: `/turnos` (seña simulada, «Con este link…», con el teléfono, 404) y `/reservar/compartir` con la dirección de prueba. |
 | `docs/reservas/capturas-dia7/` | Capturas de la agenda (con y sin clave) y de los dos demos en 390×844. |
+| `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
 | `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.
