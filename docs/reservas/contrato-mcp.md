@@ -1,14 +1,14 @@
 # Contrato MCP del puente de reservas
 
-El servidor MCP vive en `/mcp` de la API (por ejemplo `http://localhost:8000/mcp`, sin barra al final: `/mcp/` responde con una redirección). Transporte: Streamable HTTP, solo POST, sin estado y con respuestas JSON (sin SSE). Código: `api/app/reservas/mcp_server.py`.
+El servidor MCP vive en `/mcp` de la API (por ejemplo `http://localhost:8000/mcp`, sin barra al final: `/mcp/` responde con una redirección). Transporte: Streamable HTTP, solo POST, sin estado y con respuestas JSON (sin SSE). Código: `api/app/reservas/mcp_server.py`. En `initialize` se presenta como `serverInfo.version` con la versión de la API (la de `main.py`; 18/12/2026: antes iba vacía).
 
 Para probarlo a mano, con la API andando en el puerto 8000:
 
 ```bash
-npx @modelcontextprotocol/inspector --transport http --server-url http://localhost:8000/mcp
+npx @modelcontextprotocol/inspector@latest --transport http --server-url http://localhost:8000/mcp
 ```
 
-La primera vez pregunta «Ok to proceed? (y)»: Enter. Se abre el navegador con el servidor `localhost:8000` ya cargado: se prende su interruptor (queda «Connected»), y en la pestaña «Tools» aparecen las seis tools. Probado con el inspector 2.19.0, que pide Node 22 (22.23.4 o más nuevo) o Node 24 (24.22.1 o más nuevo).
+La primera vez pregunta «Ok to proceed? (y)»: Enter. Se abre el navegador con el servidor `localhost:8000` ya cargado: se prende su interruptor (queda «Connected»), y en la pestaña «Tools» aparecen las seis tools. Va con `@latest` para que npx baje siempre la última versión del inspector: la versión 1 queda sin soporte el 1/1/2027, y sin `@latest` npx puede reusar una vieja que ya tenga guardada. Probado el 18/12/2026 con la 2.20.0, que pide Node 22 (22.23.4 o más nuevo), Node 24 (24.22.1 o más nuevo) o Node 26 (26.12.1 o más nuevo). Sin abrir el navegador, `npx @modelcontextprotocol/inspector@latest --cli http://localhost:8000/mcp --transport http --method tools/list` lista las tools en la terminal.
 
 El camino es: `buscar_negocios` → `ver_servicios` → `ver_horarios` → `reservar`; si el servicio pide seña, la persona la paga con el link de Mercado Pago que devuelve `reservar` y la reserva se confirma sola. Después, `ver_reserva` (con el número de reserva y el código para ver y cancelar, o el teléfono) o `cancelar_reserva` (con el número de reserva y el código para ver y cancelar).
 
@@ -171,7 +171,7 @@ Devuelve:
 - `horarios` es la lista de `{horario_id, inicio, fin, recurso}` (más `dia_semana`), ordenada por inicio. Son los únicos horarios que el agente puede ofrecer.
 - `horario_id` se pasa tal cual a `reservar`.
 - `precio` y `sena` están en pesos. `precio: null` = el negocio no lo publica. `sena: 0` = se reserva sin seña.
-- `hasta` es el último día que cubre la respuesta. Si `hay_mas` es `true`, la respuesta se cortó (tope de 120 horarios, en días enteros) y un aviso dice desde qué día seguir.
+- `hasta` es el último día que cubre la respuesta. Si `hay_mas` es `true`, la respuesta se cortó (tope de 120 horarios, en días enteros: si el primer día tiene más, viene entero) y un aviso dice desde qué día seguir. *(18/12/2026: sin `hasta`, hasta 80 horarios (`TOPE_SIN_HASTA`); si el primer día tiene más, viene entero, para que la respuesta no sea demasiado larga para leerle a una persona; la ventana sigue siendo de 7 días desde `desde`. Con `desde` y `hasta`, 120. La API REST de la web devuelve lo mismo.)*
 - `avisos` son aclaraciones del sistema: negocio de demostración, rango que ya pasó, rango más allá de `reservable_hasta`, respuesta cortada.
 
 Errores:
@@ -334,7 +334,7 @@ Cancela una reserva y libera el horario. Destructiva (`destructiveHint`) e idemp
 | `reserva_id` | sí | El número de reserva que devolvió `reservar`. |
 | `codigo` | sí | El código para ver y cancelar que le llegó a la persona por mail (o el del link de la web). **El teléfono no alcanza** (día 4). |
 
-Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel.
+Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel. *(18/12/2026: los errores de código que falta, vacío o mal copiado ahora lo dicen también: «Para cancelar hace falta el código para ver y cancelar: le llega a la persona por mail cuando el turno queda confirmado, si dejó su email, o está en el link que le dio la página web al reservar. Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (su teléfono viene en negocio.telefono, en ver_reserva o en ver_servicios), que cancela el turno desde su panel. No se canceló nada.». Si falta el argumento, el SDK le antepone «Error executing tool cancelar_reserva: 1 validation error…».)*
 
 Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "codigo": "<los 32 caracteres del mail>"}` devuelve la reserva con `estado: "cancelada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «La reserva está cancelada y el horario quedó libre.». El horario vuelve a aparecer en `ver_horarios`.
 
@@ -474,7 +474,7 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada que todavía no empezó (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`), que llegó esa fecha de corte (`mp_corte`, día 4) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. Desde el día 4, cada uno sale además por mail al negocio. |
 | `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado` o `sin_efecto`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`, `tope_direccion`, `tope_del_dia`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
 | `POST /api/reservas/admin/reservas/{reserva_id}/asistencia` | (Día 6.) Con `{"estado": "asistio"}` o `{"estado": "ausente"}`, y nada más (sin notas). Marca si la persona vino o faltó, solo en una reserva confirmada y solo cuando el turno ya terminó. Devuelve la reserva. Marcar lo mismo otra vez da 200 sin cambiar nada; 409 si el turno todavía no terminó («El turno todavía no terminó: la asistencia se marca cuando termina.»), si ya estaba marcada al revés o si la reserva no está confirmada; 404 si no existe; 422 con otro estado o un campo de más (sin repetir lo que se mandó). No confirma ni cancela nada. |
-| `GET /api/reservas/admin/metricas?desde=…&hasta=…&negocio_id=…&incluir_demo=1&formato=csv` | (Día 6.) De dónde vienen las reservas y cuántas se concretan, por canal y via. Todo opcional: `desde` y `hasta` son días de Argentina (`AAAA-MM-DD`, incluidos; sin fechas, los últimos 30 días; hasta 366 días); `negocio_id`, uno solo (404 si no existe); `incluir_demo=1` suma el demo y los negocios marcados como prueba, siempre aparte; `formato=csv` devuelve una planilla con las mismas columnas. 422 con fechas mal escritas o al revés, un rango largo, otro formato o un parámetro de más. Ver abajo. |
+| `GET /api/reservas/admin/metricas?desde=…&hasta=…&negocio_id=…&incluir_demo=1&formato=csv` | (Día 6.) De dónde vienen las reservas y cuántas se concretan, por canal y via. Todo opcional: `desde` y `hasta` son días de Argentina (`AAAA-MM-DD`, incluidos; sin fechas, los últimos 30 días; hasta 366 días); `negocio_id`, uno solo (404 si no existe); `incluir_demo=1` suma el demo y los negocios marcados como prueba, siempre aparte; `formato=csv` devuelve una planilla con las mismas columnas, y `formato=csv_ar` la misma planilla para Excel en castellano (ver abajo). 422 con fechas mal escritas o al revés, un rango largo, otro formato o un parámetro de más. Ver abajo. |
 | `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Si el turno estaba confirmado, les avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails. Mismos errores que `cancelar_reserva`, salvo los del código. |
 
 Ejemplo de `GET …/mercadopago` con el negocio conectado:
@@ -543,4 +543,6 @@ Ejemplo de una fila:
 }
 ```
 
-Con `formato=csv`: las filas y después los totales, con las mismas columnas en el mismo orden, `si`/`no` en lugar de `true`/`false`, vacío en lugar de `null`, coma entre columnas y punto en los decimales. Se descarga como `metricas-reservas-<desde>-a-<hasta>.csv`. Captura de una respuesta con el demo: `capturas-dia6/06-metricas-con-demo.png`.
+Con `formato=csv`: las filas y después los totales, con las mismas columnas en el mismo orden, `si`/`no` en lugar de `true`/`false`, vacío en lugar de `null`, coma entre columnas y punto en los decimales. Se descarga como `metricas-reservas-<desde>-a-<hasta>.csv`.
+
+Con `formato=csv_ar` (arreglos del 18/12): la misma planilla, con las mismas filas, columnas y números, para abrirla con doble clic en un Excel en castellano: **punto y coma** entre columnas, **coma** en los decimales (`50,0`) y BOM UTF-8 al principio (para que las tildes se vean bien). Los enteros van sin separador de miles, como en el JSON. Mismo nombre de archivo. El `csv` de siempre no cambió. Captura de una respuesta con el demo: `capturas-dia6/06-metricas-con-demo.png`.

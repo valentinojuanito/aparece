@@ -9,6 +9,7 @@
 // Lo central: la pantalla de vuelta de Mercado Pago NUNCA confirma por lo que diga la dirección (status=approved…),
 // solo por lo que contesta la API.
 //
+// Con SOLO=texto, solo las pruebas cuyo nombre lo incluye.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -47,7 +48,9 @@ function servir() {
       respuesta.writeHead(200, { "content-type": TIPOS[path.extname(archivo)] ?? "application/octet-stream" });
       respuesta.end(cuerpo);
     } catch {
-      respuesta.writeHead(404, { "content-type": "text/html" }).end("no está");
+      // Como el Static Site de Render: lo que no existe responde 404 con out/404.html (la página de Next).
+      const noEsta = await readFile(path.join(OUT, "404.html")).catch(() => "no está");
+      respuesta.writeHead(404, { "content-type": "text/html" }).end(noEsta);
     }
   });
   return new Promise((listo) => servidor.listen(0, "127.0.0.1", () => listo(servidor)));
@@ -202,6 +205,9 @@ prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto,
   await pagina.goto(`${base}/turnos/?r=${id}&status=approved`);
   await pagina.getByText("Abriste esta página en otro navegador").waitFor();
   controlar(pedidos.length === 0, "consultó sin código ni teléfono");
+  // Arreglos del 18/12: dice qué reserva se está buscando, por si hay dos abiertas.
+  controlar(await pagina.getByText(`Reserva número ${id}`).isVisible(), "no dice qué número de reserva consulta");
+  await capturar(pagina, "26-turno-con-telefono.png");
   await pagina.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Ver el turno" }).click();
   await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
@@ -641,6 +647,75 @@ async function leerQr(pagina, selector, lado = 0) {
   );
 }
 
+// --- Arreglos de la prueba en Windows (18/12/2026) ---
+
+const negocioDemo = () => {
+  const demo = EJEMPLO.servicios_demo;
+  return { ...EJEMPLO.reserva.negocio, id: demo.negocio.id, nombre: demo.negocio.nombre, direccion: null, telefono: null, demo: true };
+};
+
+prueba("demo con seña simulada: el título dice «Seña simulada», no «Falta pagar la seña»", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO, iso(ahora + 14 * MINUTO), { conLink: false });
+  const simulada = reservaEn("retenida", { negocio: negocioDemo(), link_pago: null, pago_hasta: null, avisos: EJEMPLO.servicios_demo.avisos,
+    proximo_paso: "Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda " +
+      "retenido 15 minutos. Después vence sola." });
+  await conApi(contexto, async () => [200, simulada]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${id}`);
+  await pagina.getByText("Seña simulada", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("Falta pagar la seña", { exact: true }).count()), "en el demo dice «Falta pagar la seña»");
+  await capturar(pagina, "25-sena-simulada.png");
+  // El demo con Mercado Pago conectado y el link vencido también llega sin link_pago: ahí no es una seña simulada
+  // (revisión del PR 7).
+  const vencido = "El link de la seña ya no cobra (cobraba hasta las 10:12), así que esta reserva ya no se puede " +
+    "confirmar. Se libera sola a las 10:15: después de esa hora podés reservar de nuevo. Si ya pagaste, la " +
+    "confirmación puede tardar un par de minutos.";
+  await conApi(contexto, async () => [200, { ...simulada, proximo_paso: vencido }]);
+  await pagina.reload();
+  await pagina.getByText(vencido).waitFor();
+  controlar(!(await pagina.getByText("Seña simulada").count()), "con el link vencido dice «Seña simulada»");
+  // En un negocio real sin link de pago sigue diciendo «Falta pagar la seña».
+  await conApi(contexto, async () => [200, reservaEn("retenida", { link_pago: null, pago_hasta: null })]);
+  await pagina.reload();
+  await pagina.getByText("Falta pagar la seña", { exact: true }).waitFor();
+});
+
+prueba("la pantalla de la reserva dice «Con este link…» y el bloque del link repite servicio, día y hora", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  await sembrar(contexto, id, CODIGO);
+  const delApi = "Turno confirmado: la seña está paga. Con el link que te dio la página web al reservar ves o " +
+    "cancelás el turno; guardá también el número de reserva.";
+  const confirmada = reservaEn("confirmada", { proximo_paso: delApi });
+  await conApi(contexto, async () => [200, confirmada]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("Con este link ves o cancelás el turno").waitFor();
+  const texto = await pagina.locator("body").innerText();
+  controlar(!texto.includes("que te dio la página web"), "sigue diciendo «el link que te dio la página web»");
+  const bloque = pagina.locator("section", { has: pagina.getByRole("button", { name: "Copiar el link" }) });
+  const delBloque = await bloque.innerText();
+  controlar(delBloque.includes(confirmada.servicio.nombre), `el bloque del link no dice el servicio: ${delBloque}`);
+  controlar(delBloque.includes(confirmada.dia_semana) && delBloque.includes(confirmada.inicio.slice(11, 16)),
+    `el bloque del link no dice el día y la hora: ${delBloque}`);
+  await capturar(pagina, "27-turno-con-el-link.png");
+});
+
+prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no cambia", async ({ contexto, base }) => {
+  const pagina = await contexto.newPage();
+  const respuesta = await pagina.goto(`${base}/turnos/${EJEMPLO.reserva.reserva_id}/`);
+  controlar(respuesta.status() === 404, `no respondió 404: ${respuesta.status()}`);
+  await pagina.getByText("No encontramos ese turno").waitFor();
+  const texto = await pagina.locator("body").innerText();
+  controlar(/revisá el link/i.test(texto) && /comunicate con el negocio/i.test(texto), "no dice qué hacer con el turno");
+  controlar(!/informe|diagn[oó]stico/i.test(texto), "habla del informe o del diagnóstico");
+  controlar(!(await pagina.locator('a[href*="wa.me"], a[href*="whatsapp"]').count()), "manda al WhatsApp de Aparecé");
+  await capturar(pagina, "28-turno-404.png");
+  await pagina.goto(`${base}/no-existe/`);
+  await pagina.getByText("Esta página no existe").waitFor();
+  controlar((await pagina.locator("body").innerText()).includes("informe"), "el 404 del resto del sitio cambió");
+});
+
 prueba("la página para reservar manda la via de su dirección, de la lista fija", async ({ contexto, base }) => {
   const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
   const id = EJEMPLO.servicios.negocio.id;
@@ -672,6 +747,17 @@ prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con 
   // Sin NEXT_PUBLIC_RESERVAS_WEB_PUBLICA (la build de la prueba no la tiene), el aviso grande de dirección de prueba.
   const alerta = pagina.getByRole("alert").filter({ hasText: "Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real." });
   controlar(await alerta.isVisible(), "no avisa que el QR apunta a una dirección de prueba");
+  // Arreglos del 18/12: más grande, arriba de todo, y repetido en la historia y en el cartel.
+  const tamAviso = await alerta.locator("p").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  controlar(tamAviso >= 22, `el aviso de dirección de prueba es chico: ${tamAviso}px`);
+  const arriba = await pagina.evaluate(() => {
+    const aviso = document.querySelector('[role="alert"]');
+    const titulo = document.querySelector("h1");
+    return !!aviso && !!titulo && !!(aviso.compareDocumentPosition(titulo) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  controlar(arriba, "el aviso de dirección de prueba no está arriba de todo");
+  const altHistoria = await pagina.locator('img[data-qr="historia"]').getAttribute("alt");
+  controlar(/dirección de prueba/i.test(altHistoria) && altHistoria.includes("dejá la seña"), `la historia no lo dice: ${altHistoria}`);
   const texto = await pagina.locator("body").innerText();
   controlar(texto.includes(EJEMPLO.servicios.negocio.nombre), "no muestra el nombre del negocio");
   controlar(!(await pagina.locator("b").count()), "el nombre del negocio metió HTML en la página");
@@ -714,11 +800,51 @@ prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con 
   controlar(delCartel.includes("Reservá tu turno y dejá la seña desde el celu"), "el cartel no tiene el texto");
   controlar(delCartel.includes(`${base.replace(/^https?:\/\//, "")}/reservar/?n=${id}&via=qr`), "el cartel no tiene el link escrito");
   controlar(delCartel.includes("Dirección de prueba"), "el cartel de prueba no lo dice");
+  controlar(delCartel.trim().startsWith("Dirección de prueba"), "en el cartel, el aviso de prueba no está arriba");
+  const tamEnCartel = await cartel.locator("[data-aviso-prueba]").evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  controlar(tamEnCartel >= 18, `en el cartel, el aviso de prueba es chico: ${tamEnCartel}px`);
   const delQrImpreso = await leerQr(pagina, ".cartel-impreso [data-cartel] img", 600);
   controlar(delQrImpreso === esperado("qr"), `el QR del cartel lleva a ${delQrImpreso}`);
   if (process.env.CAPTURAS) {
     await cartel.screenshot({ path: path.join(process.env.CAPTURAS, "22-cartel-impreso-a5.png") });
   }
+});
+
+prueba("compartir: con el aviso de prueba, el cartel entra en la hoja aunque el nombre sea largo", async ({ contexto, base }) => {
+  // 40 caracteres: el nombre más largo que va con la letra grande (revisión del PR 7).
+  const ficha = { ...copia(EJEMPLO.servicios), negocio: { ...EJEMPLO.servicios.negocio, nombre: "Consultorio Odontológico Sonrisas Platen" } };
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, ficha] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=${ficha.negocio.id}`);
+  await pagina.locator('img[data-qr="pantalla"]').waitFor();
+  const cartel = pagina.locator(".cartel-impreso [data-cartel]");
+  for (const tam of ["A5", "A6"]) {
+    await pagina.emulateMedia({ media: "screen" });
+    await pagina.evaluate(() => { window.print = () => {}; });
+    await pagina.getByRole("button", { name: `Imprimir en ${tam}` }).click();
+    await pagina.emulateMedia({ media: "print" });
+    const margen = await cartel.evaluate((e) => {
+      const caja = e.getBoundingClientRect();
+      const hijos = [...e.children].map((h) => h.getBoundingClientRect());
+      return Math.min(hijos[0].top - caja.top, caja.bottom - hijos.at(-1).bottom) / caja.width;
+    });
+    // Al menos un 8 % del ancho libre arriba y abajo (12 mm en A5, lo que pide el cartel); con menos, se come el borde.
+    controlar(margen >= 0.08, `en ${tam}, el cartel de prueba queda sin margen: ${margen.toFixed(3)} del ancho`);
+  }
+  if (process.env.CAPTURAS) await cartel.screenshot({ path: path.join(process.env.CAPTURAS, "29-cartel-nombre-largo-a6.png") });
+});
+
+prueba("compartir sin servicios que se puedan reservar con seña: el cartel y la historia no hablan de seña", async ({ contexto, base }) => {
+  // El negocio tiene un servicio con seña pero todavía no toma señas: ese servicio no se puede reservar.
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios_sin_senas] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/compartir/?n=${EJEMPLO.servicios_sin_senas.negocio.id}`);
+  await pagina.locator('img[data-qr="historia"]').waitFor();
+  const altHistoria = await pagina.locator('img[data-qr="historia"]').getAttribute("alt");
+  controlar(altHistoria.includes("Reservá tu turno desde el celu") && !/seña/i.test(altHistoria), `la historia dice: ${altHistoria}`);
+  await pagina.emulateMedia({ media: "print" });
+  const delCartel = await pagina.locator(".cartel-impreso [data-cartel]").innerText();
+  controlar(delCartel.includes("Reservá tu turno desde el celu") && !/seña/i.test(delCartel), `el cartel dice: ${delCartel}`);
 });
 
 prueba("compartir el negocio demo: lo dice, y lo de la dirección de prueba es una línea chica", async ({ contexto, base }) => {
@@ -754,7 +880,9 @@ const base = `http://127.0.0.1:${servidor.address().port}`;
 const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const celular = devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 let fallas = 0;
-for (const { nombre, fn } of pruebas) {
+// SOLO=texto corre solo las pruebas cuyo nombre lo incluye.
+const elegidas = pruebas.filter((p) => !process.env.SOLO || p.nombre.includes(process.env.SOLO));
+for (const { nombre, fn } of elegidas) {
   const contexto = await navegador.newContext({ ...celular, locale: "es-AR" });
   contexto.setDefaultTimeout(15000);
   try {
@@ -769,5 +897,5 @@ for (const { nombre, fn } of pruebas) {
 }
 await navegador.close();
 servidor.close();
-console.log(fallas ? `\n${fallas} de ${pruebas.length} fallaron` : `\nLas ${pruebas.length} pasaron`);
+console.log(fallas ? `\n${fallas} de ${elegidas.length} fallaron` : `\nLas ${elegidas.length} pasaron`);
 process.exit(fallas ? 1 : 0);

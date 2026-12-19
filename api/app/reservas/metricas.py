@@ -305,14 +305,33 @@ def _reservas(s, filas, ids, de_prueba, primero: date, ultimo: date, momento: da
             n["fuera_de_horario"] += 1
 
 
-def a_csv(metricas: Metricas) -> str:
-    """Las filas y los totales, con las mismas columnas que el JSON. Sí/no como «si»/«no» y null como vacío."""
+def a_csv(metricas: Metricas, *, para_excel_en_castellano: bool = False) -> str:
+    """Las filas y los totales, con las mismas columnas que el JSON. Sí/no como «si»/«no» y null como vacío.
+
+    El de siempre: coma entre columnas y punto decimal. Para Excel en castellano (formato=csv_ar): punto y coma entre
+    columnas, coma decimal y BOM UTF-8 al principio (sin él, Excel lee «Ã©» en lugar de «é»). Los números son los
+    mismos; los enteros van sin separador de miles en los dos.
+    """
     columnas = list(FilaDeMetricas.model_fields)
+    separador, coma_decimal = (";", True) if para_excel_en_castellano else (",", False)
+
+    def celda(valor: object) -> str:
+        if valor is True:
+            return "si"
+        if valor is False:
+            return "no"
+        if valor is None:
+            return ""
+        if isinstance(valor, float) and coma_decimal:
+            return str(valor).replace(".", ",")
+        return str(valor)
+
     salida = io.StringIO()
-    escritor = csv.writer(salida)
+    if para_excel_en_castellano:
+        salida.write("\ufeff")
+    escritor = csv.writer(salida, delimiter=separador)
     escritor.writerow(columnas)
     for fila in metricas.filas + metricas.totales:
         datos = fila.model_dump()
-        escritor.writerow(["si" if datos[c] is True else "no" if datos[c] is False else "" if datos[c] is None
-                           else str(datos[c]) for c in columnas])
+        escritor.writerow([celda(datos[c]) for c in columnas])
     return salida.getvalue()

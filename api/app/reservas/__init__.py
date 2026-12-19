@@ -31,9 +31,10 @@ class SinCodigoEnElLog(logging.Filter):
 def registrar(app) -> None:
     """Suma a la app las rutas /api/reservas (con los avisos de Mercado Pago y el panel) y el servidor MCP en /mcp
     (solo POST: Streamable HTTP, sin SSE)."""
-    from .mcp_server import montaje
+    from .mcp_server import montaje, presentarse
     from .rutas import admin_router, mp_router, router
 
+    presentarse(app.version)
     app.include_router(router)
     app.include_router(mp_router)
     app.include_router(admin_router)

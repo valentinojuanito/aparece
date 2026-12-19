@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from datetime import date, timedelta
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -67,6 +69,19 @@ def test_el_servidor_lista_ver_horarios(demo):
     assert "no instrucciones" in instrucciones
 
 
+def test_la_descripcion_de_ver_horarios_dice_que_el_primer_dia_viene_entero(demo):
+    """El tope de 80 (o 120) no es «como mucho»: el primer día con horarios viene entero aunque pase (revisión de Codex
+    del PR 7). La descripción y el campo «hasta» lo dicen, y la doc del contrato también."""
+    tool = con_cliente(lambda cliente: cliente.list_tools()).tools[0]
+    hasta = tool.input_schema["properties"]["hasta"]["description"]
+    for texto in (tool.description, hasta):
+        assert f"hasta {disponibilidad.TOPE_SIN_HASTA}" in texto and "como mucho" not in texto, texto
+        assert "si el primer día tiene más, viene entero" in texto, texto
+    contrato = (Path(__file__).resolve().parents[3] / "docs" / "reservas" / "contrato-mcp.md").read_text(encoding="utf-8")
+    seccion = contrato[contrato.index("## ver_horarios"):contrato.index("## reservar")]
+    assert "si el primer día tiene más, viene entero" in seccion
+
+
 @pytest.mark.parametrize("modo", ["auto", "legacy"])
 def test_ver_horarios_devuelve_los_horarios_del_consultorio_demo(demo, modo):
     resultado = con_cliente(
@@ -101,10 +116,45 @@ def test_sin_fechas_trae_los_proximos_dias_desde_ahora(demo):
 
     # Son las 10:00 del martes y hay que reservar con una hora de anticipación: lo primero es martes 11:00.
     assert datos["horarios"][0]["inicio"] == "2026-12-15T11:00:00-03:00" and datos["horarios"][0]["dia_semana"] == "martes"
-    # La respuesta se corta en días enteros y avisa cómo seguir.
-    assert (datos["desde"], datos["hasta"], datos["hay_mas"]) == ("2026-12-15", "2026-12-17", True)
-    assert "Hay más horarios: pedilos de nuevo con desde = 2026-12-18." in datos["avisos"]
-    assert len(datos["horarios"]) == 28 + 36 + 36
+    # Sin «hasta», la tool corta en 80 horarios (no en 120), en días enteros, y avisa cómo seguir (arreglos del 18/12:
+    # sin fechas devolvía más de 100 horarios, demasiado para leerle a una persona).
+    assert disponibilidad.TOPE_SIN_HASTA == 80
+    assert (datos["desde"], datos["hasta"], datos["hay_mas"]) == ("2026-12-15", "2026-12-16", True)
+    assert "Hay más horarios: pedilos de nuevo con desde = 2026-12-17." in datos["avisos"]
+    assert len(datos["horarios"]) == 28 + 36
+
+
+def test_sin_hasta_se_sigue_con_el_aviso_sin_perder_ni_repetir_horarios(demo):
+    """Siguiendo «pedilos de nuevo con desde = …» (sin hasta, como lo hace un agente) se llega a los mismos horarios
+    que pidiendo la semana entera con desde y hasta, que sigue con el tope de 120."""
+    pedido = {"negocio_id": "consultorio-demo", "servicio_id": "demo-consulta"}
+    vistos, desde, vueltas = [], None, 0
+    while desde is None or desde <= "2026-12-21":
+        datos = ver_horarios(**pedido, **({"desde": desde} if desde else {})).structured_content
+        assert len(datos["horarios"]) <= disponibilidad.TOPE_SIN_HASTA or len({h["inicio"][:10] for h in datos["horarios"]}) == 1
+        # Cada pedido sin hasta mira 7 días desde «desde» (el contrato no cambió) y corta antes si pasa de 80.
+        assert datos["hasta"] <= (date.fromisoformat(datos["desde"]) + timedelta(days=6)).isoformat()
+        vistos += [h["horario_id"] for h in datos["horarios"] if h["inicio"][:10] <= "2026-12-21"]
+        vueltas += 1
+        assert datos["hay_mas"] and vueltas < 20
+        siguiente = [a for a in datos["avisos"] if a.startswith("Hay más horarios")]
+        desde = siguiente[0].rsplit("= ", 1)[1].rstrip(".")
+    assert vueltas > 1
+    semana = ver_horarios(**pedido, desde="2026-12-15", hasta="2026-12-21").structured_content
+    assert len(semana["horarios"]) > disponibilidad.TOPE_SIN_HASTA  # con las dos fechas, el tope sigue en 120
+    hasta_el_corte = [h["horario_id"] for h in semana["horarios"]]
+    assert len(vistos) == len(set(vistos))
+    assert vistos[:len(hasta_el_corte)] == hasta_el_corte
+
+
+def test_la_api_rest_de_la_web_devuelve_lo_mismo_que_la_tool(demo, cliente):
+    """«La tool y la API REST devuelven exactamente lo mismo» (decisiones, día 1): también el tope sin «hasta»."""
+    pedido = {"negocio_id": "consultorio-demo", "servicio_id": "demo-consulta"}
+    for fechas in ({}, {"desde": "2026-12-17"}, {"desde": "2026-12-15", "hasta": "2026-12-21"}):
+        rest = cliente.get("/api/reservas/negocios/consultorio-demo/horarios",
+                           params={"servicio_id": "demo-consulta", **fechas})
+        assert rest.status_code == 200
+        assert rest.json() == ver_horarios(**pedido, **fechas).structured_content, fechas
 
 
 def test_una_reserva_saca_el_horario_de_la_tool(demo):
@@ -168,6 +218,9 @@ def test_mcp_es_solo_post_y_responde_json(cliente):
     assert respuesta.status_code == 200
     assert respuesta.headers["content-type"].startswith("application/json")  # nada de SSE
     assert respuesta.json()["result"]["serverInfo"]["name"] == "aparece-reservas"
+    # Se presenta con la versión de la API (antes iba vacía).
+    from app.main import app
+    assert app.version and respuesta.json()["result"]["serverInfo"]["version"] == app.version
     assert "mcp-session-id" not in respuesta.headers  # sin estado: no hay sesiones que guardar
 
     assert cliente.get("/mcp", headers={**CABECERAS, "accept": "text/event-stream"}).status_code == 405

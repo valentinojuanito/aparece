@@ -10,7 +10,7 @@ from mcp.types import Implementation
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import accesos, disponibilidad, semilla
+from app.reservas import accesos, disponibilidad, reservas, semilla
 from app.reservas.disponibilidad import AVISO_DEMO, armar_horario_id
 from app.reservas.modelos import Reserva
 
@@ -218,6 +218,8 @@ def test_buscar_ver_servicios_horarios_reservar_ver_y_cancelar(demo, modo):
     assert reserva["vence"] == "2026-12-15T10:15:00-03:00"  # 15 minutos, en hora argentina
     # El demo no cobra: su seña es simulada y lo dice (lo simulado se dice).
     assert "en este negocio de demostración no se cobra: no hay link de pago" in reserva["proximo_paso"]
+    # Dice SENA_SIMULADA: con eso /turnos titula «Seña simulada» (test_web_pantallas).
+    assert reservas.SENA_SIMULADA in reserva["proximo_paso"]
     assert "retenido 15 minutos, hasta las 10:15 (hora de Argentina)" in reserva["proximo_paso"]
     assert pasos["servicios"].structured_content["toma_senas"] is True
     assert reserva["cliente"] == {"nombre": "Ana Pérez", "telefono": "+549******1234", "email": "a***@ejemplo.com"}
@@ -339,6 +341,29 @@ def test_cancelar_por_mcp_sin_codigo_no_cancela_nada(demo, argumentos):
     numero = reservar().structured_content["reserva_id"]
     resultado = llamar("cancelar_reserva", {"reserva_id": numero} | argumentos)
     assert resultado.is_error is True
+    assert guardadas()[0].estado == "retenida"
+    # Arreglos del 18/12: además de explicar el código, dice qué hacer sin él (comunicarse con el negocio). También
+    # cuando el error lo arma el SDK (falta «codigo» o viene null) y sin repetir lo que se mandó.
+    texto = resultado.content[0].text
+    assert "código para ver y cancelar" in texto
+    assert "comunique con el negocio" in texto and "negocio.telefono" in texto
+    assert "5555" not in texto
+
+
+@pytest.mark.parametrize("codigo", ["no tengo", "ABC123", " " * 3])
+def test_cancelar_con_un_codigo_mal_copiado_tambien_dice_que_hacer_sin_el(demo, codigo):
+    numero = reservar().structured_content["reserva_id"]
+    resultado = llamar("cancelar_reserva", {"reserva_id": numero, "codigo": codigo})
+    assert resultado.is_error is True
+    assert "comunique con el negocio" in resultado.content[0].text
+    assert guardadas()[0].estado == "retenida"
+
+
+def test_la_web_sigue_con_su_error_de_codigo_sin_los_textos_para_el_agente(demo, cliente):
+    """El «comunicate con el negocio (negocio.telefono…)» es para el agente: la API REST de la web no cambió."""
+    numero = reservar().structured_content["reserva_id"]
+    respuesta = cliente.post(f"/api/reservas/reservas/{numero}/cancelacion", json={"codigo": "ABC123"})
+    assert respuesta.status_code == 422 and "negocio.telefono" not in respuesta.text
     assert guardadas()[0].estado == "retenida"
 
 

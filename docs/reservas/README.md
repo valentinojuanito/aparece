@@ -10,36 +10,60 @@
 4. Nunca hay dos reservas en el mismo horario: cada reserva ocupa bloques de 5 minutos con `UNIQUE(recurso_id, inicio)` en la base, en la misma transacción.
 5. A quien reservó le llega por mail un código para ver y cancelar el turno, y al negocio un mail por cada turno y por cada cosa que tiene que resolver. Del cliente se guarda solo nombre, teléfono y email: nunca datos de salud.
 6. Cada negocio tiene su página para compartir (`/reservar/compartir/?n=negocio`): links para Instagram, WhatsApp y el mostrador, su QR, un cartel para imprimir y una imagen para historia. Cada link lleva `via` (qr, instagram, whatsapp_link, link), que solo sirve para contar de dónde llegó la reserva: no cambia precios, límites ni nada del recorrido.
-7. Se cuenta, sin datos personales, cuántas veces se abrió la página de un negocio y cuántas veces un agente pidió horarios (`res_contadores`), y el panel muestra por canal y `via` cuántas reservas se hicieron, se pagaron, vencieron, se cancelaron, vinieron o faltaron (esto último lo marca el panel cuando terminó el turno, con `POST /api/reservas/admin/reservas/{id}/asistencia`) (`GET /api/reservas/admin/metricas`, en JSON o en planilla CSV). El demo y los negocios marcados como `prueba` quedan afuera salvo que se pidan.
+7. Se cuenta, sin datos personales, cuántas veces se abrió la página de un negocio y cuántas veces un agente pidió horarios (`res_contadores`), y el panel muestra por canal y `via` cuántas reservas se hicieron, se pagaron, vencieron, se cancelaron, vinieron o faltaron (esto último lo marca el panel cuando terminó el turno, con `POST /api/reservas/admin/reservas/{id}/asistencia`) (`GET /api/reservas/admin/metricas`, en JSON o en planilla CSV; `formato=csv_ar` para abrirla en un Excel en castellano). El demo y los negocios marcados como `prueba` quedan afuera salvo que se pidan.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
 ## Correrlo en tu compu
 
-Necesitás Python 3.11 o más nuevo (en producción, 3.13) y Node 22.
+**Python 3.13**, la misma versión que Render (`PYTHON_VERSION=3.13.5`) y que el CI: así lo que anda en tu compu anda allá. Con 3.11 o 3.12 también corre, pero si algo falla, probá primero con 3.13. Y **Node 22**, el del CI. Cada comando va en Linux o Mac (bash) y en Windows (PowerShell); en PowerShell, uno por línea.
+
+**1. La API.** En una terminal, desde la carpeta del repositorio:
 
 ```bash
-cd api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+cd api
+python3.13 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
 ```
+
+```powershell
+cd api
+py -3.13 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Si PowerShell dice que «la ejecución de scripts está deshabilitada», corré antes `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` (vale solo para esa ventana) y volvé a activar. Con el entorno activado, el renglón empieza con `(.venv)`; en cada terminal nueva hay que volver a activarlo (desde `api`: `. .venv/bin/activate` o `.venv\Scripts\Activate.ps1`).
+
+Para el panel de reservas (métricas, conectar Mercado Pago) copiá `api/.env.example` como `api/.env` y poné una `ADMIN_CLAVE` de 32 caracteres o más: el ejemplo dice cómo generarla en bash y en PowerShell. Sin ella, todo lo demás anda igual.
+
+Con el entorno activado, igual en los dos:
 
 ```bash
 python -m app.reservas.semilla
-```
-
-```bash
 uvicorn app.main:app --reload --port 8000
 ```
 
 La semilla carga el **Consultorio Demo**, un negocio inventado. Con eso ya andan:
 - la API en `http://localhost:8000/docs`;
-- el servidor MCP en `http://localhost:8000/mcp`, para probarlo con `npx @modelcontextprotocol/inspector`.
+- el servidor MCP en `http://localhost:8000/mcp`, para probarlo con el MCP Inspector (`npx @modelcontextprotocol/inspector@latest`, ver [`contrato-mcp.md`](contrato-mcp.md)).
 
 Sin variables de Mercado Pago la seña del demo es simulada: se reserva sin link de pago. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail.
 
-La web, en otra terminal:
+**2. La web**, en otra terminal, desde la carpeta del repositorio. La variable va en la misma terminal que `npm run dev`:
 
 ```bash
-cd web && npm ci && NEXT_PUBLIC_RESERVAS_API_URL=http://localhost:8000 npm run dev
+cd web
+npm ci
+NEXT_PUBLIC_RESERVAS_API_URL=http://localhost:8000 npm run dev
+```
+
+```powershell
+cd web
+npm ci
+$env:NEXT_PUBLIC_RESERVAS_API_URL = "http://localhost:8000"
+npm run dev
 ```
 
 Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. La página para compartir del demo está en `http://localhost:3000/reservar/compartir/?n=consultorio-demo`; para que el QR apunte a la dirección pública de verdad, al armar la web va `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (ver [`deploy.md`](deploy.md), paso 8). Sin esa variable la página avisa que el QR es de prueba.
@@ -48,26 +72,41 @@ Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. La página para comp
 
 Tests de la API (el puente y el resto de Aparecé). Tienen que pasar antes de cualquier PR:
 
+Con el entorno de la API activado, desde `api` (igual en bash y en PowerShell):
+
 ```bash
-cd api && pytest
+pytest
 ```
 
 Los del puente también contra Postgres (borra y vuelve a crear las tablas `res_*` de esa base; el nombre tiene que llevar «prueba» o «test»):
 
 ```bash
-cd api && RESERVAS_TESTS_DB=postgresql://usuario:clave@localhost:5432/aparece_prueba pytest tests/reservas -q
+RESERVAS_TESTS_DB=postgresql://usuario:clave@localhost:5432/aparece_prueba pytest tests/reservas -q
 ```
+
+```powershell
+$env:RESERVAS_TESTS_DB = "postgresql://usuario:clave@localhost:5432/aparece_prueba"
+pytest tests/reservas -q
+```
+
+(En PowerShell la variable queda puesta hasta que cerrás la ventana: para volver a SQLite, `Remove-Item Env:RESERVAS_TESTS_DB`.)
 
 **Punta a punta, en tu compu.** Usa una base temporal, Mercado Pago y mail simulados, y no lee `api/.env`. Conecta el Mercado Pago del demo, reserva con seña, paga, manda el aviso firmado, espera la confirmación, lee el mail con el código y cancela con él. Termina con «OK» o dice en qué paso falló.
 
+Desde `api`, con el entorno activado (igual en los dos):
+
 ```bash
-cd api && python scripts/prueba_reserva.py --local
+python scripts/prueba_reserva.py --local
 ```
 
 **Las pantallas `/reservar` y `/turnos`**, en un Chromium de celular con la API interceptada:
 
+Desde `web` (igual en los dos, un comando por línea; la primera vez, además, `npx playwright install chromium`):
+
 ```bash
-cd web && npm run build && npm i --no-save playwright && node scripts/probar-reservas.mjs
+npm run build
+npm i --no-save playwright
+node scripts/probar-reservas.mjs
 ```
 
 **Contra la API publicada en Render**, con un pago de verdad: los pasos están en [`deploy.md`](deploy.md) (paso 9).
@@ -110,8 +149,10 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
-| `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador. |
+| `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno y no del informe. No importa nada del módulo. |
+| `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador (`SOLO=texto` corre solo las que lo tienen en el nombre). |
 | `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
+| `docs/reservas/capturas-arreglos/` | Capturas de los arreglos de la prueba en Windows: `/turnos` (seña simulada, «Con este link…», con el teléfono, 404) y `/reservar/compartir` con la dirección de prueba. |
 | `docs/reservas/` | Este README, `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.

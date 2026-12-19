@@ -396,11 +396,51 @@ def test_el_csv_tiene_los_mismos_numeros_que_el_json(con_datos):
                     assert de_csv[campo] == str(valor), campo
 
 
+def test_el_csv_para_excel_en_castellano_tiene_los_mismos_numeros_que_el_json(con_datos):
+    """formato=csv_ar: punto y coma entre columnas, coma decimal y BOM UTF-8, para que Excel en castellano lo abra en
+    columnas y con los decimales bien. Mismas filas, columnas y totales que el JSON."""
+    for params in ({}, {"incluir_demo": 1}):
+        datos = _metricas(con_datos, **params).json()
+        respuesta = _metricas(con_datos, formato="csv_ar", **params)
+        assert respuesta.headers["content-type"].startswith("text/csv")
+        assert respuesta.headers["content-type"].lower().endswith("charset=utf-8")
+        disposicion = respuesta.headers["content-disposition"]
+        assert "attachment" in disposicion and disposicion.endswith('.csv"')
+        crudo = respuesta.content
+        assert crudo.startswith(b"\xef\xbb\xbf")  # BOM UTF-8: sin él, Excel lee «Ã©» en lugar de «é»
+        texto = crudo[3:].decode("utf-8")
+        assert not texto.startswith("\ufeff")  # un solo BOM
+        filas = list(csv.DictReader(io.StringIO(texto), delimiter=";"))
+        esperado = datos["filas"] + datos["totales"]
+        assert len(filas) == len(esperado)
+        decimales = 0
+        for de_csv, de_json in zip(filas, esperado):
+            assert list(de_csv) == list(de_json)
+            for campo, valor in de_json.items():
+                if isinstance(valor, bool):
+                    assert de_csv[campo] == ("si" if valor else "no")
+                elif valor is None:
+                    assert de_csv[campo] == ""
+                elif isinstance(valor, float):
+                    assert "." not in de_csv[campo] and "," in de_csv[campo], campo
+                    assert float(de_csv[campo].replace(",", ".")) == valor, campo
+                    decimales += 1
+                else:
+                    assert de_csv[campo] == str(valor), campo
+        assert decimales > 0  # el ejemplo tiene porcentajes y promedios, para probar la coma
+    # El csv de siempre no cambió: coma entre columnas, punto decimal y sin BOM.
+    comun = _metricas(con_datos, formato="csv")
+    assert not comun.content.startswith(b"\xef\xbb\xbf")
+    assert comun.text.splitlines()[0].startswith("canal,via,de_prueba,")
+    assert ",50.0," in comun.text
+
+
 def test_metricas_piden_la_clave_como_el_resto_del_panel(con_datos, monkeypatch):
     ruta = "/api/reservas/admin/metricas"
     assert con_datos.get(ruta).status_code == 401
     assert con_datos.get(ruta, headers={"X-Clave": "otra"}).status_code == 401
     assert con_datos.get(ruta, params={"formato": "csv"}).status_code == 401
+    assert con_datos.get(ruta, params={"formato": "csv_ar"}).status_code == 401
     monkeypatch.delenv("ADMIN_CLAVE")
     assert con_datos.get(ruta, headers=PANEL).status_code == 503
     monkeypatch.setenv("ADMIN_CLAVE", "corta")

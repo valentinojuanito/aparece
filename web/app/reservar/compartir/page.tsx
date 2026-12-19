@@ -85,27 +85,29 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
     return { instagram: de("instagram"), whatsapp: de("whatsapp_link"), link: de("link"), qr: de("qr") };
   }, [destino.base, negocio.id]);
   const mensaje = mensajeDeWhatsapp(negocio.nombre, links.whatsapp);
-  const texto = textoDelCartel(ficha.servicios.some((s) => s.pide_sena));
+  // Habla de seña solo si algún servicio activo la pide y se puede reservar (un negocio que todavía no toma señas no
+  // ofrece esos servicios). La API manda solo los servicios activos.
+  const texto = textoDelCartel(ficha.servicios.some((s) => s.pide_sena && s.se_puede_reservar));
   const [svg, setSvg] = useState<string | null>(null);
   const [historia, setHistoria] = useState<string | null>(null);
   const [fallaImagen, setFallaImagen] = useState<string | null>(null);
   const [tamano, setTamano] = useState<Tamano>("A5");
+  const avisoDePrueba = destino.deprueba && !negocio.demo;
 
   useEffect(() => {
     let vivo = true;
     qrEnSvg(links.qr)
       .then((s) => vivo && setSvg(s))
       .catch(() => vivo && setFallaImagen("No pudimos armar el código QR en este navegador."));
-    imagenParaHistoria({ nombre: negocio.nombre, texto, link: links.qr, demo: negocio.demo })
+    imagenParaHistoria({ nombre: negocio.nombre, texto, link: links.qr, demo: negocio.demo, deprueba: avisoDePrueba })
       .then((png) => vivo && setHistoria(png))
       .catch(() => vivo && setFallaImagen("No pudimos armar la imagen para historia en este navegador."));
     return () => {
       vivo = false;
     };
-  }, [links.qr, negocio.nombre, negocio.demo, texto]);
+  }, [links.qr, negocio.nombre, negocio.demo, texto, avisoDePrueba]);
 
   const qrSvg = svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
-  const avisoDePrueba = destino.deprueba && !negocio.demo;
 
   function imprimir(t: Tamano) {
     flushSync(() => setTamano(t));
@@ -126,12 +128,14 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
       <div className="pantalla">
         <Marco>
           {avisoDePrueba && (
-            <div role="alert" className="mb-6 rounded-2xl border-2 border-red-300 bg-red-50 px-5 py-4 text-red-900">
-              <p className="text-[17px] font-bold leading-snug">
+            <div role="alert" className="mb-7 rounded-2xl border-4 border-red-500 bg-red-50 px-5 py-5 text-red-900">
+              <p className="titular text-[24px] font-bold leading-tight">
                 Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.
               </p>
-              <p className="mt-1 text-[14px]">
-                Apunta a {linkParaLeer(destino.base)}. Pedile a Aparecé el link definitivo antes de imprimir o publicar.
+              <p className="mt-2 text-[16px] leading-snug">
+                Apunta a {linkParaLeer(destino.base)}, que puede no abrir en el celular de tus clientes. Pedile a
+                Aparecé el link definitivo antes de imprimir o publicar. El cartel y la imagen para historia también lo
+                dicen.
               </p>
             </div>
           )}
@@ -239,7 +243,7 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={historia}
-                alt={`Imagen para historia con el QR de ${negocio.nombre}`}
+                alt={`Imagen para historia con el QR de ${negocio.nombre}: «${texto}»${avisoDePrueba ? ". Dice que es una dirección de prueba" : ""}`}
                 data-qr="historia"
                 className="mx-auto block w-48 rounded-xl border border-slate-200"
               />
@@ -359,6 +363,16 @@ function Cartel(props: {
         WebkitPrintColorAdjust: "exact",
       }}
     >
+      {props.deprueba && (
+        <p
+          data-aviso-prueba
+          className="font-bold"
+          style={{ fontSize: mm(5.2), lineHeight: 1.2, color: "#b91c1c", border: `${mm(0.8)} solid #b91c1c`,
+            borderRadius: mm(2), padding: `${mm(2)} ${mm(3)}`, marginBottom: mm(5) }}
+        >
+          Dirección de prueba: este QR puede no abrir. No lo imprimas para un negocio real.
+        </p>
+      )}
       <p className="titular font-bold" style={{ fontSize: mm(props.nombre.length > 40 ? 7 : 10), lineHeight: 1.1, overflowWrap: "anywhere" }}>
         {props.nombre}
       </p>
@@ -366,12 +380,11 @@ function Cartel(props: {
         {props.texto}
       </p>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={props.qr} alt="" style={{ width: mm(100), height: mm(100), marginTop: mm(6), imageRendering: "pixelated" }} />
+      {/* Con el aviso de prueba arriba, el QR se achica para dejar margen en la hoja (revisión del PR 7). */}
+      <img src={props.qr} alt="" style={{ width: mm(props.deprueba ? 88 : 100), height: mm(props.deprueba ? 88 : 100),
+        marginTop: mm(6), imageRendering: "pixelated" }} />
       <p style={{ fontSize: mm(4.2), marginTop: mm(3), overflowWrap: "anywhere" }}>{linkParaLeer(props.link)}</p>
       {props.demo && <p style={{ fontSize: mm(3.2), marginTop: mm(3) }}>Negocio de demostración: los datos son inventados.</p>}
-      {props.deprueba && (
-        <p style={{ fontSize: mm(3.2), marginTop: mm(3), color: "#b91c1c" }}>Dirección de prueba: no lo uses para un negocio real.</p>
-      )}
     </div>
   );
 }

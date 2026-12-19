@@ -91,7 +91,13 @@ function ajustar(ctx: CanvasRenderingContext2D, texto: string, peso: number, des
   return { tam: 28, lineas: renglones(ctx, texto, ancho) };
 }
 
-export async function imagenParaHistoria(datos: { nombre: string; texto: string; link: string; demo: boolean }): Promise<string> {
+export async function imagenParaHistoria(datos: {
+  nombre: string;
+  texto: string;
+  link: string;
+  demo: boolean;
+  deprueba: boolean;
+}): Promise<string> {
   try {
     await Promise.all([document.fonts.load(`700 80px ${FUENTE}`), document.fonts.load(`500 40px ${FUENTE}`)]);
   } catch {
@@ -156,6 +162,14 @@ export async function imagenParaHistoria(datos: { nombre: string; texto: string;
   if (datos.demo) {
     ctx.font = `500 34px ${FUENTE}`;
     ctx.fillText("Negocio de demostración: los datos son inventados.", ANCHO / 2, ALTO - 120);
+  }
+  if (datos.deprueba) {
+    // Una franja roja arriba, fuera del QR: que nadie la publique pensando que es la definitiva.
+    ctx.fillStyle = "#b91c1c";
+    ctx.fillRect(0, 0, ANCHO, 120);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 42px ${FUENTE}`;
+    ctx.fillText("DIRECCIÓN DE PRUEBA: NO LA PUBLIQUES", ANCHO / 2, 78);
   }
   return lienzo.toDataURL("image/png");
 }

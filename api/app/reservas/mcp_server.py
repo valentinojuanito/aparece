@@ -11,14 +11,21 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 from starlette.responses import PlainTextResponse
 
-from . import catalogo, limites, metricas, pagos_mp, reservas
+from . import accesos, catalogo, limites, metricas, pagos_mp, reservas
 from .ajustes import ajustes
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import canal_de_cliente_mcp, nombres_de_mas
-from .disponibilidad import ErrorDeConsulta, HorariosLibres, consultar_horarios
+from .disponibilidad import (
+    TOPE_SIN_HASTA,
+    DatoInvalido,
+    ErrorDeConsulta,
+    HorariosLibres,
+    consultar_horarios,
+)
 from .reservas import ReservaPublica
 
 servidor = MCPServer(
@@ -54,9 +61,10 @@ _SOLO_LECTURA = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorl
     description=(
         "Muestra los horarios libres de un servicio de un negocio (con quién y a qué hora, en hora de Argentina): son "
         "los únicos que se pueden ofrecer. Devuelve una lista de horarios, cada uno con horario_id, inicio, fin, día "
-        "de la semana y recurso (el profesional, el sillón o la cancha), más avisos. Sin fechas trae los próximos 7 "
-        "días; para un día o una semana, pasá desde y hasta. No filtra por franja: «a la tarde» o «a las 10» los "
-        "elegís vos de esta lista.\n"
+        "de la semana y recurso (el profesional, el sillón o la cancha), más avisos. Sin fechas trae los próximos días "
+        f"(hasta {TOPE_SIN_HASTA} horarios, en días enteros; si el primer día tiene más, viene entero); si hay_mas es "
+        "true, un aviso dice desde qué día seguir. Para un día o una semana, pasá desde y hasta. No filtra por "
+        "franja: «a la tarde» o «a las 10» los elegís vos de esta lista.\n"
         "Usá solo estos horarios: no ofrezcas ni calcules otros, ni corras uno de hora. Podés resumirlos («cada "
         "media hora de 14 a 19») solo si en ese rango no falta ninguno. No digas si un día es hábil o feriado ni saques "
         "días por tu cuenta: si vienen horarios en un feriado, ofrecelos igual que los demás. Si a la misma hora hay "
@@ -78,7 +86,9 @@ def ver_horarios(
         str | None, Field(description="Primer día a mirar, AAAA-MM-DD (día de Argentina). Si falta, hoy.")
     ] = None,
     hasta: Annotated[
-        str | None, Field(description="Último día a mirar, AAAA-MM-DD, incluido. Si falta, 6 días después de «desde».")
+        str | None, Field(description="Último día a mirar, AAAA-MM-DD, incluido. Si falta, 6 días después de «desde», "
+                                      f"y la respuesta trae hasta {TOPE_SIN_HASTA} horarios (si el primer día tiene "
+                                      "más, viene entero).")
     ] = None,
 ) -> Annotated[CallToolResult, HorariosLibres]:
     def buscar() -> HorariosLibres:
@@ -331,8 +341,17 @@ def cancelar_reserva(
     reserva_id: Annotated[str, _NUMERO],
     codigo: Annotated[str, Field(description=_CODIGO)],
 ) -> Annotated[CallToolResult, ReservaPublica]:
-    return _atender(ctx, ("reserva_id", "codigo"),
-                    lambda: reservas.cancelar(reserva_id, codigo=codigo))
+    return _atender(ctx, ("reserva_id", "codigo"), lambda: _cancelar_por_mcp(reserva_id, codigo))
+
+
+def _cancelar_por_mcp(reserva_id: str, codigo: str) -> ReservaPublica:
+    """Sin código, o con uno vacío o mal copiado, el error dice además qué hacer sin él: comunicarse con el negocio
+    (arreglos del 18/12/2026). Solo acá: la web siempre manda el código de su link y sus textos son otros."""
+    if not codigo.strip():
+        raise DatoInvalido(accesos.SIN_CODIGO_PARA_CANCELAR)
+    if not accesos.tiene_forma(codigo):
+        raise DatoInvalido(f"{accesos.MAL_FORMADO} {accesos.SIN_EL_CODIGO}")
+    return reservas.cancelar(reserva_id, codigo=codigo)
 
 
 def _errores_sin_eco() -> None:
@@ -340,17 +359,43 @@ def _errores_sin_eco() -> None:
     copia en él todo lo que mandó el cliente: también un «motivo» de más o un teléfono. Con hide_input_in_errors el
     error dice qué campo falla y por qué, sin repetir lo que vino.
 
+    De paso, a cancelar_reserva le suma _sin_codigo. El SDK 2.4 ya trae hide_input_in_errors; el validador se suma
+    igual (con el SDK 2.4, saltear las tools que ya lo traían dejaba a cancelar_reserva sin él).
+
     El SDK lee arg_model en cada llamada (lo dice FuncMetadata), así que alcanza con cambiarlo una vez.
-    test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando avisa si una versión nueva del SDK lo rompe.
+    test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando y test_cancelar_por_mcp_sin_codigo_no_cancela_nada
+    avisan si una versión nueva del SDK lo rompe.
     """
     administrador = getattr(servidor, "_tool_manager", None)
     for tool in administrador.list_tools() if administrador is not None else ():
         modelo = tool.fn_metadata.arg_model
-        if not modelo.model_config.get("hide_input_in_errors"):
-            tool.fn_metadata.arg_model = type(modelo.__name__, (modelo,), {
-                "__module__": modelo.__module__,
-                "model_config": ConfigDict(**modelo.model_config, hide_input_in_errors=True),
-            })
+        ocultar = not modelo.model_config.get("hide_input_in_errors")
+        sin_codigo = (tool.name == "cancelar_reserva"
+                      and "_sin_codigo" not in modelo.__pydantic_decorators__.model_validators)
+        if not (ocultar or sin_codigo):
+            continue
+        extra = {"_sin_codigo": model_validator(mode="before")(_sin_codigo)} if sin_codigo else {}
+        tool.fn_metadata.arg_model = type(modelo.__name__, (modelo,), {
+            "__module__": modelo.__module__,
+            "model_config": ConfigDict(**{**modelo.model_config, "hide_input_in_errors": True}),
+            **extra,
+        })
+
+
+def _sin_codigo(cls, datos):
+    """cancelar_reserva sin «codigo» (falta o viene null): el SDK diría solo «Field required». Que diga también qué
+    hacer sin el código: comunicarse con el negocio (arreglos del 18/12/2026). El texto lo sigue anteponiendo el SDK
+    («Error executing tool …»), sin repetir lo que se mandó (hide_input_in_errors)."""
+    if isinstance(datos, dict) and datos.get("codigo") is None:
+        raise PydanticCustomError("sin_codigo", accesos.SIN_CODIGO_PARA_CANCELAR)
+    return datos
+
+
+def presentarse(version: str) -> None:
+    """El servidor se presenta (serverInfo.version) con la versión de la API, que la pasa registrar(): sin esto iba
+    vacía. El SDK la guarda en su servidor de bajo nivel y no la deja cambiar después de crearlo; el módulo no importa
+    main ni config (regla 6). test_mcp_es_solo_post_y_responde_json avisa si una versión nueva del SDK lo rompe."""
+    servidor._lowlevel_server.version = version
 
 
 _errores_sin_eco()

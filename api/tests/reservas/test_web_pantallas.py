@@ -103,6 +103,7 @@ def test_la_web_reconoce_los_avisos_que_la_api_escribe_para_agentes(base, monkey
 
     # Un negocio real con un servicio con seña y sin Mercado Pago, y más horarios de los que entran en una respuesta.
     monkeypatch.setattr(disponibilidad, "TOPE_HORARIOS", 10)
+    monkeypatch.setattr(disponibilidad, "TOPE_SIN_HASTA", 10)  # el corte es el mismo con o sin «hasta»
     with sesion() as s:
         neg = A.negocio(s)
         A.recurso(s, neg, "Dra. Ana", horario=((range(7), "9:00", "11:00"),))
@@ -119,3 +120,13 @@ def test_la_web_reconoce_los_avisos_que_la_api_escribe_para_agentes(base, monkey
         assert any(a.startswith(comienzo) for a in de_agentes), f"la API ya no manda un aviso que empiece así: {comienzo}"
     # Y no se lleva puesto el que sí es para la persona.
     assert not any(AVISO_DEMO.startswith(c) for c in comienzos)
+
+
+def test_la_web_reconoce_la_sena_simulada_por_el_texto_de_la_api():
+    """«Seña simulada» sale solo cuando la API dice que en el demo no se cobra (reservas.SENA_SIMULADA), no por que falte
+    link_pago: un demo con Mercado Pago conectado y el link vencido también manda link_pago null (revisión del PR 7)."""
+    from app.reservas import reservas
+
+    turnos = _codigo(PANTALLAS / "turnos" / "page.tsx")
+    assert f'"{reservas.SENA_SIMULADA}"' in turnos
+
