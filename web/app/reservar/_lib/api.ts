@@ -32,6 +32,8 @@ export type ServicioOfrecido = {
 export type ServiciosDelNegocio = {
   negocio: FichaDelNegocio;
   toma_senas: boolean;
+  // true en un demo cuya seña es simulada: no se paga nada ni hay link de pago (la página no promete Mercado Pago).
+  sena_simulada: boolean;
   servicios: ServicioOfrecido[];
   // Si a quien deja su email le llega la confirmación con el link: si es false, la página no lo promete.
   avisa_por_mail: boolean;

@@ -220,6 +220,10 @@ function Reservar() {
   // Con cualquiera: un botón por hora, con el primer profesional libre (la API los ordena). Si no, los de esa persona.
   const visibles = conQuien ? delDia.filter((h) => h.recurso.id === conQuien) : primeroPorHora(delDia);
   const sena = servicio?.pide_sena ? servicio.sena : 0;
+  // Lo simulado se dice: en el demo que no cobra no se paga nada (la API lo marca en sena_simulada).
+  const simulada = n.demo && ficha.sena_simulada;
+  // Con el aviso de demo fijo arriba, el paso al que baja la página queda debajo del aviso, no tapado.
+  const margen = n.demo ? "scroll-mt-28" : "scroll-mt-4";
 
   return (
     <Marco>
@@ -254,7 +258,7 @@ function Reservar() {
                   <span className="mt-1 block text-[15px] text-slate-600">
                     {duracion(s.duracion_minutos)}
                     {s.precio !== null && ` · ${pesos(s.precio)}`}
-                    {s.pide_sena ? ` · seña ${pesos(s.sena)}` : " · sin seña"}
+                    {s.pide_sena ? ` · seña ${pesos(s.sena)}${simulada ? " (simulada)" : ""}` : " · sin seña"}
                   </span>
                   {s.descripcion && <span className="mt-1 block text-[15px] text-slate-500">{s.descripcion}</span>}
                   {!s.se_puede_reservar && (
@@ -271,7 +275,7 @@ function Reservar() {
       </section>
 
       {servicio && (
-        <section ref={pasoHorarios} aria-labelledby="paso-horario" className="mt-9 scroll-mt-4">
+        <section ref={pasoHorarios} aria-labelledby="paso-horario" className={`mt-9 ${margen}`}>
           <h2 id="paso-horario" className="titular text-xl font-semibold">
             2. Elegí el día y el horario
           </h2>
@@ -401,7 +405,7 @@ function Reservar() {
       )}
 
       {servicio && horario && (
-        <section ref={pasoDatos} aria-labelledby="paso-datos" className="mt-9 scroll-mt-4">
+        <section ref={pasoDatos} aria-labelledby="paso-datos" className={`mt-9 ${margen}`}>
           <h2 id="paso-datos" className="titular text-xl font-semibold">
             3. Tus datos
           </h2>
@@ -411,7 +415,7 @@ function Reservar() {
               {conMayuscula(cuando(horario))} · con {horario.recurso.nombre}
             </p>
             {servicio.precio !== null && <p>Precio: {pesos(servicio.precio)}</p>}
-            {sena > 0 && <p>Seña para reservar: {pesos(sena)}</p>}
+            {sena > 0 && <p>Seña para reservar: {pesos(sena)}{simulada ? " (simulada: no se paga)" : ""}</p>}
           </div>
           <form method="post" onSubmit={reservar} className="mt-5 grid gap-4">
             <label className="block text-[15px] font-medium text-slate-800">
@@ -467,14 +471,15 @@ function Reservar() {
             </p>
             {sena > 0 && (
               <p className="text-[15px] leading-snug text-slate-700">
-                Para confirmar el turno se paga una seña de {pesos(sena)} con Mercado Pago, en la cuenta del negocio.
-                Te guardamos el lugar unos minutos mientras pagás.
+                {simulada
+                  ? `En este negocio de demostración la seña de ${pesos(sena)} es simulada: no se paga nada y no hay link de pago.`
+                  : `Para confirmar el turno se paga una seña de ${pesos(sena)} con Mercado Pago, en la cuenta del negocio. Te guardamos el lugar unos minutos mientras pagás.`}
               </p>
             )}
             <Falla texto={fallaReserva} />
             <div className="flex flex-col gap-3 sm:flex-row">
               <button type="submit" disabled={enviando} className={BOTON_PRINCIPAL}>
-                {enviando ? "Reservando…" : sena > 0 ? "Reservar y pagar la seña" : "Reservar"}
+                {enviando ? "Reservando…" : sena > 0 && !simulada ? "Reservar y pagar la seña" : "Reservar"}
               </button>
               {otroHorario && (
                 <button type="button" className={BOTON_SECUNDARIO} onClick={volverAHorarios}>

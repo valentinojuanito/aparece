@@ -57,7 +57,7 @@ Busca negocios activos que toman turnos con Aparecé. Solo lee (`readOnlyHint`, 
 
 Ninguno distingue tildes ni mayúsculas. Sin filtros, devuelve todos los negocios activos (como mucho 20, por nombre).
 
-Los negocios de demostración salen solo si `texto` tiene la palabra «demo» (por ejemplo «Consultorio Demo» o «demo»), o si en la base no hay ningún negocio real: así nunca se mezclan con negocios de verdad, tampoco buscando «consultorio». Y si `texto` tiene «demo», salen solo los de demostración, aunque un negocio real tenga «demo» adentro del nombre (Estética Demonte).
+Los negocios de demostración (Consultorio Demo y, desde el día 7, Estética Demo) salen solo si `texto` tiene la palabra «demo» (por ejemplo «Consultorio Demo», «estética demo» o «demo»), también en una base sin negocios reales: así nunca se mezclan con negocios de verdad, tampoco buscando «consultorio». Y si `texto` tiene «demo», salen solo los de demostración, aunque un negocio real tenga «demo» adentro del nombre (Estética Demonte).
 
 Ejemplo: `{"texto": "Consultorio Demo"}` devuelve
 
@@ -92,6 +92,7 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
   "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true, "rubro": "odontologia",
               "zona": "CABA", "direccion": null, "telefono": null},
   "toma_senas": true,
+  "sena_simulada": true,
   "servicios": [
     {"servicio_id": "demo-consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
      "precio": null, "sena": 5000, "pide_sena": true, "se_puede_reservar": true},
@@ -107,6 +108,7 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 
 - `precio` y `sena` en pesos. `precio: null` = el negocio no lo publica. `pide_sena` = hay que pagar una seña para confirmar.
 - `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente (no venció sin poder renovarse, se puede leer con la clave del servidor y, si Mercado Pago no deja renovarlo, todavía dura más que una retención y 30 minutos) y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`). Si el demo cobra de verdad (`RESERVAS_DEMO_COBRA=1` y su Mercado Pago conectado), se mira como un negocio real. Con `RESERVAS_SOLO_DEMO` cerrado (sin la variable, o con cualquier valor que no sea `0`), es `false` en todo negocio que no es demo, y `avisa_por_mail` también.
+- `sena_simulada` (día 7) = `true` en un negocio de demostración cuya seña es simulada: no se paga nada y no hay link de pago. Así la página del demo lo dice antes de reservar («seña simulada: no se paga nada») en lugar de prometer Mercado Pago. `false` en todo negocio real y en el Consultorio Demo cuando cobra de verdad (`RESERVAS_DEMO_COBRA=1` y conectado). La Estética Demo la tiene siempre en `true`.
 - `se_puede_reservar` = se puede reservar hoy. Es `false` solo en un servicio que pide seña de un negocio que no toma señas. Entonces `avisos` trae «Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.». Los servicios sin seña de ese negocio se reservan igual.
 - Solo servicios activos, en el orden que eligió el negocio.
 - `negocio` trae además (día 4) los datos comerciales que publica el negocio: `rubro`, `zona`, `direccion` y `telefono` (`null` si no los cargó: no los inventes). Con ellos arma la página `/reservar` su cabecera y su JSON-LD.
@@ -119,6 +121,7 @@ Un negocio real que no conectó su Mercado Pago (o lo desconectó, o Mercado Pag
   "negocio": {"id": "consultorio-sonrisas", "nombre": "Consultorio Sonrisas", "demo": false, "rubro": "odontologia",
               "zona": "La Plata", "direccion": "Calle 7 1234", "telefono": "221 555-0000"},
   "toma_senas": false,
+  "sena_simulada": false,
   "servicios": [
     {"servicio_id": "consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
      "precio": 20000, "sena": 5000, "pide_sena": true, "se_puede_reservar": false},
@@ -470,6 +473,17 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 
 Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de un negocio. Gasta del balde de lo que lee (429 si se pasa).
 
+## Agenda (día 7)
+
+`GET /api/reservas/negocios/{negocio_id}/agenda` es la agenda del negocio para la página `/reservar/agenda/?n=…`: los turnos de **hoy y mañana en hora de Argentina** (de las 00:00 de hoy a las 00:00 de pasado mañana; a las 23:59 todavía es «hoy»), y los números del día. Para Aparecé y el negocio, no para agentes: no es una tool.
+
+- **Quién la ve:** un negocio de demostración, cualquiera, sin clave. Uno real, solo con `X-Clave: <ADMIN_CLAVE>`; sin clave o con una equivocada, 401, también si el negocio no existe (así no se puede averiguar qué ids existen). Con la clave, uno que no existe da 404. Una clave equivocada da 401 también en el demo. Sin `ADMIN_CLAVE` configurada, o corta, un negocio real da 503 y el demo se sigue viendo sin clave.
+- **Qué trae cada turno:** `dia`, `hora`, `hora_fin`, `servicio`, `profesional`, `estado` (`retenida`, `confirmada`, `cancelada`, `asistio` o `ausente`; las vencidas no salen), `sena` (en pesos), `sena_pagada` (Mercado Pago confirmó el pago), `canal`, `via`, `inicial` (la inicial del nombre con punto, «J.») y `termino` (ya terminó: se puede marcar la asistencia). **Nunca** el nombre entero, el teléfono, el email ni el código. `reserva_id` sale solo con la clave (para marcar la asistencia o cancelar en `/admin`); sin clave, `null`.
+- **Los números del día** (`hoy`): `visitas`, `busquedas`, `reservas`, `confirmadas`, `canceladas`, `senas_cobradas` y `senas_pesos` de hoy, los mismos que da `GET /admin/metricas` para hoy y ese negocio (las reservas se cuentan por el día en que se hicieron, no por el del turno).
+- Además: `negocio_id`, `negocio` (nombre), `demo`, `con_clave`, `ahora` (HH:MM de Argentina), `dias` (dos, con `fecha`, `nombre` —«Hoy, martes 15/12»— y `turnos` ordenados por hora) y `avisos` (en el demo, el de demostración).
+- `formato=csv` o `formato=csv_ar` (para Excel en castellano: punto y coma y BOM) devuelve los turnos en una planilla con las columnas `dia`, `hora`, `hora_fin`, `servicio`, `profesional`, `estado`, `sena`, `sena_pagada`, `canal`, `via`, `inicial`: sin el número de reserva ni datos de la persona. Pide la clave también en el demo.
+- `Cache-Control: no-store`. Gasta del balde de lo que lee. Un parámetro de más da 422. Solo lee: no confirma, retiene ni cancela nada. Las acciones de la página van a las rutas del panel de siempre (`/admin/reservas/{id}/asistencia` y `/admin/reservas/{id}/cancelacion`).
+
 ## Lo que llama Mercado Pago
 
 No son para agentes ni para la web: no salen en `/mcp` ni en la documentación automática de la API.
@@ -493,6 +507,7 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada que todavía no empezó (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`), que llegó esa fecha de corte (`mp_corte`, día 4) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. Desde el día 4, cada uno sale además por mail al negocio. |
 | `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado` o `sin_efecto`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`, `tope_direccion`, `tope_del_dia`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
 | `POST /api/reservas/admin/reservas/{reserva_id}/asistencia` | (Día 6.) Con `{"estado": "asistio"}` o `{"estado": "ausente"}`, y nada más (sin notas). Marca si la persona vino o faltó, solo en una reserva confirmada y solo cuando el turno ya terminó. Devuelve la reserva. Marcar lo mismo otra vez da 200 sin cambiar nada; 409 si el turno todavía no terminó («El turno todavía no terminó: la asistencia se marca cuando termina.»), si ya estaba marcada al revés o si la reserva no está confirmada; 404 si no existe; 422 con otro estado o un campo de más (sin repetir lo que se mandó). No confirma ni cancela nada. |
+| `GET /api/reservas/negocios/{negocio_id}/agenda?formato=…` | (Día 7.) La agenda de hoy y mañana: ver «Agenda» abajo. Es la única ruta fuera de `/admin` que acepta la clave: el demo se ve sin ella, un negocio real solo con ella. |
 | `GET /api/reservas/admin/metricas?desde=…&hasta=…&negocio_id=…&incluir_demo=1&formato=csv` | (Día 6.) De dónde vienen las reservas y cuántas se concretan, por canal y via. Todo opcional: `desde` y `hasta` son días de Argentina (`AAAA-MM-DD`, incluidos; sin fechas, los últimos 30 días; hasta 366 días); `negocio_id`, uno solo (404 si no existe); `incluir_demo=1` suma el demo y los negocios marcados como prueba, siempre aparte; `formato=csv` devuelve una planilla con las mismas columnas, y `formato=csv_ar` la misma planilla para Excel en castellano (ver abajo). 422 con fechas mal escritas o al revés, un rango largo, otro formato o un parámetro de más. Ver abajo. |
 | `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Si el turno estaba confirmado, les avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails. Mismos errores que `cancelar_reserva`, salvo los del código. |
 

@@ -491,6 +491,34 @@ def test_el_demo_no_cobra_salvo_que_se_pida(c, monkeypatch):
     assert cobrada.link_pago and c.mp.preferencias[cobrada.link_pago.rsplit("=", 1)[1]]["usuario"] == "777"
 
 
+def test_la_estetica_demo_simula_la_sena_aunque_el_consultorio_demo_cobre(c, monkeypatch):
+    """Día 7: RESERVAS_DEMO_COBRA es para el Consultorio Demo. La Estética Demo simula siempre, aunque alguien le
+    conecte un Mercado Pago: así el video de la seña paga sale del consultorio y la estética nunca cobra."""
+    monkeypatch.setenv("RESERVAS_DEMO_COBRA", "1")
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+    conectar(c.mp, semilla.NEGOCIO_ID, "777", ahora=AHORA)
+    conectar(c.mp, semilla.ESTETICA_ID, "888", ahora=AHORA)  # ni así
+    antes = len(preferencias(c))
+
+    sabado = MIERCOLES + timedelta(days=3)
+    publica = pagos_mp.reservar(armar_horario_id("estetica-depilacion", "estetica-sofia", bsas(sabado, "10:00")),
+                                "Ana Pérez", TEL, canal="claude", ahora=AHORA)
+
+    assert publica.estado == "retenida" and publica.link_pago is None and len(preferencias(c)) == antes
+    assert "en este negocio de demostración no se cobra" in publica.proximo_paso
+    estetica = catalogo.ver_servicios(semilla.ESTETICA_ID)
+    assert estetica.toma_senas is True and estetica.sena_simulada is True  # simulada, como el demo de siempre
+    # El consultorio conectado con RESERVAS_DEMO_COBRA=1 cobra: la página no puede decir que es simulada.
+    assert catalogo.ver_servicios(semilla.NEGOCIO_ID).sena_simulada is False
+    assert "siempre simulada" in pagos_mp.estado_de_cobro(semilla.ESTETICA_ID).aviso
+    # El consultorio sigue cobrando de verdad.
+    cobrada = pagos_mp.reservar(armar_horario_id("demo-consulta", "demo-dra-ana", bsas(MIERCOLES, "9:30")),
+                                "Ana Pérez", "11 5555-0003", canal="claude", ahora=AHORA)
+    assert cobrada.link_pago
+
+
 # --- G: nunca con las credenciales de Aparecé ---
 
 

@@ -78,7 +78,7 @@ def test_el_demo_no_se_mezcla_con_negocios_reales(guia):
     """En una búsqueda por rubro o zona, el demo no aparece si hay negocios de verdad: se lo busca por su nombre."""
     assert "consultorio-demo" not in ids(buscar_negocios(rubro="dentista", zona="CABA"))
     assert "consultorio-demo" not in ids(buscar_negocios(texto="caba"))
-    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
+    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo", "estetica-demo"]
     assert ids(buscar_negocios(texto="consultorio demo", zona="CABA")) == ["consultorio-demo"]
 
 
@@ -92,7 +92,7 @@ def test_el_demo_no_sale_por_un_pedazo_de_su_nombre(guia):
         assert "consultorio-demo" not in ids(buscar_negocios(**filtros)), filtros
     assert ids(buscar_negocios(texto="consultorio", zona="CABA")) == ["belgrano"]
     assert ids(buscar_negocios(texto="Consultorio Demo")) == ["consultorio-demo"]
-    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
+    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo", "estetica-demo"]
 
 
 def test_si_se_pide_demo_sale_solo_el_demo(guia):
@@ -102,17 +102,23 @@ def test_si_se_pide_demo_sale_solo_el_demo(guia):
         A.negocio(s, "Estética Demonte", rubro="estetica", zona="CABA", id="demonte")
         A.negocio(s, "Kinesiología Pandemonium", zona="CABA", direccion="Av. Demóstenes 10", id="pandemonium")
         s.commit()
-    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo"]
+    assert ids(buscar_negocios(texto="demo")) == ["consultorio-demo", "estetica-demo"]
     assert ids(buscar_negocios(texto="demo", zona="CABA")) == ["consultorio-demo"]
     assert "demonte" in ids(buscar_negocios(texto="demonte"))  # buscado por su nombre, sale
 
 
-def test_en_una_base_solo_con_el_demo_el_demo_sale_en_cualquier_busqueda(base):
+def test_los_demos_salen_solo_con_demo_aunque_no_haya_negocios_reales(base):
+    """Día 7: antes, en una base solo con demos, el demo salía en cualquier búsqueda. Ahora nunca sin «demo»: un agente
+    que busca un dentista de verdad no termina reservando en uno inventado."""
     with sesion() as s:
         semilla.sembrar(s)
         s.commit()
-    respuesta = buscar_negocios(rubro="dentista", zona="CABA")
-    assert ids(respuesta) == ["consultorio-demo"] and AVISO_DEMO in respuesta.avisos
+    assert ids(buscar_negocios(rubro="dentista", zona="CABA")) == []
+    assert ids(buscar_negocios()) == []
+    respuesta = buscar_negocios(texto="demo")
+    assert ids(respuesta) == ["consultorio-demo", "estetica-demo"] and AVISO_DEMO in respuesta.avisos
+    assert ids(buscar_negocios(rubro="estetica", texto="demo")) == ["estetica-demo"]
+    assert ids(buscar_negocios(texto="estética demo")) == ["estetica-demo"]
 
 
 def test_un_negocio_dado_de_baja_no_aparece_nunca(guia):
@@ -161,6 +167,15 @@ def test_ver_servicios_del_consultorio_demo(guia):
     ]
     assert all(s.precio is None for s in respuesta.servicios)  # la semilla no publica precios: no se inventan
     assert AVISO_DEMO in respuesta.avisos
+    # Sin RESERVAS_DEMO_COBRA, la seña del demo es simulada y la respuesta lo dice (la página no promete Mercado Pago).
+    assert respuesta.toma_senas is True and respuesta.sena_simulada is True
+
+
+def test_un_negocio_real_nunca_tiene_la_sena_simulada(base):
+    with sesion() as s:
+        A.negocio(s, id="uno")
+        s.commit()
+    assert ver_servicios("uno").sena_simulada is False
 
 
 def test_ver_servicios_muestra_solo_los_activos_en_su_orden_y_limpios(base):

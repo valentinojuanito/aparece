@@ -37,10 +37,13 @@ export function Avisos({ demo, avisos }: { demo: boolean; avisos: string[] }) {
     : paraLeer;
   if (!lineas.length) return null;
   return (
+    // En un demo el aviso queda fijo arriba al bajar: en un video o una captura se ve siempre que es de prueba.
     <div
       role="note"
-      className={`mb-6 rounded-2xl px-5 py-4 text-[15px] leading-snug ${
-        demo ? "border border-amber-200 bg-amber-50 text-amber-900" : "bg-marca-claro text-slate-800"
+      className={`mb-6 rounded-2xl text-[15px] leading-snug ${
+        demo
+          ? "sticky top-2 z-20 border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 shadow-[0_4px_14px_rgba(120,53,15,0.10)] sm:px-5 sm:py-4"
+          : "bg-marca-claro px-5 py-4 text-slate-800"
       }`}
     >
       {lineas.map((a, i) => (

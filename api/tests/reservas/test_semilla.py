@@ -47,7 +47,8 @@ def test_sembrar_dos_veces_no_duplica():
         s.commit()
         cuenta = {m.__tablename__: s.scalar(select(func.count()).select_from(m))
                   for m in (Negocio, Recurso, Servicio, Regla)}
-    assert cuenta == {"res_negocios": 1, "res_recursos": 2, "res_servicios": 3, "res_reglas": 12}
+    # El Consultorio Demo (2 profesionales, 3 servicios, 12 reglas) y la Estética Demo (2, 3 y 10).
+    assert cuenta == {"res_negocios": 2, "res_recursos": 4, "res_servicios": 6, "res_reglas": 22}
 
 
 def test_horarios_del_consultorio_demo():
@@ -71,3 +72,74 @@ def test_horarios_del_consultorio_demo():
     assert len(semana) == 2 * (5 * 18 + 8)  # dos profesionales
     assert limpieza_sabado[-1] == "12:00"  # 45 minutos: el de las 12:30 no entra
     assert blanqueamiento_lunes[-1] == "17:00"  # 60 minutos: termina justo a las 18
+
+
+# --- Día 7: la Estética Demo ---
+
+
+def test_crea_la_estetica_demo():
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        negocio = s.get(Negocio, "estetica-demo")
+        assert (negocio.nombre, negocio.rubro, negocio.zona, negocio.demo) == (
+            "Estética Demo", "estetica", "La Plata", True)
+        assert negocio.direccion is None and negocio.telefono is None and negocio.email is None  # nada inventado
+        profesionales = s.scalars(select(Recurso).where(Recurso.negocio_id == negocio.id).order_by(Recurso.orden)).all()
+        assert [(p.id, p.nombre) for p in profesionales] == [
+            ("estetica-sofia", "Sofía Demo"), ("estetica-marta", "Marta Demo")]
+        servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id).order_by(Servicio.orden)).all()
+        assert [(x.id, x.nombre, x.duracion_minutos, x.sena, x.precio, x.descripcion) for x in servicios] == [
+            ("estetica-limpieza-facial", "Limpieza facial", 60, 0, None, None),
+            ("estetica-cejas", "Perfilado de cejas", 30, 0, None, None),
+            ("estetica-depilacion", "Depilación láser", 45, 5000, None, None),
+        ]
+        # Martes a viernes de 10 a 19 y sábados de 9 a 14, cada una.
+        for p in profesionales:
+            reglas = s.scalars(select(Regla).where(Regla.recurso_id == p.id).order_by(Regla.dia)).all()
+            assert [(r.dia, r.desde, r.hasta) for r in reglas] == [(d, 600, 1140) for d in range(1, 5)] + [(5, 540, 840)]
+
+
+def test_la_estetica_atiende_los_sabados_y_no_los_lunes():
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        facial = s.get(Servicio, "estetica-limpieza-facial")
+        sofia = s.get(Recurso, "estetica-sofia")
+        sabado = horas(horarios_libres(s, facial, SABADO, SABADO, ahora=AHORA), sofia)
+        assert sabado[0] == "09:00" and sabado[-1] == "13:00"  # 60 minutos: termina a las 14
+        assert horarios_libres(s, facial, LUNES, LUNES, ahora=AHORA) == []
+
+
+def test_sembrar_mira_cada_negocio_por_id_y_no_pisa_lo_cargado():
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        s.get(Negocio, "consultorio-demo").nombre = "Consultorio Demo (editado a mano)"
+        s.get(Servicio, "estetica-cejas").activo = False
+        s.delete(s.get(Regla, s.scalar(select(Regla.id).where(Regla.recurso_id == "estetica-marta").limit(1))))
+        s.commit()
+        semilla.sembrar(s)
+        s.commit()
+        assert s.get(Negocio, "consultorio-demo").nombre == "Consultorio Demo (editado a mano)"
+        assert s.get(Servicio, "estetica-cejas").activo is False
+        assert s.scalar(select(func.count()).select_from(Regla).where(Regla.recurso_id == "estetica-marta")) == 4
+
+
+def test_una_base_que_ya_tenia_el_consultorio_suma_la_estetica():
+    """Como Render: la base tiene el Consultorio Demo del día 1 y se vuelve a correr la semilla."""
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        for modelo in (Regla, Servicio, Recurso):
+            for fila in s.scalars(select(modelo)).all():
+                negocio_de = fila.negocio_id if hasattr(fila, "negocio_id") else s.get(Recurso, fila.recurso_id).negocio_id
+                if negocio_de == "estetica-demo":
+                    s.delete(fila)
+            s.flush()
+        s.delete(s.get(Negocio, "estetica-demo"))
+        s.commit()
+        semilla.sembrar(s)
+        s.commit()
+        assert s.get(Negocio, "estetica-demo") is not None
+        assert s.scalar(select(func.count()).select_from(Servicio).where(Servicio.negocio_id == "estetica-demo")) == 3

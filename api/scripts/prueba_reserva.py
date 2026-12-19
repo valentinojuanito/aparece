@@ -204,7 +204,7 @@ def modo_local() -> int:
             controlar(vuelta.status_code == 200, f"la vuelta de Mercado Pago respondió {vuelta.status_code}")
 
             avanzar()
-            encontrados = _json(cliente.get("/api/reservas/negocios", params={"rubro": "odontologia"}))
+            encontrados = _json(cliente.get("/api/reservas/negocios", params={"rubro": "odontologia", "texto": "demo"}))
             controlar(any(n["negocio_id"] == semilla.NEGOCIO_ID for n in encontrados["negocios"]), "no aparece el negocio")
 
             avanzar()

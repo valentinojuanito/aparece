@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import avisos, catalogo, limites, metricas, pagos_mp, reservas, salud
+from . import agenda, avisos, catalogo, limites, metricas, pagos_mp, reservas, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -257,6 +257,38 @@ class ReservaDeLaWeb(ReservaPublica):
                                                  "Puede ser false si la reserva ya existía (ya_existia) y se hizo "
                                                  "con otro código o por un agente: el código solo se registra al "
                                                  "crearla. null si no vino código.")
+
+
+@router.get("/negocios/{negocio_id}/agenda", response_model=agenda.Agenda, dependencies=[Depends(_limite_lectura)])
+def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "csv", "csv_ar"] = "json",
+               x_clave: str | None = Header(None, alias="X-Clave")):
+    """Los turnos de hoy y mañana (Argentina) y los números del día, para la página /reservar/agenda (ver agenda.py).
+
+    De cada turno: hora, servicio, profesional, estado, seña paga, canal, via y la inicial del nombre; nunca teléfono,
+    email ni código. Un negocio real, solo con ADMIN_CLAVE en X-Clave (la de Aparecé: no se le da al negocio); el demo,
+    también sin clave. Con la clave sale el
+    número de reserva (para marcar la asistencia o cancelar en /admin) y se puede bajar en CSV (formato=csv o csv_ar).
+    """
+    con_clave = x_clave is not None
+    try:
+        # Mirar si es el demo ya es una consulta: con la base ocupada, 503 como cualquier lectura (no un 500).
+        with reservas.errores_de_la_base():
+            sin_clave_alcanza = not con_clave and formato == "json" and agenda.es_demo(negocio_id)
+        if not sin_clave_alcanza:
+            _solo_admin(x_clave)
+            con_clave = True
+        with reservas.errores_de_la_base():
+            datos = agenda.ver(negocio_id, con_clave=con_clave)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+    if formato in ("csv", "csv_ar"):
+        planilla = agenda.a_csv(datos, para_excel_en_castellano=formato == "csv_ar")
+        nombre = f"agenda-{datos.dias[0].fecha}.csv"
+        return Response(planilla, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{nombre}"',
+                                 "Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return datos
 
 
 @router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201,

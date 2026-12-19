@@ -26,6 +26,7 @@ from .ayudas import AHORA, LUNES, VIERNES
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 PANTALLAS = WEB / "app"
+AGENDA = PANTALLAS / "reservar" / "agenda" / "page.tsx"
 MODULO = [*sorted((PANTALLAS / "reservar").rglob("*.ts*")), *sorted((PANTALLAS / "turnos").rglob("*.ts*"))]
 
 pytestmark = pytest.mark.skipif(not (PANTALLAS / "turnos" / "page.tsx").exists(), reason="sin la carpeta web")
@@ -45,8 +46,20 @@ def test_las_pantallas_estan_dentro_del_modulo():
         codigo = _codigo(archivo)
         # Regla 6: no usa el cliente ni los textos de la API de diagnósticos de Aparecé.
         assert "@/lib/" not in codigo, archivo
-        # Nunca le manda la clave del panel a las rutas públicas.
-        assert "x-clave" not in codigo.lower() and "ADMIN_CLAVE" not in codigo, archivo
+        assert "ADMIN_CLAVE" not in codigo, archivo
+        # La clave del panel la manda solo la agenda (día 7), que la pide para un negocio real y para actuar.
+        if archivo != AGENDA:
+            assert "x-clave" not in codigo.lower(), archivo
+
+
+def test_la_agenda_manda_la_clave_solo_a_la_agenda_y_al_panel():
+    codigo = _codigo(AGENDA)
+    # Las únicas rutas que arma: la agenda del negocio y las del panel para marcar la asistencia o cancelar.
+    rutas = set(re.findall(r"`(/[a-z/]+)", codigo))
+    assert rutas == {"/negocios/", "/admin/reservas/"}, rutas
+    assert codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
+    # La clave queda solo en la pestaña: nunca en localStorage ni en una cookie.
+    assert "sessionStorage" in codigo and "localStorage" not in codigo and "document.cookie" not in codigo
 
 
 # Día 6: /reservar también lee «via» (de qué link llegó, de una lista fija: viaDeLaDireccion), solo para contar.

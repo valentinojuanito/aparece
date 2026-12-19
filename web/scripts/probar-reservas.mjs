@@ -872,6 +872,116 @@ prueba("compartir un negocio que no existe o no está activo: no arma ningún li
   await pagina.getByText("Al link le falta el negocio").waitFor();
 });
 
+// --- Agenda del negocio (día 7) ---
+
+const CLAVE_PANEL = "clave-larga-del-panel-de-reservas-0001";
+const hoyAr = iso(ahora).slice(0, 10);
+const mananaAr = iso(ahora + 24 * 60 * MINUTO).slice(0, 10);
+
+function agendaDe({ demo = true, conClave = false, turnos = [] } = {}) {
+  return {
+    negocio_id: demo ? "consultorio-demo" : "estetica-real",
+    negocio: demo ? "Consultorio Demo" : "Estética Real",
+    demo,
+    con_clave: conClave,
+    ahora: iso(ahora).slice(11, 16),
+    dias: [
+      { fecha: hoyAr, nombre: "Hoy, martes 15/12", turnos: turnos.filter((t) => t.dia === hoyAr) },
+      { fecha: mananaAr, nombre: "Mañana, miércoles 16/12", turnos: turnos.filter((t) => t.dia === mananaAr) },
+    ],
+    hoy: { visitas: 3, busquedas: 2, reservas: turnos.length, confirmadas: turnos.length, canceladas: 0,
+      senas_cobradas: 0, senas_pesos: 0 },
+    avisos: demo ? ["Negocio de demostración: los datos y los horarios son inventados, para probar."] : [],
+  };
+}
+
+const turnoDe = (cambios = {}) => ({
+  reserva_id: null, dia: mananaAr, hora: "09:00", hora_fin: "09:45", servicio: "Limpieza", profesional: "Dra. Ana Demo",
+  estado: "confirmada", sena: 0, sena_pagada: false, canal: "web", via: "qr", inicial: "J.", termino: false, ...cambios,
+});
+
+// Como conApi, pero anota también la clave que llega (X-Clave): la agenda es la única pantalla que la manda.
+async function conAgenda(contexto, manejar) {
+  const pedidos = [];
+  await contexto.route("**/api/reservas/**", async (ruta) => {
+    const p = ruta.request();
+    const url = new URL(p.url());
+    const anotado = { metodo: p.method(), ruta: url.pathname, query: url.search, clave: p.headers()["x-clave"] ?? null,
+      cuerpo: p.postData() ? JSON.parse(p.postData()) : null };
+    pedidos.push(anotado);
+    const [estado, datos, tipo = "application/json"] = await manejar(anotado);
+    return ruta.fulfill({ status: estado, contentType: tipo, body: typeof datos === "string" ? datos : JSON.stringify(datos) });
+  });
+  return pedidos;
+}
+
+prueba("agenda del demo: sin clave, y una reserva nueva aparece sola en menos de 20 s", async ({ contexto, base }) => {
+  let conReserva = false;
+  const pedidos = await conAgenda(contexto, async () =>
+    [200, agendaDe({ turnos: conReserva ? [turnoDe()] : [] })]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
+  await pagina.getByText("Negocio de demostración", { exact: false }).first().waitFor();
+  await pagina.getByText("Sin turnos.").first().waitFor();
+  conReserva = true;
+  const desde = Date.now();
+  await pagina.locator("li").filter({ hasText: "Limpieza" }).filter({ hasText: "J." }).waitFor({ timeout: 20000 });
+  const segundos = (Date.now() - desde) / 1000;
+  controlar(segundos < 20, `tardó ${segundos} s`);
+  controlar(await pagina.getByText("Web · QR").isVisible(), "no dice de dónde vino");
+  controlar(pedidos.every((p) => p.clave === null), "mandó una clave sin tenerla");
+  controlar(!(await pagina.getByRole("button", { name: "Cancelar" }).count()), "ofrece cancelar sin clave");
+  // El aviso de demostración se ve siempre: también al bajar.
+  await pagina.mouse.wheel(0, 2000);
+  await pagina.waitForTimeout(300);
+  const aviso = await pagina.getByRole("note").boundingBox();
+  controlar(aviso && aviso.y >= 0 && aviso.y < 100, "al bajar, el aviso de demostración no se ve");
+  await capturar(pagina, "30-agenda-demo.png");
+});
+
+prueba("agenda de un negocio real: pide la clave, la guarda solo en la pestaña y con ella se actúa", async ({ contexto, base }) => {
+  const id = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.clave !== null && p.clave !== CLAVE_PANEL) return [401, { detail: "Clave incorrecta." }];
+    if (p.ruta.startsWith("/api/reservas/admin/")) return [200, {}];
+    if (!p.clave) return [401, { detail: "Clave incorrecta." }];
+    if (p.query.includes("formato=csv")) return [200, "dia,hora\n", "text/csv"];
+    return [200, agendaDe({ demo: false, conClave: true, turnos: [
+      turnoDe({ reserva_id: id, dia: hoyAr, hora: "08:00", hora_fin: "08:30", termino: true }),
+      turnoDe({ reserva_id: id.replace("a1", "b2"), hora: "11:00", canal: "claude", via: "", sena: 3000, sena_pagada: true }),
+    ] })];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real`);
+  await pagina.getByLabel("Clave del panel").fill("otra-clave-equivocada-de-32-caracteres");
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByText("La clave no es correcta.").waitFor();
+  controlar(await pagina.evaluate(() => sessionStorage.getItem("aparece-agenda-clave")) === null, "guardó una clave mala");
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByText("Seña $3.000 paga").waitFor();
+  controlar(await pagina.getByText("Claude", { exact: true }).isVisible(), "no dice que vino de Claude");
+  const guardada = await pagina.evaluate(() => [sessionStorage.getItem("aparece-agenda-clave"), JSON.stringify(localStorage)]);
+  controlar(guardada[0] === CLAVE_PANEL && !guardada[1].includes(CLAVE_PANEL), "la clave no quedó solo en la pestaña");
+  await pagina.getByRole("button", { name: "Vino" }).click();
+  await pagina.getByText("Listo: quedó que vino.").waitFor();
+  pagina.once("dialog", (d) => d.accept());
+  await pagina.getByRole("button", { name: "Cancelar" }).click();
+  await pagina.getByText("Turno cancelado.").waitFor();
+  const descarga = pagina.waitForEvent("download");
+  await pagina.getByRole("button", { name: "CSV para Excel" }).click();
+  controlar((await descarga).suggestedFilename().endsWith("-excel.csv"), "el CSV para Excel no se bajó");
+  const acciones = pedidos.filter((p) => p.metodo === "POST").map((p) => [p.ruta, JSON.stringify(p.cuerpo), p.clave]);
+  controlar(JSON.stringify(acciones) === JSON.stringify([
+    [`/api/reservas/admin/reservas/${id}/asistencia`, '{"estado":"asistio"}', CLAVE_PANEL],
+    [`/api/reservas/admin/reservas/${id.replace("a1", "b2")}/cancelacion`, "{}", CLAVE_PANEL],
+  ]), `acciones: ${JSON.stringify(acciones)}`);
+  controlar(pedidos.some((p) => p.query === "?formato=csv_ar" && p.clave === CLAVE_PANEL), "el CSV no pidió csv_ar con la clave");
+  await capturar(pagina, "31-agenda-con-clave.png");
+  await pagina.getByRole("button", { name: "Salir" }).click();
+  controlar(await pagina.evaluate(() => sessionStorage.getItem("aparece-agenda-clave")) === null, "Salir no borró la clave");
+});
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();

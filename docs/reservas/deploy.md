@@ -16,6 +16,8 @@ Al terminar vas a tener:
 | La web del puente (paso 8; si Render te da otro nombre, cambiá `aparece-reservas-web.onrender.com`) | `https://aparece-reservas-web.onrender.com` |
 | Página para reservar en el Consultorio Demo | `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` |
 | Página para compartir el link del Consultorio Demo (links, QR, cartel e historia) | `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo` |
+| Página para reservar en la Estética Demo (día 7) | `https://aparece-reservas-web.onrender.com/reservar/?n=estetica-demo` |
+| Agenda del Consultorio Demo (día 7: hoy y mañana, sin clave) | `https://aparece-reservas-web.onrender.com/reservar/agenda/?n=consultorio-demo` |
 
 **Las claves se pegan solo en los paneles** de Neon, Render, Mercado Pago y Resend. Nunca en un chat, en un mail ni en el código.
 
@@ -56,7 +58,7 @@ Generalas con el generador de contraseñas de tu navegador o de tu gestor de con
    - *Auto-Deploy*: *On Commit*. Así cada merge a `puente` lo vuelve a publicar solo. No elijas *After CI Checks Pass*: los tests corren en los PR, no en `puente`, y nunca publicaría.
 5. Copiá la dirección que te dio Render (arriba, debajo del nombre). Si no es `aparece-reservas-api.onrender.com` (pasa si el nombre ya estaba tomado), usá la tuya en todo lo que sigue.
 
-El Start Command carga primero el **Consultorio Demo** (un negocio inventado, para probar): si ya está, no hace nada y no pisa los cambios que le hayas hecho. Después arranca la API.
+El Start Command carga primero los negocios inventados, para probar: el **Consultorio Demo** y, desde el día 7, la **Estética Demo**. Mira cada uno por su id: crea el que falta y no toca el que ya está, ni los cambios que le hayas hecho (por ejemplo, la seña bajada del paso 9). Después arranca la API. Con un deploy de un código que trae la Estética Demo, aparece sola.
 
 ## 3. Variables (Render, *Environment*)
 
@@ -71,6 +73,7 @@ El Start Command carga primero el **Consultorio Demo** (un negocio inventado, pa
 | `MP_RESERVAS_CLIENT_SECRET` | El *Client Secret* de esa aplicación (paso 4) | |
 | `MP_RESERVAS_REDIRECT_URI` | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` | Tiene que ser **idéntica** a la que cargues en Mercado Pago. De su dominio sale también la dirección de los avisos. |
 | `MP_RESERVAS_WEBHOOK_SECRET` | La *clave secreta* de Webhooks (paso 4) | Para comprobar que un aviso viene de Mercado Pago. |
+| `RESERVAS_SOLO_DEMO` | **No la cargues** hasta la prueba con un negocio real. Cuando llegue ese momento: `0` | El interruptor de la plata y los mails. Sin la variable (o con cualquier valor que no sea `0`) está cerrado: **solo los demos** cobran seña y mandan mails. Un negocio real se puede cargar y reservar en sus servicios sin seña, pero no puede conectar su Mercado Pago, no cobra señas y no recibe ni manda mails. Con `0` se abre para todos. Los demos andan igual con el interruptor cerrado (también el cobro del Consultorio Demo con `RESERVAS_DEMO_COBRA=1`). `/api/reservas/salud` y `chequeo_render.py` dicen cómo está. |
 | `MP_RESERVAS_CUENTAS_DE_APARECE` | El *User ID* de la cuenta de Mercado Pago dueña de la aplicación (paso 4). Si Aparecé cobra sus planes con otra cuenta, los dos, separados por coma: `123456789,987654321` | Las cuentas de Mercado Pago de Aparecé, donde nunca se cobra una seña: si alguien abre el link de conexión con una de esas cuentas, no se conecta, y ninguna seña se cobra ahí. Solo números. **El *User ID* no figura en los datos de la aplicación:** se saca del *Access Token* de producción (paso 4, *Credenciales de producción*): son los números que van después del último guion (`APP_USR-1234567890123456-121812-abc…-`**`987654321`**). Nunca pegues el token. **Ojo: el número que muestra la tarjeta de la aplicación es el *Client ID*, no el User ID:** si cargás ese, la guardia que impide cobrar señas en la cuenta de Aparecé no la reconoce. Como en esta copia no va `MP_ACCESS_TOKEN`, es la única forma de que la API sepa cuáles son; donde sí está, la cuenta de ese token se reconoce sola. |
 
 **No cargues** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` ni `GEMINI_API_KEY`: esta copia no necesita hacer diagnósticos, y sin ellas no gasta créditos. Tampoco `MP_ACCESS_TOKEN` ni ninguna credencial de cobros de Aparecé: las señas se cobran con el Mercado Pago de cada negocio, nunca con el de Aparecé.
@@ -260,6 +263,23 @@ Reserva el primer horario libre del primer servicio con seña del demo (`--negoc
 
 Las columnas y la tabla nuevas del día 6 se agregan solas al arrancar la API: no hay que tocar nada en Neon.
 
+## 11. La agenda del negocio (día 7)
+
+1. **La del demo:** `https://aparece-reservas-web.onrender.com/reservar/agenda/?n=consultorio-demo` (o `estetica-demo`). Se abre sin clave y muestra los turnos de hoy y mañana (hora de Argentina) con el servicio, el profesional, el estado, la seña, de dónde vino (Claude, Web · QR…) y solo la inicial del nombre. Arriba, los números del día. Se actualiza sola cada 15 segundos: dejala abierta y reservá desde el celular.
+2. **La de un negocio real:** la misma dirección con su id. Pide la clave del panel (`ADMIN_CLAVE`). Queda guardada solo en esa pestaña: al cerrarla, se borra. *Salir* la borra antes. **Esa clave es de Aparecé y no se le da al negocio:** abre todo `/admin` (todos los negocios, los links de Mercado Pago, los cobros). Por ahora la agenda de un negocio real la mira alguien de Aparecé; el día que el negocio tenga la suya, va a hacer falta una clave por negocio (queda pendiente).
+3. **Con la clave** (también en el demo, desde «Marcar quién vino, cancelar o bajar el CSV»): *Vino* y *Faltó* aparecen cuando el turno ya terminó; *Cancelar*, mientras no empezó (si el turno estaba confirmado, avisa por mail como el panel, si la persona dejó el suyo y los mails andan). *Bajar CSV* y *CSV para Excel* bajan los turnos de hoy y mañana, sin datos de las personas.
+4. No hay que configurar nada: es una página más de la web del paso 8. Si dice «No hay respuesta de la API», la API está despertando: esperá un minuto.
+
+## 12. Chequear que quedó bien publicado
+
+Un script que **solo lee** (nunca reserva, cobra ni manda mails) y no necesita ninguna clave. Con el repositorio en la compu y el entorno de la API activado (ver el README), desde `api`:
+
+```bash
+python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas-web.onrender.com
+```
+
+Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato). Mira `/api/reservas/salud` (la base, el commit publicado, `RESERVAS_SOLO_DEMO`, los mails, Mercado Pago, si el demo cobra y si la búsqueda de pagos corre), que `/mcp` responda con las tools de este código, que los dos demos aparezcan buscando «demo», la agenda del demo sin clave y sin datos de las personas, que el panel no abra sin clave y, con `--web`, que carguen `/reservar`, `/turnos`, `/reservar/compartir` y `/reservar/agenda`, y que la API le deje llamar a la web (CORS). Si la API dormía, el primer pedido tarda un minuto. Si dice que la búsqueda de pagos no corrió, probalo de nuevo en 3 minutos.
+
 ## El plan gratis
 
 - Se duerme a los 15 minutos sin pedidos y tarda cerca de un minuto en despertar. El primer pedido de Claude puede tardar; los siguientes no.
@@ -284,6 +304,8 @@ Las columnas y la tabla nuevas del día 6 se agregan solas al arrancar la API: n
 - **El pago se hizo pero la reserva no se confirma:** esperá 2 minutos y volvé a mirarla (eso también despierta al servicio). Si sigue igual, mirá en *Logs* de Render las líneas que empiezan con «Reservas:». Un pago de prueba con `MP_RESERVAS_TOKENS_DE_PRUEBA` apagada no confirma (a propósito); tampoco uno de otro monto o de otra cuenta.
 - **En el log aparece «aviso de Mercado Pago con firma inválida»:** revisá que `MP_RESERVAS_WEBHOOK_SECRET` sea la clave de *Webhooks* de **esta** aplicación. Si está bien y sigue pasando con pagos reales, puede ser que Mercado Pago no firme con esa clave los avisos de los links de pago (la doc no lo aclara): los pagos se confirman igual con la búsqueda cada 2 minutos. Avisá para decidir qué hacer.
 - **La API no arranca y el log dice algo de la base:** revisá `DATABASE_URL` (la de Neon, entera).
+- **`chequeo_render.py` dice «no encuentra la Estética Demo»:** el servicio todavía tiene un código anterior al día 7, o la semilla no corrió. Revisá que el Start Command empiece con `python -m app.reservas.semilla &&` y volvé a publicar (*Manual Deploy*).
+- **Un negocio real no puede conectar su Mercado Pago («SOLO_DEMO») o no le llegan mails:** `RESERVAS_SOLO_DEMO` está cerrado (así está, a propósito, mientras no la cargues). Para la prueba real, `RESERVAS_SOLO_DEMO=0` (paso 3).
 - **La página `/reservar` dice «No pudimos cargar los turnos»:** la API puede estar dormida (esperá un minuto y recargá). Si sigue: `CORS_ORIGINS` en la API tiene que ser la dirección de la web, letra por letra, con `https://` y sin barra al final; y `NEXT_PUBLIC_RESERVAS_API_URL` en la web, la de la API (si la cambiaste, la web se tiene que volver a armar).
 - **No llega ningún mail:** **GET `/api/reservas/admin/envios`**. El `aviso` dice si falta una variable. En cada envío, `estado` dice qué pasó: `sin_destino` (no hay dirección: el negocio no tiene email, la persona no dejó el suyo, o es el demo o el remitente de prueba y la dirección no es `RESERVAS_DEMO_EMAIL`), `pendiente` con `error` (`http_401`/`http_403`: revisá `RESERVAS_MAIL_CLAVE` y que el dominio del remitente esté verificado en Resend; `remitente`: `RESERVAS_MAIL_REMITENTE` mal escrito; `cuota_diaria`: se pasó de los 100 del día, sale más tarde; `tope_direccion` o `tope_del_dia`: pasó el tope de mails a personas, sale cuando haya lugar) o `enviado` (Resend lo aceptó: buscalo en su panel, *Emails*, con el `proveedor_id`, y mirá en spam).
 - **Los mails llegan sin el botón «Ver o cancelar el turno»:** falta `RESERVAS_WEB_URL`, o no empieza con `https://`. Van con el número y el código escritos.

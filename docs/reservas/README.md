@@ -11,6 +11,7 @@
 5. A quien reservó le llega por mail un código para ver y cancelar el turno, y al negocio un mail por cada turno y por cada cosa que tiene que resolver. Del cliente se guarda solo nombre, teléfono y email: nunca datos de salud.
 6. Cada negocio tiene su página para compartir (`/reservar/compartir/?n=negocio`): links para Instagram, WhatsApp y el mostrador, su QR, un cartel para imprimir y una imagen para historia. Cada link lleva `via` (qr, instagram, whatsapp_link, link), que solo sirve para contar de dónde llegó la reserva: no cambia precios, límites ni nada del recorrido.
 7. Se cuenta, sin datos personales, cuántas veces se abrió la página de un negocio y cuántas veces un agente pidió horarios (`res_contadores`), y el panel muestra por canal y `via` cuántas reservas se hicieron, se pagaron, vencieron, se cancelaron, vinieron o faltaron (esto último lo marca el panel cuando terminó el turno, con `POST /api/reservas/admin/reservas/{id}/asistencia`) (`GET /api/reservas/admin/metricas`, en JSON o en planilla CSV; `formato=csv_ar` para abrirla en un Excel en castellano). El demo y los negocios marcados como `prueba` quedan afuera salvo que se pidan.
+8. Cada negocio tiene su agenda (`/reservar/agenda/?n=negocio`, día 7): los turnos de hoy y mañana con hora, servicio, profesional, estado, seña, canal y `via`, y solo la inicial del nombre. Se actualiza sola cada 15 segundos. La de un negocio real pide la clave del panel; la de los demos, no. Con la clave se marca quién vino o faltó, se cancela y se baja en CSV.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -45,11 +46,11 @@ python -m app.reservas.semilla
 uvicorn app.main:app --reload --port 8000
 ```
 
-La semilla carga el **Consultorio Demo**, un negocio inventado. Con eso ya andan:
+La semilla carga dos negocios inventados: el **Consultorio Demo** (`consultorio-demo`) y la **Estética Demo** (`estetica-demo`, día 7). Mira cada uno por su id: crea el que falta y no pisa lo que ya estaba. Con eso ya andan:
 - la API en `http://localhost:8000/docs`;
 - el servidor MCP en `http://localhost:8000/mcp`, para probarlo con el MCP Inspector (`npx @modelcontextprotocol/inspector@latest`, ver [`contrato-mcp.md`](contrato-mcp.md)).
 
-Sin variables de Mercado Pago la seña del demo es simulada: se reserva sin link de pago. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail.
+Sin variables de Mercado Pago la seña del demo es simulada: se reserva sin link de pago. La de la Estética Demo es simulada siempre. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail.
 
 **2. La web**, en otra terminal, desde la carpeta del repositorio. La variable va en la misma terminal que `npm run dev`:
 
@@ -109,6 +110,14 @@ npm i --no-save playwright
 node scripts/probar-reservas.mjs
 ```
 
+**El video del demo, en tu compu** (día 7). Con la API corriendo en `http://localhost:8000` (la semilla y uvicorn de arriba) y la web armada con `npm run build`, desde `web`:
+
+```bash
+node scripts/grabar-demo.mjs
+```
+
+Reserva *Limpieza* del Consultorio Demo desde el QR como «Juana Prueba» en un celular de 390×844 y graba la agenda mostrándola. Si la agenda que ya estaba abierta no la muestra en menos de 20 segundos, falla. Solo anda contra `localhost`. El video queda en `web/videos/`, que no va a git. La agenda muestra hoy y mañana: el sábado a la tarde el próximo horario del demo es el lunes y el script avisa que no lo graba. Cómo usarlo en un video o una charla: [`demo.md`](demo.md).
+
 **Contra la API publicada en Render**, con un pago de verdad: los pasos están en [`deploy.md`](deploy.md) (paso 9).
 
 El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16, `npm run build` y la prueba de las pantallas en cada PR a `puente`.
@@ -137,9 +146,10 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `limites.py` | Pedidos por minuto por IP y teléfonos equivocados por reserva. |
 | `salud.py` | `GET /api/reservas/salud`: si la base responde y qué está configurado, solo con sí o no (público, día 6). |
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
+| `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
-| `semilla.py` | Carga el Consultorio Demo. |
+| `semilla.py` | Carga el Consultorio Demo y la Estética Demo (cada uno por su id, sin pisar lo cargado). |
 
 **Lo demás**
 
@@ -147,14 +157,17 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | --- | --- |
 | `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
-| `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, el demo por REST, el panel cerrado y, con `--web`, las páginas y CORS (día 6). |
+| `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
+| `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña). |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
 | `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno y no del informe. No importa nada del módulo. |
-| `web/scripts/probar-reservas.mjs` | La prueba de esas dos pantallas en el navegador (`SOLO=texto` corre solo las que lo tienen en el nombre). |
+| `web/scripts/probar-reservas.mjs` | La prueba de esas pantallas en el navegador, con la API interceptada (`SOLO=texto` corre solo las que lo tienen en el nombre). |
+| `web/scripts/grabar-demo.mjs` | Graba el video del demo contra la API local y controla que la reserva llegue a la agenda en menos de 20 s (día 7). |
 | `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
 | `docs/reservas/capturas-arreglos/` | Capturas de los arreglos de la prueba en Windows: `/turnos` (seña simulada, «Con este link…», con el teléfono, 404) y `/reservar/compartir` con la dirección de prueba. |
-| `docs/reservas/` | Este README, `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
+| `docs/reservas/capturas-dia7/` | Capturas de la agenda (con y sin clave) y de los dos demos en 390×844. |
+| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md` y `deploy.md` (cómo publicarlo en Render). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.
