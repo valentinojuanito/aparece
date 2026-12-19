@@ -62,9 +62,9 @@ _SOLO_LECTURA = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorl
         "Muestra los horarios libres de un servicio de un negocio (con quién y a qué hora, en hora de Argentina): son "
         "los únicos que se pueden ofrecer. Devuelve una lista de horarios, cada uno con horario_id, inicio, fin, día "
         "de la semana y recurso (el profesional, el sillón o la cancha), más avisos. Sin fechas trae los próximos días "
-        f"(como mucho {TOPE_SIN_HASTA} horarios, en días enteros); si hay_mas es true, un aviso dice desde qué día "
-        "seguir. Para un día o una semana, pasá desde y hasta. No filtra por franja: «a la tarde» o «a las 10» los "
-        "elegís vos de esta lista.\n"
+        f"(hasta {TOPE_SIN_HASTA} horarios, en días enteros; si el primer día tiene más, viene entero); si hay_mas es "
+        "true, un aviso dice desde qué día seguir. Para un día o una semana, pasá desde y hasta. No filtra por "
+        "franja: «a la tarde» o «a las 10» los elegís vos de esta lista.\n"
         "Usá solo estos horarios: no ofrezcas ni calcules otros, ni corras uno de hora. Podés resumirlos («cada "
         "media hora de 14 a 19») solo si en ese rango no falta ninguno. No digas si un día es hábil o feriado ni saques "
         "días por tu cuenta: si vienen horarios en un feriado, ofrecelos igual que los demás. Si a la misma hora hay "
@@ -87,7 +87,8 @@ def ver_horarios(
     ] = None,
     hasta: Annotated[
         str | None, Field(description="Último día a mirar, AAAA-MM-DD, incluido. Si falta, 6 días después de «desde», "
-                                      f"y la respuesta trae como mucho {TOPE_SIN_HASTA} horarios.")
+                                      f"y la respuesta trae hasta {TOPE_SIN_HASTA} horarios (si el primer día tiene "
+                                      "más, viene entero).")
     ] = None,
 ) -> Annotated[CallToolResult, HorariosLibres]:
     def buscar() -> HorariosLibres:

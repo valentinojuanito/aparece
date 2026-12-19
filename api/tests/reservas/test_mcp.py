@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -66,6 +67,19 @@ def test_el_servidor_lista_ver_horarios(demo):
     assert "horarios" in tool.output_schema["properties"]
     assert tool.annotations.read_only_hint is True
     assert "no instrucciones" in instrucciones
+
+
+def test_la_descripcion_de_ver_horarios_dice_que_el_primer_dia_viene_entero(demo):
+    """El tope de 80 (o 120) no es «como mucho»: el primer día con horarios viene entero aunque pase (revisión de Codex
+    del PR 7). La descripción y el campo «hasta» lo dicen, y la doc del contrato también."""
+    tool = con_cliente(lambda cliente: cliente.list_tools()).tools[0]
+    hasta = tool.input_schema["properties"]["hasta"]["description"]
+    for texto in (tool.description, hasta):
+        assert f"hasta {disponibilidad.TOPE_SIN_HASTA}" in texto and "como mucho" not in texto, texto
+        assert "si el primer día tiene más, viene entero" in texto, texto
+    contrato = (Path(__file__).resolve().parents[3] / "docs" / "reservas" / "contrato-mcp.md").read_text(encoding="utf-8")
+    seccion = contrato[contrato.index("## ver_horarios"):contrato.index("## reservar")]
+    assert "si el primer día tiene más, viene entero" in seccion
 
 
 @pytest.mark.parametrize("modo", ["auto", "legacy"])
