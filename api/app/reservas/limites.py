@@ -15,8 +15,8 @@ from .ajustes import ajustes
 
 # --- La IP de quien llama ---
 
-# Rangos de Cloudflare (los publica en https://www.cloudflare.com/ips). Render pone Cloudflare delante de los servicios:
-# el borde de Cloudflare queda anotado en X-Forwarded-For entre el cliente y los proxies internos de Render.
+# Rangos de Cloudflare (los publica en https://www.cloudflare.com/ips). Render pone Cloudflare delante de los servicios.
+# Se usan solo para leer X-Forwarded-For cuando falta CF-Connecting-IP (ver ip_del_pedido).
 _CLOUDFLARE = [ipaddress.ip_network(red) for red in (
     "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
     "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
@@ -65,18 +65,39 @@ def en_render() -> bool:
     return os.environ.get("RENDER", "").lower() == "true"
 
 
+def _la_que_anoto_cloudflare(scope):
+    """La IP de CF-Connecting-IP, si la cabecera vino una sola vez y trae una IP pública; si no, None."""
+    valores = [valor for nombre, valor in scope.get("headers") or [] if nombre.lower() == b"cf-connecting-ip"]
+    if len(valores) != 1:
+        return None
+    ip = _ip(valores[0].decode("latin-1"))
+    return None if ip is None or _es_interna(ip) else ip
+
+
 def ip_del_pedido(scope) -> str:
     """La IP (o el /64) de quien hizo el pedido, para contarle los pedidos.
 
     - Fuera de Render: la de la conexión.
-    - En Render, si la conexión viene de adentro (IP privada o loopback: el proxy de Render), X-Forwarded-For. Se lee
-      de derecha a izquierda, que es lo que agregó cada proxy: primero se saltean las IP internas de Render, después
-      una del borde de Cloudflare, y la siguiente es la que vio Cloudflare. Nunca se toma la primera de la lista: esa
-      la puede escribir el cliente. Si la lista no tiene esa forma, la IP pública más a la derecha.
+    - En Render, la de CF-Connecting-IP. La anota Cloudflare, que Render pone delante de todos sus servicios, con la
+      IP que se le conectó; a quien la manda escrita, Cloudflare le responde 403. Tiene que venir una sola vez y ser
+      una IP pública.
+    - En Render y sin esa cabecera (el chequeo de salud de Render, otro servicio de la misma cuenta), si la conexión
+      viene de adentro (IP privada o loopback), X-Forwarded-For de derecha a izquierda: se saltean las IP internas,
+      después una del borde de Cloudflare, y la siguiente es la que vale. Si la lista no tiene esa forma, la IP pública
+      más a la derecha.
     - Lo que no es una IP nunca se usa como clave: queda la de la conexión.
+
+    Por qué no X-Forwarded-For para lo que llega de afuera (ensayo en Render, 19/12/2026): a la app, Render le deja en
+    esa cabecera lo primero que escribió el cliente, y uvicorn (que confía en 127.0.0.1, de donde llega la conexión en
+    Render) pone ese valor como IP de la conexión. Con eso, un X-Forwarded-For inventado daba un balde nuevo en cada
+    pedido, o gastaba el de otra IP.
     """
     cliente = scope.get("client")
     conexion = _ip(cliente[0]) if cliente else None
+    if en_render():
+        anotada = _la_que_anoto_cloudflare(scope)
+        if anotada is not None:
+            return _clave(anotada)
     if conexion is not None and en_render() and _es_interna(conexion):
         entradas = []
         for nombre, valor in scope.get("headers") or []:

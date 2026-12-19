@@ -78,8 +78,8 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - **Ninguna tool ni ruta acepta campos de más.** El SDK descartaría `motivo` sin avisar; se rechaza con un texto claro y no se hace nada, para que nadie crea que quedó anotado. Por MCP se leen los argumentos crudos del pedido (`ctx._input_params`, un atributo privado del SDK: si cambia, falla un test); por REST, el modelo del cuerpo deja pasar los campos de más y la ruta los rechaza, para no repetir el valor en el error. Lo mismo para los parámetros de la dirección que la ruta no declara (`?motivo=…`). El error nombra lo que sobró solo si tiene forma de nombre de campo y no es un dato de salud (o es un nombre de campo libre conocido, como `motivo` o `sintomas`): el nombre también es texto libre, y «?embarazada de 12 semanas=1» lleva el dato en el nombre. Si no, dice «campos de más» o «argumentos de más», sin nombrarlos.
 - **Un pedido mal armado tampoco repite lo que se mandó.** Si falta un argumento o tiene el tipo equivocado, por MCP el error lo arma el SDK antes de llegar a la tool y por defecto copia todo lo que vino (también un `motivo` de más o el teléfono): los modelos de argumentos se rearman con `hide_input_in_errors`, que deja el campo y el motivo del error sin el valor (se llega a ellos por `_tool_manager`, otro atributo privado del SDK: si cambia, falla un test). Por REST, las rutas del módulo usan un tipo de ruta propio (`_Ruta` en `rutas.py`) que arma el 422 en castellano, con `detail` como texto («El pedido no es válido: falta «telefono».»), en lugar del 422 de FastAPI, que copia el cuerpo en `input`. No hizo falta tocar `main.py`.
 - **Límite por IP: 30 llamadas a tools por minuto** (`RESERVAS_MCP_LLAMADAS_POR_MINUTO`), ventana deslizante en memoria, con tope de 20.000 IPs (se olvidan las más viejas) y de cero en cada arranque de la app. Cuentan solo las llamadas a tools: si se cortara `initialize` o `tools/list`, el agente perdería la conexión en medio de una reserva sin ningún texto que explique qué pasó. Pasado el límite, la tool devuelve un error que le llega al modelo como texto (HTTP 200), no un 429. Una IPv6 cuenta por su /64.
-- **La IP en Render:** si existe `RENDER=true` (Render la define en todos sus servicios) y la conexión viene de adentro (IP privada, loopback o 100.64/10: el proxy de Render), se lee `X-Forwarded-For` de derecha a izquierda: se saltean las IP internas de Render, después una del borde de Cloudflare (Render pone Cloudflare delante; rangos de cloudflare.com/ips) y la siguiente es la que vio Cloudflare. Nunca la primera de la lista, que la escribe el cliente. Si la cadena no tiene esa forma, la IP pública más a la derecha; si no hay ninguna, la de la conexión. Fuera de Render, o si la conexión viene de una IP pública, solo la conexión. No se usa `True-Client-IP` (en Render la pisa su propio Cloudflare).
-- **No hay que tocar `FORWARDED_ALLOW_IPS` de uvicorn** (ni pasarle `--proxy-headers` con `*`): la cuenta de arriba necesita la conexión real. Si uvicorn reescribiera la IP de la conexión con `X-Forwarded-For`, tomaría la que el cliente quisiera.
+- **La IP en Render:** si existe `RENDER=true` (Render la define en todos sus servicios) y la conexión viene de adentro (IP privada, loopback o 100.64/10: el proxy de Render), se lee `X-Forwarded-For` de derecha a izquierda: se saltean las IP internas de Render, después una del borde de Cloudflare (Render pone Cloudflare delante; rangos de cloudflare.com/ips) y la siguiente es la que vio Cloudflare. Nunca la primera de la lista, que la escribe el cliente. Si la cadena no tiene esa forma, la IP pública más a la derecha; si no hay ninguna, la de la conexión. Fuera de Render, o si la conexión viene de una IP pública, solo la conexión. No se usa `True-Client-IP` (en Render la pisa su propio Cloudflare). *(Ensayo en Render, 19/12/2026: en Render la IP sale de `CF-Connecting-IP`, y `X-Forwarded-For` queda solo para lo que llega sin esa cabecera. Ver «Ensayo en Render».)*
+- **No hay que tocar `FORWARDED_ALLOW_IPS` de uvicorn** (ni pasarle `--proxy-headers` con `*`): la cuenta de arriba necesita la conexión real. Si uvicorn reescribiera la IP de la conexión con `X-Forwarded-For`, tomaría la que el cliente quisiera. *(Ensayo en Render, 19/12/2026: sigue sin cargarse, pero no alcanzaba: uvicorn ya confía solo en `127.0.0.1`, y en Render la conexión llega justo de ahí. Ver «Ensayo en Render».)*
 - **Los POST de la API REST tienen el mismo límite, en un balde aparte.** La web llama a la API desde el navegador, así que la IP es la de cada persona.
 - **Errores de la base:** «probá de nuevo» (`BaseOcupada`, 503 por REST) solo para esperas (base trabada, candado que no llegó a tiempo, deadlock, conexión caída o cortada por el servidor, base que está arrancando, conexión que no se pudo abrir, pool lleno). Una conexión que no se pudo abrir puede ser también una clave mal puesta: esa queda en el log como «no se pudo conectar a la base». Cualquier otro error de la base sale como `ErrorInterno` (500), y al log va solo el tipo y el código del error: nunca el texto, que trae los datos del cliente. Las consultas (buscar negocios, ver servicios, ver horarios) no pasan por la transacción de `reservas.py`: `mcp_server` y `rutas` las envuelven en `reservas.errores_de_la_base()`, que da los mismos errores.
 - **La reserva trae la dirección y la zona del negocio,** para que el agente no invente dónde es, y `link_pago: null` hasta que se conecte el pago. `proximo_paso` dice que hay que guardar el código de reserva: sin él no hay forma de ver ni cancelar. *(Día 4: dice que guarde el número de reserva y cómo ver y cancelar: con el mail, con el link de la web, o con el teléfono y el negocio.)*
@@ -721,3 +721,36 @@ API con las reservas.
   - En `retencion.borrar_datos_viejos`, para cada reserva del lote, juntar los `proveedor_id` de sus `res_envios`.
   - Llamar a Resend fuera de la transacción, con el mismo `transporte` de `mail.py` (en los tests, `httpx.MockTransport`).
   - Anotar en el envío que su copia ya se borró, para que vuelva a ser idempotente.
+
+## Ensayo en Render (19/12/2026, rama `puente-dia6b`)
+
+El informe del ensayo está en [`ensayo-render.md`](ensayo-render.md). Acá, lo que cambió en el código.
+
+### La IP de cada pedido en Render (`limites.py`)
+
+- **Qué se vio.** Con `aparece-reservas-api` ya publicado, 135 lecturas seguidas desde una misma IP: entran 120 y la
+  121 recibe 429. Otras IP siguen entrando: cada una tiene su balde y nadie comparte el del proxy de Render. Pero el
+  mismo pedido con un `X-Forwarded-For` inventado volvía a entrar, y cada valor inventado tenía su propio balde de
+  120. Valía lo primero de la lista (con «5.6.7.8, 9.9.9.9» se gastaba el balde de 5.6.7.8), y también algo que no es
+  una IP («abc»).
+- **Por qué.** El día 5 se supuso que a la app la conexión le llegaba de una IP interna de Render, con la cadena
+  entera en `X-Forwarded-For` (cliente, Cloudflare, Render). En Render la conexión llega de `127.0.0.1`, que es
+  justo la única dirección en la que uvicorn confía sin que se le pida: uvicorn reemplaza la IP de la conexión por
+  la de `X-Forwarded-For`, y lo que Render deja ahí es lo primero que escribió el cliente. Sin inventar nada es la IP
+  real, y por eso el límite parecía andar.
+- **Qué se podía hacer con eso.** Saltearse el límite por IP con una IP inventada distinta en cada pedido, y gastarle
+  el balde a otra IP conocida escribiéndola. No daba acceso a nada, y los topes que no son por IP siguieron valiendo:
+  5 teléfonos equivocados por reserva y los topes de reservas por teléfono. Lo que quedaba sin tope eran los intentos
+  de la clave del panel y de la llave de la agenda, que frena solo el límite por IP: las protege su largo (32 caracteres
+  al azar como mínimo la clave, 43 la llave).
+- **El arreglo.** En Render (`RENDER=true`), la IP es la de `CF-Connecting-IP`. La anota Cloudflare, que Render pone
+  delante de todos sus servicios, con la IP que se le conectó; a un pedido que la trae escrita, Cloudflare le
+  responde 403 (probado en el ensayo). Tiene que venir una sola vez y ser una IP pública; una IPv6 cuenta por su /64.
+  Si no viene (el chequeo de salud de Render, otro servicio de la misma cuenta), queda lo del día 5: la conexión y,
+  si viene de adentro, `X-Forwarded-For` de derecha a izquierda. Fuera de Render no cambia nada: solo la conexión.
+- **Lo que se descartó.** Arrancar uvicorn con `--no-proxy-headers` no alcanza: la conexión pasa a ser `127.0.0.1`,
+  pero el `X-Forwarded-For` que deja Render sigue trayendo lo que escribió el cliente. `True-Client-IP` tampoco: en
+  el ensayo, un pedido que la traía inventada pasó por Cloudflare sin error.
+- **De qué depende.** De que Render siga poniendo Cloudflare delante y de que a la app no se llegue de afuera por
+  otro lado. Si el puente se muda de proveedor, `ip_del_pedido` se revisa antes de publicar: la prueba son las tres
+  ráfagas de `ensayo-render.md` (una IP, otra IP y la primera con `X-Forwarded-For` inventado).

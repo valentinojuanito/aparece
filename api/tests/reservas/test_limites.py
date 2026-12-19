@@ -10,10 +10,12 @@ BORDE = "104.16.0.10"  # una IP del borde de Cloudflare
 RENDER_ADENTRO = "10.0.0.5"
 
 
-def pedido(conexion="10.1.2.3", xff=None):
+def pedido(conexion="10.1.2.3", xff=None, cf=None):
     cabeceras = [(b"host", b"localhost")]
     for valor in [xff] if isinstance(xff, str) else (xff or []):
         cabeceras.append((b"x-forwarded-for", valor.encode()))
+    for valor in [cf] if isinstance(cf, str) else (cf or []):
+        cabeceras.append((b"cf-connecting-ip", valor.encode()))
     return {"type": "http", "client": (conexion, 50000) if conexion else None, "headers": cabeceras}
 
 
@@ -32,6 +34,38 @@ def test_fuera_de_render_cuenta_la_conexion_y_no_mira_x_forwarded_for(fuera_de_r
     assert ip_del_pedido(pedido("10.0.0.1", xff="9.9.9.9")) == "10.0.0.1"
 
 
+def test_fuera_de_render_tampoco_mira_cf_connecting_ip(fuera_de_render):
+    assert ip_del_pedido(pedido("200.1.1.1", cf="9.9.9.9")) == "200.1.1.1"
+    assert ip_del_pedido(pedido("10.0.0.1", xff="8.8.8.8", cf="9.9.9.9")) == "10.0.0.1"
+
+
+@pytest.mark.parametrize("conexion, xff", [
+    ("200.10.10.10", "200.10.10.10"),  # sin inventar nada: uvicorn ya puso la IP de X-Forwarded-For en la conexión
+    ("1.2.3.4", "1.2.3.4"),  # lo que se vio en el ensayo: el cliente escribe una IP y Render la deja primera
+    ("5.6.7.8", f"5.6.7.8, {BORDE}, {RENDER_ADENTRO}"),
+    ("abc", "abc"),  # ni siquiera una IP
+    ("127.0.0.1", None),
+    (RENDER_ADENTRO, f"9.9.9.9, {BORDE}, {RENDER_ADENTRO}"),
+])
+def test_en_render_vale_la_ip_que_anota_cloudflare_y_no_lo_que_escribe_el_cliente(en_render, conexion, xff):
+    assert ip_del_pedido(pedido(conexion, xff=xff, cf="200.10.10.10")) == "200.10.10.10"
+
+
+def test_en_render_cf_connecting_ip_con_ipv6_cuenta_por_su_64(en_render):
+    assert ip_del_pedido(pedido("1.2.3.4", xff="1.2.3.4", cf="2800:810:1234:5678:aaaa::1")) == "2800:810:1234:5678::/64"
+    assert ip_del_pedido(pedido("1.2.3.4", cf="::ffff:200.10.10.10")) == "200.10.10.10"
+
+
+@pytest.mark.parametrize("cf", [
+    ["200.10.10.10", "9.9.9.9"],  # repetida: Cloudflare manda una sola
+    "basura", "", "200.10.10.10, 9.9.9.9",  # no es una IP
+    "10.9.9.9", "127.0.0.1", "100.64.0.1",  # Cloudflare nunca anota una IP interna
+])
+def test_en_render_una_cf_connecting_ip_rara_no_se_usa(en_render, cf):
+    cadena = f"200.20.20.20, {BORDE}, {RENDER_ADENTRO}"
+    assert ip_del_pedido(pedido(RENDER_ADENTRO, xff=cadena, cf=cf)) == "200.20.20.20"
+
+
 @pytest.mark.parametrize("xff, esperada", [
     (f"200.10.10.10, {BORDE}, {RENDER_ADENTRO}", "200.10.10.10"),  # lo de siempre: cliente, Cloudflare, Render
     (f"1.1.1.1, 2.2.2.2, 200.10.10.10, {BORDE}, {RENDER_ADENTRO}", "200.10.10.10"),  # lo de la izquierda lo inventa
@@ -43,7 +77,7 @@ def test_fuera_de_render_cuenta_la_conexion_y_no_mira_x_forwarded_for(fuera_de_r
     ("2800:810:1234:5678:aaaa::1, 104.16.0.10", "2800:810:1234:5678::/64"),  # una IPv6 cuenta por su /64
     ("200.30.30.30", "200.30.30.30"),  # sin Cloudflare: la pública más a la derecha
 ])
-def test_en_render_la_ip_sale_de_x_forwarded_for_de_derecha_a_izquierda(en_render, xff, esperada):
+def test_en_render_sin_cf_connecting_ip_la_ip_sale_de_x_forwarded_for_de_derecha_a_izquierda(en_render, xff, esperada):
     assert ip_del_pedido(pedido(RENDER_ADENTRO, xff=xff)) == esperada
 
 

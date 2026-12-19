@@ -581,37 +581,51 @@ def test_con_los_limites_de_fabrica_30_consultas_no_dejan_a_otra_persona_sin_res
     assert reserva.structured_content["estado"] == "confirmada"
 
 
-def llamadas_en_un_arranque(cadenas, por_cadena):
-    """Con la app arrancada una sola vez, un cliente por cada X-Forwarded-For: ¿qué llamadas dieron error?"""
+def llamadas_en_un_arranque(clientes, por_cliente):
+    """Con la app arrancada una sola vez, un cliente por cada juego de cabeceras: ¿qué llamadas dieron error?"""
     from app.main import app
 
     async def correr():
         errores = []
         async with app.router.lifespan_context(app):
-            for cadena in cadenas:
-                async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
-                                              headers={"x-forwarded-for": cadena}) as http:
+            for cabeceras in clientes:
+                async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), headers=cabeceras) as http:
                     async with Client(streamable_http_client("http://localhost:8000/mcp", http_client=http)) as c:
-                        errores.append([(await c.call_tool("buscar_negocios", {})).is_error for _ in range(por_cadena)])
+                        errores.append([(await c.call_tool("buscar_negocios", {})).is_error for _ in range(por_cliente)])
         return errores
 
     return asyncio.run(asyncio.wait_for(correr(), timeout=60))
 
 
 def test_en_render_cada_ip_real_tiene_su_balde(demo, monkeypatch):
-    """Detrás del proxy de Render la conexión viene de adentro: la IP sale de X-Forwarded-For, de derecha a izquierda.
+    """En Render la IP es la que anota Cloudflare en CF-Connecting-IP: lo que el cliente escriba en X-Forwarded-For no
+    le da un balde nuevo ni le gasta el de otra persona.
 
-    (El detalle de cómo se lee la cadena está en test_limites.py.)
+    (El detalle de cómo se saca la IP está en test_limites.py.)
     """
+    monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")  # buscar_negocios solo lee
+    monkeypatch.setenv("RENDER", "true")
+
+    errores = llamadas_en_un_arranque([
+        {"cf-connecting-ip": "200.10.10.10", "x-forwarded-for": "200.10.10.10"},  # una persona: 2 llamadas, entran
+        {"cf-connecting-ip": "200.10.10.10", "x-forwarded-for": "1.1.1.1"},  # la misma, inventando una IP: no hay balde nuevo
+        {"cf-connecting-ip": "200.20.20.20", "x-forwarded-for": "200.20.20.20"},  # otra persona: su propio balde
+        {"cf-connecting-ip": "200.30.30.30", "x-forwarded-for": "200.20.20.20"},  # alguien que escribe la IP de la anterior:
+        {"cf-connecting-ip": "200.20.20.20", "x-forwarded-for": "200.20.20.20"},  # no le gastó nada, pero ella ya usó sus 2
+    ], por_cliente=2)
+    assert errores == [[False, False], [True, True], [False, False], [False, False], [True, True]]
+
+
+def test_en_render_sin_la_cabecera_de_cloudflare_se_lee_x_forwarded_for_de_derecha_a_izquierda(demo, monkeypatch):
     monkeypatch.setenv("RESERVAS_MCP_LECTURAS_POR_MINUTO", "2")  # buscar_negocios solo lee
     monkeypatch.setenv("RENDER", "true")
     borde = "104.16.0.10"  # Cloudflare, delante de Render
 
     errores = llamadas_en_un_arranque([
-        f"200.10.10.10, {borde}, 10.0.0.5",  # una persona: 2 llamadas, entran
-        f"1.1.1.1, 200.10.10.10, {borde}, 10.0.0.5",  # la misma, inventando una IP adelante: no le da balde nuevo
-        f"200.20.20.20, {borde}, 10.0.0.5",  # otra persona: su propio balde
-    ], por_cadena=2)
+        {"x-forwarded-for": f"200.10.10.10, {borde}, 10.0.0.5"},  # una persona: 2 llamadas, entran
+        {"x-forwarded-for": f"1.1.1.1, 200.10.10.10, {borde}, 10.0.0.5"},  # la misma, inventando una IP adelante
+        {"x-forwarded-for": f"200.20.20.20, {borde}, 10.0.0.5"},  # otra persona: su propio balde
+    ], por_cliente=2)
     assert errores == [[False, False], [True, True], [False, False]]
 
 

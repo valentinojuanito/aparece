@@ -9,7 +9,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 ## Cómo se hizo
 
 - Los paneles (Render, Neon, Mercado Pago, Resend, Claude, ChatGPT) los manejó Valentino, de a un paso. El asistente guió y no vio ningún panel ni ninguna clave.
-- Desde el entorno del asistente no se llega a `onrender.com` (la red de esa sesión no lo permite): el chequeo (`api/scripts/chequeo_render.py`) se corre desde la compu de Valentino, o desde la sesión si se habilitan esas dos direcciones.
+- El chequeo (`api/scripts/chequeo_render.py`) y las pruebas del límite por IP las corrió el asistente desde su sesión. Al principio esa sesión no llegaba a `onrender.com`; Valentino aprobó sumar la dirección de la API a lo que la sesión puede abrir.
 - Código de partida: `puente` en `4a3bb0e` (PR 13). No se tocaron `aparece-api`, `aparece-web` ni `render.yaml`.
 
 ## Antes de empezar
@@ -26,8 +26,8 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | --- | --- | --- |
 | B.1 | Las dos claves inventadas (`ADMIN_CLAVE` y `RESERVAS_CLAVE_CIFRADO`), en el gestor de contraseñas | ✔ |
 | B.2 | Base en Neon: proyecto `aparece-reservas`, Postgres 16, US East 1, conexión directa (sin `-pooler`) | ✔ |
-| B.3 | `aparece-reservas-api` en Render desde `puente`, con `RESERVAS_SOLO_DEMO=1` | pendiente |
-| B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | pendiente |
+| B.3 | `aparece-reservas-api` en Render desde `puente`, con `RESERVAS_SOLO_DEMO=1`. Primer deploy en 1 minuto y medio; chequeo en ✔, salvo mails y Mercado Pago, que todavía no se cargaron | ✔ |
+| B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | ✘ a medias: cada IP tiene su balde, pero un `X-Forwarded-For` inventado lo esquivaba. Arreglo en este PR; falta probarlo en Render (ver «Qué falló») |
 | B.4 | `aparece-reservas-web`, `RESERVAS_WEB_URL` y `CORS_ORIGINS` | pendiente |
 | B.5 | Resend con el remitente de prueba; reserva sin seña desde el celular, cuatro mails «[Prueba]» | pendiente |
 | B.6 | Aplicación de Mercado Pago: credenciales, redirección, PKCE, permisos, Webhooks, Simular | pendiente |
@@ -43,7 +43,30 @@ Pendiente. Acá van: cuántos segundos tardó en confirmar, si confirmó el avis
 
 ## Qué falló y cómo se arregló
 
-Nada todavía.
+### El formulario de Render no era el de `deploy.md` (B.3)
+
+El campo *Start Command* viene con un comando de ejemplo que hay que borrar, *Instance Type* ahora se llama *Compute*, las variables se cargan en el mismo formulario y *Health Check Path* está bajo *Advanced*. Corregido en `deploy.md`, paso 2.
+
+### El límite por IP se esquivaba con un `X-Forwarded-For` inventado (B.3)
+
+La pregunta era si en Render todos comparten la IP del proxy. No: cada IP tiene su balde. Pero apareció otra cosa.
+
+Pruebas contra `GET /api/reservas/salud` (120 lecturas por minuto por IP), todas con `curl` desde la sesión del asistente, que sale a internet por una docena de IP distintas:
+
+| Prueba | Resultado |
+| --- | --- |
+| 135 pedidos por una sola conexión (una sola IP) | Entran 120; del 121 en adelante, 429 con `Retry-After` |
+| En ese mismo minuto, pedidos desde otras IP | 200: cada IP tiene su balde |
+| La IP que ya recibía 429, con `X-Forwarded-For: 1.2.3.4` | **200: el límite se esquiva** |
+| 121 pedidos con `X-Forwarded-For: 5.6.7.8` | Entran 120 y el 121 recibe 429: cada valor inventado tiene su propio balde |
+| `X-Forwarded-For: 5.6.7.8, 9.9.9.9` con el balde de 5.6.7.8 gastado | 429: vale lo primero de la lista, que es lo que escribe el cliente |
+| `X-Forwarded-For: abc` | Balde propio: ni siquiera hace falta una IP |
+| `CF-Connecting-IP: 1.2.3.4` | 403 de Cloudflare: esa cabecera no se puede inventar |
+
+- **Por qué:** en Render la conexión le llega a la app desde `127.0.0.1`, uvicorn confía en esa dirección y reemplaza la IP de la conexión por la de `X-Forwarded-For`, que en Render trae lo primero que escribió el cliente. `FORWARDED_ALLOW_IPS` no estaba cargada: no hizo falta para que pasara.
+- **Qué se podía hacer:** saltearse el límite por IP, o gastarle el balde a otra IP. No daba acceso a nada.
+- **El arreglo** (`api/app/reservas/limites.py`, con sus tests): en Render la IP es la de `CF-Connecting-IP`, que anota Cloudflare. El detalle está en [`decisiones.md`](decisiones.md), «Ensayo en Render».
+- **Falta:** que el arreglo llegue a `puente`, que Render lo publique y repetir las tres ráfagas (una IP, otra IP y la primera con `X-Forwarded-For` inventado). Hasta entonces este paso queda en ✘.
 
 ## Lo que dijo ChatGPT
 
