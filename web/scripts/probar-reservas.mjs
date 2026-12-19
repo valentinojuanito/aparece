@@ -424,6 +424,21 @@ prueba("negocio de demostración: lo dice y no lleva JSON-LD", async ({ contexto
   controlar(!(await pagina.locator('script[type="application/ld+json"]').count()), "el demo lleva JSON-LD");
 });
 
+prueba("el pie de /reservar y de /turnos lleva a la privacidad, que dice lo que se guarda", async ({ contexto, base }) => {
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios_demo] : [404, { detail: "No existe." }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?r=${EJEMPLO.reserva.reserva_id}`);
+  controlar(await pagina.getByRole("link", { name: "Privacidad" }).isVisible(), "/turnos no tiene el link de privacidad");
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios_demo.negocio.id}`);
+  await pagina.getByRole("link", { name: "Privacidad" }).click();
+  await pagina.getByRole("heading", { name: "Privacidad de las reservas" }).waitFor();
+  controlar(await pagina.getByText(/nada de salud/).isVisible(), "no dice que no pide datos de salud");
+  controlar(await pagina.getByText(/no pasa por Aparecé/).isVisible(), "no dice que la seña va al negocio");
+  const robots = await pagina.locator('meta[name="robots"]').getAttribute("content");
+  controlar(/noindex/.test(robots ?? ""), "la página de privacidad se indexa");
+  await capturar(pagina, "40-privacidad.png");
+});
+
 prueba("una respuesta de horarios que llega tarde no pisa la del servicio elegido", async ({ contexto, base }) => {
   const control = EJEMPLO.servicios.servicios.find((s) => s.nombre === "Control");
   const deControl = copia(EJEMPLO.horarios);
@@ -963,6 +978,13 @@ prueba("agenda del demo: sin clave, y una reserva nueva aparece sola en menos de
   await pagina.locator("li").filter({ hasText: "Limpieza" }).filter({ hasText: "J." }).waitFor({ timeout: 20000 });
   const segundos = (Date.now() - desde) / 1000;
   controlar(segundos < 20, `tardó ${segundos} s`);
+  // Lo nuevo se resalta 2 segundos (solo el color: la fila no cambia de tamaño) y después vuelve a la normalidad.
+  const tarjeta = pagina.locator("li", { hasText: "Limpieza" }).locator(".r-tarjeta");
+  const alto = (await tarjeta.boundingBox()).height;
+  controlar(await tarjeta.evaluate((e) => e.classList.contains("r-nuevo")), "la reserva nueva no se resalta");
+  await pagina.waitForTimeout(2300);
+  controlar(!(await tarjeta.evaluate((e) => e.classList.contains("r-nuevo"))), "el resaltado no se va a los 2 s");
+  controlar((await tarjeta.boundingBox()).height === alto, "la fila cambió de tamaño al resaltarse");
   controlar(await pagina.getByText("Web · QR").isVisible(), "no dice de dónde vino");
   controlar(pedidos.every((p) => p.clave === null), "mandó una clave sin tenerla");
   controlar(!(await pagina.getByRole("button", { name: "Cancelar" }).count()), "ofrece cancelar sin clave");
@@ -998,11 +1020,15 @@ prueba("agenda de un negocio real: pide la clave, la guarda solo en la pestaña 
   controlar(await pagina.getByText("Claude", { exact: true }).isVisible(), "no dice que vino de Claude");
   const guardada = await pagina.evaluate(() => [sessionStorage.getItem("aparece-agenda-clave"), JSON.stringify(localStorage)]);
   controlar(guardada[0] === CLAVE_PANEL && !guardada[1].includes(CLAVE_PANEL), "la clave no quedó solo en la pestaña");
+  // Las acciones de cada turno están plegadas: se abren las del turno que hace falta.
+  await pagina.locator("li", { hasText: "08:00" }).getByText("Acciones").click();
   await pagina.getByRole("button", { name: "Vino" }).click();
   await pagina.getByText("Listo: quedó que vino.").waitFor();
+  await pagina.locator("li", { hasText: "11:00" }).getByText("Acciones").click();
   pagina.once("dialog", (d) => d.accept());
   await pagina.getByRole("button", { name: "Cancelar" }).click();
   await pagina.getByText("Turno cancelado.").waitFor();
+  await pagina.getByText("Bajar la agenda o salir").click();
   const descarga = pagina.waitForEvent("download");
   await pagina.getByRole("button", { name: "CSV para Excel" }).click();
   controlar((await descarga).suggestedFilename().endsWith("-excel.csv"), "el CSV para Excel no se bajó");

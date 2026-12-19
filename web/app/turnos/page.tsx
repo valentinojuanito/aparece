@@ -26,7 +26,7 @@ import {
   telefonoEnMemoria,
   type ReservaPublica,
 } from "../reservar/_lib/api";
-import { IconoCerrar, IconoCheck, IconoCopiar, IconoReloj } from "../reservar/_lib/iconos";
+import { IconoCerrar, IconoCheck, IconoCopiar, IconoInfo, IconoReloj } from "../reservar/_lib/iconos";
 import {
   Avisos,
   BOTON_PELIGRO,
@@ -80,6 +80,8 @@ function Turno() {
   // Lo que contestó la API cuando el código es de esta reserva pero el turno ya terminó: es la pantalla final.
   const [terminado, setTerminado] = useState<string | null>(null);
 
+  // Si el servidor tarda más de 3 segundos en contestar la primera vez, se avisa.
+  const [lento, setLento] = useState(false);
   const procesada = useRef<string | null>(null);
   const apertura = useRef(0);
   const venceConocido = useRef<number | null>(null);
@@ -235,6 +237,12 @@ function Turno() {
     };
   }, [reservaId, codigo, telefono]);
 
+  useEffect(() => {
+    if (reserva || terminado || falla) return setLento(false);
+    const t = window.setTimeout(() => setLento(true), 3000);
+    return () => window.clearTimeout(t);
+  }, [reserva, terminado, falla, reservaId]);
+
   if (!listo) return <Cargando texto="Buscando tu turno…" filas={1} />;
   if (!reservaId) {
     return (
@@ -251,7 +259,7 @@ function Turno() {
       return <ConTelefono reservaId={reservaId} avisoPaso={avisoPaso} falla={falla} alBuscar={(t) => setTelefono(t)} />;
     }
     return (
-      <Cargando texto="Buscando tu turno…" filas={1}>
+      <Cargando texto="Buscando tu turno…" filas={1} lento={lento}>
         <Falla texto={falla} />
       </Cargando>
     );
@@ -430,7 +438,15 @@ function PantallaDelTurno({
       {/* El estado: color, ícono y texto (nunca solo el color). Se anuncia al cambiar. */}
       <div role="status" aria-live="polite" className={`r-tarjeta r-aparecer overflow-hidden border-t-[6px] px-5 py-5 ${BORDE[estado.tono]}`}>
         <p className={`r-estado ${CHIP[estado.tono]}`}>
-          {estado.tono === "ok" ? <IconoCheck className="size-4" /> : estado.tono === "error" ? <IconoCerrar className="size-4" /> : <IconoReloj className="size-4" />}
+          {estado.tono === "ok" ? (
+            <IconoCheck className="size-4" />
+          ) : estado.tono === "error" ? (
+            <IconoCerrar className="size-4" />
+          ) : estado.tono === "marca" ? (
+            <IconoInfo className="size-4" />
+          ) : (
+            <IconoReloj className="size-4" />
+          )}
           {estado.etiqueta}
         </p>
         <Estado d={d} siguiendo={siguiendo} venceSabido={venceSabido} />

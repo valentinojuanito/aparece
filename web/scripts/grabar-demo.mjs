@@ -134,7 +134,7 @@ async function main() {
     await pagina.getByText(/Negocio de demostración/).first().waitFor({ timeout: 60_000 });
     await pausa(1200);
     await pagina.getByRole("button", { name: new RegExp(SERVICIO) }).first().click();
-    const horario = pagina.getByRole("button", { name: /^\d{2}:\d{2}$/ }).first();
+    const horario = pagina.getByRole("button", { name: /^\d{2}:\d{2},/ }).first();
     await horario.waitFor({ timeout: 30_000 });
     await pausa(800);
     await horario.click();
@@ -143,7 +143,7 @@ async function main() {
     const telefono = `221 555-${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
     await pagina.getByLabel("Teléfono (con característica)").pressSequentially(telefono, { delay: 60 });
     await pausa(500);
-    await pagina.getByRole("button", { name: "Reservar", exact: true }).click();
+    await pagina.getByRole("button", { name: "Reservar el turno", exact: true }).click();
     await pagina.getByText(/^(Reserva de prueba registrada|Turno confirmado)$/).first().waitFor({ timeout: 30_000 });
     const reservada = Date.now();
     await pausa(1500);
