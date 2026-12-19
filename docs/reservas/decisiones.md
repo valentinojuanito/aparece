@@ -238,12 +238,19 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
   3. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail. Con el remitente de prueba de Resend (`@resend.dev`) solo le llegan a `RESERVAS_DEMO_EMAIL`, y el demo le escribe solo a esa dirección.
 
   Lo que lo rompería es uno de esos pasos hecho antes de tiempo: cargar un negocio real y mandarle su link de conexión, o poner un remitente con dominio verificado.
-- **Propuesta, sin activar: un interruptor `RESERVAS_SOLO_DEMO`.** Con `RESERVAS_SOLO_DEMO=1`, un negocio que no es demo:
-  - No cobra seña: un servicio con seña responde «todavía no toma reservas con seña» y no se crea ningún link de pago, como cuando no está conectado.
-  - No puede pedir el link de conexión de Mercado Pago: el panel responde 409.
-  - No manda mails: sus envíos quedan `sin_destino` y `reservar` no le promete el código por mail.
+- **El interruptor `RESERVAS_SOLO_DEMO` (día 6, punto A; antes era una propuesta).** Sin la variable está cerrado, y se abre solo con `RESERVAS_SOLO_DEMO=0`. Cerrado, un negocio que no es demo, real o marcado `prueba`:
+  - No cobra seña: `cobra_de_verdad` da `false`, así que `toma_senas: false`, sus servicios con seña salen con `se_puede_reservar: false` y reservar uno responde «Este negocio todavía no toma reservas con seña…» (409 por REST), sin retener nada ni crear ningún link de pago. Los servicios sin seña se reservan igual: el interruptor cierra la plata y los mails, no la agenda.
+  - No puede pedir el link de conexión de Mercado Pago: el panel responde 409 con el texto `SOLO_DEMO` y no se anota ningún link. Un link pedido antes de cerrar tampoco conecta: la vuelta responde 409 «No se conectó Mercado Pago» sin canjear el code ni marcar el link, así que vuelve a andar si se abre dentro de su hora.
+  - No manda mails: sus envíos quedan `sin_destino` y no salen nunca, tampoco si después se abre. `avisa_por_mail` y `recibe_codigo` dan `false`, así que nada promete el código por mail.
+  - El aviso del panel (`GET …/mercadopago`) dice «No toma señas: RESERVAS_SOLO_DEMO está activo…».
 
-  Son unas 20 líneas en `pagos_mp.py`, `avisos.py` y `rutas.py`, con sus tests. No se suma hoy porque el día 5 no agrega funciones. Si Valentino lo quiere, se agrega con la variable en `1` en Render hasta la prueba, y se saca después.
+  Lo que decidí yo:
+  - **Solo `0` abre.** Vacía, `1`, `no`, `false` o un valor mal escrito la dejan cerrada: una falla de tipeo en Render deja todo como está, no abre la plata.
+  - **Consultar un pago no se frena.** Una seña tomada con el interruptor abierto se confirma aunque después se cierre: consultar no cobra nada, y frenarlo dejaría un pago sin turno.
+  - **`prueba` no abre nada.** Es solo para que sus números queden fuera de las métricas.
+  - **Los tests lo dicen a la vista.** Los fixtures `mp` y `resend` ponen `RESERVAS_SOLO_DEMO=0`, igual que el único test que manda un mail sin `resend`. `test_solo_demo.py` prueba la variable ausente, en `1` y en `0`, con la seña, el link de conexión y los mails, para un negocio real, uno `prueba` y el demo.
+
+  Para la prueba real con un negocio que no es demo, Valentino pone `RESERVAS_SOLO_DEMO=0` en Render. `deploy.md` todavía no lo dice: quedó fuera de este cambio, que no toca ni `deploy.md` ni la configuración de Render. La prueba con el demo (`RESERVAS_DEMO_COBRA=1`) anda igual con el interruptor cerrado.
 
 ## Revisión y limpieza (día 5)
 

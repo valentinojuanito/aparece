@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from ..db import _id, sesion
 from . import accesos, catalogo, mensajes
-from .ajustes import _entero, _texto
+from .ajustes import _entero, _texto, solo_demo
 from .canales import Canal, FallaDeEnvio
 from .clientes import _EMAIL, LARGO_EMAIL
 from .mail import CanalMail, ajustes_mail
@@ -178,7 +178,8 @@ def remitente_de_prueba() -> bool:
 def _direccion(canal: Canal, envio: Envio, negocio: Negocio, reserva: Reserva | None) -> str | None:
     """Adonde va. El negocio de demostración no le escribe a nadie más que a RESERVAS_DEMO_EMAIL (la persona, solo si
     reservó con esa misma dirección): así el demo, que cualquiera puede usar, no sirve para mandarle mails a otro.
-    Con el remitente de prueba de Resend, lo mismo para todos los negocios."""
+    Con el remitente de prueba de Resend, lo mismo para todos los negocios. Con RESERVAS_SOLO_DEMO cerrado, los demás
+    negocios no le escriben a nadie: el envío queda «sin_destino» y no sale nunca (tampoco si después se abre)."""
     cliente_email = reserva.cliente_email if reserva is not None else None
     email_demo = _email_del_demo()
     if negocio.demo:
@@ -191,6 +192,8 @@ def _direccion(canal: Canal, envio: Envio, negocio: Negocio, reserva: Reserva | 
         if envio.destinatario == "negocio":
             return email_demo if canal.nombre == "mail" else None
         return cliente_email
+    if solo_demo():  # RESERVAS_SOLO_DEMO: hasta la prueba real, solo el demo manda mails
+        return None
     para = canal.direccion(negocio_email=_email_valido(negocio.email), negocio_telefono=negocio.telefono,
                            cliente_email=cliente_email,
                            cliente_telefono=reserva.cliente_telefono if reserva is not None else None,
@@ -211,7 +214,8 @@ def avisa_por_mail(negocio: Negocio) -> bool:
     verdad, y no es el negocio de demostración. En el demo y con el remitente de prueba de Resend nunca se promete
     (solo le llega a RESERVAS_DEMO_EMAIL, el de quien prueba): si se prometiera solo a esa dirección, la respuesta
     serviría para adivinarla."""
-    return not negocio.demo and not remitente_de_prueba() and CANALES["mail"].configurado()
+    return (not negocio.demo and not solo_demo() and not remitente_de_prueba()
+            and CANALES["mail"].configurado())
 
 
 def recibe_codigo(reserva: Reserva, negocio: Negocio) -> bool:
