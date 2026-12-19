@@ -757,3 +757,16 @@ El informe del ensayo está en [`ensayo-render.md`](ensayo-render.md). Acá, lo 
 - **Probado en Render** el mismo 19/12/2026, con el arreglo publicado (PR 14): la IP que ya recibe 429 lo sigue
   recibiendo con cualquier `X-Forwarded-For`, `True-Client-IP`, `X-Real-IP` o `Forwarded` inventado, y las demás IP
   siguen entrando. Render le pasa `CF-Connecting-IP` a la app, aunque su documentación no lo dice.
+
+### El remitente de prueba de Resend cambia los links
+
+- **Qué se vio.** En los mails del demo, mandados con `onboarding@resend.dev`, el botón «Ver o cancelar el turno»
+  apunta a `us-east-1.resend-clicks.com/…` y lleva adentro la dirección de la web con el número y el código de la
+  reserva. Es el seguimiento de clics que el día 4 se decidió tener apagado.
+- **Por qué.** El seguimiento se configura por dominio
+  ([Open and Click Tracking](https://resend.com/docs/dashboard/domains/tracking), leído el 19/12/2026): en un
+  dominio propio viene apagado, pero `resend.dev` es de Resend y no se puede tocar.
+- **Qué queda.** Se acepta para el demo: son reservas de prueba, el código vence cuando termina el turno y Resend ya
+  guarda una copia de cada mail, con el código adentro, 30 días. No se acepta para un negocio real: los negocios
+  reales salen con un dominio propio verificado, y antes de habilitarlos se mira que el botón de un mail de ese
+  dominio apunte a la web y no a `resend-clicks.com`.

@@ -51,6 +51,10 @@ El campo *Start Command* viene con un comando de ejemplo que hay que borrar, *In
 
 Tiene su propio lugar en el menú de la izquierda, y los campos se llaman *Request Path*, *Header Name* y *Header Value*, con un ejemplo en gris que no es una regla cargada. Corregido en `deploy.md`, paso 8.
 
+### Los mails del remitente de prueba salen con los links cambiados (B.5)
+
+El botón «Ver o cancelar el turno» de los mails del demo pasa por `resend-clicks.com`: es el seguimiento de clics de Resend, que en el dominio de prueba `resend.dev` no se puede apagar. `deploy.md` daba a entender que con el remitente de prueba no había nada que mirar. No se arregla hoy: el demo sigue con el remitente de prueba. Para un negocio real hace falta el dominio propio, donde el seguimiento viene apagado, y mirar el botón del primer mail (ver «Qué queda para habilitar negocios reales»). Anotado en `deploy.md`, paso 7, y en [`decisiones.md`](decisiones.md), «Ensayo en Render».
+
 ### El límite por IP se esquivaba con un `X-Forwarded-For` inventado (B.3)
 
 La pregunta era si en Render todos comparten la IP del proxy. No: cada IP tiene su balde. Pero apareció otra cosa.
