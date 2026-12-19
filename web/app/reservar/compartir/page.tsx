@@ -24,20 +24,19 @@ import {
   textoDelCartel,
   type Destino,
 } from "../_lib/compartir";
-import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Marco, Mensaje } from "../_lib/ui";
+import { IconoCheck, IconoCopiar, IconoDescargar, IconoImprimir } from "../_lib/iconos";
+import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cargando, Esqueleto, Falla, Marco, Mensaje } from "../_lib/ui";
 
 // Página para compartir el link de reservas de un negocio: /reservar/compartir/?n=ID. Se exporta estática y lee el
 // negocio de la API desde el navegador (sin «via»: mirar esta página no cuenta como visita). Cada link lleva su via
 // (de dónde llega la gente), que sirve solo para contar: no cambia nada de la reserva.
 export default function Pagina() {
   return (
-    <Suspense fallback={<Mensaje texto="Cargando…" />}>
+    <Suspense fallback={<Cargando texto="Cargando…" />}>
       <Compartir />
     </Suspense>
   );
 }
-
-const LENTO = "Puede tardar hasta un minuto la primera vez.";
 
 function Compartir() {
   const negocioId = useSearchParams().get("n") ?? "";
@@ -63,7 +62,7 @@ function Compartir() {
             ? "No encontramos este negocio, o todavía no está tomando reservas. Sin eso no armamos ningún link."
             : e instanceof ErrorApi
               ? e.message
-              : "No pudimos cargar el negocio. Probá de nuevo en un minuto.",
+              : "No pudimos cargar el negocio. Revisá la conexión y recargá la página.",
         );
       });
     return () => {
@@ -71,8 +70,8 @@ function Compartir() {
     };
   }, [negocioId]);
 
-  if (falla) return <Mensaje titulo="No pudimos armar los links" texto={falla} />;
-  if (!ficha || !destino) return <Mensaje texto={lento ? `Cargando… ${LENTO}` : "Cargando…"} />;
+  if (falla) return <Mensaje titulo="No pudimos armar los links" texto={falla} tono="error" />;
+  if (!ficha || !destino) return <Cargando texto="Cargando el negocio…" lento={lento} />;
   return <Listo ficha={ficha} destino={destino} />;
 }
 
@@ -128,8 +127,8 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
       <div className="pantalla">
         <Marco>
           {avisoDePrueba && (
-            <div role="alert" className="mb-7 rounded-2xl border-4 border-red-500 bg-red-50 px-5 py-5 text-red-900">
-              <p className="titular text-[24px] font-bold leading-tight">
+            <div role="alert" className="mb-5 rounded-2xl border-4 border-(--r-error) bg-(--r-error-fondo) px-5 py-5 text-(--r-error)">
+              <p className="titular text-[24px] leading-tight font-bold">
                 Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.
               </p>
               <p className="mt-2 text-[16px] leading-snug">
@@ -141,17 +140,63 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
           )}
           <Avisos demo={negocio.demo} avisos={ficha.avisos} />
           {destino.deprueba && negocio.demo && (
-            <p className="-mt-3 mb-5 text-[13px] text-slate-500">El QR apunta a una dirección de prueba.</p>
+            // Lo de la dirección de prueba, en el demo: una línea, del mismo tamaño que el resto (no más chica).
+            <p className="r-estado r-estado-sena -mt-1 mb-4">El QR apunta a una dirección de prueba.</p>
           )}
 
-          <header className="mb-6">
-            <p className="text-sm font-semibold text-marca">Compartí tu link de reservas</p>
-            <h1 className="titular mt-1 text-[28px] font-bold leading-[1.1] sm:text-[36px]">{negocio.nombre}</h1>
-            <p className="mt-2 text-[15px] leading-snug text-slate-600">
+          <header className="r-tarjeta mb-4 px-5 py-5">
+            <p className="r-estado r-estado-marca">Compartí tu link de reservas</p>
+            <h1 className="titular mt-2 text-[28px] leading-[1.1] font-bold sm:text-[34px]">{negocio.nombre}</h1>
+            <p className="mt-2 text-[15px] leading-snug text-(--r-texto-2)">
               {RUBROS[negocio.rubro] ? `${RUBROS[negocio.rubro]} · ` : ""}
-              Cada link es el mismo turnero, marcado según dónde lo pongas: así sabés de dónde llega cada reserva.
+              Es el mismo link en todos lados, marcado según dónde lo pongas: así sabés de dónde llega cada reserva.
             </p>
           </header>
+
+          <Bloque titulo="Código QR" ayuda="Para el mostrador, la vidriera o un folleto. Lleva a tu página de reservas." destacado>
+            {qrSvg ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrSvg}
+                alt={`Código QR que lleva a ${linkParaLeer(links.qr)}`}
+                data-qr="pantalla"
+                className="mx-auto block aspect-square w-full max-w-[280px] rounded-2xl border border-(--r-borde) bg-white p-2"
+              />
+            ) : (
+              <div className="mx-auto max-w-[280px]">
+                <Esqueleto className="aspect-square w-full rounded-2xl" />
+                <p role="status" className="mt-2 text-center text-[15px] text-(--r-texto-2)">
+                  Armando el código QR…
+                </p>
+              </div>
+            )}
+            <p className="mt-3 text-center text-[14px] break-all text-(--r-texto-2)">{linkParaLeer(links.qr)}</p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={BOTON_SECUNDARIO}
+                disabled={!svg}
+                onClick={async () => descargar(`qr-reservas-${negocio.id}.png`, await qrEnPng(links.qr))}
+              >
+                <IconoDescargar className="size-5" />
+                Descargar PNG
+              </button>
+              <button
+                type="button"
+                className={BOTON_SECUNDARIO}
+                disabled={!svg}
+                onClick={() => {
+                  if (!svg) return;
+                  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+                  descargar(`qr-reservas-${negocio.id}.svg`, url);
+                  setTimeout(() => URL.revokeObjectURL(url), 10000);
+                }}
+              >
+                <IconoDescargar className="size-5" />
+                Descargar SVG
+              </button>
+            </div>
+          </Bloque>
 
           <Bloque titulo="Para la bio de Instagram" ayuda="Pegalo en «Editar perfil», en el campo de enlaces.">
             <Texto>{links.instagram}</Texto>
@@ -160,7 +205,7 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
 
           <Bloque titulo="Para mandar por WhatsApp" ayuda="Un mensaje listo, con el link. Mandalo a quien te pida turno.">
             <Texto>{mensaje}</Texto>
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="grid gap-2 sm:grid-cols-2">
               <Copiar texto={mensaje} que="el mensaje para WhatsApp" />
               <a
                 className={BOTON_SECUNDARIO}
@@ -178,77 +223,43 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
             <Copiar texto={links.link} que="el link común" />
           </Bloque>
 
-          <Bloque titulo="Código QR" ayuda="Para el mostrador, la vidriera o un folleto. Lleva a la misma página de reservas.">
+          <Bloque titulo="Cartel para imprimir" ayuda="Para el mostrador. A5 es media hoja A4; A6, un cuarto.">
             {qrSvg ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={qrSvg}
-                alt={`Código QR que lleva a ${linkParaLeer(links.qr)}`}
-                data-qr="pantalla"
-                className="mx-auto block h-56 w-56 rounded-xl border border-slate-200"
-              />
-            ) : (
-              <p className="text-[15px] text-slate-600">Armando el código QR…</p>
-            )}
-            <p className="mt-2 break-all text-center text-[13px] text-slate-500">{linkParaLeer(links.qr)}</p>
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                className={BOTON_SECUNDARIO}
-                disabled={!svg}
-                onClick={async () => descargar(`qr-reservas-${negocio.id}.png`, await qrEnPng(links.qr))}
-              >
-                Descargar PNG
-              </button>
-              <button
-                type="button"
-                className={BOTON_SECUNDARIO}
-                disabled={!svg}
-                onClick={() => {
-                  if (!svg) return;
-                  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-                  descargar(`qr-reservas-${negocio.id}.svg`, url);
-                  setTimeout(() => URL.revokeObjectURL(url), 10000);
-                }}
-              >
-                Descargar SVG
-              </button>
-            </div>
-          </Bloque>
-
-          <Bloque titulo="Cartel para imprimir" ayuda="Para el mostrador. Elegí el tamaño: A5 es media hoja A4; A6, un cuarto.">
-            {qrSvg && (
               <div className="flex justify-center" data-vista="cartel">
                 <VistaPrevia tamano={tamano}>
                   <Cartel nombre={negocio.nombre} texto={texto} qr={qrSvg} link={links.qr} demo={negocio.demo}
                     deprueba={avisoDePrueba} tamano={tamano} />
                 </VistaPrevia>
               </div>
+            ) : (
+              <Esqueleto className="mx-auto h-[396px] w-[280px]" />
             )}
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
               <button type="button" className={BOTON_PRINCIPAL} disabled={!qrSvg} onClick={() => imprimir("A5")}>
+                <IconoImprimir className="size-5" />
                 Imprimir en A5
               </button>
               <button type="button" className={BOTON_SECUNDARIO} disabled={!qrSvg} onClick={() => imprimir("A6")}>
+                <IconoImprimir className="size-5" />
                 Imprimir en A6
               </button>
             </div>
-            <p className="mt-2 text-[13px] text-slate-500">
+            <p className="mt-2 text-[14px] text-(--r-texto-2)">
               Si tu impresora solo tiene A4, elegí «Ajustar a la página» en la ventana de impresión.
             </p>
           </Bloque>
 
-          <Bloque titulo="Imagen para historia de Instagram" ayuda="1080 × 1920, con el QR y el link. Subila como historia y destacala en tu perfil.">
+          <Bloque titulo="Imagen para historia de Instagram" ayuda="Con el QR y el link. Subila como historia y destacala en tu perfil.">
             {historia ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={historia}
                 alt={`Imagen para historia con el QR de ${negocio.nombre}: «${texto}»${avisoDePrueba ? ". Dice que es una dirección de prueba" : ""}`}
                 data-qr="historia"
-                className="mx-auto block w-48 rounded-xl border border-slate-200"
+                className="mx-auto block w-48 rounded-xl border border-(--r-borde)"
               />
             ) : (
-              !fallaImagen && <p className="text-[15px] text-slate-600">Armando la imagen…</p>
+              !fallaImagen && <Esqueleto className="mx-auto h-[341px] w-48 rounded-xl" />
             )}
             <div className="mt-3">
               <button
@@ -257,16 +268,13 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
                 disabled={!historia}
                 onClick={() => historia && descargar(`historia-reservas-${negocio.id}.png`, historia)}
               >
+                <IconoDescargar className="size-5" />
                 Descargar imagen
               </button>
             </div>
           </Bloque>
 
-          {fallaImagen && (
-            <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[15px] text-red-800">
-              {fallaImagen}
-            </p>
-          )}
+          <Falla texto={fallaImagen} />
         </Marco>
       </div>
       {qrSvg && (
@@ -279,19 +287,29 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
   );
 }
 
-function Bloque({ titulo, ayuda, children }: { titulo: string; ayuda: string; children: React.ReactNode }) {
+function Bloque({
+  titulo,
+  ayuda,
+  destacado = false,
+  children,
+}: {
+  titulo: string;
+  ayuda: string;
+  destacado?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="mt-7 border-t border-slate-100 pt-6 first-of-type:mt-0 first-of-type:border-0 first-of-type:pt-0">
+    <section className={`r-tarjeta mt-4 px-5 py-5 ${destacado ? "border-(--r-marca) border-2" : ""}`}>
       <h2 className="text-[19px] font-bold">{titulo}</h2>
-      <p className="mt-1 text-[14px] text-slate-600">{ayuda}</p>
-      <div className="mt-3">{children}</div>
+      <p className="mt-1 text-[14px] text-(--r-texto-2)">{ayuda}</p>
+      <div className="mt-4">{children}</div>
     </section>
   );
 }
 
 function Texto({ children }: { children: string }) {
   return (
-    <p className="mb-3 select-all break-all rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[15px] leading-snug text-slate-800">
+    <p className="mb-3 rounded-xl border border-(--r-borde) bg-(--r-fondo) px-4 py-3 text-[15px] leading-snug break-all select-all">
       {children}
     </p>
   );
@@ -319,10 +337,11 @@ function Copiar({ texto, que }: { texto: string; que: string }) {
           }
         }}
       >
+        {estado === "ok" ? <IconoCheck className="size-5" /> : <IconoCopiar className="size-5" />}
         {estado === "ok" ? "¡Copiado!" : "Copiar"}
       </button>
       {estado === "falla" && (
-        <p role="status" className="mt-2 text-[14px] text-slate-700">
+        <p role="status" className="mt-2 text-[14px] text-(--r-texto-2)">
           No se pudo copiar: mantené apretado el texto de arriba para copiarlo.
         </p>
       )}
@@ -330,7 +349,8 @@ function Copiar({ texto, que }: { texto: string; que: string }) {
   );
 }
 
-// --- Cartel: A5 (148 × 210 mm) o A6 (105 × 148 mm). Solo el nombre, el QR, el texto y el link: sin logos. ---
+// --- Cartel: A5 (148 × 210 mm) o A6 (105 × 148 mm). Solo el nombre, el QR, el texto (en la banda de marca) y el link:
+// sin logos. ---
 
 const MEDIDAS: Record<Tamano, { ancho: number; alto: number; escala: number }> = {
   A5: { ancho: 148, alto: 210, escala: 1 },
@@ -376,15 +396,25 @@ function Cartel(props: {
       <p className="titular font-bold" style={{ fontSize: mm(props.nombre.length > 40 ? 7 : 10), lineHeight: 1.1, overflowWrap: "anywhere" }}>
         {props.nombre}
       </p>
-      <p className="font-medium" style={{ fontSize: mm(6), lineHeight: 1.2, marginTop: mm(5) }}>
+      {/* La banda de marca: el texto en blanco sobre el violeta, adentro del margen de la hoja. */}
+      <p
+        className="font-semibold"
+        style={{ fontSize: mm(6), lineHeight: 1.2, marginTop: mm(4), background: "#5b21b6", color: "#ffffff",
+          borderRadius: mm(3), padding: `${mm(2.5)} ${mm(4)}` }}
+      >
         {props.texto}
       </p>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       {/* Con el aviso de prueba arriba, el QR se achica para dejar margen en la hoja (revisión del PR 7). */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={props.qr} alt="" style={{ width: mm(props.deprueba ? 88 : 100), height: mm(props.deprueba ? 88 : 100),
         marginTop: mm(6), imageRendering: "pixelated" }} />
       <p style={{ fontSize: mm(4.2), marginTop: mm(3), overflowWrap: "anywhere" }}>{linkParaLeer(props.link)}</p>
-      {props.demo && <p style={{ fontSize: mm(3.2), marginTop: mm(3) }}>Negocio de demostración: los datos son inventados.</p>}
+      {/* El aviso de demo, del tamaño del link: nunca más chico que el resto. */}
+      {props.demo && (
+        <p className="font-bold" style={{ fontSize: mm(4.2), marginTop: mm(3), color: "#92400e" }}>
+          Negocio de demostración: los datos son inventados.
+        </p>
+      )}
     </div>
   );
 }

@@ -221,7 +221,17 @@ export function Esqueleto({ className = "" }: { className?: string }) {
 }
 
 // Mientras carga la página: la forma de lo que va a llegar, sin saltos, y el texto para lectores de pantalla.
-export function Cargando({ texto, lento = false, filas = 3 }: { texto: string; lento?: boolean; filas?: number }) {
+export function Cargando({
+  texto,
+  lento = false,
+  filas = 3,
+  children,
+}: {
+  texto: string;
+  lento?: boolean;
+  filas?: number;
+  children?: React.ReactNode;
+}) {
   return (
     <Marco>
       <p role="status" className="mb-3 text-[15px] text-(--r-texto-2)">
@@ -241,6 +251,7 @@ export function Cargando({ texto, lento = false, filas = 3 }: { texto: string; l
         ))}
       </div>
       <AvisoLento lento={lento} />
+      {children}
     </Marco>
   );
 }

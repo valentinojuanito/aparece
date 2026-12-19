@@ -26,7 +26,19 @@ import {
   telefonoEnMemoria,
   type ReservaPublica,
 } from "../reservar/_lib/api";
-import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cabecera, CAMPO, Falla, Marco, Mensaje } from "../reservar/_lib/ui";
+import { IconoCerrar, IconoCheck, IconoCopiar, IconoReloj } from "../reservar/_lib/iconos";
+import {
+  Avisos,
+  BOTON_PELIGRO,
+  BOTON_PRINCIPAL,
+  BOTON_SECUNDARIO,
+  CAMPO,
+  Cargando,
+  ETIQUETA,
+  Falla,
+  Marco,
+  Mensaje,
+} from "../reservar/_lib/ui";
 
 // Pantalla de un turno: /turnos/#r=ID&c=CODIGO (link del mail o de la web) o /turnos/?r=ID (vuelta de Mercado Pago,
 // con el código que guardó este navegador al reservar).
@@ -36,7 +48,7 @@ import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cabecera, CAMPO, Falla, Marc
 // que solo confirma con el aviso de Mercado Pago verificado.
 export default function Pagina() {
   return (
-    <Suspense fallback={<Mensaje texto="Buscando tu turno…" />}>
+    <Suspense fallback={<Cargando texto="Buscando tu turno…" filas={1} />}>
       <Turno />
     </Suspense>
   );
@@ -223,24 +235,25 @@ function Turno() {
     };
   }, [reservaId, codigo, telefono]);
 
-  if (!listo) return <Mensaje texto="Buscando tu turno…" />;
+  if (!listo) return <Cargando texto="Buscando tu turno…" filas={1} />;
   if (!reservaId) {
     return (
       <Mensaje
         titulo="Falta el número de reserva"
         texto="Abrí el link del mail o el que te mostramos al reservar, completo."
+        tono="error"
       />
     );
   }
-  if (terminado) return <Mensaje titulo="Este turno ya terminó" texto={terminado} />;
+  if (terminado) return <Mensaje titulo="Este turno ya terminó" texto={terminado} tono="neutro" />;
   if (!reserva) {
     if (!codigo && !telefono) {
       return <ConTelefono reservaId={reservaId} avisoPaso={avisoPaso} falla={falla} alBuscar={(t) => setTelefono(t)} />;
     }
     return (
-      <Mensaje texto="Buscando tu turno…">
+      <Cargando texto="Buscando tu turno…" filas={1}>
         <Falla texto={falla} />
-      </Mensaje>
+      </Cargando>
     );
   }
 
@@ -282,45 +295,47 @@ function ConTelefono({
   const [valor, setValor] = useState("");
   return (
     <Marco>
-      <h1 className="titular text-2xl font-bold">Tu turno</h1>
-      {/* Qué reserva se busca: con dos abiertas en el mismo navegador, para no confundirlas (arreglos del 18/12). */}
-      <p className="mt-1 break-all text-[14px] text-slate-500">Reserva número {reservaId}</p>
-      <p className="mt-3 text-[16px] leading-relaxed text-slate-700">
-        {avisoPaso ??
-          "Abriste esta página en otro navegador o en la app de Mercado Pago: poné el teléfono con el que reservaste " +
-            "para ver el estado del turno."}
-      </p>
-      <form
-        method="post"
-        className="mt-5 grid gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valor.trim()) alBuscar(valor.trim());
-        }}
-      >
-        <label className="block text-[15px] font-medium text-slate-800">
-          Teléfono con el que reservaste
-          <input
-            className={CAMPO}
-            name="telefono"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            required
-            maxLength={30}
-            value={valor}
-            onChange={(e) => setValor(e.target.value)}
-          />
-        </label>
-        <Falla texto={falla} />
-        <button type="submit" className={BOTON_PRINCIPAL}>
-          Ver el turno
-        </button>
-      </form>
-      <p className="mt-5 text-[14px] leading-snug text-slate-500">
-        Con el teléfono se ve el turno hasta que termina. Para cancelarlo, usá el link del mail o comunicate con el
-        negocio.
-      </p>
+      <div className="r-tarjeta px-5 py-6">
+        <h1 className="titular text-[26px] leading-tight font-bold">Tu turno</h1>
+        {/* Qué reserva se busca: con dos abiertas en el mismo navegador, para no confundirlas (arreglos del 18/12). */}
+        <p className="mt-1 text-[14px] break-all text-(--r-texto-2)">Reserva número {reservaId}</p>
+        <p className="mt-3 text-[16px] leading-relaxed">
+          {avisoPaso ??
+            "Abriste esta página en otro navegador o en la app de Mercado Pago: poné el teléfono con el que reservaste " +
+              "para ver el estado del turno."}
+        </p>
+        <form
+          method="post"
+          className="mt-5 grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valor.trim()) alBuscar(valor.trim());
+          }}
+        >
+          <label className={ETIQUETA}>
+            Teléfono con el que reservaste
+            <input
+              className={CAMPO}
+              name="telefono"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              required
+              maxLength={30}
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+            />
+          </label>
+          <Falla texto={falla} />
+          <button type="submit" className={BOTON_PRINCIPAL}>
+            Ver el turno
+          </button>
+        </form>
+        <p className="mt-5 text-[14px] leading-snug text-(--r-texto-2)">
+          Con el teléfono se ve el turno hasta que termina. Para cancelarlo, usá el link del mail o comunicate con el
+          negocio.
+        </p>
+      </div>
     </Marco>
   );
 }
@@ -366,6 +381,7 @@ function PantallaDelTurno({
       ? { ...reservaDeLaApi, proximo_paso: paraEstaPantalla(reservaDeLaApi.proximo_paso) }
       : reservaDeLaApi;
   const sena = d.servicio.sena;
+  const estado = estadoDe(d, siguiendo, venceSabido);
 
   async function cancelar() {
     if (!codigo || cancelando) return;
@@ -406,62 +422,69 @@ function PantallaDelTurno({
   return (
     <Marco>
       <Avisos demo={d.negocio.demo} avisos={d.avisos} />
-      <Cabecera negocio={d.negocio} />
+      <p className="mb-3 text-[15px] font-bold">
+        {d.negocio.nombre}
+        <span className="font-normal text-(--r-texto-2)"> · {[d.negocio.direccion, d.negocio.zona].filter(Boolean).join(", ")}</span>
+      </p>
 
-      <div role="status" aria-live="polite" className="rounded-2xl border border-slate-200 px-5 py-5">
+      {/* El estado: color, ícono y texto (nunca solo el color). Se anuncia al cambiar. */}
+      <div role="status" aria-live="polite" className={`r-tarjeta r-aparecer overflow-hidden border-t-[6px] px-5 py-5 ${BORDE[estado.tono]}`}>
+        <p className={`r-estado ${CHIP[estado.tono]}`}>
+          {estado.tono === "ok" ? <IconoCheck className="size-4" /> : estado.tono === "error" ? <IconoCerrar className="size-4" /> : <IconoReloj className="size-4" />}
+          {estado.etiqueta}
+        </p>
         <Estado d={d} siguiendo={siguiendo} venceSabido={venceSabido} />
       </div>
 
-      {avisoPaso && <p className="mt-4 rounded-xl bg-marca-claro px-4 py-3 text-[15px] text-slate-800">{avisoPaso}</p>}
+      {avisoPaso && <p className="r-aviso mt-4 bg-(--r-marca-suave)">{avisoPaso}</p>}
 
       {d.estado === "retenida" && d.link_pago && (
-        <div className="mt-5">
+        <div className="mt-4">
           {pagoPrincipal ? (
-            <button type="button" onClick={pagar} className={BOTON_PRINCIPAL}>
+            <button type="button" onClick={pagar} className={`${BOTON_PRINCIPAL} sm:w-full`}>
               Pagar la seña de {pesos(sena)} con Mercado Pago
             </button>
           ) : (
-            <>
-              <p className="text-[15px] leading-snug text-slate-700">
+            <div className="r-tarjeta px-5 py-4">
+              <p className="text-[15px] leading-snug">
                 Si ya pagaste, no lo pagues de nuevo: la confirmación puede tardar hasta 2 minutos.
               </p>
               <button type="button" onClick={pagar} className={`${BOTON_SECUNDARIO} mt-3`}>
                 Todavía no pagué: ir a Mercado Pago
               </button>
-            </>
+            </div>
           )}
         </div>
       )}
 
       <Falla texto={falla} />
 
-      <dl className="mt-6 grid gap-x-6 gap-y-3 text-[15px] sm:grid-cols-2">
+      <dl className="r-tarjeta mt-4 grid gap-x-6 gap-y-3 px-5 py-5 text-[15px] sm:grid-cols-2">
         <Dato nombre="Servicio" valor={`${d.servicio.nombre} (${duracion(d.servicio.duracion_minutos)})`} />
         <Dato nombre="Cuándo" valor={conMayuscula(cuando(d))} />
         <Dato nombre="Con" valor={d.recurso.nombre} />
         <Dato nombre="A nombre de" valor={d.cliente.nombre} />
         {d.servicio.precio !== null && <Dato nombre="Precio" valor={pesos(d.servicio.precio)} />}
-        {sena > 0 && (
-          <Dato nombre="Seña" valor={`${pesos(sena)}${d.sena_pagada ? " (pagada)" : ""}`} />
-        )}
+        {sena > 0 && <Dato nombre="Seña" valor={`${pesos(sena)}${d.sena_pagada ? " (pagada)" : ""}`} />}
         <Dato nombre="Número de reserva" valor={d.reserva_id} />
       </dl>
 
       {codigo && activa && (
-        <section aria-label="Link del turno" className="mt-7 rounded-2xl bg-papel px-5 py-4">
-          <p className="text-[15px] font-semibold text-slate-900">Guardá este link para ver o cancelar el turno</p>
+        <section aria-label="Link del turno" className="r-tarjeta mt-4 border-(--r-marca-suave) bg-(--r-marca-suave) px-5 py-5">
+          <p className="text-[16px] font-bold">Guardá este link para ver o cancelar el turno</p>
           {/* De qué turno es el link: con dos reservas abiertas en el mismo navegador, para no confundirlas. */}
-          <p className="mt-1 text-[14px] font-medium text-slate-800">
+          <p className="mt-1 text-[15px] font-medium">
             {d.servicio.nombre}, {cuando(d)}
           </p>
-          <p className="mt-1 text-[14px] leading-snug text-slate-600">
+          <p className="mt-1 text-[14px] leading-snug text-(--r-texto-2)">
             Quien lo tenga puede cancelarlo: no lo compartas. Sirve hasta que termina el turno.
           </p>
           <button type="button" onClick={copiar} className={`${BOTON_SECUNDARIO} mt-3`}>
+            {copiado ? <IconoCheck className="size-5" /> : <IconoCopiar className="size-5" />}
             {copiado ? "Link copiado" : "Copiar el link"}
           </button>
           {sinCopiar && (
-            <label className="mt-3 block text-[14px] text-slate-600">
+            <label className="mt-3 block text-[14px] text-(--r-texto-2)">
               No pudimos copiarlo: mantenelo apretado para copiarlo, o sacale una captura.
               <input
                 readOnly
@@ -475,30 +498,29 @@ function PantallaDelTurno({
       )}
 
       {codigo && activa && (
-        <div className="mt-7 border-t border-slate-200 pt-6">
+        <div className="mt-6">
           {!preguntando ? (
+            // Cancelar es lo secundario: un botón con borde, nunca el que más se ve.
             <button
               type="button"
               onClick={() => setPreguntando(true)}
-              className="text-[15px] font-semibold text-red-700 underline-offset-2 hover:underline"
+              className={`${BOTON_SECUNDARIO} border-(--r-error) text-(--r-error) hover:bg-(--r-error-fondo)!`}
             >
               Cancelar el turno
             </button>
           ) : (
-            <div>
-              <p className="text-[15px] font-semibold text-slate-900">¿Seguro que querés cancelar el turno?</p>
+            <div className="r-tarjeta r-aparecer border-(--r-error) px-5 py-5">
+              <p className="text-[16px] font-bold">¿Seguro que querés cancelar el turno?</p>
+              <p className="mt-1 text-[15px] text-(--r-texto-2)">
+                {d.servicio.nombre}, {cuando(d)}. El horario queda libre para otra persona.
+              </p>
               {d.sena_pagada && (
-                <p className="mt-1 text-[14px] text-slate-600">
+                <p className="mt-1 text-[14px] text-(--r-texto-2)">
                   La seña la cobró el negocio: lo que pasa con ella lo arreglás con el negocio.
                 </p>
               )}
-              <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-                <button
-                  type="button"
-                  disabled={cancelando}
-                  onClick={cancelar}
-                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-5 py-3 text-[15px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
-                >
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                <button type="button" disabled={cancelando} onClick={cancelar} className={BOTON_PELIGRO}>
                   {cancelando ? "Cancelando…" : "Sí, cancelar"}
                 </button>
                 <button type="button" onClick={() => setPreguntando(false)} className={BOTON_SECUNDARIO}>
@@ -512,7 +534,7 @@ function PantallaDelTurno({
       )}
 
       {!codigo && activa && (
-        <p className="mt-7 border-t border-slate-200 pt-6 text-[14px] leading-snug text-slate-600">
+        <p className="mt-6 text-[14px] leading-snug text-(--r-texto-2)">
           Para cancelar, usá el link del mail{d.negocio.telefono ? ` o comunicate al ${d.negocio.telefono}` : " o comunicate con el negocio"}.
         </p>
       )}
@@ -520,17 +542,53 @@ function PantallaDelTurno({
   );
 }
 
+type Tono = "ok" | "sena" | "error" | "neutro" | "marca";
+const CHIP: Record<Tono, string> = {
+  ok: "r-estado-ok",
+  sena: "r-estado-sena",
+  error: "r-estado-error",
+  neutro: "r-estado-neutro",
+  marca: "r-estado-marca",
+};
+const BORDE: Record<Tono, string> = {
+  ok: "border-t-(--r-ok)",
+  sena: "border-t-(--r-sena)",
+  error: "border-t-(--r-error)",
+  neutro: "border-t-(--r-neutro)",
+  marca: "border-t-(--r-marca)",
+};
+
+// La etiqueta de color del estado. Nunca dice «confirmado» si no lo está, y en el demo nunca hay un turno real.
+function estadoDe(d: ReservaPublica, siguiendo: boolean, venceSabido: boolean): { tono: Tono; etiqueta: string } {
+  if (d.pago_sin_turno) return { tono: "sena", etiqueta: "El horario se ocupó" };
+  switch (d.estado) {
+    case "retenida":
+      if (d.sin_cobro) return { tono: "sena", etiqueta: "Sin confirmar" };
+      if (!d.link_pago && d.negocio.demo && d.proximo_paso.includes(SENA_SIMULADA)) return { tono: "marca", etiqueta: "De prueba" };
+      return { tono: "sena", etiqueta: "Falta la seña" };
+    case "confirmada":
+      return d.negocio.demo ? { tono: "marca", etiqueta: "De prueba" } : { tono: "ok", etiqueta: "Confirmado" };
+    case "vencida":
+      return siguiendo && venceSabido ? { tono: "sena", etiqueta: "Esperando el pago" } : { tono: "neutro", etiqueta: "Vencida" };
+    case "cancelada":
+      return { tono: "error", etiqueta: "Cancelado" };
+    default:
+      return { tono: "neutro", etiqueta: "Ya pasó" };
+  }
+}
+
 function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: boolean; venceSabido: boolean }) {
-  const titulo = "titular text-[22px] font-bold leading-tight";
+  const titulo = "titular mt-3 text-[24px] leading-tight font-bold";
+  const texto = "mt-2 text-[15px] leading-relaxed";
   if (d.pago_sin_turno) {
     return (
       <>
-        <p className={`${titulo} text-amber-800`}>El horario se ocupó</p>
-        <p className="mt-2 text-[15px] leading-relaxed text-slate-700">
+        <p className={titulo}>El horario se ocupó</p>
+        <p className={texto}>
           El pago llegó cuando el lugar ya no estaba guardado. El negocio ya está avisado y te va a contactar para
           devolverte la seña o darte otro horario.
         </p>
-        <p className="mt-2 text-[15px] leading-relaxed text-slate-600">{d.proximo_paso}</p>
+        <p className={`${texto} text-(--r-texto-2)`}>{d.proximo_paso}</p>
       </>
     );
   }
@@ -539,8 +597,8 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
       if (d.sin_cobro) {
         return (
           <>
-            <p className={`${titulo} text-amber-800`}>Este turno ya no se puede confirmar</p>
-            <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+            <p className={titulo}>Este turno ya no se puede confirmar</p>
+            <p className={texto}>{d.proximo_paso}</p>
           </>
         );
       }
@@ -550,34 +608,30 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
             {/* En el demo que no cobra, la seña es simulada: no hay nada que pagar (arreglos del 18/12). Se reconoce por el
                 texto de la API: un demo que cobra de verdad y tiene el link vencido también llega sin link_pago. */}
             <p className={titulo}>{d.negocio.demo && d.proximo_paso.includes(SENA_SIMULADA) ? "Seña simulada" : "Falta pagar la seña"}</p>
-            <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+            <p className={texto}>{d.proximo_paso}</p>
           </>
         );
       }
       return (
         <>
           <p className={titulo}>Esperando el pago de la seña</p>
-          <p className="mt-2 text-[15px] leading-relaxed text-slate-700">
+          <p className={texto}>
             Para confirmar el turno, pagá {pesos(d.servicio.sena)} con Mercado Pago, en la cuenta de {d.negocio.nombre}.
             {d.pago_hasta ? ` Te guardamos el lugar hasta las ${horaDe(d.pago_hasta)}.` : ""}
           </p>
-          {siguiendo && <p className="mt-2 text-[14px] text-slate-500">Esta página se actualiza sola.</p>}
+          {siguiendo && <p className="mt-2 text-[14px] text-(--r-texto-2)">Esta página se actualiza sola.</p>}
         </>
       );
     case "confirmada":
       return (
         <>
-          {d.negocio.demo ? (
-            // En el negocio de demostración no hay turno real: ni «Turno confirmado» ni el verde de la confirmación.
-            <p className={titulo}>Reserva de prueba registrada</p>
-          ) : (
-            <p className={`${titulo} text-emerald-700`}>Turno confirmado</p>
-          )}
-          <p className="mt-2 text-[15px] leading-relaxed text-slate-700">
+          {/* En el negocio de demostración no hay turno real: ni «Turno confirmado» ni el verde de la confirmación. */}
+          <p className={titulo}>{d.negocio.demo ? "Reserva de prueba registrada" : "Turno confirmado"}</p>
+          <p className={`${texto} font-medium`}>
             {conMayuscula(cuando(d))}, con {d.recurso.nombre}.
             {d.sena_pagada ? ` La seña de ${pesos(d.servicio.sena)} está paga.` : ""}
           </p>
-          <p className="mt-2 text-[14px] leading-relaxed text-slate-600">
+          <p className="mt-2 text-[14px] leading-relaxed text-(--r-texto-2)">
             {d.proximo_paso.replace(/^Turno confirmado(: la seña está paga)?\.\s*/, "")}
           </p>
         </>
@@ -588,7 +642,7 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
         return (
           <>
             <p className={titulo}>Esperando el aviso de Mercado Pago</p>
-            <p className="mt-2 text-[15px] leading-relaxed text-slate-700">
+            <p className={texto}>
               Si pagaste, Mercado Pago puede tardar unos minutos en avisarnos: no pagues de nuevo. Esta página se
               actualiza sola.
             </p>
@@ -598,9 +652,9 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
       return (
         <>
           <p className={titulo}>La reserva venció</p>
-          <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+          <p className={texto}>{d.proximo_paso}</p>
           {siguiendo && (
-            <p className="mt-2 text-[14px] leading-relaxed text-slate-600">
+            <p className="mt-2 text-[14px] leading-relaxed text-(--r-texto-2)">
               Si pagaste hace un momento, no pagues de nuevo: si el pago llega y el horario sigue libre, el turno se
               confirma solo y esta página lo va a mostrar.
             </p>
@@ -614,14 +668,17 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
       return (
         <>
           <p className={titulo}>Turno cancelado</p>
-          <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+          <p className={texto}>{d.proximo_paso}</p>
+          <Link href={`/reservar/?n=${d.negocio.id}`} className={`${BOTON_SECUNDARIO} mt-4`}>
+            Reservar otro turno
+          </Link>
         </>
       );
     default:
       return (
         <>
           <p className={titulo}>Este turno ya pasó</p>
-          <p className="mt-2 text-[15px] leading-relaxed text-slate-700">{d.proximo_paso}</p>
+          <p className={texto}>{d.proximo_paso}</p>
         </>
       );
   }
@@ -630,8 +687,8 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
 function Dato({ nombre, valor }: { nombre: string; valor: string }) {
   return (
     <div>
-      <dt className="text-[13px] font-medium uppercase tracking-wide text-slate-500">{nombre}</dt>
-      <dd className="mt-0.5 text-slate-900">{valor}</dd>
+      <dt className="text-[13px] font-semibold tracking-wide text-(--r-texto-2) uppercase">{nombre}</dt>
+      <dd className="mt-0.5 break-words">{valor}</dd>
     </div>
   );
 }

@@ -61,7 +61,11 @@ export function descargar(nombre: string, href: string) {
 
 const ANCHO = 1080;
 const ALTO = 1920;
+// Los colores del sistema de diseño (diseno.css): marca, fondo, borde y el acento decorativo.
 const MARCA = "#5b21b6";
+const FONDO = "#f7f5fb";
+const BORDE = "#e7e3f0";
+const ACENTO = "#ff6b4a";
 const FUENTE = '"Encode Sans Variable", ui-sans-serif, system-ui, sans-serif';
 
 function renglones(ctx: CanvasRenderingContext2D, texto: string, ancho: number): string[] {
@@ -108,24 +112,34 @@ export async function imagenParaHistoria(datos: {
   lienzo.height = ALTO;
   const ctx = lienzo.getContext("2d");
   if (!ctx) throw new Error("Este navegador no puede armar la imagen.");
-  ctx.fillStyle = MARCA;
-  ctx.fillRect(0, 0, ANCHO, ALTO);
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   const margen = 96;
   const util = ANCHO - 2 * margen;
 
-  // Primero se mide todo, para centrarlo en el alto de la historia.
+  // Fondo claro, con una banda de marca arriba (el nombre y el texto en blanco) y el QR en una tarjeta blanca.
+  ctx.fillStyle = FONDO;
+  ctx.fillRect(0, 0, ANCHO, ALTO);
+
   const titulo = ajustar(ctx, datos.nombre, 700, 92, util, 3);
   const sub = ajustar(ctx, datos.texto, 500, 52, util, 3);
-  const escrito = ajustar(ctx, linkParaLeer(datos.link), 500, 40, util, 2);
-  const lado = 760;
+  const escrito = ajustar(ctx, linkParaLeer(datos.link), 600, 40, util, 2);
   const altoTitulo = titulo.lineas.length * titulo.tam * 1.15;
   const altoSub = sub.lineas.length * sub.tam * 1.25;
   const altoLink = escrito.lineas.length * escrito.tam * 1.3;
-  const total = altoTitulo + 24 + altoSub + 70 + lado + 40 + 70 + altoLink;
-  let y = Math.max(140, (ALTO - total) / 2);
+  // Arriba, lugar para la franja de prueba; abajo, para la del demo. El QR toma lo que queda (entre 560 y 760).
+  const arriba = datos.deprueba ? 120 : 0;
+  const abajo = datos.demo ? 200 : 110;
+  const altoBanda = 150 + altoTitulo + 28 + altoSub + 90;
+  const lado = Math.max(560, Math.min(760, ALTO - arriba - altoBanda - 14 - 80 - 40 - 60 - altoLink - abajo));
 
+  ctx.fillStyle = MARCA;
+  ctx.fillRect(0, arriba, ANCHO, altoBanda);
+  // El acento, solo decorativo: una línea al pie de la banda.
+  ctx.fillStyle = ACENTO;
+  ctx.fillRect(0, arriba + altoBanda, ANCHO, 14);
+
+  let y = arriba + 150;
   ctx.fillStyle = "#ffffff";
   ctx.font = `700 ${titulo.tam}px ${FUENTE}`;
   for (const linea of titulo.lineas) {
@@ -133,7 +147,7 @@ export async function imagenParaHistoria(datos: {
     ctx.fillText(linea, ANCHO / 2, y);
     y += titulo.tam * 0.15;
   }
-  y += 24;
+  y += 28;
   ctx.font = `500 ${sub.tam}px ${FUENTE}`;
   for (const linea of sub.lineas) {
     y += sub.tam;
@@ -141,27 +155,36 @@ export async function imagenParaHistoria(datos: {
     y += sub.tam * 0.25;
   }
 
-  // El QR en una tarjeta blanca: el margen blanco del propio QR queda adentro.
-  const tarjeta = { x: (ANCHO - lado) / 2, y: y + 70 + 20 };
+  // El QR en una tarjeta blanca con borde: el margen blanco del propio QR queda adentro.
+  const tarjeta = { x: (ANCHO - lado) / 2, y: arriba + altoBanda + 14 + 80 + 20 };
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = BORDE;
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.roundRect(tarjeta.x - 20, tarjeta.y - 20, lado + 40, lado + 40, 40);
   ctx.fill();
+  ctx.stroke();
   const qr = document.createElement("canvas");
   await QRCode.toCanvas(qr, datos.link, { ...OPCIONES, width: lado });
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(qr, tarjeta.x, tarjeta.y, lado, lado);
 
-  y = tarjeta.y + lado + 20 + 70;
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `500 ${escrito.tam}px ${FUENTE}`;
+  y = tarjeta.y + lado + 20 + 60;
+  ctx.fillStyle = MARCA;
+  ctx.font = `600 ${escrito.tam}px ${FUENTE}`;
   for (const linea of escrito.lineas) {
     y += escrito.tam;
     ctx.fillText(linea, ANCHO / 2, y);
     y += escrito.tam * 0.3;
   }
   if (datos.demo) {
-    ctx.font = `500 34px ${FUENTE}`;
-    ctx.fillText("Negocio de demostración: los datos son inventados.", ANCHO / 2, ALTO - 120);
+    // El aviso de demo en su propia franja, con letra tan grande como el link: nunca más chico.
+    ctx.fillStyle = "#fef3c7";
+    ctx.fillRect(0, ALTO - 160, ANCHO, 160);
+    ctx.fillStyle = "#92400e";
+    const aviso = ajustar(ctx, "Negocio de demostración: los datos son inventados.", 700, 40, util, 1);
+    ctx.font = `700 ${aviso.tam}px ${FUENTE}`;
+    ctx.fillText(aviso.lineas[0], ANCHO / 2, ALTO - 66);
   }
   if (datos.deprueba) {
     // Una franja roja arriba, fuera del QR: que nadie la publique pensando que es la definitiva.
