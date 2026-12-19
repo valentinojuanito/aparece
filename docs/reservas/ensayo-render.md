@@ -30,7 +30,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | ✔ después del arreglo (PR 14). Antes: cada IP tenía su balde, pero un `X-Forwarded-For` inventado lo esquivaba (ver «Qué falló») |
 | B.4 | `aparece-reservas-web` (Static Site desde `puente`, primer deploy en 53 segundos), con `X-Robots-Tag: noindex`; `RESERVAS_WEB_URL` y `CORS_ORIGINS` en la API. Sin `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`: los QR son de prueba. El chequeo con `--web` da ✔ en las cuatro páginas y en CORS | ✔ |
 | B.5 | Resend con el remitente de prueba y `RESERVAS_DEMO_EMAIL`. Desde el celular: Limpieza en el Consultorio Demo, «Reserva de prueba registrada», dos mails «[Prueba]» en menos de un minuto; el botón del mail abre `/turnos`, se cancela, «Turno cancelado» y llegan los otros dos mails. Los links del mail pasan por Resend (ver «Qué falló») | ✔ |
-| B.6 | Aplicación de Mercado Pago: credenciales, redirección, PKCE, permisos, Webhooks, Simular | pendiente |
+| B.6 | Aplicación de Mercado Pago: credenciales de producción, URL de redirección idéntica, PKCE, los tres permisos y Webhooks (eventos *Pagos* y *Vinculación de aplicaciones*) con su clave secreta; `MP_RESERVAS_CUENTAS_DE_APARECE` con el User ID. El chequeo dice «Mercado Pago está configurado» y *Simular* respondió 200 | ✔ |
 | B.7 | Conector en Claude: reserva con origen `claude` | pendiente |
 | B.8 | ChatGPT: reserva con origen `chatgpt` (15 minutos como máximo) | pendiente |
 | B.9 | Cuentas de prueba de Mercado Pago (30 minutos como máximo) | pendiente |
