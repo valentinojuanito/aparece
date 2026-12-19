@@ -139,7 +139,9 @@ async function main() {
     await pausa(800);
     await horario.click();
     await pagina.getByLabel("Nombre y apellido").pressSequentially("Juana Prueba", { delay: 60 });
-    await pagina.getByLabel("Teléfono (con característica)").pressSequentially("221 555-0101", { delay: 60 });
+    // Un teléfono distinto en cada corrida: con el mismo nombre y teléfono, el demo acepta hasta 5 reservas por delante.
+    const telefono = `221 555-${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
+    await pagina.getByLabel("Teléfono (con característica)").pressSequentially(telefono, { delay: 60 });
     await pausa(500);
     await pagina.getByRole("button", { name: "Reservar", exact: true }).click();
     await pagina.getByText(/^(Reserva de prueba registrada|Turno confirmado)$/).first().waitFor({ timeout: 30_000 });
