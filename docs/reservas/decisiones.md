@@ -613,3 +613,10 @@ iguales. El sistema y sus reglas están en [`diseno.md`](diseno.md).
 - **CI:** suma `contraste.mjs` (antes del build) y `grabar-demo.mjs` contra una API local con SQLite y la semilla. El
   demo no tiene horarios el sábado a la tarde ni el domingo; esos días, con `SIN_HORARIO=omitir`, el script avisa
   (`::notice::`) y termina bien en vez de fallar. El video queda como artefacto del run por 7 días.
+- **Lo que marcó la revisión (/code-review alto), arreglado:** 1) la privacidad decía que el código «no le llega a
+  ningún servidor», pero la página lo manda a la API para ver y cancelar: ahora dice que no viaja en la dirección
+  (no queda en los registros) y que la base guarda solo su huella; y que el navegador lo borra la próxima vez que se
+  abre la página, no sola al terminar el turno. 2) `/turnos` había perdido el teléfono del negocio al sacar la
+  cabecera: vuelve, con su link para llamar (prueba). 3) En `/reservar`, el error al reservar (con «Elegir otro
+  horario») quedaba abajo del formulario, tapado por la barra fija: ahora sale en la barra, pegado al botón (la
+  prueba controla que se vea en la pantalla).

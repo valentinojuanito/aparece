@@ -55,16 +55,17 @@ export default function Privacidad() {
 
       <Seccion titulo="El link para ver y cancelar">
         <p>
-          El código del link es tuyo: la parte que va después de «#» no le llega a ningún servidor. En la base queda
-          solo una huella que no se puede dar vuelta, y el código deja de valer cuando termina el turno.
+          El código del link va después de «#»: esa parte no viaja en la dirección, así que no queda en los registros
+          de los servidores. La página lo manda a Aparecé solo para mostrarte o cancelar tu turno, y en la base queda
+          una huella que no se puede dar vuelta, nunca el código. Deja de valer cuando termina el turno.
         </p>
       </Seccion>
 
       <Seccion titulo="En tu celular o tu compu">
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            El navegador guarda el código de los turnos que reservaste desde ahí, para que puedas volver a verlos. Se
-            borra solo cuando termina el turno.
+            El navegador guarda el código de los turnos que reservaste desde ahí, para que puedas volver a verlos.
+            Cuando el turno terminó, se borra la próxima vez que abrís la página de reservas o la de tu turno.
           </li>
           <li>Si abrís el link de un mail, el código queda solo en esa pestaña.</li>
           <li>El teléfono que escribís para ver un turno no se guarda: se olvida al cerrar la página.</li>

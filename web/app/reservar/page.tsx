@@ -278,6 +278,21 @@ function Reservar() {
   if (paso === 3 && servicio && horario) {
     barra = (
       <>
+        {/* El error y el aviso de demora van pegados al botón que se tocó: abajo del formulario quedarían fuera de la
+            pantalla, detrás de esta barra. */}
+        {fallaReserva && (
+          <div className="mb-2 max-h-[40vh] overflow-y-auto [&>*]:mt-0">
+            <Falla
+              texto={fallaReserva}
+              accion={otroHorario ? { texto: "Elegir otro horario", alTocar: volverAHorarios } : undefined}
+            />
+          </div>
+        )}
+        {enviando && lento && (
+          <div className="mb-2 [&>*]:mt-0">
+            <AvisoLento lento={lento} />
+          </div>
+        )}
         <p className="mb-2 text-center text-[14px] leading-snug text-(--r-texto-2)">
           {pagaAhora
             ? `Te llevamos a Mercado Pago para pagar ${pesos(sena)} en la cuenta del negocio.`
@@ -444,11 +459,6 @@ function Reservar() {
               </p>
             )}
           </form>
-          <Falla
-            texto={fallaReserva}
-            accion={otroHorario ? { texto: "Elegir otro horario", alTocar: volverAHorarios } : undefined}
-          />
-          {enviando && <AvisoLento lento={lento} />}
         </section>
       )}
     </Marco>

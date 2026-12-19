@@ -232,6 +232,9 @@ prueba("el link #r=&c= se lee, se limpia de la barra y sirve para cancelar", asy
   await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
   controlar(pagina.url() === `${base}/turnos/?r=${id}`, `el código quedó en la barra: ${pagina.url()}`);
   controlar(await pagina.getByText("Copiar el link").isVisible(), "no ofrece guardar el link");
+  // Con el código, el teléfono del negocio sigue a mano para tocarlo (lo marcó la revisión del diseño).
+  const tel = pagina.locator('a[href="tel:2215550000"]');
+  controlar((await tel.count()) === 1 && (await tel.isVisible()), "no muestra el teléfono del negocio");
   await pagina.getByRole("button", { name: "Cancelar el turno" }).click();
   await pagina.getByRole("button", { name: "Sí, cancelar" }).click();
   await pagina.getByText("Turno cancelado", { exact: true }).waitFor();
@@ -382,7 +385,12 @@ prueba("si el horario se ocupa, se elige otro sin perder lo escrito", async ({ c
   await pagina.getByLabel("Email (opcional)").fill("ana@ejemplo.com");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
   await pagina.getByText("Ese horario se acaba de ocupar").waitFor();
-  await pagina.getByRole("button", { name: "Elegir otro horario" }).click();
+  // El error y su acción quedan a la vista, al lado del botón que se tocó (no abajo del formulario, tapados).
+  const otro = pagina.getByRole("button", { name: "Elegir otro horario" });
+  const caja = await otro.boundingBox();
+  const alto = pagina.viewportSize()?.height ?? 844;
+  controlar(caja && caja.y >= 0 && caja.y + caja.height <= alto, "«Elegir otro horario» queda fuera de la pantalla");
+  await otro.click();
   await hora(pagina, "09:45").click();
   controlar(await pagina.getByLabel("Nombre y apellido").inputValue() === "Ana Pérez", "se perdió el nombre");
   controlar(await pagina.getByLabel("Teléfono (con característica)").inputValue() === "221 555-1234", "se perdió el teléfono");

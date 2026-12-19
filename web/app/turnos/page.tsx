@@ -26,7 +26,7 @@ import {
   telefonoEnMemoria,
   type ReservaPublica,
 } from "../reservar/_lib/api";
-import { IconoCerrar, IconoCheck, IconoCopiar, IconoInfo, IconoReloj } from "../reservar/_lib/iconos";
+import { IconoCerrar, IconoCheck, IconoCopiar, IconoInfo, IconoReloj, IconoTelefono } from "../reservar/_lib/iconos";
 import {
   Avisos,
   BOTON_PELIGRO,
@@ -434,6 +434,13 @@ function PantallaDelTurno({
         {d.negocio.nombre}
         <span className="font-normal text-(--r-texto-2)"> · {[d.negocio.direccion, d.negocio.zona].filter(Boolean).join(", ")}</span>
       </p>
+      {/* El teléfono del negocio siempre a mano: para avisar, preguntar o cancelar sin el link. */}
+      {d.negocio.telefono && (
+        <a href={`tel:${d.negocio.telefono.replace(/[^\d+]/g, "")}`} className="r-enlace -mt-2 mb-2 text-[15px]">
+          <IconoTelefono className="size-4" />
+          {d.negocio.telefono}
+        </a>
+      )}
 
       {/* El estado: color, ícono y texto (nunca solo el color). Se anuncia al cambiar. */}
       <div role="status" aria-live="polite" className={`r-tarjeta r-aparecer overflow-hidden border-t-[6px] px-5 py-5 ${BORDE[estado.tono]}`}>
