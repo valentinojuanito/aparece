@@ -540,3 +540,34 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **La semilla mira cada negocio por su id.** Crea el que falta y no toca el que ya está, ni sus servicios ni sus horarios. En Render alcanza con volver a correr `python -m app.reservas.semilla`: suma la estética y no pisa lo que se haya cambiado a mano en el consultorio.
 - **`buscar_negocios` muestra los demos solo con «demo».** Antes, en una base sin negocios reales, el demo salía en cualquier búsqueda. Con dos demos, un agente que busca «estética en La Plata» de verdad terminaría reservando en uno inventado. `prueba_reserva.py` ahora busca con «demo».
 
+
+### Agenda (`agenda.py`, `/reservar/agenda`)
+
+- **Hoy y mañana son días de Argentina:** de las 00:00 de hoy a las 00:00 de pasado mañana, en `America/Argentina/Buenos_Aires`. A las 23:59 todavía es «hoy» aunque en UTC ya sea el día siguiente (test). Un turno se ubica por su inicio.
+- **Qué sale y qué no:** hora, servicio, profesional, estado, seña, seña paga, canal, via y la inicial del nombre. Nunca el nombre entero, el teléfono, el email ni el código, tampoco en el CSV ni con la clave (test). Las vencidas no salen: no ocupan el horario y serían ruido en el mostrador. Las canceladas sí, tachadas, para que el negocio vea que se liberó.
+- **Quién la ve:** el demo sin clave, porque sus datos son inventados y tiene que poder mostrarse en un video. Un negocio real, solo con `ADMIN_CLAVE` (no hay clave por negocio todavía). Sin clave, un id que no existe da 401 igual que uno real, para no dejar averiguar qué ids existen. Una clave equivocada da 401 también en el demo: si la mandás, tiene que ser la buena.
+- **El número de reserva, solo con la clave.** Sin clave no hace falta (no se puede hacer nada con él) y es lo único que identifica una reserva. Con la clave sale para que la página llame a las rutas del panel de siempre (`/admin/reservas/{id}/asistencia` y `…/cancelacion`): no hice rutas nuevas para actuar.
+- **El CSV es de la agenda, no de las métricas:** los turnos de hoy y mañana con las mismas columnas que la pantalla (sin el número de reserva). Las métricas ya tienen su CSV en `/admin/metricas`. Pide la clave aun en el demo: el pedido decía «acciones con X-Clave».
+- **Los números del día salen de `metricas.calcular`** para hoy y ese negocio, sin copiar la cuenta (test: son los mismos que `/admin/metricas`). Ojo: cuentan las reservas hechas hoy, no los turnos de hoy; la pantalla dice «reservas hechas hoy».
+- **La clave en la web:** solo en `sessionStorage` (se borra al cerrar la pestaña; *Salir* la borra antes) y solo en el encabezado `X-Clave`, nunca en la dirección. Es la única pantalla del módulo que la manda: `test_web_pantallas.py` lo controla, y que solo arme rutas de `/negocios/` y `/admin/reservas/`. Cambié ese test, que antes prohibía `X-Clave` en todo el módulo: ahora lo prohíbe en todas las pantallas menos en la agenda.
+- **Refresco cada 15 segundos,** solo con la pestaña a la vista (y al volver a ella). Si un refresco falla, queda la agenda anterior con el aviso: el próximo puede andar. Está en el balde de lo que lee (120 por minuto por IP): una agenda abierta gasta 4.
+- **Cancelar pide confirmación** («¿Cancelar el turno de las 11:00?») y no promete el mail: depende de si la persona dejó el suyo y de que los mails anden.
+
+### Demo para video (punto D)
+
+- **El aviso de demostración queda fijo arriba** (sticky) en `/reservar`, `/turnos` y la agenda, solo en los negocios demo: en un video o una captura se ve siempre que es de prueba. Los pasos a los que baja la página quedan debajo del aviso, no tapados. La prueba del navegador controla que se vea después de bajar.
+- **`sena_simulada` en `ver_servicios` (campo nuevo).** La página del demo decía «se paga una seña de $5.000 con Mercado Pago» antes de reservar, y en la Estética Demo eso no es verdad nunca. La página no tenía cómo saberlo: `toma_senas` es `true` en los dos casos. Con el campo, dice «seña simulada: no se paga nada» y el botón es «Reservar». Es un campo más (los clientes que no lo conocen lo ignoran) y la descripción de `ver_servicios` lo nombra para los agentes.
+
+### Script del video (punto E)
+
+- **Contra la API local de verdad, nada interceptado:** sirve también como prueba de punta a punta. Se niega a correr contra algo que no sea `localhost` o `127.0.0.1`, para no dejar reservas de prueba en Render.
+- **Los 20 segundos se miden con una agenda abierta desde antes** (en otro contexto del navegador, sin grabar), que tiene que mostrar la reserva sola, sin recargar. Abrir la agenda después de reservar la mostraría siempre al toque y no probaría el refresco. En la prueba tardó 10,8 s.
+- **Antes de grabar, pregunta a la API si el primer horario libre cae hoy o mañana.** El sábado a la tarde el próximo del consultorio es el lunes y la agenda no lo mostraría: el script lo dice en vez de grabar un video vacío.
+- **El video queda en `web/videos/`,** con `/videos/` y `*.webm` en el `.gitignore` de la web.
+- Además de este script, `probar-reservas.mjs` suma dos pruebas de la agenda con la API interceptada (que corren en el CI): la reserva nueva aparece sola en menos de 20 s, y la clave queda solo en la pestaña y va en `X-Clave` a las acciones.
+
+### `demo.md` (punto F)
+
+- **No se paga en vivo:** el paso de la seña es el video del pago real, grabado una vez con el recorrido de deploy.md (pago real chico) y después se vuelve a la seña simulada. Así una demo no depende de Mercado Pago ni de una tarjeta.
+- **Se dice siempre que es de demostración** y no se promete que la IA nombre al negocio: lo que se muestra es que, con el puente conectado, el asistente reserva con los horarios reales.
+- Sin `ensayo-render.md`, como pidió Valentino: no hay nada que dependa de él.

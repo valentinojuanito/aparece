@@ -41,7 +41,7 @@ def _origen_permitido() -> str:
 
 
 def _web(estado: int = 200) -> httpx.Client:
-    paginas = {"/reservar/", "/turnos/", "/reservar/compartir/"}
+    paginas = {"/reservar/", "/turnos/", "/reservar/compartir/", "/reservar/agenda/"}
 
     def atender(pedido: httpx.Request) -> httpx.Response:
         if pedido.method == "GET" and pedido.url.path in paginas:
@@ -94,6 +94,8 @@ def test_con_todo_bien_no_hay_ninguna_cruz_y_no_cambia_nada(publicada, mp, resen
     for esperado in ("La base responde", "Commit publicado: abcdef0", "Los mails están configurados",
                      "Mercado Pago está configurado", "La búsqueda de pagos corrió hace 0 minutos",
                      "/mcp responde", "Las 6 tools son las de este código", "encuentra el Consultorio Demo",
+                     "encuentra la Estética Demo", "La agenda del demo se ve sin clave, sin datos de las personas",
+                     "La web carga /reservar/agenda/?n=consultorio-demo",
                      "ver_servicios del demo: 3 servicios", "El panel de reservas no abre sin clave (401)",
                      "La web carga /turnos/", "La API deja llamar a la web"):
         assert esperado in bien, esperado
@@ -111,7 +113,7 @@ def test_sin_configurar_marca_cada_cosa_con_lo_que_hay_que_mirar(cliente):
     assert "A Mercado Pago le falta una variable" in malos
     assert "La búsqueda de pagos todavía no corrió" in malos
     assert "RESERVAS_MCP_HOSTS no tiene el dominio de la API" in malos  # testserver no está en los hosts
-    assert "no encuentra el Consultorio Demo" in malos
+    assert "no encuentra el Consultorio Demo" in malos and "no encuentra la Estética Demo" in malos
     assert "ADMIN_CLAVE falta o tiene menos de 32 caracteres" in malos
 
 

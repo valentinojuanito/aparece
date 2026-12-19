@@ -6,8 +6,8 @@ Uso, desde la carpeta api/ y con el entorno virtual activado:
     python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas.onrender.com
 
 Mira GET /api/reservas/salud (la base, el commit, el interruptor RESERVAS_SOLO_DEMO, los mails, Mercado Pago y la
-búsqueda de pagos), que el servidor MCP responda con las tools que tiene este código, que el demo se vea por REST y que
-el panel no abra sin clave. Con --web, además, que las páginas carguen y que la API le deje llamar a la web (CORS).
+búsqueda de pagos), que el servidor MCP responda con las tools que tiene este código, que los dos demos se vean por
+REST, que la agenda del demo se vea sin clave y sin datos de las personas, y que el panel no abra sin clave. Con --web, además, que las páginas carguen y que la API le deje llamar a la web (CORS).
 
 Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato, ni bien ni mal). Termina con 0 si no hubo ningún
 ✘ y con 1 si hubo alguno. No necesita ninguna clave: no lee api/.env.
@@ -28,6 +28,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 DEMO = "consultorio-demo"
+ESTETICA = "estetica-demo"
 DEMO_SERVICIO = "demo-consulta"
 # La tarea periódica corre cada 2 minutos (RESERVAS_MP_MINUTOS_TAREA): más de esto es que no está corriendo.
 MINUTOS_SIN_BUSCAR = 10
@@ -152,6 +153,10 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
                   and any(n.get("negocio_id") == DEMO for n in busqueda.json().get("negocios", [])))
     salida.append(_bien("buscar_negocios encuentra el Consultorio Demo") if encontrado
                   else _mal("buscar_negocios no encuentra el Consultorio Demo: ¿se cargó la semilla?"))
+    estetica = (not isinstance(busqueda, str) and busqueda.status_code == 200
+                and any(n.get("negocio_id") == ESTETICA for n in busqueda.json().get("negocios", [])))
+    salida.append(_bien("buscar_negocios encuentra la Estética Demo") if estetica
+                  else _mal("buscar_negocios no encuentra la Estética Demo: ¿corrió la semilla de este código?"))
     servicios = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/servicios")  # sin via: no cuenta visitas
     if isinstance(servicios, str) or servicios.status_code != 200:
         salida.append(_mal("ver_servicios del demo no responde"))
@@ -163,6 +168,16 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
         salida.append(_mal("ver_horarios del demo no responde"))
     else:
         salida.append(_bien(f"ver_horarios del demo: {len(horarios.json().get('horarios', []))} horarios"))
+    agenda = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/agenda")
+    if isinstance(agenda, str) or agenda.status_code != 200:
+        salida.append(_mal(f"La agenda del demo no se ve sin clave ({agenda if isinstance(agenda, str) else agenda.status_code})"))
+    else:
+        turnos = [t for dia in agenda.json().get("dias", []) for t in dia.get("turnos", [])]
+        sin_datos = all(set(t) & {"telefono", "email", "nombre", "codigo"} == set() and t.get("reserva_id") is None
+                        for t in turnos)
+        salida.append(_bien(f"La agenda del demo se ve sin clave, sin datos de las personas ({len(turnos)} turnos hoy "
+                            "y mañana)") if sin_datos
+                      else _mal("La agenda del demo sin clave muestra datos de las personas o el número de reserva"))
     panel = _pedir(cliente, "GET", f"{api}/api/reservas/admin/avisos")
     if not isinstance(panel, str) and panel.status_code == 401:
         salida.append(_bien("El panel de reservas no abre sin clave (401)"))
@@ -175,7 +190,7 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
 
 def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str, web: str) -> list[Resultado]:
     salida = []
-    for camino in (f"/reservar/?n={DEMO}", "/turnos/", "/reservar/compartir/"):
+    for camino in (f"/reservar/?n={DEMO}", "/turnos/", "/reservar/compartir/", f"/reservar/agenda/?n={DEMO}"):
         respuesta = _pedir(cliente_web, "GET", f"{web}{camino}")
         if not isinstance(respuesta, str) and respuesta.status_code == 200:
             salida.append(_bien(f"La web carga {camino}"))
