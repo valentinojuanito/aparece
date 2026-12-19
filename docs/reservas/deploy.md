@@ -46,17 +46,17 @@ Generalas con el generador de contraseñas de tu navegador o de tu gestor de con
 | Name | `aparece-reservas-api` (nunca `aparece-api` ni `aparece-web`) |
 | Region | *Virginia (US East)* (no se puede cambiar después) |
 | Branch | `puente` |
-| Root Directory | `api` |
+| Root Directory | `api` (Render lo muestra como `api/`) |
 | Language | Python 3 |
 | Build Command | `pip install -r requirements.txt` |
-| Start Command | `python -m app.reservas.semilla && uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
-| Instance Type | *Free* para probar (ver «El plan gratis» abajo) |
+| Start Command | `python -m app.reservas.semilla && uvicorn app.main:app --host 0.0.0.0 --port $PORT` (el campo viene con `gunicorn your_application.wsgi`: borralo y pegá este) |
+| Compute (antes *Instance Type*) | *Free* para probar (ver «El plan gratis» abajo) |
 
-3. Antes de crear, cargá las variables del paso 3 (en el mismo formulario, o después en *Environment*).
-4. Después de crear, en *Settings*:
-   - *Health Checks*: Health Check Path `/api/salud`.
-   - *Auto-Deploy*: *On Commit*. Así cada merge a `puente` lo vuelve a publicar solo. No elijas *After CI Checks Pass*: los tests corren en los PR, no en `puente`, y nunca publicaría.
-5. Copiá la dirección que te dio Render (arriba, debajo del nombre). Si no es `aparece-reservas-api.onrender.com` (pasa si el nombre ya estaba tomado), usá la tuya en todo lo que sigue.
+3. Antes de crear, cargá las variables del paso 3 en la sección *Environment Variables* del mismo formulario (o después, en *Environment*). No uses el botón *Generate* de cada valor: las claves son las que inventaste.
+4. En el mismo formulario, abrí *Advanced* (después de crear, lo mismo está en *Settings*):
+   - *Health Check Path*: `/api/salud` (el `/healthz` que se ve en gris es solo un ejemplo).
+   - *Auto-Deploy*: *On Commit* (ya viene así). Así cada merge a `puente` lo vuelve a publicar solo. No elijas *After CI Checks Pass*: los tests corren en los PR, no en `puente`, y nunca publicaría.
+5. Tocá *Deploy web service* y copiá la dirección que te dio Render (arriba, debajo del nombre). Si no es `aparece-reservas-api.onrender.com` (pasa si el nombre ya estaba tomado), usá la tuya en todo lo que sigue.
 
 El Start Command carga primero los negocios inventados, para probar: el **Consultorio Demo** y, desde el día 7, la **Estética Demo**. Mira cada uno por su id: crea el que falta y no toca el que ya está, ni los cambios que le hayas hecho (por ejemplo, la seña bajada del paso 9). Después arranca la API. Con un deploy de un código que trae la Estética Demo, aparece sola.
 
