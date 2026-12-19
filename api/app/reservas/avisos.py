@@ -64,6 +64,9 @@ TEXTOS = {
                         "el monto o la moneda no coinciden con la seña: la reserva NO se confirmó. Revisalo en Mercado "
                         "Pago y devolvelo si corresponde.",
 }
+# Los que piden devolver o revisar plata que ya entró. Con RESERVAS_SOLO_DEMO cerrado no se pierden: esperan (ver
+# _preparar). Solo existen si el negocio cobró con el interruptor abierto.
+AVISOS_DE_PLATA = ("pago_sin_turno", "pago_doble", "sena_devuelta", "pago_no_coincide")
 # Los de una reserva: van al negocio y a la persona. No quedan en res_avisos (no hay nada que hacer: es informativo).
 TIPOS_DE_RESERVA = ("reserva_confirmada", "reserva_cancelada")
 
@@ -399,6 +402,10 @@ def _preparar(s, envio: Envio, momento: datetime):
         return "sin_destino"
     if not _vigente(s, envio, negocio, reserva, momento):
         return "sin_efecto"
+    if not negocio.demo and solo_demo() and envio.tipo in AVISOS_DE_PLATA:
+        # Cerrado, no sale; pero «devolvé ese pago» no se puede perder: espera sin gastar intentos, como con un tope,
+        # y sale si se abre antes de que caduque (CADUCA_AVISO). Los demás quedan «sin_destino» (_direccion).
+        return Limitado("solo_demo")
     para = _direccion(canal, envio, negocio, reserva)
     if not para:
         return "sin_destino"

@@ -10,6 +10,7 @@ mandan mails con negocios que no son demo lo dicen.
 """
 
 from collections import Counter
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -234,3 +235,32 @@ def test_el_demo_manda_mails_con_el_interruptor_cerrado(c, monkeypatch):
     avisos.despachar(ahora=AHORA)
     assert publica.estado == "confirmada"
     assert c.resend.a(DEMO_EMAIL)  # el de quien prueba, como siempre
+
+
+@pytest.mark.parametrize("tipo", ["pago_sin_turno", "pago_doble", "pago_no_coincide", "sena_devuelta"])
+def test_los_avisos_de_plata_al_negocio_esperan_y_salen_al_abrir(c, monkeypatch, tipo):
+    """Cerrado, un aviso que pide devolver o revisar plata no se pierde (sin_destino sería para siempre): espera sin
+    gastar intentos y sale si se abre antes de que caduque. Solo hay plata si el negocio cobró con el interruptor abierto."""
+    poner(monkeypatch, None)
+    turno = pagos_mp.reservar(hid(c.real, "control", "11:00"), "Ana Pérez", TEL, canal="claude", ahora=AHORA)
+    with sesion() as s:  # con un turno confirmado que no empezó: sena_devuelta solo vale así (avisos._vigente)
+        aviso = avisos.anotar(s, c.real.id, tipo, ahora=AHORA, reserva_id=turno.reserva_id,
+                              mp_payment_id="90000000123")
+        s.commit()
+        aviso_id = aviso.id
+    avisos.despachar(ahora=AHORA)
+    with sesion() as s:
+        envio = s.scalars(select(Envio).where(Envio.aviso_id == aviso_id)).one()
+    assert (envio.estado, envio.error, envio.intentos) == ("pendiente", "solo_demo", 0)
+    assert c.resend.entregados == []
+
+    poner(monkeypatch, "0")
+    avisos.despachar(ahora=AHORA + timedelta(hours=2))
+    assert [m.asunto for m in c.resend.a(NEGOCIO_EMAIL)]
+
+
+def test_sin_codigo_para_cancelar_no_promete_un_mail_que_puede_no_salir():
+    from app.reservas import accesos
+
+    texto = accesos.SIN_CODIGO_PARA_CANCELAR
+    assert "recibe_codigo" in texto and "si dejó su email" not in texto

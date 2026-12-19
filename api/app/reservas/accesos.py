@@ -33,9 +33,10 @@ MAL_FORMADO = (f"El código para ver y cancelar tiene {LARGO} letras, números, 
 SIN_EL_CODIGO = ("Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (su "
                  "teléfono viene en negocio.telefono, en ver_reserva o en ver_servicios), que cancela el turno desde su "
                  "panel. No se canceló nada.")
-SIN_CODIGO_PARA_CANCELAR = ("Para cancelar hace falta el código para ver y cancelar: le llega a la persona por mail "
-                            "cuando el turno queda confirmado, si dejó su email, o está en el link que le dio la página "
-                            "web al reservar. " + SIN_EL_CODIGO)
+# No promete el mail: sale solo si la reserva tiene recibe_codigo (dejó su email y el negocio manda mails).
+SIN_CODIGO_PARA_CANCELAR = ("Para cancelar hace falta el código para ver y cancelar: está en el link que le dio la "
+                            "página web al reservar o, si la reserva tiene recibe_codigo en true (lo dice ver_reserva), "
+                            "le llegó por mail cuando el turno quedó confirmado. " + SIN_EL_CODIGO)
 # Un código al azar de 32 caracteres casi nunca tiene menos de 12 distintos (1 en 10^13). Por debajo es una constante o
 # una secuencia: se adivina, y el camino por código no cuenta intentos fallidos.
 MINIMO_DISTINTOS = 12
