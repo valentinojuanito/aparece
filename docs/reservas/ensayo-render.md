@@ -28,7 +28,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | B.2 | Base en Neon: proyecto `aparece-reservas`, Postgres 16, US East 1, conexión directa (sin `-pooler`) | ✔ |
 | B.3 | `aparece-reservas-api` en Render desde `puente`, con `RESERVAS_SOLO_DEMO=1`. Primer deploy en 1 minuto y medio; chequeo en ✔, salvo mails y Mercado Pago, que todavía no se cargaron | ✔ |
 | B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | ✔ después del arreglo (PR 14). Antes: cada IP tenía su balde, pero un `X-Forwarded-For` inventado lo esquivaba (ver «Qué falló») |
-| B.4 | `aparece-reservas-web`, `RESERVAS_WEB_URL` y `CORS_ORIGINS` | pendiente |
+| B.4 | `aparece-reservas-web` (Static Site desde `puente`, primer deploy en 53 segundos), con `X-Robots-Tag: noindex`; `RESERVAS_WEB_URL` y `CORS_ORIGINS` en la API. Sin `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`: los QR son de prueba. El chequeo con `--web` da ✔ en las cuatro páginas y en CORS | ✔ |
 | B.5 | Resend con el remitente de prueba; reserva sin seña desde el celular, cuatro mails «[Prueba]» | pendiente |
 | B.6 | Aplicación de Mercado Pago: credenciales, redirección, PKCE, permisos, Webhooks, Simular | pendiente |
 | B.7 | Conector en Claude: reserva con origen `claude` | pendiente |
@@ -46,6 +46,10 @@ Pendiente. Acá van: cuántos segundos tardó en confirmar, si confirmó el avis
 ### El formulario de Render no era el de `deploy.md` (B.3)
 
 El campo *Start Command* viene con un comando de ejemplo que hay que borrar, *Instance Type* ahora se llama *Compute*, las variables se cargan en el mismo formulario y *Health Check Path* está bajo *Advanced*. Corregido en `deploy.md`, paso 2.
+
+### *Headers* del Static Site no está en *Settings* (B.4)
+
+Tiene su propio lugar en el menú de la izquierda, y los campos se llaman *Request Path*, *Header Name* y *Header Value*, con un ejemplo en gris que no es una regla cargada. Corregido en `deploy.md`, paso 8.
 
 ### El límite por IP se esquivaba con un `X-Forwarded-For` inventado (B.3)
 
