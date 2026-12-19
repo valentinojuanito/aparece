@@ -158,8 +158,8 @@ export const apiReservas = {
     pedir<ReservaPublica>(`/reservas/${enc(reserva)}/cancelacion`, { codigo }),
 };
 
-// Un GET que tarda: el plan gratis de Render tarda cerca de un minuto en despertar.
-export async function conDemora<T>(pedido: Promise<T>, avisar: (lento: boolean) => void, ms = 5000): Promise<T> {
+// Un pedido que tarda: el plan gratis de Render tarda cerca de un minuto en despertar. A los 3 segundos se avisa.
+export async function conDemora<T>(pedido: Promise<T>, avisar: (lento: boolean) => void, ms = 3000): Promise<T> {
   const t = setTimeout(() => avisar(true), ms);
   try {
     return await pedido;

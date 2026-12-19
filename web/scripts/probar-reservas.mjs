@@ -124,6 +124,8 @@ const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
 function controlar(condicion, mensaje) {
   if (!condicion) throw new Error(mensaje);
 }
+// Un horario por su hora: el nombre accesible es «09:00, lunes 21/12» (y «, con …» si se eligió profesional).
+const hora = (pagina, hh) => pagina.getByRole("button", { name: new RegExp(`^${hh},`) });
 const sembrar = (contexto, reserva, codigo, vence = iso(ahora + 14 * MINUTO), extra = {}) =>
   contexto.addInitScript(
     ([id, c, v, fin, mas]) =>
@@ -254,7 +256,7 @@ prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción
   });
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
-  await pagina.getByRole("heading", { name: "1. Elegí el servicio" }).waitFor();
+  await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
 
   // JSON-LD: un negocio real, con «</script>» en el nombre, queda adentro del JSON y se lee igual.
   const ld = await pagina.locator('script[type="application/ld+json"]').textContent();
@@ -268,7 +270,7 @@ prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción
   controlar(!(await pagina.locator("b").count()), "el nombre del negocio metió HTML en la página");
 
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
-  await pagina.getByRole("heading", { name: "2. Elegí el día y el horario" }).waitFor();
+  await pagina.getByRole("heading", { name: "Elegí el día y el horario" }).waitFor();
   const horarios = pedidos.find((p) => p.ruta.endsWith("/horarios"));
   controlar(horarios.query.includes(`servicio_id=${EJEMPLO.servicios.servicios[0].servicio_id}`), "pidió horarios de otro servicio");
   // Con dos profesionales: «Cualquiera» muestra cada hora una vez; con uno elegido, solo sus horarios.
@@ -280,7 +282,7 @@ prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción
   await pagina.getByText("Con Dr. Luis no quedan horarios libres este día").waitFor();
   await pagina.getByRole("button", { name: "Cualquiera" }).click();
   await pagina.getByRole("button", { name: /^lun/ }).click();
-  await pagina.getByRole("button", { name: "09:00", exact: true }).click();
+  await hora(pagina, "09:00").click();
   await pagina.getByText("con Dra. Ana").waitFor();
   await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
   await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
@@ -315,7 +317,7 @@ prueba("el pago es la acción principal hasta que se toca, aunque /turnos/ se re
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
-  await pagina.getByRole("button", { name: "09:00", exact: true }).click();
+  await hora(pagina, "09:00").click();
   await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
   await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
@@ -349,7 +351,7 @@ prueba("si no hay respuesta, reintenta con el mismo código", async ({ contexto,
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
-  await pagina.getByRole("button", { name: "09:45", exact: true }).click();
+  await hora(pagina, "09:45").click();
   await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
   await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
@@ -357,6 +359,38 @@ prueba("si no hay respuesta, reintenta con el mismo código", async ({ contexto,
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
   await pagina.waitForURL(/\/turnos\/\?r=/);
   controlar(codigos.length === 2 && codigos[0] === codigos[1], "el reintento no usó el mismo código");
+});
+
+prueba("si el horario se ocupa, se elige otro sin perder lo escrito", async ({ contexto, base }) => {
+  const reservados = [];
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    if (p.ruta.endsWith("/reservas")) {
+      reservados.push(p.cuerpo);
+      if (reservados.length === 1) return [409, { detail: "Ese horario se acaba de ocupar. Elegí otro." }];
+      return [200, { ...reservaEn("retenida"), codigo_vale: true }];
+    }
+    return [200, reservaEn("retenida")];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await hora(pagina, "09:00").click();
+  await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
+  await pagina.getByLabel("Email (opcional)").fill("ana@ejemplo.com");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.getByText("Ese horario se acaba de ocupar").waitFor();
+  await pagina.getByRole("button", { name: "Elegir otro horario" }).click();
+  await hora(pagina, "09:45").click();
+  controlar(await pagina.getByLabel("Nombre y apellido").inputValue() === "Ana Pérez", "se perdió el nombre");
+  controlar(await pagina.getByLabel("Teléfono (con característica)").inputValue() === "221 555-1234", "se perdió el teléfono");
+  controlar(await pagina.getByLabel("Email (opcional)").inputValue() === "ana@ejemplo.com", "se perdió el email");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.waitForURL(/\/turnos\/\?r=/);
+  controlar(reservados.length === 2 && reservados[1].horario_id !== reservados[0].horario_id, "no reservó el horario nuevo");
+  controlar(reservados[1].codigo !== reservados[0].codigo, "usó el código del horario que se ocupó");
 });
 
 prueba("reserva hecha desde otro navegador: no guarda el código y muestra con el teléfono", async ({ contexto, base }) => {
@@ -369,7 +403,7 @@ prueba("reserva hecha desde otro navegador: no guarda el código y muestra con e
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
-  await pagina.getByRole("button", { name: "09:00", exact: true }).click();
+  await hora(pagina, "09:00").click();
   await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
   await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
@@ -412,15 +446,16 @@ prueba("una respuesta de horarios que llega tarde no pisa la del servicio elegid
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
   await pagina.getByText("Buscando horarios…").waitFor();
+  await pagina.getByRole("button", { name: "Cambiar el servicio" }).click();
   await pagina.getByRole("button", { name: /Control/ }).click();
-  await pagina.getByRole("button", { name: "10:00", exact: true }).waitFor();
+  await hora(pagina, "10:00").waitFor();
   soltarLimpieza();
   await pagina.waitForTimeout(700);
-  controlar(!(await pagina.getByRole("button", { name: "09:00", exact: true }).count()), "quedaron horarios de Limpieza bajo Control");
+  controlar(!(await hora(pagina, "09:00").count()), "quedaron horarios de Limpieza bajo Control");
   controlar(!(await pagina.getByText("Buscando horarios…").count()), "sigue diciendo «Buscando horarios…»");
-  await pagina.getByRole("button", { name: "10:00", exact: true }).click();
-  await pagina.getByText("3. Tus datos").waitFor();
-  controlar(await pagina.getByRole("button", { name: "Reservar", exact: true }).isVisible(), "el paso 3 no es el de Control");
+  await hora(pagina, "10:00").click();
+  await pagina.getByRole("heading", { name: "Tus datos" }).waitFor();
+  controlar(await pagina.getByRole("button", { name: "Reservar el turno", exact: true }).isVisible(), "el paso 3 no es el de Control");
 });
 
 prueba("el formulario promete el mail solo si la API dice que sale", async ({ contexto, base }) => {
@@ -441,7 +476,7 @@ prueba("el formulario promete el mail solo si la API dice que sale", async ({ co
     ficha = datos;
     await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
     await pagina.getByRole("button", { name: /Limpieza/ }).click();
-    await pagina.getByRole("button", { name: "09:45", exact: true }).click();
+    await hora(pagina, "09:45").click();
     await pagina.getByText(esperado).waitFor();
     controlar(!(await pagina.getByText(prohibido).count()), `dice «${prohibido}»`);
   }
@@ -503,7 +538,7 @@ prueba("«Ver más días» con una semana sin horarios lo dice, y el siguiente t
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
-  await pagina.getByRole("button", { name: "09:00", exact: true }).first().waitFor();
+  await hora(pagina, "09:00").first().waitFor();
   await pagina.getByRole("button", { name: "Ver más días" }).click();
   await pagina.getByText(/^No hay horarios libres del .+ al .+\. Probá con los días que siguen\.$/).waitFor();
   await pagina.getByRole("button", { name: "Ver más días" }).click();
@@ -530,7 +565,7 @@ prueba("los avisos escritos para agentes no se le muestran a la persona", async 
   const pagina = await contexto.newPage();
   const deAgentes = async () => /se_puede_reservar|No los ofrezcas|pedilos de nuevo|desde =/.test(await pagina.locator("body").innerText());
   await pagina.goto(`${base}/reservar/?n=${sinSenas.negocio.id}`);
-  await pagina.getByRole("heading", { name: "1. Elegí el servicio" }).waitFor();
+  await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
   controlar(!(await deAgentes()), "muestra el aviso de las señas, que es para agentes");
   // Lo que la persona necesita saber lo dice el servicio, que sigue sin poder elegirse. Arriba no queda un recuadro vacío.
   controlar(await pagina.getByRole("button", { name: /Limpieza/ }).isDisabled(), "deja elegir un servicio que no se puede reservar");
@@ -722,7 +757,7 @@ prueba("la página para reservar manda la via de su dirección, de la lista fija
   for (const [enLaDireccion, mandada] of [["QR", "qr"], ["whatsapp_link", "whatsapp_link"], ["tiktok", "otro"], ["", "link"]]) {
     const pagina = await contexto.newPage();
     await pagina.goto(`${base}/reservar/?n=${id}&via=${encodeURIComponent(enLaDireccion)}`);
-    await pagina.getByRole("heading", { name: "1. Elegí el servicio" }).waitFor();
+    await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
     const ultimo = pedidos.filter((p) => p.ruta.endsWith("/servicios")).at(-1);
     controlar(ultimo.query === `?via=${mandada}`, `con via=${enLaDireccion} pidió ${ultimo.query}`);
     // El JSON-LD sigue con el link limpio, sin via.
