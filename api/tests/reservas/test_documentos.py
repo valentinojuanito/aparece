@@ -71,3 +71,12 @@ def test_la_doc_recomienda_el_mcp_inspector_en_su_ultima_version():
         menciones = re.findall(r"@modelcontextprotocol/inspector\S*", texto)
         assert menciones, archivo.name
         assert all(m.startswith("@modelcontextprotocol/inspector@latest") for m in menciones), (archivo.name, menciones)
+
+
+def test_el_sdk_de_mcp_esta_fijo_en_la_version_probada():
+    """mcp fijo en 2.4.0 (19/12/2026): una versión nueva cambió cómo se arman los errores de las tools, y Render instala
+    requirements.txt en cada deploy. Para subirlo: cambiar el pin, correr pytest entero y anotarlo en decisiones.md."""
+    lineas = (RAIZ / "api" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    assert [l for l in lineas if l.split("==")[0].split(">")[0].split("<")[0].strip() == "mcp"] == ["mcp==2.4.0"]
+    decisiones = (RAIZ / "docs" / "reservas" / "decisiones.md").read_text(encoding="utf-8")
+    assert "mcp==2.4.0" in decisiones

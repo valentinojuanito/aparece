@@ -7,7 +7,7 @@ psycopg[binary]>=3.2
 pydantic>=2.7
 python-dotenv>=1.0
 pytest>=8.0
-mcp>=2.3,<3
+mcp==2.4.0
 tzdata>=2024.1
 phonenumberslite>=9.0,<10
 cryptography>=42
