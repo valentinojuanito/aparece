@@ -1,0 +1,147 @@
+"""Día 6, punto A.3: scripts/chequeo_render.py, contra la API en memoria.
+
+El script solo lee: ninguna fila de la base cambia, no se crea ningún link de pago y no sale ningún mail. Las tools que
+espera salen del código (mcp_server.py), no de una lista escrita a mano.
+"""
+
+import asyncio
+import importlib.util
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import func, select
+
+from app import db
+from app.db import sesion
+from app.reservas import pagos_mp, semilla
+from app.reservas.mcp_server import servidor
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "chequeo_render.py"
+API = "http://testserver"
+WEB = "https://reservas.aparece.test"
+
+
+def _script():
+    spec = importlib.util.spec_from_file_location("chequeo_render", SCRIPT)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+chequeo = _script()
+
+
+def _origen_permitido() -> str:
+    """Un origen que la API en memoria deja pasar (CORS_ORIGINS se lee una vez, al importar la app)."""
+    from app.main import app
+
+    [cors] = [m for m in app.user_middleware if m.cls.__name__ == "CORSMiddleware"]
+    return cors.kwargs["allow_origins"][0]
+
+
+def _web(estado: int = 200) -> httpx.Client:
+    paginas = {"/reservar/", "/turnos/", "/reservar/compartir/"}
+
+    def atender(pedido: httpx.Request) -> httpx.Response:
+        if pedido.method == "GET" and pedido.url.path in paginas:
+            return httpx.Response(estado, html="<!DOCTYPE html><title>Reservar</title>")
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(atender))
+
+
+def _filas() -> dict[str, int]:
+    with sesion() as s:
+        return {t.name: s.scalar(select(func.count()).select_from(t))
+                for t in db.Base.metadata.sorted_tables if t.name.startswith("res_")}
+
+
+@pytest.fixture()
+def publicada(mp, resend, monkeypatch):
+    """La API como quedaría en Render: con el demo, Mercado Pago y Resend (simulados), el commit, el dominio en
+    RESERVAS_MCP_HOSTS (se lee al arrancar), el interruptor cerrado y la búsqueda de pagos recién corrida."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef0123456789abcdef0123456789abcdef01")
+    monkeypatch.setenv("RESERVAS_MCP_HOSTS", "testserver")
+    monkeypatch.delenv("RESERVAS_SOLO_DEMO")
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+    with TestClient(app) as cliente:
+        pagos_mp.tarea_periodica()
+        yield cliente
+
+
+def textos(resultados, marca) -> list[str]:
+    return [r.texto for r in resultados if r.marca == marca]
+
+
+def test_las_tools_esperadas_salen_del_codigo():
+    assert chequeo.tools_de_este_codigo() == sorted(t.name for t in asyncio.run(servidor.list_tools()))
+
+
+def test_con_todo_bien_no_hay_ninguna_cruz_y_no_cambia_nada(publicada, mp, resend):
+    antes = _filas()
+    resultados = chequeo.chequear(API, _origen_permitido(), cliente_api=publicada,
+                                  cliente_web=_web())
+
+    assert textos(resultados, "✘") == []
+    bien = "\n".join(textos(resultados, "✔"))
+    for esperado in ("La base responde", "Commit publicado: abcdef0", "Los mails están configurados",
+                     "Mercado Pago está configurado", "La búsqueda de pagos corrió hace 0 minutos",
+                     "/mcp responde", "Las 6 tools son las de este código", "encuentra el Consultorio Demo",
+                     "ver_servicios del demo: 3 servicios", "El panel de reservas no abre sin clave (401)",
+                     "La web carga /turnos/", "La API deja llamar a la web"):
+        assert esperado in bien, esperado
+    assert "RESERVAS_SOLO_DEMO cerrado" in "\n".join(textos(resultados, "·"))
+    # Solo leyó: ninguna fila nueva (tampoco una visita), ningún link de pago, ningún mail.
+    assert _filas() == antes
+    assert mp.pedidos_a("POST", "/checkout/preferences") == [] and resend.entregados == []
+
+
+def test_sin_configurar_marca_cada_cosa_con_lo_que_hay_que_mirar(cliente):
+    resultados = chequeo.chequear(API, cliente_api=cliente)
+    malos = "\n".join(textos(resultados, "✘"))
+    assert "No dice el commit" in malos
+    assert "Los mails no están configurados" in malos
+    assert "A Mercado Pago le falta una variable" in malos
+    assert "La búsqueda de pagos todavía no corrió" in malos
+    assert "RESERVAS_MCP_HOSTS no tiene el dominio de la API" in malos  # testserver no está en los hosts
+    assert "no encuentra el Consultorio Demo" in malos
+    assert "ADMIN_CLAVE falta o tiene menos de 32 caracteres" in malos
+
+
+def test_si_las_tools_no_son_las_del_codigo_dice_cuales(publicada):
+    esperadas = sorted([*chequeo.tools_de_este_codigo(), "reprogramar_reserva"])
+    resultados = chequeo.chequear(API, cliente_api=publicada, esperadas=esperadas)
+    [mal] = textos(resultados, "✘")
+    assert "Las tools no son las de este código" in mal and "faltan: reprogramar_reserva" in mal
+
+
+def test_la_web_caida_y_un_origen_sin_cors_se_marcan(publicada):
+    resultados = chequeo.chequear(API, WEB, cliente_api=publicada, cliente_web=_web(estado=503))
+    malos = "\n".join(textos(resultados, "✘"))
+    assert "La web no carga /reservar/?n=consultorio-demo (503)" in malos
+    assert f"sumá {WEB} a CORS_ORIGINS" in malos
+
+
+def test_una_api_que_no_responde_no_corta_el_chequeo():
+    def caida(pedido: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("sin red", request=pedido)
+
+    resultados = chequeo.chequear("https://api.caida.test", cliente_api=httpx.Client(
+        transport=httpx.MockTransport(caida)), esperadas=["reservar"])
+    assert resultados and all(r.marca == "✘" for r in resultados)
+    assert "no respondió (ConnectError)" in resultados[0].texto
+
+
+@pytest.mark.parametrize(("marcas", "codigo"), [(["✔", "·"], 0), (["✔", "✘"], 1)])
+def test_termina_con_1_si_hubo_alguna_cruz(monkeypatch, capsys, marcas, codigo):
+    monkeypatch.setattr(chequeo, "chequear", lambda *_a, **_k: [chequeo.Resultado(m, "algo") for m in marcas])
+    assert chequeo.main(["--url", "https://api.aparece.test"]) == codigo
+    salida = capsys.readouterr().out
+    assert ("Todo bien." in salida) is (codigo == 0)

@@ -135,6 +135,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `mcp_server.py` | Las tools MCP que usan los agentes (ver [`contrato-mcp.md`](contrato-mcp.md)). |
 | `rutas.py` | La API REST `/api/reservas/...`: la web, el panel con `X-Clave` y los avisos de Mercado Pago. |
 | `limites.py` | Pedidos por minuto por IP y teléfonos equivocados por reserva. |
+| `salud.py` | `GET /api/reservas/salud`: si la base responde y qué está configurado, solo con sí o no (público, día 6). |
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
@@ -146,6 +147,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | --- | --- |
 | `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
+| `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, el demo por REST, el panel cerrado y, con `--web`, las páginas y CORS (día 6). |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |

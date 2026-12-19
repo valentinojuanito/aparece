@@ -37,7 +37,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..db import sesion
 from . import accesos, avisos, cifrado, mensajes, mp_api, reservas
-from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes
+from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes, solo_demo
 from .catalogo import (
     MARGEN_PARA_CONSULTAR, alcanza_para_una_sena, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible,
     permiso_vencido, toma_senas,
@@ -73,6 +73,14 @@ class SinCobro(ErrorDeConsulta):
 
 class ErrorDePago(ErrorDeConsulta):
     """Mercado Pago no pudo crear el link de la seña. Se puede reintentar."""
+
+
+class SoloDemo(SinCobro):
+    """RESERVAS_SOLO_DEMO está cerrado: un negocio que no es demo no conecta Mercado Pago (el panel responde 409)."""
+
+
+SOLO_DEMO = ("RESERVAS_SOLO_DEMO está activo: hasta la prueba real, solo el negocio de demostración conecta Mercado "
+             "Pago, cobra seña y manda mails. Para abrirlo, RESERVAS_SOLO_DEMO=0.")
 
 
 class FaltaConfigurar(Exception):
@@ -409,6 +417,8 @@ def link_de_conexion(negocio_id: object, *, ahora: datetime | None = None) -> Li
         negocio = s.get(Negocio, negocio_id) if es_id(negocio_id) else None
         if negocio is None:
             raise NoExiste(_NO_EXISTE_NEGOCIO)
+        if not negocio.demo and solo_demo():
+            raise SoloDemo(SOLO_DEMO)
         _anular_links_sin_usar(s, negocio.id, momento)
         s.add(ConexionMP(id=nonce, negocio_id=negocio.id, creado=momento, vence=vence, pkce=a.pkce))
         s.commit()
@@ -444,6 +454,11 @@ _CUENTA_DE_APARECE = Vuelta(409, "Esa cuenta no se puede conectar",
                             "Entraste con la cuenta de Mercado Pago de Aparecé, y las señas se cobran en la cuenta del "
                             "negocio: no se conectó nada. Pedile a Aparecé un link nuevo y abrilo con la cuenta del "
                             "negocio (en una ventana de incógnito, así Mercado Pago te pide con qué cuenta entrar).")
+
+
+_SOLO_DEMO = Vuelta(409, "No se conectó Mercado Pago",
+                   "Aparecé todavía no conecta cuentas de negocios (está en prueba), así que no se guardó nada. Te "
+                   "avisamos cuando se pueda.")
 
 
 def _senas_con_link(s, negocio_id: str, *, vencen_despues_de: datetime,
@@ -520,6 +535,9 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
             return _LINK_USADO
         if conexion.vence <= momento:
             return _LINK_VENCIDO
+        if solo_demo() and not s.get(Negocio, conexion.negocio_id).demo:
+            # El link se pidió con el interruptor abierto. No se canjea ni se marca: vuelve a andar si se abre en su hora.
+            return _SOLO_DEMO
         # Un solo uso, decidido por la base: si dos vueltas llegan a la vez, una sola marca la fila.
         resultado = "rechazada" if error or not code else "error"
         marcadas = s.execute(update(ConexionMP).where(ConexionMP.id == nonce, ConexionMP.usado.is_(None),
@@ -608,6 +626,8 @@ def estado_de_cobro(negocio_id: object) -> EstadoDeCobro:
         aviso = "Negocio de demostración: su seña sigue simulada (no hay link de pago) hasta que " + (
             "se configure " + nombrar_faltantes(faltan) if faltan else "conecte su Mercado Pago" if not conectado
             else "su permiso de Mercado Pago vuelva a andar") + "."
+    elif not negocio.demo and solo_demo():
+        aviso = "No toma señas: " + SOLO_DEMO
     elif faltan:
         aviso = "No toma señas: falta configurar " + nombrar_faltantes(faltan) + "."
     elif not conectado:
@@ -1161,6 +1181,14 @@ TOPE_POR_VUELTA = 50
 CUPO_VIEJAS = 10
 
 
+# Cuándo terminó bien la última búsqueda de pagos de la tarea periódica, en este proceso (lo muestra /salud).
+_ultima_busqueda: datetime | None = None
+
+
+def ultima_busqueda_de_pagos() -> datetime | None:
+    return _ultima_busqueda
+
+
 def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
     """Cada tanto (la arranca el ciclo de la app): renueva los tokens que vencen pronto, reintenta los avisos que
     quedaron sin procesar y busca en Mercado Pago los pagos cuyo aviso no llegó.
@@ -1175,6 +1203,9 @@ def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
                           ("avisos", _reintentar_avisos), ("conciliados", _conciliar)):
         try:
             hecho[nombre] = parte(reloj)
+            if nombre == "conciliados":
+                global _ultima_busqueda
+                _ultima_busqueda = reloj()
         except Exception as error:  # noqa: BLE001  la vuelta sigue con la parte que viene
             registro.warning("Reservas: falló la parte «%s» de la tarea periódica (%s)", nombre, type(error).__name__)
             hecho[nombre] = 0

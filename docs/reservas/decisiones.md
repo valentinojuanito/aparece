@@ -238,12 +238,28 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
   3. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail. Con el remitente de prueba de Resend (`@resend.dev`) solo le llegan a `RESERVAS_DEMO_EMAIL`, y el demo le escribe solo a esa dirección.
 
   Lo que lo rompería es uno de esos pasos hecho antes de tiempo: cargar un negocio real y mandarle su link de conexión, o poner un remitente con dominio verificado.
-- **Propuesta, sin activar: un interruptor `RESERVAS_SOLO_DEMO`.** Con `RESERVAS_SOLO_DEMO=1`, un negocio que no es demo:
-  - No cobra seña: un servicio con seña responde «todavía no toma reservas con seña» y no se crea ningún link de pago, como cuando no está conectado.
-  - No puede pedir el link de conexión de Mercado Pago: el panel responde 409.
-  - No manda mails: sus envíos quedan `sin_destino` y `reservar` no le promete el código por mail.
+- **El interruptor `RESERVAS_SOLO_DEMO` (día 6, punto A; antes era una propuesta).** Sin la variable está cerrado, y se abre solo con `RESERVAS_SOLO_DEMO=0`. Cerrado, un negocio que no es demo, real o marcado `prueba`:
+  - No cobra seña: `cobra_de_verdad` da `false`, así que `toma_senas: false`, sus servicios con seña salen con `se_puede_reservar: false` y reservar uno responde «Este negocio todavía no toma reservas con seña…» (409 por REST), sin retener nada ni crear ningún link de pago. Los servicios sin seña se reservan igual: el interruptor cierra la plata y los mails, no la agenda.
+  - No puede pedir el link de conexión de Mercado Pago: el panel responde 409 con el texto `SOLO_DEMO` y no se anota ningún link. Un link pedido antes de cerrar tampoco conecta: la vuelta responde 409 «No se conectó Mercado Pago» sin canjear el code ni marcar el link, así que vuelve a andar si se abre dentro de su hora.
+  - No manda mails: sus envíos quedan `sin_destino` y no salen nunca, tampoco si después se abre. `avisa_por_mail` y `recibe_codigo` dan `false`, así que nada promete el código por mail. Menos los avisos de plata al negocio (`pago_sin_turno`, `pago_doble`, `sena_devuelta`, `pago_no_coincide`): esos esperan sin gastar intentos (`error: solo_demo`) y salen si se abre antes de que caduquen (7 días). «Devolvé ese pago» no se puede perder. Solo existen si el negocio cobró con el interruptor abierto. *(Lo marcó /code-review del PR 8, igual que el texto de `cancelar_reserva` sin código, que prometía el mail sin más y ahora manda a mirar `recibe_codigo`.)*
+  - El aviso del panel (`GET …/mercadopago`) dice «No toma señas: RESERVAS_SOLO_DEMO está activo…».
 
-  Son unas 20 líneas en `pagos_mp.py`, `avisos.py` y `rutas.py`, con sus tests. No se suma hoy porque el día 5 no agrega funciones. Si Valentino lo quiere, se agrega con la variable en `1` en Render hasta la prueba, y se saca después.
+  Lo que decidí yo:
+  - **Solo `0` abre.** Vacía, `1`, `no`, `false` o un valor mal escrito la dejan cerrada: una falla de tipeo en Render deja todo como está, no abre la plata.
+  - **Consultar un pago no se frena.** Una seña tomada con el interruptor abierto se confirma aunque después se cierre: consultar no cobra nada, y frenarlo dejaría un pago sin turno.
+  - **`prueba` no abre nada.** Es solo para que sus números queden fuera de las métricas.
+  - **Los tests lo dicen a la vista.** Los fixtures `mp` y `resend` ponen `RESERVAS_SOLO_DEMO=0`, igual que el único test que manda un mail sin `resend`. `test_solo_demo.py` prueba la variable ausente, en `1` y en `0`, con la seña, el link de conexión y los mails, para un negocio real, uno `prueba` y el demo.
+
+  Para la prueba real con un negocio que no es demo, Valentino pone `RESERVAS_SOLO_DEMO=0` en Render. `deploy.md` todavía no lo dice: quedó fuera de este cambio, que no toca ni `deploy.md` ni la configuración de Render. La prueba con el demo (`RESERVAS_DEMO_COBRA=1`) anda igual con el interruptor cerrado.
+
+- **`GET /api/reservas/salud` (día 6, punto A).** Para mirar Render desde afuera sin la clave: dice solo sí o no (la base, el interruptor, los mails y su remitente, Mercado Pago, el demo), el commit corto y los minutos desde la última búsqueda de pagos. Lo que decidí yo:
+  - **Público, sin clave.** No dice nada que no se vea usando el servicio: no devuelve valores, emails, ids de cuentas ni negocios. Gasta del balde de lo que lee, como cualquier GET.
+  - **El commit, solo si tiene forma de commit** (7 a 40 letras hexadecimales), y solo sus primeros 7: así no repite cualquier texto que alguien cargue en la variable.
+  - **La última búsqueda se guarda en memoria del proceso**, sin columna nueva. Después de un reinicio dice `null` hasta la vuelta siguiente (2 minutos). Una vuelta que falla no cuenta: si Mercado Pago no anda, los minutos siguen subiendo.
+
+- **`api/scripts/chequeo_render.py` (día 6, punto A).** `--url` (la API) y `--web` (opcional). Solo lee: `/salud`, `initialize` y `tools/list` de `/mcp`, buscar el demo, sus servicios (sin `via`, así no cuenta una visita) y sus horarios, el panel sin clave (tiene que dar 401) y, con `--web`, tres páginas y el CORS. Cada línea lleva ✔, ✘ o · (un dato, como el interruptor o si el demo cobra), y termina con 1 si hubo alguna ✘. Las tools esperadas salen de `mcp_server.py`, no de una lista escrita a mano: si Render publicó otro commit, se nota. Lo que decidí yo: el commit que falta y la búsqueda de pagos que no corrió hace más de 10 minutos cuentan como ✘. Con el interruptor cerrado no se marca nada, porque los dos estados pueden estar bien. Su test corre contra la API en memoria y comprueba que ninguna fila `res_*` cambie.
+
+- **Los logs, revisados (día 6, punto A).** Leí cada línea de log del módulo (56): llevan ids (negocio, reserva, envío, aviso), tipos de error y códigos fijos (`http_422`, `invalid_grant`), nunca tokens, códigos, teléfonos, emails ni nombres. Los errores de Mercado Pago guardan solo el código, si tiene forma de código, y los de la base, solo el tipo. No hizo falta cambiar ninguna. Para que siga así, `test_logs.py` hace un recorrido entero (conectar, reservar por REST con nombre, teléfono, email y código, pagar, el aviso firmado, los mails, ver y cancelar, y errores de un agente por MCP), anota los logs de todo el proceso desde DEBUG y busca cada dato personal y cada secreto. Lo único que aparece en DEBUG es el cliente MCP del propio test (`mcp.client`, que hace de agente), y se saltea. El log de accesos de uvicorn ya tapa el `code` de la vuelta del OAuth (día 5).
 
 ## Revisión y limpieza (día 5)
 

@@ -106,7 +106,7 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
 ```
 
 - `precio` y `sena` en pesos. `precio: null` = el negocio no lo publica. `pide_sena` = hay que pagar una seña para confirmar.
-- `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente (no venció sin poder renovarse, se puede leer con la clave del servidor y, si Mercado Pago no deja renovarlo, todavía dura más que una retención y 30 minutos) y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`). Si el demo cobra de verdad (`RESERVAS_DEMO_COBRA=1` y su Mercado Pago conectado), se mira como un negocio real.
+- `toma_senas` = el negocio cobra señas con su Mercado Pago: lo conectó, el permiso sigue vigente (no venció sin poder renovarse, se puede leer con la clave del servidor y, si Mercado Pago no deja renovarlo, todavía dura más que una retención y 30 minutos) y el servidor tiene todo configurado. En el demo es `true` aunque no cobre: su seña es simulada (ver `reservar`). Si el demo cobra de verdad (`RESERVAS_DEMO_COBRA=1` y su Mercado Pago conectado), se mira como un negocio real. Con `RESERVAS_SOLO_DEMO` cerrado (sin la variable, o con cualquier valor que no sea `0`), es `false` en todo negocio que no es demo, y `avisa_por_mail` también.
 - `se_puede_reservar` = se puede reservar hoy. Es `false` solo en un servicio que pide seña de un negocio que no toma señas. Entonces `avisos` trae «Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí.». Los servicios sin seña de ese negocio se reservan igual.
 - Solo servicios activos, en el orden que eligió el negocio.
 - `negocio` trae además (día 4) los datos comerciales que publica el negocio: `rubro`, `zona`, `direccion` y `telefono` (`null` si no los cargó: no los inventes). Con ellos arma la página `/reservar` su cabecera y su JSON-LD.
@@ -334,7 +334,7 @@ Cancela una reserva y libera el horario. Destructiva (`destructiveHint`) e idemp
 | `reserva_id` | sí | El número de reserva que devolvió `reservar`. |
 | `codigo` | sí | El código para ver y cancelar que le llegó a la persona por mail (o el del link de la web). **El teléfono no alcanza** (día 4). |
 
-Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel. *(18/12/2026: los errores de código que falta, vacío o mal copiado ahora lo dicen también: «Para cancelar hace falta el código para ver y cancelar: le llega a la persona por mail cuando el turno queda confirmado, si dejó su email, o está en el link que le dio la página web al reservar. Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (su teléfono viene en negocio.telefono, en ver_reserva o en ver_servicios), que cancela el turno desde su panel. No se canceló nada.». Si falta el argumento, el SDK le antepone «Error executing tool cancelar_reserva: 1 validation error…».)*
+Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (`negocio.telefono`), que cancela desde el panel. *(18/12/2026: los errores de código que falta, vacío o mal copiado ahora lo dicen también: «Para cancelar hace falta el código para ver y cancelar: está en el link que le dio la página web al reservar o, si la reserva tiene recibe_codigo en true (lo dice ver_reserva), le llegó por mail cuando el turno quedó confirmado. Si la persona no tiene el código, no se puede cancelar desde acá: que se comunique con el negocio (su teléfono viene en negocio.telefono, en ver_reserva o en ver_servicios), que cancela el turno desde su panel. No se canceló nada.». Si falta el argumento, el SDK le antepone «Error executing tool cancelar_reserva: 1 validation error…». Día 6: ya no promete el mail sin más, porque con `RESERVAS_SOLO_DEMO` cerrado o sin mails configurados no sale; manda a mirar `recibe_codigo`.)*
 
 Ejemplo: `{"reserva_id": "9c9e99e9fa904cc8acb151041cf6a7ad", "codigo": "<los 32 caracteres del mail>"}` devuelve la reserva con `estado: "cancelada"`, `vence: null`, `falta_pagar_sena: false` y `proximo_paso` «La reserva está cancelada y el horario quedó libre.». El horario vuelve a aparecer en `ver_horarios`.
 
@@ -450,6 +450,25 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 - Límite por IP, con los mismos dos números que `/mcp` y en dos baldes propios: uno para lo que escribe (reservar, cancelar y el panel), de 30 por minuto (`RESERVAS_MCP_LLAMADAS_POR_MINUTO`), y otro para lo que solo lee (los tres GET y ver una reserva; día 4: antes los GET no tenían límite), de 120 por minuto (`RESERVAS_MCP_LECTURAS_POR_MINUTO`; hasta el día 5 usaba los 30 de escribir). Ver una reserva va en el de leer porque la pantalla de vuelta de Mercado Pago la consulta seguido mientras espera el pago: unas 10 veces por minuto cada pantalla. Pasado el límite, 429 con `Retry-After`.
 - CORS: el navegador solo deja llamar a la API desde los orígenes de `CORS_ORIGINS` (separados por comas). La web del puente tiene que estar ahí.
 - Todas, también los GET: 503 con `Retry-After: 2` si la base está ocupada; 500 si fue un error nuestro. Y 422 si el pedido está mal armado o trae parámetros de más (ver arriba).
+
+## Salud (día 6)
+
+`GET /api/reservas/salud`, público y sin clave, para mirar el servicio publicado sin entrar al panel (lo usa `api/scripts/chequeo_render.py`). Responde 200 con `Cache-Control: no-store`:
+
+```json
+{"commit": "0123456", "base_responde": true, "solo_demo": true, "mails_configurados": true,
+ "remitente_de_prueba": false, "mp_configurado": true, "demo_cobra": true, "demo_conectado": true,
+ "minutos_desde_la_ultima_busqueda_de_pagos": 1}
+```
+
+- `commit`: los primeros 7 caracteres de `RENDER_GIT_COMMIT` (Render la carga sola), o `null` si no está o no tiene forma de commit.
+- `base_responde`: si la base contesta un `SELECT 1`. Si no contesta, `false` (y `demo_conectado` también), sin error.
+- `solo_demo`: si `RESERVAS_SOLO_DEMO` está cerrado (ver decisiones.md).
+- `mails_configurados` y `remitente_de_prueba`: si están las variables del mail y si el remitente es el de prueba de Resend (`@resend.dev`); `remitente_de_prueba` es `null` sin mails.
+- `mp_configurado`: si no falta ninguna variable para tomar señas. `demo_cobra`: `RESERVAS_DEMO_COBRA`. `demo_conectado`: si el Consultorio Demo tiene su Mercado Pago conectado.
+- `minutos_desde_la_ultima_busqueda_de_pagos`: desde la última vuelta completa de la búsqueda de pagos de la tarea periódica, en este proceso; `null` si no corrió desde que arrancó (corre cada `RESERVAS_MP_MINUTOS_TAREA`, 2 minutos). Una vuelta que falla no cuenta.
+
+Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de un negocio. Gasta del balde de lo que lee (429 si se pasa).
 
 ## Lo que llama Mercado Pago
 

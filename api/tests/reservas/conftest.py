@@ -7,7 +7,8 @@ import pytest
 
 @pytest.fixture()
 def base(tmp_path, monkeypatch):
-    """Base vacía y variables RESERVAS_*, MP_* y ADMIN_CLAVE en sus valores por defecto (sin Mercado Pago).
+    """Base vacía y variables RESERVAS_*, MP_* y ADMIN_CLAVE en sus valores por defecto (sin Mercado Pago, y con
+    RESERVAS_SOLO_DEMO cerrado, como sin la variable: «mp» y «resend» lo abren).
 
     Corre con SQLite en una carpeta temporal. Para correr los mismos tests contra Postgres (así es producción):
     RESERVAS_TESTS_DB=postgresql://…/algo_prueba pytest tests/reservas. Ojo: borra y vuelve a crear las tablas res_*.
@@ -22,7 +23,9 @@ def base(tmp_path, monkeypatch):
     from sqlalchemy.engine import Engine
 
     from app import db
-    from app.reservas import avisos, mail, modelos  # noqa: F401  (modelos registra las tablas res_*)
+    from app.reservas import avisos, mail, modelos, pagos_mp  # noqa: F401  (modelos registra las tablas res_*)
+
+    monkeypatch.setattr(pagos_mp, "_ultima_busqueda", None)  # la búsqueda de pagos de otro test no cuenta (/salud)
 
     # Los mails no salen solos en un hilo: cada test llama a avisos.despachar() cuando quiere, y nunca a Resend.
     # Si un test intenta mandar un mail sin el fixture «resend», el pedido queda anotado y el test falla al terminar
@@ -109,6 +112,9 @@ def mp(base, monkeypatch):
 
     for nombre, valor in CONFIG.items():
         monkeypatch.setenv(nombre, valor)
+    # Abre RESERVAS_SOLO_DEMO a la vista: los tests que cobran con negocios que no son demo lo necesitan. Los que miran
+    # el interruptor lo cambian (test_solo_demo.py).
+    monkeypatch.setenv("RESERVAS_SOLO_DEMO", "0")
     falso = MercadoPagoFalso()
     monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(falso.atender))
     return falso
@@ -126,6 +132,7 @@ def resend(base, monkeypatch):
 
     for nombre, valor in CONFIG.items():
         monkeypatch.setenv(nombre, valor)
+    monkeypatch.setenv("RESERVAS_SOLO_DEMO", "0")  # abierto a la vista, como en «mp»: si no, solo el demo manda mails
     falso = ResendFalso()
     monkeypatch.setattr(mail, "transporte", httpx.MockTransport(falso.atender))
     return falso

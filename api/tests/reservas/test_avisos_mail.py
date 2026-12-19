@@ -146,6 +146,7 @@ def test_un_test_que_manda_un_mail_sin_el_fixture_resend_lo_anota(base, monkeypa
 
     for nombre, valor in CONFIG.items():
         monkeypatch.setenv(nombre, valor)
+    monkeypatch.setenv("RESERVAS_SOLO_DEMO", "0")  # un negocio que no es demo manda mails solo con el interruptor abierto
     monkeypatch.setattr(disponibilidad, "_ahora", lambda: AHORA)
     with sesion() as s:
         neg = A.negocio(s, "Consultorio Sonrisas", email=NEGOCIO_EMAIL, telefono="221 555-0000")

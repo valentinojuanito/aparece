@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from ..db import sesion
 from . import cifrado, disponibilidad
-from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar
+from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar, solo_demo
 from .clientes import _sin_tildes
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
 from .modelos import Negocio, Servicio
@@ -132,7 +132,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
     palabras = _filtro(texto, "texto", 100).split()
     with sesion() as s:
         activos = s.scalars(select(Negocio).where(Negocio.activo.is_(True))).all()
-    solo_demo = all(n.demo for n in activos)
+    todos_demo = all(n.demo for n in activos)
     pide_demo = "demo" in palabras
     # Se filtra acá y no en la base: hoy son pocos negocios y así «odontología» encuentra a «odontologia» en SQLite y
     # en Postgres por igual. Con muchos negocios, esto pasa a la base.
@@ -147,7 +147,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
             continue
         if pide_demo and not negocio.demo:  # «demo» adentro de un nombre real (Demonte) no lo vuelve de prueba
             continue
-        if negocio.demo and not solo_demo and not pide_demo:
+        if negocio.demo and not todos_demo and not pide_demo:
             continue
         elegidos.append(negocio)
     elegidos.sort(key=lambda n: (_normal(n.nombre), n.id))
@@ -189,11 +189,14 @@ def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> b
     """¿Las señas de este negocio se cobran con Mercado Pago? Un negocio real, conectado, con todo configurado y con un
     permiso que se puede leer y no venció.
 
-    El demo cobra solo si se pide (RESERVAS_DEMO_COBRA) y está conectado; si no, su seña es simulada. Reservar pasa
+    El demo cobra solo si se pide (RESERVAS_DEMO_COBRA) y está conectado; si no, su seña es simulada. Los demás, solo
+    con RESERVAS_SOLO_DEMO=0 (consultar un pago que ya se hizo no pasa por acá: eso no cobra nada). Reservar pasa
     aunque_haya_vencido: con el permiso vencido igual intenta renovarlo antes de decir que no (el catálogo no llama a
     Mercado Pago).
     """
     if negocio.demo and not ajustes_mp().demo_cobra:
+        return False
+    if not negocio.demo and solo_demo():  # RESERVAS_SOLO_DEMO: hasta la prueba real, solo el demo cobra
         return False
     return (mp_conectado(negocio) and not faltan_para_cobrar() and permiso_legible(negocio)
             and (aunque_haya_vencido or (not permiso_vencido(negocio) and alcanza_para_una_sena(negocio))))

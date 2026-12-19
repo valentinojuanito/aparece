@@ -65,6 +65,15 @@ def _si(nombre: str) -> bool:
     return _texto(nombre).lower() in ("1", "si", "sí", "true")
 
 
+def solo_demo() -> bool:
+    """¿Está todo cerrado menos el negocio de demostración (RESERVAS_SOLO_DEMO)? Sí, salvo con RESERVAS_SOLO_DEMO=0.
+
+    Cerrado, un negocio que no es demo (real o de prueba) no cobra seña, no puede pedir el link para conectar Mercado
+    Pago y no manda mails: es la decisión de Valentino hasta la prueba real en Render. Sin la variable, vacía o con
+    cualquier otro valor está cerrado: un valor mal escrito no abre nada."""
+    return _texto("RESERVAS_SOLO_DEMO") != "0"
+
+
 @dataclass(frozen=True)
 class AjustesMP:
     """Mercado Pago de los negocios (la seña). Los secretos no salen en el repr: así no terminan en un log."""

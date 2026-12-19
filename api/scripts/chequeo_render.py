@@ -1,0 +1,224 @@
+"""Chequeo del puente de reservas publicado: solo lee, nunca reserva, cobra ni manda mails.
+
+Uso, desde la carpeta api/ y con el entorno virtual activado:
+
+    python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com
+    python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas.onrender.com
+
+Mira GET /api/reservas/salud (la base, el commit, el interruptor RESERVAS_SOLO_DEMO, los mails, Mercado Pago y la
+búsqueda de pagos), que el servidor MCP responda con las tools que tiene este código, que el demo se vea por REST y que
+el panel no abra sin clave. Con --web, además, que las páginas carguen y que la API le deje llamar a la web (CORS).
+
+Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato, ni bien ni mal). Termina con 0 si no hubo ningún
+✘ y con 1 si hubo alguno. No necesita ninguna clave: no lee api/.env.
+
+Render gratis se duerme: el primer pedido puede tardar un minuto. Si dice que la búsqueda de pagos no corrió, probá
+de nuevo en 3 minutos.
+"""
+
+import argparse
+import asyncio
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+DEMO = "consultorio-demo"
+DEMO_SERVICIO = "demo-consulta"
+# La tarea periódica corre cada 2 minutos (RESERVAS_MP_MINUTOS_TAREA): más de esto es que no está corriendo.
+MINUTOS_SIN_BUSCAR = 10
+ESPERA = 90  # segundos: Render gratis tarda en despertarse
+MCP_CABECERAS = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
+INICIO = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+          "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                     "clientInfo": {"name": "chequeo_render", "version": "1"}}}
+
+
+@dataclass
+class Resultado:
+    marca: str  # ✔, ✘ o ·
+    texto: str
+
+    def __str__(self) -> str:
+        return f"{self.marca} {self.texto}"
+
+
+def tools_de_este_codigo() -> list[str]:
+    """Los nombres de las tools que registra mcp_server.py, para comparar con las que publica la API."""
+    from app.reservas.mcp_server import servidor
+
+    return sorted(tool.name for tool in asyncio.run(servidor.list_tools()))
+
+
+def _bien(texto: str) -> Resultado:
+    return Resultado("✔", texto)
+
+
+def _mal(texto: str) -> Resultado:
+    return Resultado("✘", texto)
+
+
+def _dato(texto: str) -> Resultado:
+    return Resultado("·", texto)
+
+
+def _si_no(valor: object) -> str:
+    return "sí" if valor else "no"
+
+
+def _pedir(cliente: httpx.Client, metodo: str, url: str, **opciones) -> httpx.Response | str:
+    """La respuesta, o el texto del error de red (sin cortar el chequeo)."""
+    try:
+        return cliente.request(metodo, url, **opciones)
+    except httpx.HTTPError as error:
+        return f"no respondió ({type(error).__name__})"
+
+
+def chequear_salud(cliente: httpx.Client, api: str) -> list[Resultado]:
+    respuesta = _pedir(cliente, "GET", f"{api}/api/reservas/salud")
+    if isinstance(respuesta, str) or respuesta.status_code != 200:
+        estado = respuesta if isinstance(respuesta, str) else f"respondió {respuesta.status_code}"
+        return [_mal(f"GET /api/reservas/salud {estado}: ¿la URL es la de la API y el deploy terminó?")]
+    datos = respuesta.json()
+    salida = [_bien("GET /api/reservas/salud responde")]
+    salida.append(_bien("La base responde") if datos.get("base_responde")
+                  else _mal("La base no responde: mirá DATABASE_URL y que Neon esté andando"))
+    salida.append(_bien(f"Commit publicado: {datos['commit']}") if datos.get("commit")
+                  else _mal("No dice el commit: Render carga RENDER_GIT_COMMIT solo; ¿es Render?"))
+    salida.append(_dato("RESERVAS_SOLO_DEMO cerrado: solo el demo cobra seña y manda mails" if datos.get("solo_demo")
+                        else "RESERVAS_SOLO_DEMO=0: todos los negocios cobran seña y mandan mails"))
+    if datos.get("mails_configurados"):
+        salida.append(_bien("Los mails están configurados"))
+        salida.append(_dato("Remitente de prueba de Resend: los mails van solo a RESERVAS_DEMO_EMAIL"
+                            if datos.get("remitente_de_prueba") else "Remitente con dominio propio"))
+    else:
+        salida.append(_mal("Los mails no están configurados: faltan RESERVAS_MAIL_* (ver deploy.md)"))
+    salida.append(_bien("Mercado Pago está configurado") if datos.get("mp_configurado")
+                  else _mal("A Mercado Pago le falta una variable: GET …/admin/negocios/…/mercadopago dice cuál"))
+    salida.append(_dato(f"El demo cobra de verdad: {_si_no(datos.get('demo_cobra'))}; "
+                        f"con Mercado Pago conectado: {_si_no(datos.get('demo_conectado'))}"))
+    minutos = datos.get("minutos_desde_la_ultima_busqueda_de_pagos")
+    if minutos is None:
+        salida.append(_mal("La búsqueda de pagos todavía no corrió desde que arrancó: probá de nuevo en 3 minutos"))
+    elif minutos > MINUTOS_SIN_BUSCAR:
+        salida.append(_mal(f"La búsqueda de pagos no corre hace {minutos} minutos: mirá el log de Render"))
+    else:
+        salida.append(_bien(f"La búsqueda de pagos corrió hace {minutos} minutos"))
+    return salida
+
+
+def _rpc(cliente: httpx.Client, api: str, cuerpo: dict) -> dict | str:
+    respuesta = _pedir(cliente, "POST", f"{api}/mcp", json=cuerpo, headers=MCP_CABECERAS)
+    if isinstance(respuesta, str):
+        return respuesta
+    if respuesta.status_code == 421:
+        return "respondió 421: RESERVAS_MCP_HOSTS no tiene el dominio de la API"
+    if respuesta.status_code != 200:
+        return f"respondió {respuesta.status_code}"
+    try:
+        return respuesta.json()
+    except ValueError:
+        return "no respondió JSON"
+
+
+def chequear_mcp(cliente: httpx.Client, api: str, esperadas: list[str]) -> list[Resultado]:
+    inicio = _rpc(cliente, api, INICIO)
+    if isinstance(inicio, str) or inicio.get("result", {}).get("serverInfo", {}).get("name") != "aparece-reservas":
+        return [_mal(f"/mcp {inicio if isinstance(inicio, str) else 'no se presenta como aparece-reservas'}")]
+    salida = [_bien(f"/mcp responde (versión {inicio['result']['serverInfo'].get('version') or '?'})")]
+    lista = _rpc(cliente, api, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    if isinstance(lista, str) or "result" not in lista:
+        return salida + [_mal(f"tools/list {lista if isinstance(lista, str) else 'devolvió un error'}")]
+    publicadas = sorted(tool["name"] for tool in lista["result"].get("tools", []))
+    if publicadas == esperadas:
+        salida.append(_bien(f"Las {len(esperadas)} tools son las de este código: {', '.join(esperadas)}"))
+    else:
+        faltan = sorted(set(esperadas) - set(publicadas))
+        sobran = sorted(set(publicadas) - set(esperadas))
+        salida.append(_mal("Las tools no son las de este código (¿el deploy es de otra rama o de otro commit?)"
+                           + (f"; faltan: {', '.join(faltan)}" if faltan else "")
+                           + (f"; sobran: {', '.join(sobran)}" if sobran else "")))
+    return salida
+
+
+def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
+    salida = []
+    busqueda = _pedir(cliente, "GET", f"{api}/api/reservas/negocios", params={"texto": "demo"})
+    encontrado = (not isinstance(busqueda, str) and busqueda.status_code == 200
+                  and any(n.get("negocio_id") == DEMO for n in busqueda.json().get("negocios", [])))
+    salida.append(_bien("buscar_negocios encuentra el Consultorio Demo") if encontrado
+                  else _mal("buscar_negocios no encuentra el Consultorio Demo: ¿se cargó la semilla?"))
+    servicios = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/servicios")  # sin via: no cuenta visitas
+    if isinstance(servicios, str) or servicios.status_code != 200:
+        salida.append(_mal("ver_servicios del demo no responde"))
+    else:
+        salida.append(_bien(f"ver_servicios del demo: {len(servicios.json().get('servicios', []))} servicios"))
+    horarios = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/horarios",
+                      params={"servicio_id": DEMO_SERVICIO})
+    if isinstance(horarios, str) or horarios.status_code != 200:
+        salida.append(_mal("ver_horarios del demo no responde"))
+    else:
+        salida.append(_bien(f"ver_horarios del demo: {len(horarios.json().get('horarios', []))} horarios"))
+    panel = _pedir(cliente, "GET", f"{api}/api/reservas/admin/avisos")
+    if not isinstance(panel, str) and panel.status_code == 401:
+        salida.append(_bien("El panel de reservas no abre sin clave (401)"))
+    elif not isinstance(panel, str) and panel.status_code == 503:
+        salida.append(_mal("El panel de reservas responde 503: ADMIN_CLAVE falta o tiene menos de 32 caracteres"))
+    else:
+        salida.append(_mal(f"El panel de reservas sin clave {panel if isinstance(panel, str) else 'respondió ' + str(panel.status_code)}: tendría que ser 401"))
+    return salida
+
+
+def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str, web: str) -> list[Resultado]:
+    salida = []
+    for camino in (f"/reservar/?n={DEMO}", "/turnos/", "/reservar/compartir/"):
+        respuesta = _pedir(cliente_web, "GET", f"{web}{camino}")
+        if not isinstance(respuesta, str) and respuesta.status_code == 200:
+            salida.append(_bien(f"La web carga {camino}"))
+        else:
+            salida.append(_mal(f"La web no carga {camino} ({respuesta if isinstance(respuesta, str) else respuesta.status_code})"))
+    partes = urlsplit(web)
+    origen = f"{partes.scheme}://{partes.netloc}"
+    respuesta = _pedir(cliente_api, "GET", f"{api}/api/reservas/negocios/{DEMO}/servicios", headers={"origin": origen})
+    if not isinstance(respuesta, str) and respuesta.headers.get("access-control-allow-origin") == origen:
+        salida.append(_bien(f"La API deja llamar a la web ({origen} está en CORS_ORIGINS)"))
+    else:
+        salida.append(_mal(f"La API no deja llamar a la web: sumá {origen} a CORS_ORIGINS de la API"))
+    return salida
+
+
+def chequear(api: str, web: str | None = None, *, cliente_api: httpx.Client | None = None,
+             cliente_web: httpx.Client | None = None, esperadas: list[str] | None = None) -> list[Resultado]:
+    """Todos los chequeos, en orden. Los clientes se pueden pasar (los tests usan la API en memoria)."""
+    api, web = api.rstrip("/"), web.rstrip("/") if web else None
+    cliente_api = cliente_api or httpx.Client(timeout=ESPERA, follow_redirects=True)
+    resultados = chequear_salud(cliente_api, api)
+    resultados += chequear_mcp(cliente_api, api, esperadas if esperadas is not None else tools_de_este_codigo())
+    resultados += chequear_demo(cliente_api, api)
+    if web:
+        resultados += chequear_web(cliente_web or httpx.Client(timeout=ESPERA, follow_redirects=True), cliente_api,
+                                   api, web)
+    return resultados
+
+
+def main(argumentos: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Chequeo del puente de reservas publicado (solo lee).")
+    parser.add_argument("--url", required=True, help="La URL de la API, por ejemplo https://aparece-reservas-api.onrender.com")
+    parser.add_argument("--web", help="La URL de la web del puente, para chequear las páginas y CORS")
+    opciones = parser.parse_args(argumentos)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # la consola de Windows
+    resultados = chequear(opciones.url, opciones.web)
+    for resultado in resultados:
+        print(resultado)
+    malos = sum(resultado.marca == "✘" for resultado in resultados)
+    print("Todo bien." if not malos else f"{malos} {'cosa' if malos == 1 else 'cosas'} para mirar.")
+    return 1 if malos else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
