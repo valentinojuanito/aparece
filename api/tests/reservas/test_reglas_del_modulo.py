@@ -76,7 +76,9 @@ def test_regla_2_los_bloques_tienen_el_unique():
 # Todas las columnas de texto del módulo. Las claves y los ids también son texto, por eso están.
 TEXTOS = {
     "res_negocios": {"id", "nombre", "rubro", "zona", "direccion", "telefono", "email", "mp_user_id",
-                     "mp_access_token_cifrado", "mp_refresh_token_cifrado"},
+                     "mp_access_token_cifrado", "mp_refresh_token_cifrado",
+                     # La huella (sha256) de la llave del link privado de la agenda, nunca la llave.
+                     "agenda_huella"},
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion"},
     "res_reglas": {"id", "recurso_id"},
@@ -170,9 +172,8 @@ def test_cancelar_sin_codigo_solo_desde_el_panel():
     arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
     funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
                  and any(isinstance(n, ast.Call) and _nombre(n) == "cancelar_por_el_negocio" for n in ast.walk(f))]
-    assert [f.name for f in funciones] == ["cancelar_como_negocio"]
-    decoradores = [ast.unparse(d) for d in funciones[0].decorator_list]
-    assert decoradores and all(d.startswith("admin_router.") for d in decoradores)
+    assert sorted(f.name for f in funciones) == ["cancelar_como_negocio", "cancelar_desde_la_agenda"]
+    _solo_panel_o_dueno(funciones, "cancelar_por_el_negocio")
     for otro in ("pagos_mp.py", "avisos.py", "accesos.py", "catalogo.py"):
         assert not [ll for ll in _llamadas(otro) if _nombre(ll) == "cancelar_por_el_negocio"], otro
 
@@ -184,9 +185,27 @@ def test_marcar_asistencia_solo_desde_el_panel():
     arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
     funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
                  and any(isinstance(n, ast.Call) and _nombre(n) == "marcar_asistencia" for n in ast.walk(f))]
-    assert [f.name for f in funciones] == ["marcar_asistencia"]
-    decoradores = [ast.unparse(d) for d in funciones[0].decorator_list]
-    assert decoradores and all(d.startswith("admin_router.") for d in decoradores)
+    assert sorted(f.name for f in funciones) == ["marcar_asistencia", "marcar_asistencia_desde_la_agenda"]
+    _solo_panel_o_dueno(funciones, "marcar_asistencia")
+
+
+def _solo_panel_o_dueno(funciones, llamada: str) -> None:
+    """Cada ruta que cancela sin código o marca la asistencia es del panel (admin_router, con ADMIN_CLAVE) o de la
+    agenda del dueño: entonces pide su llave (_solo_el_dueno, antes de actuar) y pasa negocio_id, para que una reserva
+    de otro negocio no exista para él."""
+    for funcion in funciones:
+        decoradores = [ast.unparse(d) for d in funcion.decorator_list]
+        assert decoradores
+        if all(d.startswith("admin_router.") for d in decoradores):
+            continue
+        assert all(d.startswith("router.post(\'/negocios/{negocio_id}/agenda/") for d in decoradores), decoradores
+        llamadas = [n for n in ast.walk(funcion) if isinstance(n, ast.Call)]
+        dueno = [n for n in llamadas if _nombre(n) == "_solo_el_dueno"]
+        accion = [n for n in llamadas if _nombre(n) == llamada]
+        assert len(dueno) == 1 and len(accion) == 1, funcion.name
+        assert dueno[0].lineno < accion[0].lineno, funcion.name
+        negocio = next((k.value for k in accion[0].keywords if k.arg == "negocio_id"), None)
+        assert isinstance(negocio, ast.Name) and negocio.id == "negocio_id", funcion.name
 
 
 def test_via_y_los_contadores_no_cambian_ninguna_reserva():

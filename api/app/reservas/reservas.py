@@ -728,18 +728,25 @@ def cancelar(reserva_id: object, *, codigo: object, ahora: datetime | None = Non
     return _cancelar(reserva_id, codigo, ahora or _ahora())
 
 
-def cancelar_por_el_negocio(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPublica:
-    """Lo mismo que cancelar, sin código: para el negocio. Solo la llama la ruta del panel (con ADMIN_CLAVE); nunca una
-    tool ni una ruta pública (test_reglas_del_modulo lo controla)."""
-    return _cancelar(reserva_id, None, ahora or _ahora())
+def cancelar_por_el_negocio(reserva_id: object, *, negocio_id: str | None = None,
+                            ahora: datetime | None = None) -> ReservaPublica:
+    """Lo mismo que cancelar, sin código: para el negocio. Solo la llaman la ruta del panel (con ADMIN_CLAVE) y la de la
+    agenda del dueño (con la llave de SU negocio, que pasa negocio_id: una reserva de otro negocio no existe para él);
+    nunca una tool ni una ruta pública (test_reglas_del_modulo lo controla)."""
+    return _cancelar(reserva_id, None, ahora or _ahora(), negocio_id=negocio_id)
 
 
-def _cancelar(reserva_id: object, codigo: str | None, momento: datetime) -> ReservaPublica:
+def _de_otro_negocio(reserva: Reserva | None, negocio_id: str | None) -> bool:
+    return reserva is not None and negocio_id is not None and reserva.negocio_id != negocio_id
+
+
+def _cancelar(reserva_id: object, codigo: str | None, momento: datetime, *,
+              negocio_id: str | None = None) -> ReservaPublica:
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if codigo is not None:
             reserva = _con_el_codigo(s, reserva_id, reserva, codigo, momento)
-        elif reserva is None:
+        elif reserva is None or _de_otro_negocio(reserva, negocio_id):
             raise NoExiste(_NO_EXISTE)
         estado = _estado_visible(reserva, momento)
         if estado == "vencida":
@@ -762,8 +769,10 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime) -> Rese
     return publica
 
 
-def marcar_asistencia(reserva_id: object, estado: object, *, ahora: datetime | None = None) -> ReservaPublica:
-    """El negocio marca si la persona vino (asistio) o faltó (ausente). Solo la llama la ruta del panel (con ADMIN_CLAVE).
+def marcar_asistencia(reserva_id: object, estado: object, *, negocio_id: str | None = None,
+                      ahora: datetime | None = None) -> ReservaPublica:
+    """El negocio marca si la persona vino (asistio) o faltó (ausente). Solo la llaman la ruta del panel (con
+    ADMIN_CLAVE) y la de la agenda del dueño (con negocio_id: una reserva de otro negocio no existe para él).
 
     Por la máquina de estados: solo una confirmada, y solo cuando el turno ya terminó. Marcar lo mismo otra vez es un
     reintento y no cambia nada; cambiar de asistio a ausente (o al revés) no se puede. Solo el estado: sin notas.
@@ -774,7 +783,7 @@ def marcar_asistencia(reserva_id: object, estado: object, *, ahora: datetime | N
     momento = ahora or _ahora()
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
-        if reserva is None:
+        if reserva is None or _de_otro_negocio(reserva, negocio_id):
             raise NoExiste(_NO_EXISTE)
         if reserva.estado == estado:
             return _publicar(s, reserva, momento, ya_existia=False,

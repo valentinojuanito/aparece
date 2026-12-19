@@ -150,6 +150,9 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_reservas", "via", "NOT NULL DEFAULT ''"),
     ("res_reservas", "confirmada_en", ""),
     ("res_negocios", "prueba", "NOT NULL DEFAULT FALSE"),
+    ("res_negocios", "agenda_huella", ""),
+    ("res_negocios", "agenda_desde", ""),
+    ("res_reservas", "datos_borrados", ""),
 )
 
 
