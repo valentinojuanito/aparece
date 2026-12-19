@@ -451,6 +451,25 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 - CORS: el navegador solo deja llamar a la API desde los orígenes de `CORS_ORIGINS` (separados por comas). La web del puente tiene que estar ahí.
 - Todas, también los GET: 503 con `Retry-After: 2` si la base está ocupada; 500 si fue un error nuestro. Y 422 si el pedido está mal armado o trae parámetros de más (ver arriba).
 
+## Salud (día 6)
+
+`GET /api/reservas/salud`, público y sin clave, para mirar el servicio publicado sin entrar al panel (lo usa `api/scripts/chequeo_render.py`). Responde 200 con `Cache-Control: no-store`:
+
+```json
+{"commit": "0123456", "base_responde": true, "solo_demo": true, "mails_configurados": true,
+ "remitente_de_prueba": false, "mp_configurado": true, "demo_cobra": true, "demo_conectado": true,
+ "minutos_desde_la_ultima_busqueda_de_pagos": 1}
+```
+
+- `commit`: los primeros 7 caracteres de `RENDER_GIT_COMMIT` (Render la carga sola), o `null` si no está o no tiene forma de commit.
+- `base_responde`: si la base contesta un `SELECT 1`. Si no contesta, `false` (y `demo_conectado` también), sin error.
+- `solo_demo`: si `RESERVAS_SOLO_DEMO` está cerrado (ver decisiones.md).
+- `mails_configurados` y `remitente_de_prueba`: si están las variables del mail y si el remitente es el de prueba de Resend (`@resend.dev`); `remitente_de_prueba` es `null` sin mails.
+- `mp_configurado`: si no falta ninguna variable para tomar señas. `demo_cobra`: `RESERVAS_DEMO_COBRA`. `demo_conectado`: si el Consultorio Demo tiene su Mercado Pago conectado.
+- `minutos_desde_la_ultima_busqueda_de_pagos`: desde la última vuelta completa de la búsqueda de pagos de la tarea periódica, en este proceso; `null` si no corrió desde que arrancó (corre cada `RESERVAS_MP_MINUTOS_TAREA`, 2 minutos). Una vuelta que falla no cuenta.
+
+Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de un negocio. Gasta del balde de lo que lee (429 si se pasa).
+
 ## Lo que llama Mercado Pago
 
 No son para agentes ni para la web: no salen en `/mcp` ni en la documentación automática de la API.

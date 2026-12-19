@@ -252,6 +252,11 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
 
   Para la prueba real con un negocio que no es demo, Valentino pone `RESERVAS_SOLO_DEMO=0` en Render. `deploy.md` todavía no lo dice: quedó fuera de este cambio, que no toca ni `deploy.md` ni la configuración de Render. La prueba con el demo (`RESERVAS_DEMO_COBRA=1`) anda igual con el interruptor cerrado.
 
+- **`GET /api/reservas/salud` (día 6, punto A).** Para mirar Render desde afuera sin la clave: dice solo sí o no (la base, el interruptor, los mails y su remitente, Mercado Pago, el demo), el commit corto y los minutos desde la última búsqueda de pagos. Lo que decidí yo:
+  - **Público, sin clave.** No dice nada que no se vea usando el servicio: no devuelve valores, emails, ids de cuentas ni negocios. Gasta del balde de lo que lee, como cualquier GET.
+  - **El commit, solo si tiene forma de commit** (7 a 40 letras hexadecimales), y solo sus primeros 7: así no repite cualquier texto que alguien cargue en la variable.
+  - **La última búsqueda se guarda en memoria del proceso**, sin columna nueva. Después de un reinicio dice `null` hasta la vuelta siguiente (2 minutos). Una vuelta que falla no cuenta: si Mercado Pago no anda, los minutos siguen subiendo.
+
 ## Revisión y limpieza (día 5)
 
 ### Descripciones de las tools

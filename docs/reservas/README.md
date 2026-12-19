@@ -135,6 +135,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `mcp_server.py` | Las tools MCP que usan los agentes (ver [`contrato-mcp.md`](contrato-mcp.md)). |
 | `rutas.py` | La API REST `/api/reservas/...`: la web, el panel con `X-Clave` y los avisos de Mercado Pago. |
 | `limites.py` | Pedidos por minuto por IP y teléfonos equivocados por reserva. |
+| `salud.py` | `GET /api/reservas/salud`: si la base responde y qué está configurado, solo con sí o no (público, día 6). |
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |

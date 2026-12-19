@@ -1181,6 +1181,14 @@ TOPE_POR_VUELTA = 50
 CUPO_VIEJAS = 10
 
 
+# Cuándo terminó bien la última búsqueda de pagos de la tarea periódica, en este proceso (lo muestra /salud).
+_ultima_busqueda: datetime | None = None
+
+
+def ultima_busqueda_de_pagos() -> datetime | None:
+    return _ultima_busqueda
+
+
 def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
     """Cada tanto (la arranca el ciclo de la app): renueva los tokens que vencen pronto, reintenta los avisos que
     quedaron sin procesar y busca en Mercado Pago los pagos cuyo aviso no llegó.
@@ -1195,6 +1203,9 @@ def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
                           ("avisos", _reintentar_avisos), ("conciliados", _conciliar)):
         try:
             hecho[nombre] = parte(reloj)
+            if nombre == "conciliados":
+                global _ultima_busqueda
+                _ultima_busqueda = reloj()
         except Exception as error:  # noqa: BLE001  la vuelta sigue con la parte que viene
             registro.warning("Reservas: falló la parte «%s» de la tarea periódica (%s)", nombre, type(error).__name__)
             hecho[nombre] = 0

@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import avisos, catalogo, limites, metricas, pagos_mp, reservas
+from . import avisos, catalogo, limites, metricas, pagos_mp, reservas, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -201,6 +201,14 @@ class ConsultaDeReserva(_Cuerpo):
 
 class CodigoDeLaReserva(_Cuerpo):
     codigo: str = Field(description=_CODIGO)
+
+
+@router.get("/salud", response_model=salud.Salud, dependencies=[Depends(_limite_lectura)])
+def ver_salud(response: Response):
+    """Cómo está el servicio: solo sí o no, el commit corto y los minutos desde la última búsqueda de pagos. Público y
+    sin secretos (ver salud.py)."""
+    response.headers["Cache-Control"] = "no-store"
+    return salud.salud()
 
 
 @router.get("/negocios", response_model=NegociosEncontrados, dependencies=[Depends(_limite_lectura)])
