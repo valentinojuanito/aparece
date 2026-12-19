@@ -687,3 +687,37 @@ API con las reservas.
   decodificar y 3.13 lo decodifica, así que un email con el dominio en mayúscula pasaba el control de salud según la
   versión. Se pasa a minúscula antes de decodificar: todas leen «infección». Test con mayúscula, minúscula y mezcla;
   se probó el arreglo con 3.11, 3.12 y 3.13.
+
+## Las copias de los mails en Resend (19/12/2026, rama `puente-resend`)
+
+- **Hallazgo (Codex):** el borrado a los 12 meses (`retencion.py`) vacía nombre, teléfono y email en nuestra base, pero
+  no alcanza las copias de los mails que guarda Resend, el proveedor que los manda. Cada mail del turno lleva el
+  nombre de la persona, el servicio, el día y la dirección a la que va.
+- **Cuánto las guarda Resend:** 30 días, en todos los planes (Free, Pro y Scale): el contenido y los metadatos de cada
+  mail, el estado de entrega y los eventos, y los registros. Enterprise puede pactar otro plazo. Fuente:
+  [Account Quotas and Limits, «Data Retention»](https://resend.com/docs/knowledge-base/account-quotas-and-limits#data-retention)
+  (leído el 19/12/2026). Los Inboxes (mails recibidos) no tienen ese límite, pero el puente no recibe mails.
+- **¿Su API permite borrarlos?** No. Para los mails enviados, la API tiene: mandar (uno o en tanda), leer uno, listar,
+  cambiar y cancelar uno programado, compartirlo con un link, ver sus adjuntos y las métricas. No hay
+  `DELETE /emails/{id}`: [lista de la API de Emails](https://resend.com/docs/llms.txt) y
+  [«Cancel Email: Cancel a scheduled email»](https://resend.com/docs/api-reference/emails/cancel-email), que sirve
+  solo para mails programados. Lo confirma la especificación oficial
+  [resend/resend-openapi](https://github.com/resend/resend-openapi) (versión 1.5.1): tiene `DELETE` para dominios,
+  contactos, plantillas y otras cosas, pero no para mails.
+- **Otras formas que documentan:**
+  - Pedirle a soporte que [no guarde el contenido de los mensajes](https://resend.com/docs/knowledge-base/how-do-i-ensure-sensitive-data-isnt-stored-on-resend).
+    Es un adicional de USD 50 por mes. Piden un mes como cliente Pro o Scale, un dominio con sitio activo y más de
+    3.000 mails con menos de 5% de rebotes.
+  - [Borrar la cuenta entera](https://resend.com/docs/knowledge-base/how-can-i-delete-my-resend-account), que no sirve
+    para un mail suelto.
+- **Qué queda:** a los 30 días Resend ya borró su copia, mucho antes de nuestros 12 meses, así que el borrado del
+  puente sigue alcanzando a todo lo que no tiene plazo propio. No hay nada que sumar a `retencion.py`: no hay a qué
+  llamar. `res_envios.proveedor_id` (el id del mail en Resend) se queda; no es un dato de la persona y sirve para
+  buscar un rebote en su panel mientras dura la copia.
+- **`/reservar/privacidad`:** dice que el proveedor de mails (Resend) guarda una copia de cada mensaje según su propio
+  plazo («hoy, 30 días»), no el nuestro.
+- **Si algo de esto cambia, revisarlo:** pasar a Enterprise con otro plazo, que Resend sume un `DELETE` para los mails,
+  o cambiar de proveedor. Si aparece el `DELETE`, la propuesta es esta:
+  - En `retencion.borrar_datos_viejos`, para cada reserva del lote, juntar los `proveedor_id` de sus `res_envios`.
+  - Llamar a Resend fuera de la transacción, con el mismo `transporte` de `mail.py` (en los tests, `httpx.MockTransport`).
+  - Anotar en el envío que su copia ya se borró, para que vuelva a ser idempotente.
