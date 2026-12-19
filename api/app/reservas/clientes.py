@@ -226,10 +226,12 @@ def _tiene_datos_de_salud(texto: str, palabras_de_salud: frozenset[str] = _PALAB
 
 
 def _etiqueta_legible(etiqueta: str) -> str:
-    """Una parte del dominio como se lee: «xn--infeccin-13a» es «infección» escrito en punycode."""
+    """Una parte del dominio como se lee: «xn--infeccin-13a» es «infección» escrito en punycode.
+
+    Se pasa a minúscula antes: Python 3.11 y 3.12 devuelven «XN--…» sin decodificar y 3.13 lo decodifica."""
     if etiqueta.lower().startswith("xn--"):
         try:
-            return etiqueta.encode("ascii").decode("idna")
+            return etiqueta.lower().encode("ascii").decode("idna")
         except UnicodeError:
             return etiqueta
     return etiqueta

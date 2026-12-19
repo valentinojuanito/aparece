@@ -663,3 +663,27 @@ Las dos las decidió Valentino el 19/12/2026, sobre las opciones que le propusie
   guardarlos solo mientras hagan falta; un año alcanza para que el negocio vea a quién atendió y para cualquier
   reclamo del turno.
 - `/reservar/privacidad` dice esto en vez de «no se borran nunca».
+
+## Arreglos de la prueba en Windows (19/12/2026, rama `puente-windows`)
+
+Cuatro arreglos chicos de la prueba de Valentino en Windows. Ninguno cambia lo que prueban los tests ni lo que hace la
+API con las reservas.
+
+- **README:** si `py -3.13` dice «No runtime installed that matches 3.13», se instala con `py install 3.13` (el
+  administrador nuevo de Python; con el lanzador viejo, de python.org). Dice también que la única diferencia que
+  encontramos con 3.11 y 3.12 es la del punycode en mayúscula, ya resuelta (último punto).
+- **`ADMIN_CLAVE` del `.env` y `tests/test_api.py`:** `load_dotenv()` trae la clave de `api/.env` al entorno y el
+  panel pedía clave: 8 tests daban 401. El fixture `cliente` la saca (`monkeypatch.delenv`), como ya hacía el de
+  reservas; `test_clave_del_panel` la sigue poniendo a propósito. Se eligió el fixture y no un `conftest.py` general
+  porque es el único que arma la app fuera de reservas. Test nuevo
+  (`tests/test_entorno_del_que_corre.py`): corre tests de la API en otro proceso con `ADMIN_CLAVE` puesta; falló
+  antes del arreglo.
+- **`test_el_modo_local_termina_ok` y la salida en UTF-8:** `subprocess.run(..., text=True)` lee con la codificación
+  de la consola (cp1252 en Windows) y la salida del script tiene «…» y tildes. Ahora lee con `encoding="utf-8"` y,
+  además de lo que pedía el punto, le pasa `PYTHONIOENCODING=utf-8` al script: sin eso, en Windows el script escribe
+  en cp1252 y leerlo como UTF-8 fallaría al revés. También se le puso `encoding="utf-8"` a la otra llamada de los
+  tests (regla 6 del módulo). Un test mira que toda llamada de los tests que lee la salida lo pase.
+- **Punycode en mayúscula (`clientes._etiqueta_legible`):** Python 3.11 y 3.12 devuelven «XN--INFECCIN-13A» sin
+  decodificar y 3.13 lo decodifica, así que un email con el dominio en mayúscula pasaba el control de salud según la
+  versión. Se pasa a minúscula antes de decodificar: todas leen «infección». Test con mayúscula, minúscula y mezcla;
+  se probó el arreglo con 3.11, 3.12 y 3.13.

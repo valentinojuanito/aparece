@@ -8,6 +8,9 @@ from fastapi.testclient import TestClient
 def cliente(tmp_path, monkeypatch):
     for clave in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.setenv(clave, "")
+    # Sin la ADMIN_CLAVE del que corre (load_dotenv la trae de api/.env): el panel sin clave, como en el CI.
+    # test_clave_del_panel la pone a propósito.
+    monkeypatch.delenv("ADMIN_CLAVE", raising=False)
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
     from app import db
     from app.main import app

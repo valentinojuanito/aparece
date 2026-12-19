@@ -43,8 +43,9 @@ def _args(**cambios):
 def test_el_modo_local_termina_ok():
     entorno = {k: v for k, v in os.environ.items() if not k.startswith(("RESERVAS_", "MP_"))}
     entorno["PYTHONDONTWRITEBYTECODE"] = "1"
+    entorno["PYTHONIOENCODING"] = "utf-8"  # el script escribe en UTF-8 y se lee en UTF-8, también en Windows (cp1252)
     hecho = subprocess.run([sys.executable, str(SCRIPT), "--local"], cwd=API, env=entorno, capture_output=True,
-                           text=True, timeout=180)
+                           text=True, encoding="utf-8", timeout=180)
     assert hecho.returncode == 0, hecho.stdout + hecho.stderr
     assert hecho.stdout.rstrip().endswith("OK (Mercado Pago y mail simulados)")
     assert "14/14  leer el mail de cancelación" in hecho.stdout
