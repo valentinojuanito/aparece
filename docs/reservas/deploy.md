@@ -266,7 +266,7 @@ Las columnas y la tabla nuevas del día 6 se agregan solas al arrancar la API: n
 ## 11. La agenda del negocio (día 7)
 
 1. **La del demo:** `https://aparece-reservas-web.onrender.com/reservar/agenda/?n=consultorio-demo` (o `estetica-demo`). Se abre sin clave y muestra los turnos de hoy y mañana (hora de Argentina) con el servicio, el profesional, el estado, la seña, de dónde vino (Claude, Web · QR…) y solo la inicial del nombre. Arriba, los números del día. Se actualiza sola cada 15 segundos: dejala abierta y reservá desde el celular.
-2. **La de un negocio real:** la misma dirección con su id. Pide la clave del panel (`ADMIN_CLAVE`). Queda guardada solo en esa pestaña: al cerrarla, se borra. *Salir* la borra antes.
+2. **La de un negocio real:** la misma dirección con su id. Pide la clave del panel (`ADMIN_CLAVE`). Queda guardada solo en esa pestaña: al cerrarla, se borra. *Salir* la borra antes. **Esa clave es de Aparecé y no se le da al negocio:** abre todo `/admin` (todos los negocios, los links de Mercado Pago, los cobros). Por ahora la agenda de un negocio real la mira alguien de Aparecé; el día que el negocio tenga la suya, va a hacer falta una clave por negocio (queda pendiente).
 3. **Con la clave** (también en el demo, desde «Marcar quién vino, cancelar o bajar el CSV»): *Vino* y *Faltó* aparecen cuando el turno ya terminó; *Cancelar*, mientras no empezó (si el turno estaba confirmado, avisa por mail como el panel, si la persona dejó el suyo y los mails andan). *Bajar CSV* y *CSV para Excel* bajan los turnos de hoy y mañana, sin datos de las personas.
 4. No hay que configurar nada: es una página más de la web del paso 8. Si dice «No hay respuesta de la API», la API está despertando: esperá un minuto.
 

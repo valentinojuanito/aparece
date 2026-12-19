@@ -265,12 +265,16 @@ def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "cs
     """Los turnos de hoy y mañana (Argentina) y los números del día, para la página /reservar/agenda (ver agenda.py).
 
     De cada turno: hora, servicio, profesional, estado, seña paga, canal, via y la inicial del nombre; nunca teléfono,
-    email ni código. Un negocio real, solo con ADMIN_CLAVE en X-Clave; el demo, también sin clave. Con la clave sale el
+    email ni código. Un negocio real, solo con ADMIN_CLAVE en X-Clave (la de Aparecé: no se le da al negocio); el demo,
+    también sin clave. Con la clave sale el
     número de reserva (para marcar la asistencia o cancelar en /admin) y se puede bajar en CSV (formato=csv o csv_ar).
     """
     con_clave = x_clave is not None
     try:
-        if con_clave or formato != "json" or not agenda.es_demo(negocio_id):
+        # Mirar si es el demo ya es una consulta: con la base ocupada, 503 como cualquier lectura (no un 500).
+        with reservas.errores_de_la_base():
+            sin_clave_alcanza = not con_clave and formato == "json" and agenda.es_demo(negocio_id)
+        if not sin_clave_alcanza:
             _solo_admin(x_clave)
             con_clave = True
         with reservas.errores_de_la_base():

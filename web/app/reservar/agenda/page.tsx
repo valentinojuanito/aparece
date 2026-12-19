@@ -160,7 +160,9 @@ function Agenda() {
   const [pideClave, setPideClave] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const pidiendo = useRef(false);
+  // Cada pedido lleva su número: solo vale la respuesta del último. Así un refresco que salió antes (con otra clave, o
+  // antes de marcar o cancelar) no pisa lo que pasó después.
+  const ultimo = useRef(0);
 
   useEffect(() => {
     setClave(claveGuardada());
@@ -168,14 +170,17 @@ function Agenda() {
   }, []);
 
   const cargar = useCallback(async () => {
-    if (!FORMA_ID.test(negocioId) || pidiendo.current) return;
-    pidiendo.current = true;
+    if (!FORMA_ID.test(negocioId)) return;
+    const este = ++ultimo.current;
     try {
       const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda`, clave);
-      setDatos((await r.json()) as DatosDeLaAgenda);
+      const leidos = (await r.json()) as DatosDeLaAgenda;
+      if (este !== ultimo.current) return;
+      setDatos(leidos);
       setFalla(null);
       setPideClave(false);
     } catch (e) {
+      if (este !== ultimo.current) return;
       const f = e as FallaDeLaAgenda;
       if (f.estado === 401 && clave) {
         // Clave equivocada: se borra y se vuelve a pedir sin ella (el demo se sigue viendo; uno real pide la clave).
@@ -192,8 +197,6 @@ function Agenda() {
         // Si ya había una agenda, queda la anterior con el aviso: el próximo intento puede andar.
         setFalla(f.message);
       }
-    } finally {
-      pidiendo.current = false;
     }
   }, [negocioId, clave]);
 
@@ -250,6 +253,8 @@ function Agenda() {
     guardarClave("");
     setClave("");
     setAviso(null);
+    // Sin esperar la próxima respuesta: los botones que piden la clave se van ya.
+    setDatos((d) => (d ? { ...d, con_clave: false } : d));
   }
 
   if (!lista) return <Mensaje texto="Cargando…" />;
@@ -257,7 +262,7 @@ function Agenda() {
     return (
       <Marco>
         <h1 className="titular text-2xl font-bold">Agenda</h1>
-        <p className="mt-3 text-[16px] text-slate-700">Para ver la agenda de este negocio, ingresá la clave del panel.</p>
+        <p className="mt-3 text-[16px] text-slate-700">Para ver la agenda de este negocio, ingresá la clave del panel de Aparecé. Es solo para el equipo de Aparecé: no se le pasa al negocio.</p>
         <FormularioDeClave
           alEntrar={(c) => {
             guardarClave(c);

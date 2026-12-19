@@ -7,13 +7,15 @@ ADMIN_CLAVE. Solo lee: nada de esto confirma, retiene ni cancela.
 import csv
 import io
 import secrets
+import sqlite3
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from app.db import sesion
-from app.reservas import disponibilidad, semilla
+from app.reservas import agenda, disponibilidad, semilla
 from app.reservas.disponibilidad import armar_horario_id
 from app.reservas.modelos import Pago, Reserva
 
@@ -251,3 +253,17 @@ def test_ver_la_agenda_no_cambia_nada(demo):
         _agenda(demo, headers=headers)
     with sesion() as s:
         assert [(r.id, r.estado, r.actualizado) for r in s.scalars(select(Reserva))] == antes
+
+
+@pytest.mark.parametrize("donde", ["es_demo", "ver"])
+def test_con_la_base_ocupada_da_503_y_no_un_500(demo, monkeypatch, donde):
+    """También al mirar si es el demo, antes de pedir la clave: la página reintenta sola a los 15 segundos."""
+    def ocupada(*_, **__):
+        error = sqlite3.OperationalError("database is locked")
+        error.sqlite_errorcode, error.sqlite_errorname = 5, "SQLITE_BUSY"
+        raise OperationalError("SELECT …", {}, error)
+
+    monkeypatch.setattr(agenda, donde, ocupada)
+    respuesta = _agenda(demo)
+    assert respuesta.status_code == 503 and respuesta.headers["retry-after"] == "2"
+    assert "SELECT" not in respuesta.text

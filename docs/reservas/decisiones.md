@@ -552,6 +552,9 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **La clave en la web:** solo en `sessionStorage` (se borra al cerrar la pestaña; *Salir* la borra antes) y solo en el encabezado `X-Clave`, nunca en la dirección. Es la única pantalla del módulo que la manda: `test_web_pantallas.py` lo controla, y que solo arme rutas de `/negocios/` y `/admin/reservas/`. Cambié ese test, que antes prohibía `X-Clave` en todo el módulo: ahora lo prohíbe en todas las pantallas menos en la agenda.
 - **Refresco cada 15 segundos,** solo con la pestaña a la vista (y al volver a ella). Si un refresco falla, queda la agenda anterior con el aviso: el próximo puede andar. Está en el balde de lo que lee (120 por minuto por IP): una agenda abierta gasta 4.
 - **Cancelar pide confirmación** («¿Cancelar el turno de las 11:00?») y no promete el mail: depende de si la persona dejó el suyo y de que los mails anden.
+- **`ADMIN_CLAVE` no se le da al negocio** (lo marcó la revisión): abre todo `/admin`, de todos los negocios. Así que, por ahora, la agenda de un negocio real es para alguien de Aparecé; la pantalla y `deploy.md` lo dicen. Para que el dueño la mire en su mostrador hace falta una clave por negocio (o un link firmado solo de lectura): queda pendiente para decidir con Valentino, no la inventé en este PR.
+- **Solo vale la respuesta del último pedido** (lo marcó la revisión): cada carga lleva un número y una respuesta vieja no pisa la pantalla. Antes, mientras había un refresco en vuelo, se salteaba la carga de después de cambiar la clave, de *Salir* o de marcar un turno, y la pantalla podía quedar con lo de antes hasta el próximo refresco. *Salir* además esconde los botones al instante.
+- **Mirar si es el demo también es una consulta:** con la base ocupada da 503 con `Retry-After`, como cualquier lectura, y no un 500 (test).
 
 ### Demo para video (punto D)
 
