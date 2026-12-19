@@ -84,13 +84,17 @@ export default function Privacidad() {
         </p>
       </Seccion>
 
-      <Seccion titulo="Cuánto tiempo y cómo borrarlos">
+      <Seccion titulo="Cuánto tiempo se guardan">
         <p>
-          Hoy las reservas no se borran solas. Si querés que se borren tus datos o cancelar un turno sin el link,
-          comunicate con el negocio que te dio el turno.
+          Tu nombre, tu teléfono y tu email se borran solos 12 meses después del turno. La reserva queda, sin ningún
+          dato tuyo, para que el negocio sepa cuántos turnos tuvo.
         </p>
+        <p>
+          Lo de la seña (el monto, la fecha y el número de operación de Mercado Pago) se guarda más tiempo, porque el
+          negocio lo necesita para sus cuentas. No tiene datos tuyos.
+        </p>
+        <p>Si querés que se borren antes o cancelar un turno sin el link, comunicate con el negocio que te dio el turno.</p>
       </Seccion>
-
     </Marco>
   );
 }

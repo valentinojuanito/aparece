@@ -47,8 +47,8 @@ def registrar(app) -> None:
 @asynccontextmanager
 async def ciclo():
     """Para el lifespan de la app: deja andando el servidor MCP (entra a session_manager.run()), la tarea periódica
-    de Mercado Pago (renovar tokens, reintentar avisos, buscar pagos sin aviso) y el envío de los avisos por mail
-    mientras la app vive."""
+    de Mercado Pago (renovar tokens, reintentar avisos, buscar pagos sin aviso), el envío de los avisos por mail y,
+    una vez por día, el borrado de los datos de las personas de hace más de 12 meses, mientras la app vive."""
     from . import avisos
     from .mcp_server import montaje
 
@@ -65,7 +65,7 @@ async def ciclo():
 
 
 async def _periodica() -> None:
-    from . import avisos, pagos_mp
+    from . import avisos, pagos_mp, retencion
     from .ajustes import ajustes_mp
 
     while True:
@@ -80,4 +80,10 @@ async def _periodica() -> None:
             await asyncio.to_thread(avisos.despachar)
         except Exception as error:  # noqa: BLE001
             logging.getLogger(__name__).warning("Reservas: falló el envío periódico de avisos (%s)",
+                                                type(error).__name__)
+        # Una vez por día: los datos de las personas, 12 meses después del turno (retencion.py).
+        try:
+            await asyncio.to_thread(retencion.tarea_diaria)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: falló el borrado de datos viejos (%s)",
                                                 type(error).__name__)

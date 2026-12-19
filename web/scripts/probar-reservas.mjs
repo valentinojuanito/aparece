@@ -442,6 +442,7 @@ prueba("el pie de /reservar y de /turnos lleva a la privacidad, que dice lo que 
   await pagina.getByRole("heading", { name: "Privacidad de las reservas" }).waitFor();
   controlar(await pagina.getByText(/nada de salud/).isVisible(), "no dice que no pide datos de salud");
   controlar(await pagina.getByText(/no pasa por Aparecé/).isVisible(), "no dice que la seña va al negocio");
+  controlar(await pagina.getByText(/se borran solos 12 meses después del turno/).isVisible(), "no dice cuándo se borran los datos");
   const robots = await pagina.locator('meta[name="robots"]').getAttribute("content");
   controlar(/noindex/.test(robots ?? ""), "la página de privacidad se indexa");
   await capturar(pagina, "40-privacidad.png");
