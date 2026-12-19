@@ -359,19 +359,27 @@ def _errores_sin_eco() -> None:
     copia en él todo lo que mandó el cliente: también un «motivo» de más o un teléfono. Con hide_input_in_errors el
     error dice qué campo falla y por qué, sin repetir lo que vino.
 
+    De paso, a cancelar_reserva le suma _sin_codigo. El SDK 2.4 ya trae hide_input_in_errors; el validador se suma
+    igual (con el SDK 2.4, saltear las tools que ya lo traían dejaba a cancelar_reserva sin él).
+
     El SDK lee arg_model en cada llamada (lo dice FuncMetadata), así que alcanza con cambiarlo una vez.
-    test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando avisa si una versión nueva del SDK lo rompe.
+    test_si_falta_un_argumento_el_error_no_repite_lo_que_se_mando y test_cancelar_por_mcp_sin_codigo_no_cancela_nada
+    avisan si una versión nueva del SDK lo rompe.
     """
     administrador = getattr(servidor, "_tool_manager", None)
     for tool in administrador.list_tools() if administrador is not None else ():
         modelo = tool.fn_metadata.arg_model
-        if not modelo.model_config.get("hide_input_in_errors"):
-            extra = {"_sin_codigo": model_validator(mode="before")(_sin_codigo)} if tool.name == "cancelar_reserva" else {}
-            tool.fn_metadata.arg_model = type(modelo.__name__, (modelo,), {
-                "__module__": modelo.__module__,
-                "model_config": ConfigDict(**modelo.model_config, hide_input_in_errors=True),
-                **extra,
-            })
+        ocultar = not modelo.model_config.get("hide_input_in_errors")
+        sin_codigo = (tool.name == "cancelar_reserva"
+                      and "_sin_codigo" not in modelo.__pydantic_decorators__.model_validators)
+        if not (ocultar or sin_codigo):
+            continue
+        extra = {"_sin_codigo": model_validator(mode="before")(_sin_codigo)} if sin_codigo else {}
+        tool.fn_metadata.arg_model = type(modelo.__name__, (modelo,), {
+            "__module__": modelo.__module__,
+            "model_config": ConfigDict(**{**modelo.model_config, "hide_input_in_errors": True}),
+            **extra,
+        })
 
 
 def _sin_codigo(cls, datos):
