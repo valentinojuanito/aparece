@@ -24,7 +24,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 
 | Paso | Qué | Resultado |
 | --- | --- | --- |
-| B.1 | Las dos claves inventadas (`ADMIN_CLAVE` y `RESERVAS_CLAVE_CIFRADO`), en el gestor de contraseñas | pendiente |
+| B.1 | Las dos claves inventadas (`ADMIN_CLAVE` y `RESERVAS_CLAVE_CIFRADO`), en el gestor de contraseñas | ✔ |
 | B.2 | Base en Neon | pendiente |
 | B.3 | `aparece-reservas-api` en Render desde `puente`, con `RESERVAS_SOLO_DEMO=1` | pendiente |
 | B.3 | El límite por IP ve la IP de cada cliente y no la del proxy de Render | pendiente |
