@@ -78,6 +78,9 @@ class ServiciosDelNegocio(BaseModel):
     negocio: FichaDelNegocio
     toma_senas: bool = Field(description="true si el negocio cobra señas (con su Mercado Pago). Si es false, solo se "
                                          "pueden reservar los servicios sin seña.")
+    sena_simulada: bool = Field(False, description="true en un negocio de demostración cuya seña es simulada: no se "
+                                                   "paga nada y no hay link de pago. Decilo así; no digas que se paga "
+                                                   "con Mercado Pago.")
     servicios: list[ServicioOfrecido] = Field(description="Los servicios activos del negocio, en su orden. Mirá "
                                                           "se_puede_reservar en cada uno.")
     avisa_por_mail: bool = Field(description="true si a quien deja su email al reservar le llega por mail la "
@@ -274,6 +277,7 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
         servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
                               .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
     senas = toma_senas(negocio)
+    simulada = negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True)
     ofrecidos = [ServicioOfrecido(servicio_id=sv.id, nombre=limpiar(sv.nombre), precio=sv.precio, sena=sv.sena,
                                   descripcion=limpiar(sv.descripcion, 300) or None, pide_sena=sv.sena > 0,
                                   se_puede_reservar=senas or sv.sena == 0, duracion_minutos=sv.duracion_minutos)
@@ -286,7 +290,7 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
                                 rubro=limpiar(negocio.rubro, 40), zona=limpiar(negocio.zona),
                                 direccion=limpiar(negocio.direccion, 200) or None,
                                 telefono=limpiar(negocio.telefono, 40) or None),
-        toma_senas=senas, servicios=ofrecidos, avisa_por_mail=_avisa_por_mail(negocio), avisos=avisos,
+        toma_senas=senas, sena_simulada=simulada, servicios=ofrecidos, avisa_por_mail=_avisa_por_mail(negocio), avisos=avisos,
     )
 
 

@@ -167,6 +167,15 @@ def test_ver_servicios_del_consultorio_demo(guia):
     ]
     assert all(s.precio is None for s in respuesta.servicios)  # la semilla no publica precios: no se inventan
     assert AVISO_DEMO in respuesta.avisos
+    # Sin RESERVAS_DEMO_COBRA, la seña del demo es simulada y la respuesta lo dice (la página no promete Mercado Pago).
+    assert respuesta.toma_senas is True and respuesta.sena_simulada is True
+
+
+def test_un_negocio_real_nunca_tiene_la_sena_simulada(base):
+    with sesion() as s:
+        A.negocio(s, id="uno")
+        s.commit()
+    assert ver_servicios("uno").sena_simulada is False
 
 
 def test_ver_servicios_muestra_solo_los_activos_en_su_orden_y_limpios(base):

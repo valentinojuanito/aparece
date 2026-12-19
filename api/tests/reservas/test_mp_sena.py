@@ -508,7 +508,10 @@ def test_la_estetica_demo_simula_la_sena_aunque_el_consultorio_demo_cobre(c, mon
 
     assert publica.estado == "retenida" and publica.link_pago is None and len(preferencias(c)) == antes
     assert "en este negocio de demostración no se cobra" in publica.proximo_paso
-    assert catalogo.ver_servicios(semilla.ESTETICA_ID).toma_senas is True  # simulada, como el demo de siempre
+    estetica = catalogo.ver_servicios(semilla.ESTETICA_ID)
+    assert estetica.toma_senas is True and estetica.sena_simulada is True  # simulada, como el demo de siempre
+    # El consultorio conectado con RESERVAS_DEMO_COBRA=1 cobra: la página no puede decir que es simulada.
+    assert catalogo.ver_servicios(semilla.NEGOCIO_ID).sena_simulada is False
     assert "siempre simulada" in pagos_mp.estado_de_cobro(semilla.ESTETICA_ID).aviso
     # El consultorio sigue cobrando de verdad.
     cobrada = pagos_mp.reservar(armar_horario_id("demo-consulta", "demo-dra-ana", bsas(MIERCOLES, "9:30")),

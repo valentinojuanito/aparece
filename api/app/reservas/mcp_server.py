@@ -203,6 +203,7 @@ def buscar_negocios(
     description=(
         "Muestra los servicios que se pueden reservar en un negocio, con su precio y su seña. Devuelve el negocio "
         "(con su teléfono, null si no lo cargó, y demo), toma_senas (si el negocio cobra señas con su Mercado Pago), "
+        "sena_simulada (true en un negocio de demostración cuya seña es simulada: no se paga nada; decilo así), "
         "avisa_por_mail (si a quien deja su email le llega el código para ver y cancelar; si es false, no lo "
         "prometas) y cada servicio con "
         "servicio_id, nombre, descripción, duración en minutos, precio, seña, pide_sena (si para confirmar hay que "

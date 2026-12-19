@@ -11,6 +11,7 @@
       "telefono": "221 555-0000"
     },
     "toma_senas": true,
+    "sena_simulada": false,
     "servicios": [
       {
         "servicio_id": "5e1f0a7c2b93",
@@ -47,6 +48,7 @@
       "telefono": null
     },
     "toma_senas": false,
+    "sena_simulada": false,
     "servicios": [
       {
         "servicio_id": "9a7c5e3b1d28",
@@ -73,6 +75,7 @@
       "telefono": "221 555-0000"
     },
     "toma_senas": false,
+    "sena_simulada": false,
     "servicios": [
       {
         "servicio_id": "5e1f0a7c2b93",
