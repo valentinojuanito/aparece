@@ -8,9 +8,12 @@ import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, F
 
 // Agenda del negocio: /reservar/agenda/?n=ID. Los turnos de hoy y mañana (hora de Argentina) y los números del día,
 // sin datos de las personas (solo la inicial). Se actualiza sola cada 15 segundos.
-// La del demo se ve sin clave. La de un negocio real, y las acciones (vino o faltó, cancelar, bajar el CSV), piden la
-// clave del panel: es la única pantalla del módulo que la manda, solo a la agenda y a /admin, y la guarda solo en
-// sessionStorage (se borra al cerrar la pestaña).
+// La del demo se ve sin clave. La de un negocio real, y las acciones (vino o faltó, cancelar, bajar el CSV), piden:
+// - el link privado del dueño (/reservar/agenda/?n=ID#k=LLAVE): la llave va después de «#», que no viaja en la
+//   dirección, y se manda solo en X-Agenda a la agenda de ese negocio (ver api/app/reservas/llave_agenda.py). Queda en
+//   el link para que el dueño lo guarde en el celu y entre sin escribir nada; no se guarda en otro lado.
+// - o la clave del panel (el equipo de Aparecé): es la única pantalla del módulo que la manda, solo a la agenda y a
+//   /admin, y la guarda solo en sessionStorage (se borra al cerrar la pestaña).
 export default function Pagina() {
   return (
     <Suspense fallback={<Cargando texto="Cargando la agenda…" />}>
@@ -68,9 +71,13 @@ class FallaDeLaAgenda extends Error {
   }
 }
 
-async function pedir(ruta: string, clave: string, metodo: "GET" | "POST" = "GET", cuerpo?: unknown) {
+// Con qué se abre: la llave del link del dueño o la clave del panel. Nunca las dos en el mismo pedido.
+type Acceso = { llave: string; clave: string };
+
+async function pedir(ruta: string, acceso: Acceso, metodo: "GET" | "POST" = "GET", cuerpo?: unknown) {
   const encabezados: Record<string, string> = {};
-  if (clave) encabezados["X-Clave"] = clave;
+  if (acceso.llave) encabezados["X-Agenda"] = acceso.llave;
+  else if (acceso.clave) encabezados["X-Clave"] = acceso.clave;
   if (cuerpo !== undefined) encabezados["Content-Type"] = "application/json";
   let r: Response;
   try {
@@ -96,6 +103,12 @@ async function pedir(ruta: string, clave: string, metodo: "GET" | "POST" = "GET"
     throw new FallaDeLaAgenda(r.status, mensaje);
   }
   return r;
+}
+
+// La llave del link: «#k=» y 43 letras, números, «-» o «_». Nada más del fragmento.
+function llaveDelLink(): string {
+  const m = /^#k=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
+  return m ? m[1] : "";
 }
 
 function claveGuardada(): string {
@@ -160,6 +173,7 @@ function sena(t: Turno): string | null {
 function Agenda() {
   const negocioId = useSearchParams().get("n") ?? "";
   const [clave, setClave] = useState("");
+  const [llave, setLlave] = useState("");
   const [lista, setLista] = useState(false);
   const [datos, setDatos] = useState<DatosDeLaAgenda | null>(null);
   const [falla, setFalla] = useState<string | null>(null);
@@ -176,14 +190,19 @@ function Agenda() {
 
   useEffect(() => {
     setClave(claveGuardada());
+    setLlave(llaveDelLink());
     setLista(true);
+    // Si se abre otro link de la agenda en la misma pestaña, cambia solo el fragmento: se lee de nuevo.
+    const alCambiar = () => setLlave(llaveDelLink());
+    window.addEventListener("hashchange", alCambiar);
+    return () => window.removeEventListener("hashchange", alCambiar);
   }, []);
 
   const cargar = useCallback(async () => {
     if (!FORMA_ID.test(negocioId)) return;
     const este = ++ultimo.current;
     try {
-      const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda`, clave);
+      const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda`, { llave, clave });
       const leidos = (await r.json()) as DatosDeLaAgenda;
       if (este !== ultimo.current) return;
       const ahora = new Set(leidos.dias.flatMap((d) => d.turnos.map(claveDelTurno)));
@@ -202,7 +221,11 @@ function Agenda() {
     } catch (e) {
       if (este !== ultimo.current) return;
       const f = e as FallaDeLaAgenda;
-      if (f.estado === 401 && clave) {
+      if (f.estado === 401 && llave) {
+        // El link ya no anda (sacaron uno nuevo o lo borraron): sin él, el demo se sigue viendo y uno real pide entrar.
+        setLlave("");
+        setAviso("Este link de la agenda ya no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé.");
+      } else if (f.estado === 401 && clave) {
         // Clave equivocada: se borra y se vuelve a pedir sin ella (el demo se sigue viendo; uno real pide la clave).
         guardarClave("");
         setClave("");
@@ -218,12 +241,12 @@ function Agenda() {
         setFalla(f.message);
       }
     }
-  }, [negocioId, clave]);
+  }, [negocioId, clave, llave]);
 
-  // Con otra clave cambia cómo se reconoce cada turno: lo que llegue no cuenta como nuevo.
+  // Con otra clave o llave cambia cómo se reconoce cada turno: lo que llegue no cuenta como nuevo.
   useEffect(() => {
     vistos.current = null;
-  }, [clave]);
+  }, [clave, llave]);
 
   useEffect(() => {
     if (datos) return setLento(false);
@@ -255,7 +278,7 @@ function Agenda() {
     setOcupado(marca);
     setAviso(null);
     try {
-      await pedir(ruta, clave, "POST", cuerpo ?? {});
+      await pedir(ruta, { llave, clave }, "POST", cuerpo ?? {});
       setAviso(texto);
       await cargar();
     } catch (e) {
@@ -268,7 +291,7 @@ function Agenda() {
   async function bajar(formato: "csv" | "csv_ar") {
     setAviso(null);
     try {
-      const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda?formato=${formato}`, clave);
+      const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda?formato=${formato}`, { llave, clave });
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;
@@ -296,8 +319,11 @@ function Agenda() {
           <p className="r-estado r-estado-marca">Agenda</p>
           <h1 className="titular mt-2 text-[26px] leading-tight font-bold">Agenda del negocio</h1>
           <p className="mt-3 text-[16px] leading-relaxed text-(--r-texto-2)">
-            Para ver la agenda de este negocio, ingresá la clave del panel de Aparecé. Es solo para el equipo de
-            Aparecé: no se le pasa al negocio.
+            Para ver la agenda de tu negocio, abrí el link privado que te pasó Aparecé. Guardalo en el celu y entrás
+            directo, sin escribir nada.
+          </p>
+          <p className="mt-3 text-[15px] leading-relaxed text-(--r-texto-2)">
+            Si sos del equipo de Aparecé, ingresá la clave del panel.
           </p>
           <FormularioDeClave
             alEntrar={(c) => {
@@ -366,6 +392,11 @@ function Agenda() {
                   turno={t}
                   nuevo={nuevos.has(claveDelTurno(t))}
                   conClave={datos.con_clave}
+                  rutas={
+                    llave
+                      ? `/negocios/${encodeURIComponent(negocioId)}/agenda/reservas/`
+                      : `/admin/reservas/`
+                  }
                   ocupado={ocupado}
                   actuar={actuar}
                 />
@@ -388,9 +419,16 @@ function Agenda() {
                 <IconoDescargar className="size-5" />
                 CSV para Excel
               </button>
-              <button type="button" className="r-enlace" onClick={salir}>
-                Salir
-              </button>
+              {llave ? (
+                <p className="text-[14px] leading-snug text-(--r-texto-2) sm:col-span-2">
+                  Este link es la llave de tu agenda: no lo compartas ni la dejes abierta en una pantalla que vean
+                  los clientes. Si se filtró, pedile uno nuevo a Aparecé y el de ahora deja de andar.
+                </p>
+              ) : (
+                <button type="button" className="r-enlace" onClick={salir}>
+                  Salir
+                </button>
+              )}
             </div>
           </details>
         ) : (
@@ -425,19 +463,21 @@ function FilaDeTurno({
   turno: t,
   nuevo,
   conClave,
+  rutas,
   ocupado,
   actuar,
 }: {
   turno: Turno;
   nuevo: boolean;
   conClave: boolean;
+  rutas: string;
   ocupado: string | null;
   actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown) => Promise<void>;
 }) {
   const estado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
   const laSena = sena(t);
   const id = t.reserva_id;
-  const ruta = id ? `/admin/reservas/${encodeURIComponent(id)}` : "";
+  const ruta = id ? rutas + encodeURIComponent(id) : "";
   const puedeMarcar = conClave && id && t.estado === "confirmada" && t.termino;
   const puedeCancelar = conClave && id && (t.estado === "confirmada" || t.estado === "retenida") && !t.termino;
   const cancelada = t.estado === "cancelada";

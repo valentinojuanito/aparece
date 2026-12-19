@@ -620,3 +620,46 @@ iguales. El sistema y sus reglas están en [`diseno.md`](diseno.md).
   cabecera: vuelve, con su link para llamar (prueba). 3) En `/reservar`, el error al reservar (con «Elegir otro
   horario») quedaba abajo del formulario, tapado por la barra fija: ahora sale en la barra, pegado al botón (la
   prueba controla que se vea en la pantalla).
+
+## Agenda del dueño y cuánto se guardan los datos (rama `puente-agenda-datos`)
+
+Las dos las decidió Valentino el 19/12/2026, sobre las opciones que le propusieron.
+
+### Link privado de la agenda (`llave_agenda.py`)
+
+- **Un link por negocio que funciona como su llave, y de ningún otro:** `/reservar/agenda/?n=NEGOCIO#k=LLAVE`. El
+  dueño lo guarda en el celu y entra sin escribir nada; ve su agenda, baja el CSV y marca quién vino o cancela, solo
+  en su negocio. No abre `/admin`, las métricas ni otro negocio: para eso sigue `ADMIN_CLAVE`, que no cambia.
+- **La llave:** 32 bytes al azar (43 caracteres). En la base va solo su huella, `sha256("res_agenda|negocio|llave")`,
+  atada al negocio: copiada a otra fila no abre nada. La llave sale una sola vez, en la respuesta que la crea.
+- **Revocable:** `POST /api/reservas/admin/negocios/{id}/agenda/link` saca una nueva y la anterior deja de andar en
+  el próximo pedido; `DELETE` la borra; `GET` dice si hay y desde cuándo, nunca la llave. Todo con `ADMIN_CLAVE`.
+- **Va después de «#»** para que no viaje en la dirección: no queda en los registros de ningún servidor ni sale en el
+  Referer. A la API llega solo en el encabezado `X-Agenda`. **Queda en el link** a propósito: si la página la sacara
+  de la barra, el dueño no podría guardarla en el celu. Por eso la página no la guarda en ningún otro lado, y avisa
+  «Este link es la llave de tu agenda: no lo compartas ni la dejes abierta en una pantalla que vean los clientes».
+  Lo marcó la revisión (menor): en una tablet del mostrador alguien podría copiar la dirección. Si el negocio quiere
+  una pantalla para el mostrador, lo que corresponde es una vista sin acciones con otra llave; queda para cuando haga
+  falta.
+- **Acciones del dueño en rutas propias** (`/negocios/{id}/agenda/reservas/{r}/cancelacion` y `/asistencia`): piden
+  la llave antes de actuar y pasan `negocio_id`, así una reserva de otro negocio da 404 (no existe para él). La prueba
+  de reglas del módulo controla las dos cosas. Una llave equivocada da 401 aunque sea el demo, y un negocio que no
+  existe da lo mismo que uno con otra llave.
+- **Pendiente para Valentino:** `deploy.md` (sección 11) todavía dice que la agenda de un negocio real la mira
+  alguien de Aparecé. No lo toqué porque quedó fuera de lo que se toca sin vos; cuando lo revises, el paso nuevo es
+  sacar el link con el `POST` de arriba (en `/docs`, con `ADMIN_CLAVE`) y pasárselo al dueño.
+
+### Datos de las personas: 12 meses (`retencion.py`)
+
+- **Nombre, teléfono y email se borran 12 meses después del turno** (el fin del turno, mismo día y hora del año
+  anterior; un 29 de febrero cuenta como 28). Quedan vacíos y se anota `datos_borrados`. La reserva sigue con todo lo
+  demás (servicio, día, estado, canal, via, precio, seña), así que las métricas no cambian (test).
+- **La seña se conserva:** `res_pagos` (monto, fechas, número de pago de Mercado Pago) no tiene datos de la persona y
+  el negocio lo necesita para sus cuentas. Cuánto tiempo, queda para definir con el contador.
+- **También se borran las huellas de sus códigos** (`res_accesos`): ya no valían desde el fin del turno.
+- **Cuándo corre:** una vez por día, con la tarea periódica de la app; y a mano, `python -m app.reservas.retencion`.
+  Es idempotente (una reserva ya borrada no se toca más), va en lotes y con `SKIP LOCKED`, como vencer retenidas.
+- **Por qué 12 meses:** lo decidió Valentino. «No se borran nunca» chocaba con la ley de datos personales, que pide
+  guardarlos solo mientras hagan falta; un año alcanza para que el negocio vea a quién atendió y para cualquier
+  reclamo del turno.
+- `/reservar/privacidad` dice esto en vez de «no se borran nunca».

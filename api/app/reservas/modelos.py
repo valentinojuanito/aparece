@@ -83,6 +83,10 @@ class Negocio(Base):
     mp_access_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
     mp_refresh_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
     mp_token_vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # El link privado de la agenda del dueño (ver llave_agenda.py): solo la huella de la llave, nunca la llave. Sacar
+    # uno nuevo pisa la huella y el link viejo deja de andar. None: el negocio no tiene link.
+    agenda_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    agenda_desde: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
 
 
 class Recurso(Base):
@@ -198,6 +202,9 @@ class Reserva(Base):
     cliente_nombre: Mapped[str] = mapped_column(String(120))
     cliente_telefono: Mapped[str] = mapped_column(String(40))
     cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Cuándo se borraron nombre, teléfono y email de la persona (12 meses después del turno, ver retencion.py). La
+    # reserva queda, sin datos personales, para las métricas. None mientras los datos están.
+    datos_borrados: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     # Copias del servicio al reservar, en pesos: lo que se le dijo al cliente no cambia si después cambia el precio.
     precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sena: Mapped[int] = mapped_column(Integer, default=0)

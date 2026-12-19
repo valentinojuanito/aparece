@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import agenda, avisos, catalogo, limites, metricas, pagos_mp, reservas, salud
+from . import agenda, avisos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -261,20 +261,24 @@ class ReservaDeLaWeb(ReservaPublica):
 
 @router.get("/negocios/{negocio_id}/agenda", response_model=agenda.Agenda, dependencies=[Depends(_limite_lectura)])
 def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "csv", "csv_ar"] = "json",
-               x_clave: str | None = Header(None, alias="X-Clave")):
+               x_clave: str | None = Header(None, alias="X-Clave"),
+               x_agenda: str | None = Header(None, alias="X-Agenda")):
     """Los turnos de hoy y mañana (Argentina) y los números del día, para la página /reservar/agenda (ver agenda.py).
 
     De cada turno: hora, servicio, profesional, estado, seña paga, canal, via y la inicial del nombre; nunca teléfono,
-    email ni código. Un negocio real, solo con ADMIN_CLAVE en X-Clave (la de Aparecé: no se le da al negocio); el demo,
-    también sin clave. Con la clave sale el
-    número de reserva (para marcar la asistencia o cancelar en /admin) y se puede bajar en CSV (formato=csv o csv_ar).
+    email ni código. Un negocio real, con la llave de su link privado en X-Agenda (la del dueño: ver llave_agenda.py) o
+    con ADMIN_CLAVE en X-Clave (la de Aparecé: no se le da al negocio); el demo, también sin nada. Con la llave o la
+    clave sale el número de reserva (para marcar la asistencia o cancelar) y se puede bajar en CSV (formato=csv o
+    csv_ar). Una llave que no es la de este negocio da 401, aunque sea el demo.
     """
-    con_clave = x_clave is not None
+    con_clave = x_clave is not None or x_agenda is not None
     try:
         # Mirar si es el demo ya es una consulta: con la base ocupada, 503 como cualquier lectura (no un 500).
         with reservas.errores_de_la_base():
             sin_clave_alcanza = not con_clave and formato == "json" and agenda.es_demo(negocio_id)
-        if not sin_clave_alcanza:
+        if x_agenda is not None:
+            _solo_el_dueno(negocio_id, x_agenda)
+        elif not sin_clave_alcanza:
             _solo_admin(x_clave)
             con_clave = True
         with reservas.errores_de_la_base():
@@ -289,6 +293,45 @@ def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "cs
                                  "Cache-Control": "no-store"})
     response.headers["Cache-Control"] = "no-store"
     return datos
+
+
+class Asistencia(_Cuerpo):
+    estado: Literal["asistio", "ausente"] = Field(description="asistio (vino) o ausente (faltó). Nada más: sin notas.")
+
+
+def _solo_el_dueno(negocio_id: str, x_agenda: str | None) -> None:
+    """La llave del link privado de la agenda de ESTE negocio (ver llave_agenda.py). Si no es, 401: no dice si el
+    negocio existe ni si tiene link."""
+    with reservas.errores_de_la_base():
+        if llave_agenda.vale(negocio_id, x_agenda):
+            return
+    raise HTTPException(401, "Ese link de la agenda no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé.")
+
+
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
+def cancelar_desde_la_agenda(negocio_id: str, reserva_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño cancela un turno de SU negocio desde su agenda, con la llave de su link en X-Agenda. Lo mismo que la
+    cancelación del panel: le avisa a la persona por mail, si dejó el suyo. Una reserva de otro negocio da 404."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return reservas.cancelar_por_el_negocio(reserva_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
+def marcar_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str, cuerpo: Asistencia,
+                                      x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño marca si la persona vino o faltó, en un turno de SU negocio, con la llave de su link en X-Agenda. Las
+    mismas reglas que en el panel. Una reserva de otro negocio da 404."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return reservas.marcar_asistencia(reserva_id, cuerpo.estado, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
 
 
 @router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201,
@@ -441,6 +484,38 @@ def desconectar_mercado_pago(negocio_id: str):
         raise _http(falla) from None
 
 
+@admin_router.post("/negocios/{negocio_id}/agenda/link", response_model=llave_agenda.LinkDeLaAgenda)
+def sacar_link_de_la_agenda(negocio_id: str, response: Response):
+    """Un link privado nuevo para la agenda del dueño (ver llave_agenda.py). El anterior, si había, deja de andar. La
+    llave sale solo en esta respuesta: no se guarda en ningún lado."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        with reservas.errores_de_la_base():
+            return llave_agenda.generar(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/negocios/{negocio_id}/agenda/link", response_model=llave_agenda.EstadoDelLink)
+def ver_link_de_la_agenda(negocio_id: str):
+    """Si el negocio tiene link de la agenda y desde cuándo. Nunca la llave: no se guarda."""
+    try:
+        with reservas.errores_de_la_base():
+            return llave_agenda.estado(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.delete("/negocios/{negocio_id}/agenda/link", response_model=llave_agenda.EstadoDelLink)
+def revocar_link_de_la_agenda(negocio_id: str):
+    """Borra el link de la agenda del negocio: deja de andar y no queda ninguno hasta sacar otro."""
+    try:
+        with reservas.errores_de_la_base():
+            return llave_agenda.revocar(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
 @admin_router.get("/avisos", response_model=list[avisos.AvisoAlNegocio])
 def ver_avisos(negocio_id: str | None = None):
     """Los últimos 100 avisos para los negocios (pagos para devolver, Mercado Pago desconectado…)."""
@@ -469,10 +544,6 @@ def cancelar_como_negocio(reserva_id: str):
         return reservas.cancelar_por_el_negocio(reserva_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
-
-
-class Asistencia(_Cuerpo):
-    estado: Literal["asistio", "ausente"] = Field(description="asistio (vino) o ausente (faltó). Nada más: sin notas.")
 
 
 @admin_router.post("/reservas/{reserva_id}/asistencia", response_model=ReservaPublica)

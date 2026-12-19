@@ -442,6 +442,7 @@ prueba("el pie de /reservar y de /turnos lleva a la privacidad, que dice lo que 
   await pagina.getByRole("heading", { name: "Privacidad de las reservas" }).waitFor();
   controlar(await pagina.getByText(/nada de salud/).isVisible(), "no dice que no pide datos de salud");
   controlar(await pagina.getByText(/no pasa por Aparecé/).isVisible(), "no dice que la seña va al negocio");
+  controlar(await pagina.getByText(/se borran solos 12 meses después del turno/).isVisible(), "no dice cuándo se borran los datos");
   const robots = await pagina.locator('meta[name="robots"]').getAttribute("content");
   controlar(/noindex/.test(robots ?? ""), "la página de privacidad se indexa");
   await capturar(pagina, "40-privacidad.png");
@@ -965,7 +966,7 @@ async function conAgenda(contexto, manejar) {
     const p = ruta.request();
     const url = new URL(p.url());
     const anotado = { metodo: p.method(), ruta: url.pathname, query: url.search, clave: p.headers()["x-clave"] ?? null,
-      cuerpo: p.postData() ? JSON.parse(p.postData()) : null };
+      llave: p.headers()["x-agenda"] ?? null, cuerpo: p.postData() ? JSON.parse(p.postData()) : null };
     pedidos.push(anotado);
     const [estado, datos, tipo = "application/json"] = await manejar(anotado);
     return ruta.fulfill({ status: estado, contentType: tipo, body: typeof datos === "string" ? datos : JSON.stringify(datos) });
@@ -1049,6 +1050,39 @@ prueba("agenda de un negocio real: pide la clave, la guarda solo en la pestaña 
   await capturar(pagina, "31-agenda-con-clave.png");
   await pagina.getByRole("button", { name: "Salir" }).click();
   controlar(await pagina.evaluate(() => sessionStorage.getItem("aparece-agenda-clave")) === null, "Salir no borró la clave");
+});
+
+prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en su negocio y no manda la clave", async ({ contexto, base }) => {
+  const id = "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  let vale = true;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.llave !== LLAVE || !vale) return [401, { detail: "Ese link de la agenda no anda." }];
+    if (p.metodo === "POST") return [200, {}];
+    return [200, agendaDe({ demo: false, conClave: true, turnos: [
+      turnoDe({ reserva_id: id, dia: hoyAr, hora: "08:00", hora_fin: "08:30", termino: true }),
+    ] })];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  await pagina.locator("li", { hasText: "08:00" }).getByText("Acciones").click();
+  await pagina.getByRole("button", { name: "Vino" }).click();
+  await pagina.getByText("Listo: quedó que vino.").waitFor();
+  await pagina.getByText("Bajar la agenda o salir").click();
+  controlar(await pagina.getByText(/Este link es la llave de tu agenda/).isVisible(), "no avisa que el link es la llave");
+  controlar(!(await pagina.getByRole("button", { name: "Salir" }).count()), "con el link ofrece Salir");
+  controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
+  const post = pedidos.filter((p) => p.metodo === "POST").map((p) => p.ruta);
+  controlar(JSON.stringify(post) === JSON.stringify([`/api/reservas/negocios/estetica-real/agenda/reservas/${id}/asistencia`]),
+    `acciones: ${JSON.stringify(post)}`);
+  const guardado = await pagina.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage));
+  controlar(!guardado.includes(LLAVE), "guardó la llave en el navegador");
+  await capturar(pagina, "32-agenda-con-link.png");
+  // Si cambian el link, el viejo deja de andar: lo dice y pide entrar.
+  vale = false;
+  await pagina.reload();
+  await pagina.getByText(/Este link de la agenda ya no anda/).waitFor();
+  controlar(await pagina.getByText(/abrí el link privado que te pasó Aparecé/).isVisible(), "no explica cómo entrar");
 });
 
 // --- Correr ---

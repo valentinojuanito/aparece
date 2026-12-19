@@ -11,7 +11,8 @@
 5. A quien reservó le llega por mail un código para ver y cancelar el turno, y al negocio un mail por cada turno y por cada cosa que tiene que resolver. Del cliente se guarda solo nombre, teléfono y email: nunca datos de salud.
 6. Cada negocio tiene su página para compartir (`/reservar/compartir/?n=negocio`): links para Instagram, WhatsApp y el mostrador, su QR, un cartel para imprimir y una imagen para historia. Cada link lleva `via` (qr, instagram, whatsapp_link, link), que solo sirve para contar de dónde llegó la reserva: no cambia precios, límites ni nada del recorrido.
 7. Se cuenta, sin datos personales, cuántas veces se abrió la página de un negocio y cuántas veces un agente pidió horarios (`res_contadores`), y el panel muestra por canal y `via` cuántas reservas se hicieron, se pagaron, vencieron, se cancelaron, vinieron o faltaron (esto último lo marca el panel cuando terminó el turno, con `POST /api/reservas/admin/reservas/{id}/asistencia`) (`GET /api/reservas/admin/metricas`, en JSON o en planilla CSV; `formato=csv_ar` para abrirla en un Excel en castellano). El demo y los negocios marcados como `prueba` quedan afuera salvo que se pidan.
-8. Cada negocio tiene su agenda (`/reservar/agenda/?n=negocio`, día 7): los turnos de hoy y mañana con hora, servicio, profesional, estado, seña, canal y `via`, y solo la inicial del nombre. Se actualiza sola cada 15 segundos. La de un negocio real pide la clave del panel; la de los demos, no. Con la clave se marca quién vino o faltó, se cancela y se baja en CSV.
+8. Cada negocio tiene su agenda (`/reservar/agenda/?n=negocio`, día 7): los turnos de hoy y mañana con hora, servicio, profesional, estado, seña, canal y `via`, y solo la inicial del nombre. Se actualiza sola cada 15 segundos. La de un negocio real se abre con su link privado (`/reservar/agenda/?n=negocio#k=LLAVE`, que el dueño guarda en el celu) o con la clave del panel; la de los demos, sin nada. Con el link o la clave se marca quién vino o faltó, se cancela y se baja en CSV. El link abre solo la agenda de ese negocio: lo saca el panel con `POST /api/reservas/admin/negocios/{id}/agenda/link` (sacar uno nuevo invalida el anterior; `DELETE` lo borra).
+9. Nombre, teléfono y email de cada persona se borran 12 meses después del turno (`retencion.py`, una vez por día, o a mano con `python -m app.reservas.retencion`). La reserva queda sin datos personales para las métricas, y el registro de la seña se conserva.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -147,6 +148,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `salud.py` | `GET /api/reservas/salud`: si la base responde y qué está configurado, solo con sí o no (público, día 6). |
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
+| `llave_agenda.py` | El link privado de la agenda del dueño: una llave por negocio (en la base, solo su huella) que abre su agenda y sus acciones, y nada más. |
+| `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
 | `semilla.py` | Carga el Consultorio Demo y la Estética Demo (cada uno por su id, sin pisar lo cargado). |
@@ -160,7 +163,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
-| `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña). |
+| `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña) o la llave del link del dueño (en `X-Agenda`, leída del `#k=` del link). |
 | `web/app/reservar/privacidad/` | Qué se guarda al reservar, solo lo que el código guarda de verdad. Link en el pie de `/reservar` y `/turnos`. |
 | `web/app/reservar/_lib/` | Lo común de las pantallas: `diseno.css` (colores, botones, píldoras, estados), `ui.tsx` (piezas), `iconos.tsx` (íconos SVG en línea) y `api.ts` (pedidos a la API y lo que guarda el navegador). Cómo se usa: [`diseno.md`](diseno.md). |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
