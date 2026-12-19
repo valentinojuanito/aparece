@@ -63,7 +63,8 @@ def test_regla_6_el_servidor_mcp_no_le_cambia_el_logging_al_resto():
     porque pytest arma su propio logging y taparía el cambio.
     """
     codigo = "import logging, app.reservas.mcp_server; print(logging.getLevelName(logging.getLogger().level))"
-    salida = subprocess.run([sys.executable, "-c", codigo], cwd=CARPETA.parents[1], capture_output=True, text=True)
+    salida = subprocess.run([sys.executable, "-c", codigo], cwd=CARPETA.parents[1], capture_output=True, text=True,
+                            encoding="utf-8")
     assert salida.stdout.strip() == "WARNING", salida.stderr
 
 

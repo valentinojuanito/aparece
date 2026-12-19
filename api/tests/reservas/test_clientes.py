@@ -6,6 +6,7 @@ from app.reservas.clientes import (
     CANALES, canal_de_cliente_mcp, enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_email,
     validar_nombre,
 )
+from app.reservas import clientes
 from app.reservas.disponibilidad import DatoInvalido
 
 # --- Teléfono (C) ---
@@ -428,12 +429,19 @@ def test_un_nombre_con_palabras_de_salud_en_mayusculas_mezcladas_no_vale(escrito
 
 @pytest.mark.parametrize("email", [
     "ana.INFECCIoN@gmail.com", "ana.FIebre@gmail.com", "ana@FIebre.com",
-    "ana@XN--INFECCIN-13A.com",  # «infección» en punycode, en mayúscula: se lee «INFECCIóN»
+    "ana@XN--INFECCIN-13A.com",  # «infección» en punycode, en mayúscula: se pasa a minúscula y se lee «infección»
     "ana@xn--INFECCIN-13a.com",
 ])
 def test_un_email_con_palabras_de_salud_en_mayusculas_mezcladas_no_vale(email):
     with pytest.raises(DatoInvalido, match="salud"):
         validar_email(email)
+
+
+@pytest.mark.parametrize("etiqueta", ["xn--infeccin-13a", "XN--INFECCIN-13A", "xn--INFECCIN-13a", "Xn--InFeCcIn-13A"])
+def test_el_punycode_se_lee_igual_en_mayuscula_y_en_todas_las_versiones_de_python(etiqueta):
+    """Python 3.11 y 3.12 no decodifican «XN--…» (lo devuelven tal cual) y 3.13 sí: pasando a minúscula antes,
+    todas leen lo mismo."""
+    assert clientes._etiqueta_legible(etiqueta) == "infección"
 
 
 @pytest.mark.parametrize("nombre", [

@@ -18,7 +18,7 @@ Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/a
 
 ## Correrlo en tu compu
 
-**Python 3.13**, la misma versión que Render (`PYTHON_VERSION=3.13.5`) y que el CI: así lo que anda en tu compu anda allá. Con 3.11 o 3.12 también corre, pero si algo falla, probá primero con 3.13. Y **Node 22**, el del CI. Cada comando va en Linux o Mac (bash) y en Windows (PowerShell); en PowerShell, uno por línea.
+**Python 3.13**, la misma versión que Render (`PYTHON_VERSION=3.13.5`) y que el CI: así lo que anda en tu compu anda allá. Con 3.11 o 3.12 también corre. La única diferencia que encontramos es que 3.11 y 3.12 no leen el punycode en mayúscula («XN--…») de los emails; el código ya lo pasa a minúscula y hay un test, pero si algo falla, probá primero con 3.13. Y **Node 22**, el del CI. Cada comando va en Linux o Mac (bash) y en Windows (PowerShell); en PowerShell, uno por línea.
 
 **1. La API.** En una terminal, desde la carpeta del repositorio:
 
@@ -35,6 +35,8 @@ py -3.13 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
+
+Si `py -3.13` dice «No runtime installed that matches 3.13», no tenés esa versión: instalala con `py install 3.13` y volvé a crear el entorno. Si `py install` no existe, tu `py` es el lanzador viejo: bajá Python 3.13 de python.org.
 
 Si PowerShell dice que «la ejecución de scripts está deshabilitada», corré antes `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` (vale solo para esa ventana) y volvé a activar. Con el entorno activado, el renglón empieza con `(.venv)`; en cada terminal nueva hay que volver a activarlo (desde `api`: `. .venv/bin/activate` o `.venv\Scripts\Activate.ps1`).
 
