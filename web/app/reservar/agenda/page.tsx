@@ -421,8 +421,8 @@ function Agenda() {
               </button>
               {llave ? (
                 <p className="text-[14px] leading-snug text-(--r-texto-2) sm:col-span-2">
-                  Este link es la llave de tu agenda: no lo compartas. Si se filtró, pedile uno nuevo a Aparecé y el
-                  de ahora deja de andar.
+                  Este link es la llave de tu agenda: no lo compartas ni la dejes abierta en una pantalla que vean
+                  los clientes. Si se filtró, pedile uno nuevo a Aparecé y el de ahora deja de andar.
                 </p>
               ) : (
                 <button type="button" className="r-enlace" onClick={salir}>

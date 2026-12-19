@@ -637,7 +637,10 @@ Las dos las decidió Valentino el 19/12/2026, sobre las opciones que le propusie
 - **Va después de «#»** para que no viaje en la dirección: no queda en los registros de ningún servidor ni sale en el
   Referer. A la API llega solo en el encabezado `X-Agenda`. **Queda en el link** a propósito: si la página la sacara
   de la barra, el dueño no podría guardarla en el celu. Por eso la página no la guarda en ningún otro lado, y avisa
-  «Este link es la llave de tu agenda: no lo compartas».
+  «Este link es la llave de tu agenda: no lo compartas ni la dejes abierta en una pantalla que vean los clientes».
+  Lo marcó la revisión (menor): en una tablet del mostrador alguien podría copiar la dirección. Si el negocio quiere
+  una pantalla para el mostrador, lo que corresponde es una vista sin acciones con otra llave; queda para cuando haga
+  falta.
 - **Acciones del dueño en rutas propias** (`/negocios/{id}/agenda/reservas/{r}/cancelacion` y `/asistencia`): piden
   la llave antes de actuar y pasan `negocio_id`, así una reserva de otro negocio da 404 (no existe para él). La prueba
   de reglas del módulo controla las dos cosas. Una llave equivocada da 401 aunque sea el demo, y un negocio que no
