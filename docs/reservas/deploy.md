@@ -193,10 +193,10 @@ Es una copia de la web armada desde la rama `puente`, para usar `/reservar` y `/
 3. En *Environment*: `NEXT_PUBLIC_RESERVAS_API_URL` = `https://aparece-reservas-api.onrender.com` (la dirección de la API del paso 2, sin barra al final). Se lee al armar la web: si la cambiás, Render la tiene que volver a armar (*Save, rebuild and deploy*). No hace falta `NEXT_PUBLIC_API_URL`: de esta copia solo se usan `/reservar` y `/turnos`.
 
    **`NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`: todavía no.** Es la dirección que va adentro de los QR y de los links de la página para compartir (`/reservar/compartir/?n=…`). Un QR impreso no se puede cambiar, así que tiene que ser la definitiva, con el dominio propio (por ejemplo `https://aparece.com.ar`, sin barra al final), **y esa dirección ya tiene que abrir `/reservar`**. Se carga recién cuando el puente esté publicado en ese dominio (cuando llegue a `main`, o con un dominio propio para esta web), y después de cargarla hay que volver a armar la web (*Save, rebuild and deploy*). Mientras no esté, o si es una dirección de `onrender.com`, la página para compartir usa su propia dirección y dice arriba, bien grande, «Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.» (en el demo, una línea chica). Para el video y las charlas alcanza así.
-4. Crealo. Después, en *Settings*:
-   - *Headers*: agregá Path `/*`, Name `X-Robots-Tag`, Value `noindex`. Esta copia tiene también la portada y el resto de la web: así los buscadores no la muestran ni compite con `aparece.com.ar`. (Además, `/reservar` y `/turnos` ya dicen `noindex` adentro.)
-   - *Auto-Deploy*: *On Commit*, como la API.
-5. Copiá la dirección que te dio Render. Si no es `aparece-reservas-web.onrender.com`, usá la tuya en lo que sigue.
+4. Crealo (el primer deploy tarda cerca de un minuto). Después:
+   - *Headers* (en el menú de la izquierda, bajo *Manage*; no está en *Settings*): agregá Path `/*`, Name `X-Robots-Tag`, Value `noindex`. Esta copia tiene también la portada y el resto de la web: así los buscadores no la muestran ni compite con `aparece.com.ar`. (Además, `/reservar` y `/turnos` ya dicen `noindex` adentro.)
+   - *Settings > Auto-Deploy*: *On Commit*, como la API.
+5. Copiá la dirección que te dio Render: está arriba, debajo del nombre del sitio. Si no es `aparece-reservas-web.onrender.com`, usá la tuya en lo que sigue.
 6. En el servicio **`aparece-reservas-api`** (paso 3): `RESERVAS_WEB_URL` y `CORS_ORIGINS` con esa dirección, `https://` y sin barra al final. *Save and deploy*.
 7. Abrí `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` en el celular. Si la API estaba dormida, la primera carga puede tardar cerca de un minuto. Para otro negocio, cambiá `consultorio-demo` por su id.
 
