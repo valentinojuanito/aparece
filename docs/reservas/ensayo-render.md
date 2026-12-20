@@ -4,7 +4,7 @@ El puente de reservas publicado en Render y probado de punta a punta, hasta la p
 
 Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mercado Pago. Tampoco claves: van solo en los paneles.
 
-**Estado: en curso.** Empezó el sábado 19/12/2026. Cada paso se marca cuando se prueba; lo que dice «pendiente» todavía no se hizo.
+**Estado: en curso.** Empezó el sábado 19/12/2026 y siguió el domingo 20/12/2026, desde el paso B.9. Cada paso se marca cuando se prueba; lo que dice «pendiente» todavía no se hizo.
 
 ## Cómo se hizo
 
@@ -33,7 +33,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | B.6 | Aplicación de Mercado Pago: credenciales de producción, URL de redirección idéntica, PKCE, los tres permisos y Webhooks (eventos *Pagos* y *Vinculación de aplicaciones*) con su clave secreta; `MP_RESERVAS_CUENTAS_DE_APARECE` con el User ID. El chequeo dice «Mercado Pago está configurado» y *Simular* respondió 200 | ✔ |
 | B.7 | Conector en Claude (sin inicio de sesión, seis tools). Turno de Limpieza en el Consultorio Demo para el lunes a la mañana: Claude avisó que es un negocio de demostración, ofreció solo horarios de la tool, dijo «reserva de prueba registrada» y no preguntó el motivo. En la base, `origen` = `claude` y `estado` = `confirmada`. Sin mails, como corresponde: se reservó con un mail que no es `RESERVAS_DEMO_EMAIL` | ✔ |
 | B.8 | ChatGPT: reserva con origen `chatgpt` (15 minutos como máximo) | ✘ no se pudo probar: la cuenta no tiene dónde sumar un conector propio (ver «Lo que dijo ChatGPT») |
-| B.9 | Cuentas de prueba de Mercado Pago (30 minutos como máximo) | pendiente |
+| B.9 | Cuentas de prueba de Mercado Pago (30 minutos como máximo) | ✘ se cortó en el checkout de prueba de Mercado Pago, antes de pagar. Anduvo hasta ahí: conexión de la cuenta Vendedor, reserva desde Claude y link de pago (ver «Qué falló») |
 | B.10 | Seña real chica: confirmación, plata en la cuenta correcta, mails, `/turnos`, vencimiento y cancelación | pendiente |
 | B.11 | El demo queda conectado y cobrando para grabar el video | pendiente |
 
@@ -58,6 +58,19 @@ El botón «Ver o cancelar el turno» de los mails del demo pasa por `resend-cli
 ### `deploy.md` no dejaba claro cuándo manda mails una reserva del demo (B.7)
 
 Decía que los mails del negocio salían siempre y los de la persona solo con `RESERVAS_DEMO_EMAIL`. El código no manda ninguno de los dos si la reserva se hizo con otro mail, y está bien así. Corregido en `deploy.md`, paso 3. También se sumó que el conector de Claude queda *Not connected* hasta tocar *Connect* (paso 6).
+
+### Las cuentas de prueba de Mercado Pago no dejaron pagar (B.9)
+
+Con `MP_RESERVAS_TOKENS_DE_PRUEBA=1` y `RESERVAS_DEMO_COBRA=1`:
+
+| Paso | Resultado |
+| --- | --- |
+| Conectar la cuenta Vendedor de prueba al Consultorio Demo | ✔ «Mercado Pago conectado» |
+| Reservar una Consulta desde Claude | ✔ Reserva retenida, con link de pago por $5.000 |
+| Abrir el link y entrar con la cuenta Comprador de prueba | ✘ El checkout de prueba (`sandbox.mercadopago.com.ar`) dice «Seguimos resolviendo el problema. Volvé más tarde, disculpas por la demora.», con un código que empieza con `COW00` |
+| Abrir el link de nuevo y pagar con tarjeta de prueba, sin entrar con una cuenta | ✘ «Algo salió mal... Una de las partes con la que intentás hacer el pago es de prueba.» |
+
+El error es de Mercado Pago: Aparecé creó la preferencia y entregó el link. Con el Comprador de prueba el checkout falla, y sin él Mercado Pago no deja pagarle a un Vendedor de prueba. Se cortó ahí, como preveía `deploy.md` («la doc no garantiza que el recorrido de marketplace ande entero con cuentas de prueba»), y se pasó al pago real. La reserva quedó retenida y venció sola. No se cambió código.
 
 ### El límite por IP se esquivaba con un `X-Forwarded-For` inventado (B.3)
 

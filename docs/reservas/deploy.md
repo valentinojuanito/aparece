@@ -218,7 +218,7 @@ Con *Consulta* (seña de $5.000) la reserva queda retenida sin link de pago: la 
 
 ### Con cuentas de prueba de Mercado Pago (sin plata real)
 
-La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero con cuentas de prueba: hay que probarlo. Y los pagos de prueba **no mandan aviso**: la reserva se confirma con la búsqueda de pagos que corre cada 2 minutos.
+La doc de Mercado Pago no garantiza que el recorrido de marketplace ande entero con cuentas de prueba: hay que probarlo. **En el ensayo del 20/12/2026 no anduvo:** la conexión de la cuenta Vendedor y el link de pago salieron bien, pero el checkout de prueba (`sandbox.mercadopago.com.ar`) no dejó pagar, ni entrando con la cuenta Comprador («Seguimos resolviendo el problema») ni con tarjeta sin cuenta («Una de las partes con la que intentás hacer el pago es de prueba»). Si te pasa lo mismo, no insistas: seguí con el pago real chico, más abajo. Y los pagos de prueba **no mandan aviso**: la reserva se confirma con la búsqueda de pagos que corre cada 2 minutos.
 
 1. En la aplicación, *Cuentas de prueba > Crear cuenta de prueba*: una **Vendedor** y una **Comprador**, las dos de Argentina. Anotá usuario, contraseña y el código de verificación de cada una (lo pide al entrar).
 2. En Render, `MP_RESERVAS_TOKENS_DE_PRUEBA=1` y `RESERVAS_DEMO_COBRA=1`.
