@@ -32,7 +32,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | B.5 | Resend con el remitente de prueba y `RESERVAS_DEMO_EMAIL`. Desde el celular: Limpieza en el Consultorio Demo, «Reserva de prueba registrada», dos mails «[Prueba]» en menos de un minuto; el botón del mail abre `/turnos`, se cancela, «Turno cancelado» y llegan los otros dos mails. Los links del mail pasan por Resend (ver «Qué falló») | ✔ |
 | B.6 | Aplicación de Mercado Pago: credenciales de producción, URL de redirección idéntica, PKCE, los tres permisos y Webhooks (eventos *Pagos* y *Vinculación de aplicaciones*) con su clave secreta; `MP_RESERVAS_CUENTAS_DE_APARECE` con el User ID. El chequeo dice «Mercado Pago está configurado» y *Simular* respondió 200 | ✔ |
 | B.7 | Conector en Claude (sin inicio de sesión, seis tools). Turno de Limpieza en el Consultorio Demo para el lunes a la mañana: Claude avisó que es un negocio de demostración, ofreció solo horarios de la tool, dijo «reserva de prueba registrada» y no preguntó el motivo. En la base, `origen` = `claude` y `estado` = `confirmada`. Sin mails, como corresponde: se reservó con un mail que no es `RESERVAS_DEMO_EMAIL` | ✔ |
-| B.8 | ChatGPT: reserva con origen `chatgpt` (15 minutos como máximo) | pendiente |
+| B.8 | ChatGPT: reserva con origen `chatgpt` (15 minutos como máximo) | ✘ no se pudo probar: la cuenta no tiene dónde sumar un conector propio (ver «Lo que dijo ChatGPT») |
 | B.9 | Cuentas de prueba de Mercado Pago (30 minutos como máximo) | pendiente |
 | B.10 | Seña real chica: confirmación, plata en la cuenta correcta, mails, `/turnos`, vencimiento y cancelación | pendiente |
 | B.11 | El demo queda conectado y cobrando para grabar el video | pendiente |
@@ -93,7 +93,9 @@ Con esto queda confirmado que Render le pasa `CF-Connecting-IP` a la app, que no
 
 ## Lo que dijo ChatGPT
 
-Pendiente.
+Nada: no llegó a mostrar un cartel. En la configuración de la cuenta, que no tiene plan Pro, no apareció el «Modo desarrollador» ni ninguna opción para sumar un conector MCP propio, así que no hay texto exacto para anotar. La dirección `/mcp` no se llegó a cargar y no hay ninguna reserva con origen `chatgpt`.
+
+No frena el ensayo. Queda sin probar con ChatGPT de verdad: lo que se sabe de cómo se porta sale de las pruebas con subagentes de [`contrato-mcp.md`](contrato-mcp.md).
 
 ## Volver el demo a seña simulada (después de grabar el video)
 
