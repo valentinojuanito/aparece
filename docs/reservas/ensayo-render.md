@@ -31,7 +31,7 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 | B.4 | `aparece-reservas-web` (Static Site desde `puente`, primer deploy en 53 segundos), con `X-Robots-Tag: noindex`; `RESERVAS_WEB_URL` y `CORS_ORIGINS` en la API. Sin `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`: los QR son de prueba. El chequeo con `--web` da ✔ en las cuatro páginas y en CORS | ✔ |
 | B.5 | Resend con el remitente de prueba y `RESERVAS_DEMO_EMAIL`. Desde el celular: Limpieza en el Consultorio Demo, «Reserva de prueba registrada», dos mails «[Prueba]» en menos de un minuto; el botón del mail abre `/turnos`, se cancela, «Turno cancelado» y llegan los otros dos mails. Los links del mail pasan por Resend (ver «Qué falló») | ✔ |
 | B.6 | Aplicación de Mercado Pago: credenciales de producción, URL de redirección idéntica, PKCE, los tres permisos y Webhooks (eventos *Pagos* y *Vinculación de aplicaciones*) con su clave secreta; `MP_RESERVAS_CUENTAS_DE_APARECE` con el User ID. El chequeo dice «Mercado Pago está configurado» y *Simular* respondió 200 | ✔ |
-| B.7 | Conector en Claude: reserva con origen `claude` | pendiente |
+| B.7 | Conector en Claude (sin inicio de sesión, seis tools). Turno de Limpieza en el Consultorio Demo para el lunes a la mañana: Claude avisó que es un negocio de demostración, ofreció solo horarios de la tool, dijo «reserva de prueba registrada» y no preguntó el motivo. En la base, `origen` = `claude` y `estado` = `confirmada`. Sin mails, como corresponde: se reservó con un mail que no es `RESERVAS_DEMO_EMAIL` | ✔ |
 | B.8 | ChatGPT: reserva con origen `chatgpt` (15 minutos como máximo) | pendiente |
 | B.9 | Cuentas de prueba de Mercado Pago (30 minutos como máximo) | pendiente |
 | B.10 | Seña real chica: confirmación, plata en la cuenta correcta, mails, `/turnos`, vencimiento y cancelación | pendiente |
@@ -54,6 +54,10 @@ Tiene su propio lugar en el menú de la izquierda, y los campos se llaman *Reque
 ### Los mails del remitente de prueba salen con los links cambiados (B.5)
 
 El botón «Ver o cancelar el turno» de los mails del demo pasa por `resend-clicks.com`: es el seguimiento de clics de Resend, que en el dominio de prueba `resend.dev` no se puede apagar. `deploy.md` daba a entender que con el remitente de prueba no había nada que mirar. No se arregla hoy: el demo sigue con el remitente de prueba. Para un negocio real hace falta el dominio propio, donde el seguimiento viene apagado, y mirar el botón del primer mail (ver «Qué queda para habilitar negocios reales»). Anotado en `deploy.md`, paso 7, y en [`decisiones.md`](decisiones.md), «Ensayo en Render».
+
+### `deploy.md` no dejaba claro cuándo manda mails una reserva del demo (B.7)
+
+Decía que los mails del negocio salían siempre y los de la persona solo con `RESERVAS_DEMO_EMAIL`. El código no manda ninguno de los dos si la reserva se hizo con otro mail, y está bien así. Corregido en `deploy.md`, paso 3. También se sumó que el conector de Claude queda *Not connected* hasta tocar *Connect* (paso 6).
 
 ### El límite por IP se esquivaba con un `X-Forwarded-For` inventado (B.3)
 
