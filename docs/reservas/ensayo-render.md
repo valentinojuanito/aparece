@@ -59,6 +59,7 @@ Domingo 20/12/2026 a la noche. Todo lo que se miró dio bien. El demo se conect�
 | La reserva pasa a `confirmada` sin que nadie la toque | ✔ **1 segundo** después de que Mercado Pago aprobó el pago |
 | Quién la confirmó | ✔ El aviso de Mercado Pago (`payment.created`, resultado `confirmada`). La búsqueda de pagos no hizo falta. Cinco segundos después llegó `payment.updated` y quedó `ya_registrado`: el mismo pago no se registró dos veces |
 | La plata aparece en la cuenta de la persona de confianza | ✔ Figura como venta de $500 en su cuenta y como compra en la de quien pagó. Mercado Pago le descuenta su comisión (quedan $478,49) y la libera a los 18 días |
+| El log de Render (*Logs*, última hora, mirado después de esta seña) | ✔ Ninguna línea con «firma inválida». Se miró esa sola vez. Los avisos de después (la segunda seña y la devolución) figuran procesados en `res_eventos_mp`, que guarda solo los avisos con la firma válida |
 | Mail de confirmación con el link, y `/turnos` | No se pudo mirar con esta reserva: se hizo sin email (ver abajo) |
 
 **Por qué se hizo sin email.** En el demo, `ver_servicios` dice `avisa_por_mail: false` (el demo le escribe solo a `RESERVAS_DEMO_EMAIL` y no promete mails: `decisiones.md`), así que Claude dijo que no hacía falta dejar el email. La guía del ensayo tenía que avisar que hay que dárselo igual. Y el link de `/turnos` no lo entrega el agente: llega solo en el mail, con la reserva ya confirmada. Para ver la pantalla cambiar sola hay que reservar desde la web. Anotado en `deploy.md`, paso 9.
@@ -73,7 +74,6 @@ Otra Consulta, reservada en `/reservar` desde la compu con `RESERVAS_DEMO_EMAIL`
 | La reserva pasa a `confirmada` | ✔ Otra vez por el aviso `payment.created`, 50 segundos después de crear la reserva |
 | Llega el mail de confirmación con el link | ✔ Dos mails «[Prueba]» (persona y negocio), enviados menos de un segundo después de la confirmación |
 | El panel de envíos (`/api/reservas/admin/envios`) | ✔ «Los mails salen.» Los dos de esta reserva, `enviado` al primer intento. Los de la primera seña, `sin_destino`, como corresponde a una reserva sin el mail del demo |
-| El log de Render | ✔ Ninguna línea con «firma inválida» ni con «Reservas:» en toda la prueba |
 
 ### Cancelación y devolución
 
@@ -82,7 +82,7 @@ Otra Consulta, reservada en `/reservar` desde la compu con `RESERVAS_DEMO_EMAIL`
 | Cancelar la reserva paga con el botón del mail | ✔ «Turno cancelado», con la seña como «$500 (pagada)» |
 | Mails de cancelación | ✔ Dos, en menos de un minuto. El de la persona dice que la seña está en la cuenta del negocio y que la devolución se arregla con el negocio. El del negocio dice que la devuelve desde su Mercado Pago («Aparecé no mueve plata»), con el teléfono tapado y «Reservó por: web» |
 | La devolución, hecha por la persona de confianza desde su Mercado Pago | ✔ Devolvió los $500 enteros: Mercado Pago también devuelve su comisión. La venta pasó a «Devuelto» |
-| El sistema anota la devolución | ✔ El aviso `payment.updated` dejó el pago en `devuelto`. Dos avisos repetidos de la misma devolución quedaron como `no_aprobado:refunded`, sin cambiar nada. Sin mail al negocio, como está decidido para una reserva ya cancelada |
+| El sistema anota la devolución | ✔ El aviso `payment.updated` dejó el pago en `devuelto`. Dos avisos repetidos de la misma devolución quedaron como `no_aprobado:refunded`, sin cambiar nada. Para una reserva ya cancelada está decidido que no salga mail al negocio; no se miró la casilla después de la devolución |
 
 La seña de la primera reserva (la de Claude) quedó sin devolver esa noche: la devuelve la misma persona cuando quiera, y el sistema lo anota solo.
 
@@ -93,13 +93,14 @@ Una tercera Consulta, reservada desde la web y sin pagar.
 | Qué se miró | Resultado |
 | --- | --- |
 | El horario deja de ofrecerse mientras está retenida | ✔ `ver_horarios` dejó de dar ese horario con esa profesional apenas se reservó |
-| Vence sola a los 15 minutos y libera el horario | ✔ Vencía a las 22:41:07; el horario volvió a ofrecerse en la mirada de las 22:41:36 (se miró cada 30 segundos). Sin mails |
+| Vence sola a los 15 minutos y libera el horario | ✔ Vencía a las 22:41:07; el horario volvió a ofrecerse en la mirada de las 22:41:36 (se miró cada 30 segundos) |
 | La pantalla `/turnos`, abierta y sin recargar | ✔ Pasó sola de «Esperando el pago de la seña» a «La reserva venció»: dice que la seña no se pagó a tiempo, que el horario quedó libre y ofrece elegir otro |
 | La reserva del paso B.9, que tampoco se pagó | ✔ Figura `vencida` en la base |
 
 ### Lo que no se probó en B.10
 
-- **El pago con tarjeta.** Las señas se pagaron con plata en cuenta de Mercado Pago. Con tarjeta de crédito, Mercado Pago vuelve solo a `/turnos` al aprobar; eso no se vio.
+- **El pago con tarjeta.** La primera seña se pagó con plata en cuenta de Mercado Pago; de la segunda no se anotó el medio de pago. En una reserva hecha desde la web, con tarjeta de crédito Mercado Pago vuelve solo a `/turnos` al aprobar; eso no se miró.
+- **Si llega algún mail cuando una reserva vence.** No tiene que llegar ninguno, pero no se miró la casilla.
 - **Un aviso que llega con la API dormida.** La API estuvo despierta toda la prueba. En el plan gratis se duerme a los 15 minutos sin visitas.
 
 ## Qué falló y cómo se arregló
