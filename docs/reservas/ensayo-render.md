@@ -54,6 +54,29 @@ En curso. Domingo 20/12/2026 a la noche. El demo se conectó con la cuenta de Me
 
 **Por qué se hizo sin email.** En el demo, `ver_servicios` dice `avisa_por_mail: false` (el demo le escribe solo a `RESERVAS_DEMO_EMAIL` y no promete mails: `decisiones.md`), así que Claude dijo que no hacía falta dejar el email. La guía del ensayo tenía que avisar que hay que dárselo igual. Y el link de `/turnos` no lo entrega el agente: llega solo en el mail, con la reserva ya confirmada. Para ver la pantalla cambiar sola hay que reservar desde la web. Anotado en `deploy.md`, paso 9.
 
+### Segunda seña: reserva desde la web, con el mail del demo
+
+Otra Consulta, reservada en `/reservar` desde la compu con `RESERVAS_DEMO_EMAIL` y pagada desde el celular abriendo el link del turno.
+
+| Qué se miró | Resultado |
+| --- | --- |
+| `/turnos` dice «Esperando el pago de la seña» y, al pagar en otro aparato, pasa sola a «Reserva de prueba registrada» | ✔ Sin recargar. En el demo dice eso y no «Turno confirmado»: gana `decisiones.md` |
+| La reserva pasa a `confirmada` | ✔ Otra vez por el aviso `payment.created`, 50 segundos después de crear la reserva |
+| Llega el mail de confirmación con el link | ✔ Dos mails «[Prueba]» (persona y negocio), anotados y enviados en el mismo segundo que la confirmación |
+| El panel de envíos (`/api/reservas/admin/envios`) | ✔ «Los mails salen.» Los dos de esta reserva, `enviado` al primer intento. Los de la primera seña, `sin_destino`, como corresponde a una reserva sin el mail del demo |
+| El log de Render | ✔ Ninguna línea con «firma inválida» ni con «Reservas:» en toda la prueba |
+
+### Cancelación y devolución
+
+| Qué se miró | Resultado |
+| --- | --- |
+| Cancelar la reserva paga con el botón del mail | ✔ «Turno cancelado», con la seña como «$500 (pagada)» |
+| Mails de cancelación | ✔ Dos, en menos de un minuto. El de la persona dice que la seña está en la cuenta del negocio y que la devolución se arregla con el negocio. El del negocio dice que la devuelve desde su Mercado Pago («Aparecé no mueve plata»), con el teléfono tapado y «Reservó por: web» |
+| La devolución, hecha por la persona de confianza desde su Mercado Pago | ✔ Devolvió los $500 enteros: Mercado Pago también devuelve su comisión. La venta pasó a «Devuelto» |
+| El sistema anota la devolución | ✔ El aviso `payment.updated` dejó el pago en `devuelto`, 3 segundos después. Dos avisos repetidos de la misma devolución quedaron como `no_aprobado:refunded`, sin cambiar nada. Sin mail al negocio, como está decidido para una reserva ya cancelada |
+
+La seña de la primera reserva (la de Claude) quedó sin devolver esa noche: la devuelve la misma persona cuando quiera, y el sistema lo anota solo.
+
 ## Qué falló y cómo se arregló
 
 ### El formulario de Render no era el de `deploy.md` (B.3)
