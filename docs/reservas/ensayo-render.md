@@ -39,7 +39,20 @@ Sin datos personales: no hay nombres, mails, teléfonos ni ids de cuentas de Mer
 
 ## La seña real (B.10)
 
-Pendiente. Acá van: cuántos segundos tardó en confirmar, si confirmó el aviso de Mercado Pago o la búsqueda de pagos, y el resultado de cada verificación.
+En curso. Domingo 20/12/2026 a la noche. El demo se conectó con la cuenta de Mercado Pago de una persona de confianza (ni la de quien pagó, ni la de Aparecé, ni la dueña de la aplicación), después de desconectar la cuenta Vendedor de prueba del paso B.9, que no tenía links de pago abiertos. Seña de la Consulta del demo: $500. Sin `MP_RESERVAS_TOKENS_DE_PRUEBA`.
+
+### Primera seña: reserva desde Claude, sin email
+
+| Qué se miró | Resultado |
+| --- | --- |
+| Claude avisa que el negocio es de demostración y entrega el link de pago | ✔ Además avisó solo que el link podía cobrar de verdad aunque el turno fuera de prueba |
+| El pago se aprueba | ✔ $500, con plata en cuenta de Mercado Pago desde el celular; 43 segundos después de crear la reserva |
+| La reserva pasa a `confirmada` sin que nadie la toque | ✔ **1 segundo** después de que Mercado Pago aprobó el pago |
+| Quién la confirmó | ✔ El aviso de Mercado Pago (`payment.created`, resultado `confirmada`). La búsqueda de pagos no hizo falta. Cinco segundos después llegó `payment.updated` y quedó `ya_registrado`: el mismo pago no se registró dos veces |
+| La plata aparece en la cuenta de la persona de confianza | ✔ Figura como venta de $500 en su cuenta y como compra en la de quien pagó. Mercado Pago le descuenta su comisión (quedan $478,49) y la libera a los 18 días |
+| Mail de confirmación con el link, y `/turnos` | No se pudo mirar con esta reserva: se hizo sin email (ver abajo) |
+
+**Por qué se hizo sin email.** En el demo, `ver_servicios` dice `avisa_por_mail: false` (el demo le escribe solo a `RESERVAS_DEMO_EMAIL` y no promete mails: `decisiones.md`), así que Claude dijo que no hacía falta dejar el email. La guía del ensayo tenía que avisar que hay que dárselo igual. Y el link de `/turnos` no lo entrega el agente: llega solo en el mail, con la reserva ya confirmada. Para ver la pantalla cambiar sola hay que reservar desde la web. Anotado en `deploy.md`, paso 9.
 
 ## Qué falló y cómo se arregló
 
