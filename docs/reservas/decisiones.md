@@ -232,12 +232,12 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
 
 ## Antes de la prueba real en Render (día 5)
 
-- **Ningún negocio real recibe mails ni cobra seña hasta la prueba real (decisión de Valentino).** Hasta que Valentino pruebe Resend, Mercado Pago y la web en Render con los pasos de `deploy.md`, solo el Consultorio Demo manda mails y cobra seña. Hoy se cumple sin código nuevo, porque hacen falta tres pasos a mano para que pase otra cosa:
+- **Un negocio real cobra y recibe mails cuando `RESERVAS_SOLO_DEMO=0`, con remitente de dominio verificado en Resend y la API en un plan pago de Render que no se duerme (decisión de Valentino).** Hasta el 20/12/2026 esta regla decía «Ningún negocio real recibe mails ni cobra seña hasta la prueba real». La prueba real se hizo ese día y dio bien (ver «La prueba real», al final, y [`ensayo-render.md`](ensayo-render.md)). El interruptor sigue en `1` y lo abre Valentino, el día que él decida. Además del interruptor, hacen falta tres pasos a mano para que un negocio real cobre o reciba mails:
   1. No hay negocios reales en la base: la semilla carga solo el Consultorio Demo (`demo = true`) y ningún endpoint crea negocios. Uno real se carga a mano, con SQL en Neon.
   2. Para cobrar, el negocio tiene que conectar su Mercado Pago con un link que se pide solo con `ADMIN_CLAVE`.
   3. Sin `RESERVAS_MAIL_PROVEEDOR` no sale ningún mail. Con el remitente de prueba de Resend (`@resend.dev`) solo le llegan a `RESERVAS_DEMO_EMAIL`, y el demo le escribe solo a esa dirección.
 
-  Lo que lo rompería es uno de esos pasos hecho antes de tiempo: cargar un negocio real y mandarle su link de conexión, o poner un remitente con dominio verificado.
+  Hasta el día 6, lo que rompía la regla vieja era uno de esos pasos hecho antes de tiempo. Desde que existe el interruptor (abajo) ya no alcanza con ninguno: con `RESERVAS_SOLO_DEMO` cerrado, un negocio real no conecta Mercado Pago ni manda mails aunque esté cargado y el remitente sea de un dominio verificado. El remitente de dominio verificado pasó a ser un requisito para abrir.
 - **El interruptor `RESERVAS_SOLO_DEMO` (día 6, punto A; antes era una propuesta).** Sin la variable está cerrado, y se abre solo con `RESERVAS_SOLO_DEMO=0`. Cerrado, un negocio que no es demo, real o marcado `prueba`:
   - No cobra seña: `cobra_de_verdad` da `false`, así que `toma_senas: false`, sus servicios con seña salen con `se_puede_reservar: false` y reservar uno responde «Este negocio todavía no toma reservas con seña…» (409 por REST), sin retener nada ni crear ningún link de pago. Los servicios sin seña se reservan igual: el interruptor cierra la plata y los mails, no la agenda.
   - No puede pedir el link de conexión de Mercado Pago: el panel responde 409 con el texto `SOLO_DEMO` y no se anota ningún link. Un link pedido antes de cerrar tampoco conecta: la vuelta responde 409 «No se conectó Mercado Pago» sin canjear el code ni marcar el link, así que vuelve a andar si se abre dentro de su hora.
@@ -250,7 +250,7 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
   - **`prueba` no abre nada.** Es solo para que sus números queden fuera de las métricas.
   - **Los tests lo dicen a la vista.** Los fixtures `mp` y `resend` ponen `RESERVAS_SOLO_DEMO=0`, igual que el único test que manda un mail sin `resend`. `test_solo_demo.py` prueba la variable ausente, en `1` y en `0`, con la seña, el link de conexión y los mails, para un negocio real, uno `prueba` y el demo.
 
-  Para la prueba real con un negocio que no es demo, Valentino pone `RESERVAS_SOLO_DEMO=0` en Render. `deploy.md` todavía no lo dice: quedó fuera de este cambio, que no toca ni `deploy.md` ni la configuración de Render. La prueba con el demo (`RESERVAS_DEMO_COBRA=1`) anda igual con el interruptor cerrado.
+  Para la prueba real con un negocio que no es demo, Valentino pone `RESERVAS_SOLO_DEMO=0` en Render. `deploy.md` todavía no lo dice: quedó fuera de este cambio, que no toca ni `deploy.md` ni la configuración de Render. *(Desde el día 6 `deploy.md` lo dice, en el paso 3 y en «Si algo falla».)* La prueba con el demo (`RESERVAS_DEMO_COBRA=1`) anda igual con el interruptor cerrado.
 
 - **`GET /api/reservas/salud` (día 6, punto A).** Para mirar Render desde afuera sin la clave: dice solo sí o no (la base, el interruptor, los mails y su remitente, Mercado Pago, el demo), el commit corto y los minutos desde la última búsqueda de pagos. Lo que decidí yo:
   - **Público, sin clave.** No dice nada que no se vea usando el servicio: no devuelve valores, emails, ids de cuentas ni negocios. Gasta del balde de lo que lee, como cualquier GET.
@@ -460,7 +460,7 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **(día 2) No hay forma de recuperar una reserva sin su código** (por privacidad no hay búsqueda por teléfono). Cuando haya avisos por mail o WhatsApp, el código va en el aviso. *(Día 4: el número y el código van en el mail de confirmación, si la persona dejó su email.)*
 - **(día 2) Datos personales:** nombre, teléfono y email del cliente final quedan guardados sin plazo de borrado. Falta decidir cuánto tiempo se guardan después del turno (Ley 25.326).
 - **(día 2) El índice nuevo `ix_res_reservas_telefono` no se crea solo en una base que ya tiene `res_reservas`** (`create_all` no toca tablas existentes). Sin él todo anda; solo es más lento con muchas reservas.
-- **(día 3) No está probado contra Mercado Pago de verdad.** Todo se probó con un Mercado Pago simulado que sigue la doc. Lo que la doc no dice y hay que mirar en la primera prueba real: si los avisos de la `notification_url` llegan firmados con la clave de nuestra aplicación, si `ts` viene en segundos o en milisegundos, si un reintento trae un `ts` nuevo, si Mercado Pago acepta `marketplace_fee: 0` con el token del vendedor y si el recorrido de marketplace anda con cuentas de prueba. Si los avisos no validan, se rechazan con 401 (Mercado Pago los sigue reintentando unos días) y el pago se confirma igual con la búsqueda periódica, hasta 2 minutos más tarde: en ese caso conviene decidir con el log si el aviso pasa a ser solo «andá a mirar».
+- **(día 3) No está probado contra Mercado Pago de verdad.** Todo se probó con un Mercado Pago simulado que sigue la doc. Lo que la doc no dice y hay que mirar en la primera prueba real: si los avisos de la `notification_url` llegan firmados con la clave de nuestra aplicación, si `ts` viene en segundos o en milisegundos, si un reintento trae un `ts` nuevo, si Mercado Pago acepta `marketplace_fee: 0` con el token del vendedor y si el recorrido de marketplace anda con cuentas de prueba. Si los avisos no validan, se rechazan con 401 (Mercado Pago los sigue reintentando unos días) y el pago se confirma igual con la búsqueda periódica, hasta 2 minutos más tarde: en ese caso conviene decidir con el log si el aviso pasa a ser solo «andá a mirar». *(Prueba real, 20/12/2026: los avisos validaron con la clave de la aplicación y confirmaron en 1 segundo, Mercado Pago aceptó `marketplace_fee: 0` con el token del vendedor y el recorrido con cuentas de prueba no anduvo. No se miró en qué unidad viene `ts` ni si un reintento trae uno nuevo: con los avisos validando no hizo falta.)*
 - **(día 3) El `user_id` de un aviso no está firmado:** solo sirve para elegir con qué token leer el pago. Lo que decide es la respuesta de Mercado Pago a la consulta con el token del negocio dueño de la reserva.
 - **(día 3) Si el negocio deja de tomar señas con una seña en curso** (se desconecta, pierde el permiso, cambia la clave), el link que la persona ya tiene sigue cobrando hasta que vence (como mucho 13 minutos). Desde ese momento no se vuelve a mostrar y se le dice que no lo pague, pero si lo paga igual, ese pago no se puede consultar: la reserva no se confirma, el aviso queda cerrado con `sin_token` y no se le avisa al negocio. La plata está en su cuenta. Si el negocio vuelve a conectar la misma cuenta dentro de los 3 días, la búsqueda periódica encuentra ese pago y lo anota (confirma si el horario sigue libre, o `pago_sin_turno` con su aviso). Es raro, pero existe.
 - **(día 3) Desconectar no le quita el permiso a la aplicación en Mercado Pago** (la doc no tiene una forma de hacerlo desde la API): borra los tokens de nuestro lado. El dueño lo quita desde su cuenta de Mercado Pago.
@@ -754,3 +754,35 @@ El informe del ensayo está en [`ensayo-render.md`](ensayo-render.md). Acá, lo 
 - **De qué depende.** De que Render siga poniendo Cloudflare delante y de que a la app no se llegue de afuera por
   otro lado. Si el puente se muda de proveedor, `ip_del_pedido` se revisa antes de publicar: la prueba son las tres
   ráfagas de `ensayo-render.md` (una IP, otra IP y la primera con `X-Forwarded-For` inventado).
+- **Probado en Render** el mismo 19/12/2026, con el arreglo publicado (PR 14): la IP que ya recibe 429 lo sigue
+  recibiendo con cualquier `X-Forwarded-For`, `True-Client-IP`, `X-Real-IP` o `Forwarded` inventado, y las demás IP
+  siguen entrando. Render le pasa `CF-Connecting-IP` a la app, aunque su documentación no lo dice.
+
+### El remitente de prueba de Resend cambia los links
+
+- **Qué se vio.** En los mails del demo, mandados con `onboarding@resend.dev`, el botón «Ver o cancelar el turno»
+  apunta a `us-east-1.resend-clicks.com/…` y lleva adentro la dirección de la web con el número y el código de la
+  reserva. Es el seguimiento de clics que el día 4 se decidió tener apagado.
+- **Por qué.** El seguimiento se configura por dominio
+  ([Open and Click Tracking](https://resend.com/docs/dashboard/domains/tracking), leído el 19/12/2026): en un
+  dominio propio viene apagado, pero `resend.dev` es de Resend y no se puede tocar.
+- **Qué queda.** Se acepta para el demo: son reservas de prueba, el código vence cuando termina el turno y Resend ya
+  guarda una copia de cada mail, con el código adentro, 30 días. No se acepta para un negocio real: los negocios
+  reales salen con un dominio propio verificado, y antes de habilitarlos se mira que el botón de un mail de ese
+  dominio apunte a la web y no a `resend-clicks.com`.
+
+### La prueba real (20/12/2026)
+
+Se hizo en Render, con el Consultorio Demo cobrando de verdad (`RESERVAS_DEMO_COBRA=1`, sin `MP_RESERVAS_TOKENS_DE_PRUEBA`), la seña de la Consulta en $500 y el demo conectado a la cuenta de Mercado Pago de una persona de confianza, que no es la de quien pagó, ni la de Aparecé, ni la dueña de la aplicación. `RESERVAS_SOLO_DEMO` estuvo en `1` todo el tiempo. El detalle, paso por paso, está en [`ensayo-render.md`](ensayo-render.md).
+
+- **Qué se probó y qué dio.**
+  - Dos señas pagadas con plata real: una reservada desde Claude y otra desde la web. Las dos se confirmaron por el aviso de Mercado Pago, sin que nadie tocara nada; la que se midió, 1 segundo después de aprobado el pago. La búsqueda de pagos no hizo falta.
+  - La firma de los avisos validó: el log, mirado después de la primera seña, no tiene ninguna «firma inválida», y los avisos de después figuran procesados en `res_eventos_mp`, que guarda solo los de firma válida. El segundo aviso de cada pago quedó `ya_registrado`.
+  - La plata entró en la cuenta de la persona de confianza, no en la de quien pagó ni en la de Aparecé. Mercado Pago le cobra su comisión a quien vende (4,3% con la plata liberada a los 18 días).
+  - El mail de confirmación llegó con el link, `/admin/envios` dijo «Los mails salen.» y `/turnos` pasó sola de «Esperando el pago de la seña» a «Reserva de prueba registrada».
+  - Una reserva sin pagar venció sola a los 15 minutos y liberó el horario.
+  - La reserva paga se canceló con el código y llegaron los dos mails de cancelación. La devolución la hizo esa persona desde su Mercado Pago: volvieron los $500 enteros y el aviso dejó el pago en `devuelto`.
+- **Ningún atajo.** No se agregó ningún endpoint, script ni modo que confirme una reserva: las dos se confirmaron con el pago consultado a Mercado Pago. No se cambió código para esta prueba.
+- **Qué no se probó.** El pago con tarjeta (la primera seña se pagó con plata en cuenta de Mercado Pago; de la segunda no se anotó el medio), ChatGPT (la cuenta no dejó sumar un conector propio), las cuentas de prueba de Mercado Pago (su checkout no dejó pagar) y un aviso que llegue con la API dormida.
+- **Lo que cambia.** La regla de «Antes de la prueba real en Render»: ya no espera la prueba. Un negocio real cobra y recibe mails cuando `RESERVAS_SOLO_DEMO=0`, con remitente de dominio verificado en Resend y la API en un plan pago de Render que no se duerme. Abrir el interruptor es una decisión de Valentino y no se hizo en este ensayo.
+- **Lo que quedó viejo en el código.** El texto que ve el panel con el interruptor cerrado (`SOLO_DEMO`, en `pagos_mp.py`) y tres comentarios siguen diciendo «hasta la prueba real». El ensayo no tocó código por eso: queda para el próximo cambio del módulo.
