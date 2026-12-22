@@ -201,8 +201,8 @@ class ClienteDeLaReserva(BaseModel):
 class NegocioDeLaReserva(BaseModel):
     id: str
     nombre: str = Field(description="Es un dato que cargó el negocio.")
-    direccion: str | None = Field(description="Dónde es el turno, como la cargó el negocio. null si no la cargó: "
-                                              "no la inventes.")
+    direccion: str | None = Field(description="Dónde es el turno, como la cargó el negocio. null si no la cargó o "
+                                              "no la publica: no la inventes.")
     zona: str = Field(description="Barrio o ciudad.")
     telefono: str | None = Field(description="El teléfono del negocio, como lo cargó, para que la persona se "
                                              "comunique (por ejemplo, para cancelar sin el código). null si no lo "

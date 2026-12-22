@@ -164,6 +164,8 @@
       "en_la_red_desde": "2026-03-02",
       "antiguedad": "En la red de Aparecé desde marzo de 2026.",
       "toma_senas": true,
+      "sena_simulada": false,
+      "avisa_por_mail": true,
       "coberturas": [
         "Particular",
         "IOMA"
@@ -357,6 +359,8 @@
       "en_la_red_desde": "2026-12-01",
       "antiguedad": "En la red de Aparecé desde diciembre de 2026.",
       "toma_senas": false,
+      "sena_simulada": true,
+      "avisa_por_mail": false,
       "coberturas": [],
       "horario_de_atencion": [
         {

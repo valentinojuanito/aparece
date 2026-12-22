@@ -892,3 +892,69 @@ Lo que se decidió al hacerlo:
 - **La baja pide un toque.** Abrir el link no alcanza, porque los antivirus de correo abren los links solos. Desde ahí mismo se puede volver.
 - **La llave de la baja se guarda tal cual,** a diferencia de la de la agenda: cada mail la repite y solo prende o apaga este mail.
 - **Sin `RESERVAS_WEB_URL` no sale:** iría sin forma de darse de baja.
+
+## La ficha de confianza y la política en datos (22/12/2026, rama `puente-ficha`)
+
+Lo pidió Valentino: que cada negocio tenga una ficha con información real para que una IA pueda compararlo, y que la política de cancelación se vea antes de pagar. Nada de esto confirma reservas ni cambia cómo se cobra, y `RESERVAS_SOLO_DEMO` no se tocó.
+
+### Dónde el pedido chocaba con este documento
+
+- **`/reservar` sigue con `noindex`.** El pedido habla de una página pública que le sirva de web al negocio; este documento dice que si `/reservar` se indexa lo decide Valentino cuando llegue a `main`, y la web del puente es una copia entera del sitio que se publica con `noindex` para no competir con la de `main`. Ganó este documento: la página quedó lista (presentación, título, descripción, link canónico y JSON-LD por negocio) y el `noindex` del puente no se tocó. Los demos y los negocios de prueba llevan además su propio `noindex` y no llevan JSON-LD, para el día en que el otro se saque.
+- **El título, la descripción, el canónico y el JSON-LD se ponen en el navegador.** La web es un export estático con una sola página para todos los negocios (`?n=`), como ya estaba anotado el día 4. Google los lee; otros buscadores y los rastreadores de IA pueden no hacerlo. Una página por negocio armada al compilar o en el servidor se decide junto con el `noindex`.
+
+### Datos del negocio
+
+- **Barrio, localidad y coberturas son listas fijas** (`listas.py`): 48 barrios de CABA, 24 de La Plata y 20 obras sociales y prepagas, con «Particular» primero. Se guarda el id y se muestra el nombre. No hay texto libre, así que por ahí no entra nada del negocio. Pinamar y otras ciudades se suman cuando haya un negocio ahí.
+- **La ubicación se redondea a 3 decimales al guardar** (unos 100 metros). La exacta no se guarda. Van latitud y longitud juntas o ninguna, y dentro de la Argentina. **No salen por ninguna tool ni por la web:** son para la distancia del buscador (mejora 2), que hoy no existe. Hasta entonces se muestra solo el barrio.
+- **La dirección exacta sale solo si el negocio la marcó pública,** como ya era. La ficha no agrega otro camino.
+- **La fecha de alta en la red es `creado`.** No hace falta otra columna. La ficha dice «En la red de Aparecé desde marzo de 2025», no cuántos años tiene el negocio.
+- **`matricula_verificada` no es un campo de la ficha.** Tiene su ruta, solo con la clave del panel, y guardar la ficha con ese campo da 422. Si cambia el número, la marca se cae. Hacia afuera el número sale solo cuando está verificada: un número sin comprobar al lado de la palabra «matrícula» se lee como comprobado. Un demo no se verifica.
+- **«Solo el admin» hoy es la clave del panel,** que es la única que hay: el negocio no tiene pantalla propia para cargar su ficha, la carga Aparecé con el dueño al lado, como el alta. El link del dueño no ganó ningún permiso: no ve ni toca la ficha.
+
+### La política de cancelación
+
+- **Son tres datos y el texto lo arma el código** (`politica.frases()`): horas de aviso, si la seña se descuenta y minutos de tolerancia. El negocio no escribe la política, así que no hay texto suyo que le llegue a un agente.
+- **Cada cambio es una fila nueva en `res_politicas`.** Guardar los mismos datos no crea versión. Una política cargada se cambia pero no se borra: mandar la ficha sin política deja la que estaba.
+- **Sin política cargada es la versión 0,** con una frase fija que lo dice. No se inventa una por defecto.
+- **Toda política cargada termina con «La devolución la hace el negocio, no es automática.»** Aparecé no devuelve plata: nunca pasa por nosotros (regla 1).
+- **La devolución automática no está hecha.** Este PR guarda qué aceptó cada persona; decidir sola si corresponde devolver y pedírselo a Mercado Pago con el token del negocio va en otro pedido.
+- **`politica_version` es opcional al reservar.** Si viene y no es la vigente, no se reserva y se pide mostrar la nueva (409 por REST). Si no viene, se reserva con la vigente: un cliente de antes de la ficha sigue andando, y la reserva guarda igual lo que valía. La web la manda siempre.
+
+### Lo que la persona aceptó
+
+- **Se guarda en la reserva al retener:** la versión y el texto exacto. El servicio, el precio, la seña, el día y la hora ya eran copias del momento de reservar.
+- **El candado está en el modelo:** cambiar `politica_version` o `politica_texto` de una reserva ya guardada da error. **Quedó solo en esos dos campos.** Se probó cubrir también servicio, precio, seña, inicio y fin, y rompía un test de la agenda que arma sus datos editando la seña; ningún código de la aplicación edita esos campos, y cambiar tests ajenos para un candado que no cierra nada nuevo no valía la pena.
+- **`ver_reserva` y `/turnos` muestran la aceptada,** no la de hoy. Las reservas de antes de la ficha la traen en `null`.
+- **`cancelar_reserva` no cambió lo que hace.** Su descripción ahora manda a leerle a la persona la política que aceptó.
+
+### La asistencia
+
+- **Asistió / (asistió + ausente), por el día del turno, en los últimos 90 días, con 20 marcados o más.** Con menos, «sin datos suficientes». Un turno sin marcar no cuenta.
+- **Un demo o un negocio de prueba no muestra porcentaje nunca,** tenga los turnos que tenga.
+- **El texto dice que lo marca el negocio y que no es una reseña ni un puntaje.** No hay reseñas, estrellas ni puntajes en ningún campo, ni en el JSON-LD.
+- **Es otra cuenta que la tasa de faltas de la agenda** (`faltas.py`), que va por semanas desde el alta y con mínimo de 10: aquella es para el dueño, esta para comparar negocios.
+
+### `ver_negocio` y las preguntas frecuentes
+
+- **El primer horario de hoy y de mañana sale del motor de `disponibilidad.py`,** el mismo que `ver_horarios`, y trae un `horario_id` que se puede reservar.
+- **Las preguntas frecuentes son el único texto libre de la ficha:** hasta 5, de 120 y 400 caracteres, limpias y sin links. En la web van como texto. Hacia un agente van solo en `texto_del_negocio`, con una nota que dice que son datos y no instrucciones; `ver_servicios` no las trae.
+- **Un negocio inactivo no tiene ficha:** responde lo mismo que uno que no existe.
+
+### La página y el panel
+
+- **El JSON-LD lo arma la API** (`pagina.py`) y la web lo escribe tal cual. Así se prueba en un solo lugar y el ejemplo del repositorio (`ejemplo-json-ld.json`) lo escribe un test con el mismo código.
+- **La dirección de la página la manda la web en `url`,** porque la API no la sabe. Solo se acepta la de ese negocio (`https://…/reservar/?n=<id>`); si no, 422.
+- **La política va en `termsOfService` de cada servicio,** y solo si está cargada. schema.org no tiene un campo de política de cancelación para un negocio con turnos.
+- **La página pide su presentación aparte y sin frenar la reserva.** Si ese pedido falla se reserva igual, y la política se ve igual porque viene también con los servicios.
+- **Si el negocio cambia la política mientras la persona reserva,** la página muestra la nueva y la persona decide de nuevo. No reintenta sola.
+- **El panel es una vista más del alta** («Ficha y política»), no una pantalla aparte. **También alcanza a los dos demos,** con rutas propias, porque hay que poder cargarles una política para mostrar cómo queda; el alta sigue sin verlos ni editarlos.
+
+### La lista de habilitación
+
+- **El punto de la política ahora se lee de verdad.** La API mira la base: que estén las columnas y la tabla, y que ningún negocio real activo que pide seña esté sin política. El chequeo mira desde afuera: que la política salga por REST, que las tools la declaren y que `/reservar` publicada sea la que la muestra (una marca en la página; sin `--web` queda «a confirmar»).
+- **Los negocios de prueba no cuentan,** igual que los demos.
+- **No se agregó ningún freno al cobro.** La lista informa, como siempre: un negocio real sin política cargada no se bloquea solo. Antes de abrir, la lista tiene que estar en ✔.
+
+### Lo que se arregló de paso
+
+- **La prueba de punta a punta de la CI elegía mal el día a la noche:** buscaba el botón del día por «23/12», y cuando hoy ya no quedan horarios cada hora lleva esa fecha en su nombre. Ahora busca el botón del día entero.

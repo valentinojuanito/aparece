@@ -81,8 +81,9 @@ def test_con_19_turnos_marcados_no_hay_porcentaje_y_con_20_si(reloj):
     _marcar(negocio_id, servicio_id, recurso_id, asistieron=1, faltaron=0, dias_atras=20)
     asistencia = ficha.ver_negocio(negocio_id).asistencia
     assert (asistencia.porcentaje, asistencia.turnos_marcados, asistencia.dias) == (90, 20, 90)  # 18 de 20
-    assert asistencia.texto == ("De los 20 turnos que el negocio marcó en los últimos 90 días, la persona fue a 18 "
-                                "(90 %). Lo marca el negocio: no es una reseña ni un puntaje.")
+    # «Sus clientes», no «la persona»: para un agente, la persona es con quien habla (lo confundían los simulados).
+    assert asistencia.texto == ("De los 20 turnos que el negocio marcó en los últimos 90 días, sus clientes fueron a "
+                                "18 (90 %) y faltaron a 2. Lo marca el negocio: no es una reseña ni un puntaje.")
 
 
 def test_la_asistencia_no_cuenta_lo_viejo_ni_lo_que_no_se_marco(reloj):
@@ -291,6 +292,9 @@ def test_la_ficha_completa_de_un_negocio_real(panel):
     assert publica.en_la_red_desde == MARTES.replace(year=2025, month=3)
     assert publica.antiguedad == "En la red de Aparecé desde marzo de 2025."
     assert publica.toma_senas is False  # sin Mercado Pago conectado
+    # Lo mismo que dice ver_servicios: un negocio real no simula la seña.
+    de_servicios = catalogo.ver_servicios(negocio_id)
+    assert (publica.sena_simulada, publica.avisa_por_mail) == (False, de_servicios.avisa_por_mail)
     assert [t.model_dump() for t in publica.horario_de_atencion] == [
         {"dia": 0, "dia_semana": "lunes", "desde": "09:00", "hasta": "12:00"}]
     assert publica.texto_del_negocio.nota == ficha.NOTA_DEL_TEXTO
@@ -622,6 +626,8 @@ def test_el_demo_de_la_semilla_no_lleva_datos_estructurados(reloj):
     for demo in ("consultorio-demo", "estetica-demo"):
         de_la_pagina = pagina.de(demo)
         assert de_la_pagina.json_ld is None and de_la_pagina.indexable is False
+        # Con la ficha sola un agente sabe que la seña del demo no se paga y que no llega ningún mail.
+        assert de_la_pagina.ficha.sena_simulada is True and de_la_pagina.ficha.avisa_por_mail is False
         assert "demostración" in de_la_pagina.titulo
 
 

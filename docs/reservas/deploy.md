@@ -285,7 +285,7 @@ Un script que **solo lee** (nunca reserva, cobra ni manda mails) y no necesita n
 python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas-web.onrender.com
 ```
 
-Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato). Mira `/api/reservas/salud` (la base, el commit publicado, `RESERVAS_SOLO_DEMO`, los mails, Mercado Pago, si el demo cobra y si la búsqueda de pagos corre), que `/mcp` responda con las tools de este código, que los dos demos aparezcan buscando «demo», la agenda del demo sin clave y sin datos de las personas, que el panel no abra sin clave y, con `--web`, que carguen `/reservar`, `/turnos`, `/reservar/compartir` y `/reservar/agenda`, y que la API le deje llamar a la web (CORS). Si la API dormía, el primer pedido tarda un minuto. Si dice que la búsqueda de pagos no corrió, probalo de nuevo en 3 minutos.
+Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato). Mira `/api/reservas/salud` (la base, el commit publicado, `RESERVAS_SOLO_DEMO`, los mails, Mercado Pago, si el demo cobra y si la búsqueda de pagos corre), que `/mcp` responda con las tools de este código, que los dos demos aparezcan buscando «demo», la agenda del demo sin clave y sin datos de las personas, que `ver_servicios` y `ver_negocio` del demo traigan la política de cancelación, que el panel no abra sin clave y, con `--web`, que carguen `/reservar`, `/turnos`, `/reservar/compartir` y `/reservar/agenda`, y que la API le deje llamar a la web (CORS). Si la API dormía, el primer pedido tarda un minuto. Si dice que la búsqueda de pagos no corrió, probalo de nuevo en 3 minutos.
 
 Al final muestra la **lista de habilitación**: lo que tiene que estar en ✔ antes de poner `RESERVAS_SOLO_DEMO=0`. La última línea es «Se puede habilitar: sí» o «no, faltan: …». Dos cosas no se pueden leer desde el código y salen con `?`, «a confirmar». Cuando las hayas mirado vos, sumalas al comando:
 
@@ -295,6 +295,8 @@ python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com
 
 - `--plan-pago`: miraste en Render que la API no está en el plan gratis.
 - `--respaldo-restaurado`: restauraste un respaldo en una base aparte y tenía las reservas (sección 14).
+
+El punto «política de cancelación antes de pagar» se mira de dos lados. La API dice si la base está lista (las columnas de lo aceptado en `res_reservas`, la tabla `res_politicas`) y si algún negocio real activo que pide seña no cargó la suya (se carga en el alta, «Ficha y política»; los de demostración y los de prueba no cuentan). El script mira desde afuera que la política salga por REST, que las tools la declaren (`politica` en `ver_servicios` y `politica_version` en `reservar`) y que `/reservar` publicada sea la que la muestra antes del botón de pagar: por eso, sin `--web` ese punto queda con `?`, «a confirmar».
 
 Corrélo en la computadora donde hacés los respaldos: el último lo lee de ahí. Mientras `RESERVAS_SOLO_DEMO` siga en `1`, lo que falta de la lista no hace fallar el chequeo, salvo una cosa: que el demo cobre señas de verdad. **Si sale «EL DEMO COBRA SEÑAS DE VERDAD»**, sacá `RESERVAS_DEMO_COBRA` en Render o desconectá el Mercado Pago del demo (paso 5): cualquiera que llegue desde un video paga plata real.
 

@@ -71,7 +71,8 @@ class FichaDelNegocio(NegocioDeLaConsulta):
     """Los datos comerciales que publica el negocio: los muestra la página de reservas y van en su JSON-LD."""
     rubro: str = Field(description="odontologia, estetica, peluqueria, kinesiologia… (como lo cargó Aparecé).")
     zona: str = Field(description="Barrio o ciudad.")
-    direccion: str | None = Field(description="Como la cargó el negocio. null si no la cargó: no la inventes.")
+    direccion: str | None = Field(description="Como la cargó el negocio. null si no la cargó o no la publica: no "
+                                                      "la inventes ni la busques por otro lado.")
     telefono: str | None = Field(description="El teléfono público del negocio. null si no lo cargó: no lo inventes.")
 
 
@@ -305,7 +306,6 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
         servicios = servicios_activos(s, negocio)
         de_cancelacion = politica.de(s, negocio.id)
     senas = toma_senas(negocio)
-    simulada = negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True)
     ofrecidos = [ServicioOfrecido(servicio_id=sv.id, nombre=limpiar(sv.nombre), precio=sv.precio, sena=sv.sena,
                                   descripcion=limpiar(sv.descripcion, 300) or None, pide_sena=sv.sena > 0,
                                   se_puede_reservar=senas or sv.sena == 0, duracion_minutos=sv.duracion_minutos)
@@ -314,11 +314,16 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
     if not all(o.se_puede_reservar for o in ofrecidos):
         avisos.append(SIN_SENAS)
     return ServiciosDelNegocio(
-        negocio=ficha_del(negocio), toma_senas=senas, sena_simulada=simulada, servicios=ofrecidos,
-        avisa_por_mail=_avisa_por_mail(negocio), politica=de_cancelacion, avisos=avisos)
+        negocio=ficha_del(negocio), toma_senas=senas, sena_simulada=sena_simulada(negocio), servicios=ofrecidos,
+        avisa_por_mail=avisa_por_mail(negocio), politica=de_cancelacion, avisos=avisos)
 
 
-def _avisa_por_mail(negocio: Negocio) -> bool:
+def sena_simulada(negocio: Negocio) -> bool:
+    """Un negocio de demostración que no cobra de verdad: su seña no se paga y no hay link."""
+    return bool(negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True))
+
+
+def avisa_por_mail(negocio: Negocio) -> bool:
     from . import avisos  # avisos importa este módulo: se importa recién acá
 
     return avisos.avisa_por_mail(negocio)

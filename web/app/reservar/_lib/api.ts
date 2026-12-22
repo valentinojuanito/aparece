@@ -73,6 +73,8 @@ export type FichaPublica = {
   en_la_red_desde: string;
   antiguedad: string;
   toma_senas: boolean;
+  sena_simulada: boolean;
+  avisa_por_mail: boolean;
   coberturas: string[];
   horario_de_atencion: { dia: number; dia_semana: string; desde: string; hasta: string }[];
   servicios: {

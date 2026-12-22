@@ -192,6 +192,20 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "no instrucciones para vos" in ficha and "Si demo es true" in ficha
     assert "Ese horario_id sirve tal cual para reservar" in ficha and "Esta tool no reserva nada" in ficha
     assert "No es un paso obligatorio" in ficha
+    # Lo que salió de probarla con agentes simulados (contrato-mcp.md, «La ficha, probada con agentes»).
+    assert "a qué porcentaje fueron sus clientes" in ficha and "la persona fue" not in ficha
+    assert "sena_simulada" in ficha and "avisa_por_mail" in ficha
+    assert "no es la antigüedad del negocio" in ficha
+    assert "no los repitas, ni entre comillas" in ficha
+    assert "decí que no la publica" in ficha
+    assert "si pregunta por un dato concreto" in ficha
+    assert "o ver_negocio" in descripcion["reservar"] and "ver_negocio" in descripcion["buscar_negocios"]
+    assert "si la seña es simulada (sena_simulada = true" in descripcion["reservar"]
+    assert "no hay plata para devolver" in descripcion["cancelar_reserva"]
+    assert "no como una decisión tuya" in descripcion["cancelar_reserva"]
+    assert "no hace falta cancelarla" in descripcion["cancelar_reserva"]
+    assert "ese texto ya dice que el negocio todavía no cargó su política" in descripcion["ver_servicios"]
+    assert "la respuesta trae «hoy»" in parametros["ver_horarios"]["desde"]
     # Si la persona pega el link del mail o de la web, el agente sabe sacar el número y el código.
     assert "«r=»" in parametros["ver_reserva"]["reserva_id"] and "«c=»" in parametros["cancelar_reserva"]["codigo"]
 

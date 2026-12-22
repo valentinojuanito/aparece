@@ -206,6 +206,10 @@ class FichaPublica(BaseModel):
     antiguedad: str = Field(description="Lo mismo, en una frase.")
     toma_senas: bool = Field(description="true si hoy el negocio cobra señas con su Mercado Pago. Si es false, solo se "
                                          "pueden reservar los servicios sin seña.")
+    sena_simulada: bool = Field(description="true en un negocio de demostración cuya seña es simulada: no se paga nada "
+                                            "y no hay link de pago. Decilo así; no digas que se paga con Mercado Pago.")
+    avisa_por_mail: bool = Field(description="true si a quien deja su email al reservar le llega por mail el código "
+                                             "para ver y cancelar. Si es false, no lo prometas.")
     coberturas: list[str] = Field(description="Obras sociales y prepagas con las que el negocio dice que trabaja, de "
                                               "una lista fija («Particular» = sin cobertura). Vacía si no cargó "
                                               "ninguna: no quiere decir que no trabaje con ninguna.")
@@ -239,8 +243,9 @@ def asistencia(s, negocio: Negocio, momento: datetime) -> Asistencia:
     porcentaje = round(100 * asistio / marcados)
     return Asistencia(
         porcentaje=porcentaje, turnos_marcados=marcados, dias=DIAS_DE_ASISTENCIA,
-        texto=(f"De los {marcados} turnos que el negocio marcó en los últimos {DIAS_DE_ASISTENCIA} días, la persona fue "
-               f"a {asistio} ({porcentaje} %). Lo marca el negocio: no es una reseña ni un puntaje."))
+        texto=(f"De los {marcados} turnos que el negocio marcó en los últimos {DIAS_DE_ASISTENCIA} días, sus clientes "
+               f"fueron a {asistio} ({porcentaje} %) y faltaron a {marcados - asistio}. Lo marca el negocio: no es una "
+               f"reseña ni un puntaje."))
 
 
 def _horario_de_atencion(s, negocio: Negocio) -> list[TramoDeAtencion]:
@@ -298,6 +303,7 @@ def ver_negocio(negocio_id: object, *, ahora: datetime | None = None) -> FichaPu
             barrio=listas.nombre_del_barrio(negocio.localidad, negocio.barrio),
             matricula_verificada=verificada, matricula=limpiar(negocio.matricula, 40) if verificada else None,
             politica=politica.de(s, negocio.id), asistencia=asistencia(s, negocio, momento),
+            sena_simulada=catalogo.sena_simulada(negocio), avisa_por_mail=catalogo.avisa_por_mail(negocio),
             en_la_red_desde=alta, antiguedad=f"En la red de Aparecé desde {_MESES[alta.month - 1]} de {alta.year}.",
             toma_senas=senas, coberturas=listas.nombres_de_coberturas(negocio.coberturas),
             horario_de_atencion=_horario_de_atencion(s, negocio), servicios=servicios,
