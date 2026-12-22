@@ -36,7 +36,7 @@ from .disponibilidad import (
     RecursoDelHorario, ServicioDeLaConsulta, es_id, horarios_libres, leer_horario_id,
 )
 from .mensajes import pesos
-from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Negocio, Pago, Recurso, Reserva, Servicio
+from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Bloqueo, Excepcion, Negocio, Pago, Recurso, Reserva, Servicio
 from .textos import limpiar
 
 _BLOQUE = timedelta(minutes=MINUTOS_BLOQUE)
@@ -111,8 +111,10 @@ def _es_choque_de_bloques(error: IntegrityError) -> bool:
     return _falla_el_unique(error, "uq_res_bloques_recurso_inicio", "res_bloques.recurso_id, res_bloques.inicio")
 
 
-def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int:
+def ocupar_bloques(s, reserva: Reserva | Bloqueo, *, ahora: datetime | None = None) -> int:
     """Ocupa los bloques de 5 minutos de la reserva (turno + buffer) dentro de la transacción de «s». Devuelve cuántos.
+
+    Un Bloqueo del negocio (bloqueos.py) los ocupa por acá mismo, con las mismas reglas: no hay otro camino.
 
     Decide la base y no un chequeo previo (regla 2): si algún bloque ya es de otra reserva, el UNIQUE de res_bloques
     rechaza la inserción entera, se deshace toda la transacción y se levanta HorarioOcupado. No hace commit: lo hace
@@ -133,7 +135,8 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
     if reserva.inicio.tzinfo is None or reserva.fin.tzinfo is None or momento.tzinfo is None:
         raise ValueError("El inicio y el fin de una reserva, y la hora actual, llevan zona.")
     inicio = reserva.inicio.astimezone(timezone.utc)
-    total = reserva.fin - reserva.inicio + timedelta(minutes=reserva.buffer_minutos or 0)
+    total = reserva.fin - reserva.inicio + timedelta(minutes=getattr(reserva, "buffer_minutos", 0) or 0)
+    clase, columna = type(reserva), Bloque.reserva_id if isinstance(reserva, Reserva) else Bloque.bloqueo_id
     if inicio.minute % MINUTOS_BLOQUE or inicio.second or inicio.microsecond:
         raise ValueError("Una reserva empieza en un múltiplo de 5 minutos.")
     if total <= timedelta(0) or total % _BLOQUE:
@@ -146,7 +149,7 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
         s.flush()
         # Primero la fila de la reserva y después los bloques, igual que hace quien viene a pisarla si está vencida:
         # en el mismo orden, dos transacciones se esperan; en órdenes distintos, en Postgres se traban entre sí.
-        s.scalar(select(Reserva.id).where(Reserva.id == reserva.id).with_for_update(key_share=True))
+        s.scalar(select(clase.id).where(clase.id == reserva.id).with_for_update(key_share=True))
         # Después, las retenidas ya vencidas que pisan el horario, de a una y en orden de id: dos reservas que pisan a
         # las mismas las esperan en el mismo orden. Con un UPDATE solo, el orden lo elige Postgres y se pueden trabar.
         ya_vencio = (Reserva.estado == "retenida", Reserva.vence <= momento, Reserva.id != reserva.id)
@@ -163,10 +166,10 @@ def ocupar_bloques(s, reserva: Reserva, *, ahora: datetime | None = None) -> int
             .returning(Reserva.id).execution_options(synchronize_session="fetch")
         ).all() if pisadas else []
         # Sueltan sus bloques las vencidas y también esta reserva, si ya los tenía: vuelven a entrar acá abajo.
-        s.execute(delete(Bloque).where(Bloque.reserva_id.in_([*vencidas, reserva.id])))
+        s.execute(delete(Bloque).where(or_(Bloque.reserva_id.in_(vencidas), columna == reserva.id)))
         # Una sola sentencia INSERT con todas las filas: entra entera o no entra ninguna, en los dos motores.
         s.execute(insert(Bloque).values(
-            [{"reserva_id": reserva.id, "recurso_id": reserva.recurso_id, "inicio": i} for i in instantes]))
+            [{columna.key: reserva.id, "recurso_id": reserva.recurso_id, "inicio": i} for i in instantes]))
     except DBAPIError as error:
         # Con cualquier error de la base se deshace todo: SQLite, si no, deja guardado lo que ya se había escrito.
         s.rollback()
@@ -502,6 +505,23 @@ def _tomar(s, reserva_id: object) -> Reserva | None:
                      .execution_options(populate_existing=True)).first()
 
 
+def _compartir_negocio(s, negocio_id: str) -> None:
+    """Toma la fila del negocio de forma compartida: no estorba a otras reservas, solo espera a quien cierra días."""
+    s.scalar(select(Negocio.id).where(Negocio.id == negocio_id).with_for_update(read=True, key_share=True))
+
+
+def _cerraron_despues_de_vencer(s, reserva: Reserva) -> bool:
+    """¿El negocio cerró ese horario cuando la retención ya había vencido? El lugar ya no estaba guardado: un pago que
+    llega tarde no lo recupera. Si cerró con la retención viva, gana la retención, que ya estaba."""
+    if reserva.vence is None:
+        return False
+    _compartir_negocio(s, reserva.negocio_id)
+    return s.scalar(select(Excepcion.id).where(
+        Excepcion.negocio_id == reserva.negocio_id, Excepcion.creado >= reserva.vence,
+        or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id == reserva.recurso_id),
+        Excepcion.desde < reserva.fin, Excepcion.hasta > reserva.inicio).limit(1)) is not None
+
+
 def _mismo_telefono(reserva: Reserva, telefono: str) -> bool:
     return hmac.compare_digest(reserva.cliente_telefono.encode(), telefono.encode())
 
@@ -619,6 +639,9 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         if no_retener is not None:
             raise no_retener
 
+        # Cerrar días (bloqueos.cerrar) toma la fila del negocio: así la reserva entra antes, y el dueño la ve, o
+        # espera y ya encuentra el día cerrado.
+        _compartir_negocio(s, negocio.id)
         # Reglas, excepciones, anticipación y días hacia adelante. Quién se queda con el horario lo decide después el
         # UNIQUE de res_bloques (regla 2), no esta lectura.
         dia = inicio.astimezone(ZONA_HORARIA).date()
@@ -704,6 +727,8 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
         if reserva.estado in ("asistio", "ausente"):
             raise TransicionInvalida("Ese turno ya pasó: no se puede confirmar.")
         if reserva.estado in ("retenida", "vencida"):
+            if _cerraron_despues_de_vencer(s, reserva):
+                raise HorarioOcupado("El negocio cerró ese horario: no se puede confirmar.")
             reserva.estado, reserva.confirmada_en = "confirmada", momento
             try:
                 ocupar_bloques(s, reserva, ahora=momento)
@@ -1025,6 +1050,8 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
         if reserva.estado not in ("retenida", "vencida", "confirmada") or empezado_al_pagar or reserva.fin <= momento:
             return "sin_lugar"
         if reserva.estado != "confirmada":
+            if _cerraron_despues_de_vencer(s, reserva):
+                return "sin_lugar"
             # Primero un estado vivo y después los bloques: una vencida con bloques taparía el horario para siempre.
             reserva.estado, reserva.confirmada_en = "confirmada", momento
             try:

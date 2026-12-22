@@ -7,6 +7,9 @@ solo cuando el pedido trae ADMIN_CLAVE en X-Clave.
 
 Un negocio real se ve solo con X-Clave. El demo (Negocio.demo) se ve sin clave: sus datos son inventados.
 
+Con la clave o la llave salen además los turnos de después de mañana y lo que hace falta para ocupar un horario. Los
+bloqueos del negocio (bloqueos.py) y los días cerrados se ven siempre; su rótulo, solo con clave y nunca en el demo.
+
 Los números del día son los de /admin/metricas (metricas.calcular) para hoy y ese negocio, sin copiar la cuenta.
 
 Nada de esto confirma, retiene ni cancela: solo lee.
@@ -20,12 +23,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import disponibilidad, metricas
+from . import bloqueos, disponibilidad, metricas
+from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
-from .modelos import ZONA_HORARIA, Negocio, Pago, Recurso, Reserva, Servicio
+from .modelos import ZONA_HORARIA, Negocio, Pago, Recurso, Regla, Reserva, Servicio
 from .reservas import _estado_visible
 from .textos import limpiar
 
+# Cuántos turnos de después de mañana se muestran, como mucho.
+TOPE_DESPUES = 200
 # Las vencidas (la seña no se pagó a tiempo) no ocupan el horario: en la agenda serían ruido.
 SIN_MOSTRAR = ("vencida",)
 DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -54,6 +60,31 @@ class DiaDeLaAgenda(BaseModel):
     turnos: list[TurnoDeLaAgenda]
 
 
+class RatoDeAtencion(BaseModel):
+    dia: int = Field(description="0 = lunes … 6 = domingo.")
+    desde: int = Field(description="Minutos desde la medianoche.")
+    hasta: int
+
+
+class ProfesionalParaOcupar(BaseModel):
+    id: str
+    nombre: str
+    atencion: list[RatoDeAtencion]
+
+
+class ServicioParaOcupar(BaseModel):
+    id: str
+    nombre: str
+    duracion_minutos: int
+
+
+class ParaOcupar(BaseModel):
+    """Lo que la página necesita para ofrecer horas al ocupar un horario. Quien decide si está libre es la API."""
+    grilla_minutos: int
+    profesionales: list[ProfesionalParaOcupar]
+    servicios: list[ServicioParaOcupar]
+
+
 class NumerosDelDia(BaseModel):
     """Lo de hoy, de /admin/metricas: las reservas se cuentan por el día en que se hicieron, no por el del turno."""
     visitas: int
@@ -72,6 +103,10 @@ class Agenda(BaseModel):
     con_clave: bool = Field(description="true si el pedido trajo la clave: sale el número de reserva y se puede actuar.")
     ahora: str = Field(description="Hora de Argentina de la respuesta, HH:MM.")
     dias: list[DiaDeLaAgenda] = Field(description="Hoy y mañana, en hora de Argentina.")
+    despues: list[TurnoDeLaAgenda] = Field(description="Los turnos de después de mañana. Vacía sin clave.")
+    bloqueos: list[BloqueoDeLaAgenda] = Field(description="Horarios que ocupó el negocio, desde hoy.")
+    cierres: list[CierreDeLaAgenda] = Field(description="Días enteros cerrados, desde hoy.")
+    para_ocupar: ParaOcupar | None = Field(description="null sin clave.")
     hoy: NumerosDelDia
     avisos: list[str]
 
@@ -98,6 +133,22 @@ def es_demo(negocio_id: object) -> bool:
         return bool(s.scalar(select(Negocio.demo).where(Negocio.id == negocio_id)))
 
 
+def _para_ocupar(s, negocio: Negocio) -> ParaOcupar:
+    recursos = s.scalars(select(Recurso).where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True))
+                         .order_by(Recurso.orden, Recurso.nombre, Recurso.id)).all()
+    reglas = s.scalars(select(Regla).where(Regla.recurso_id.in_([r.id for r in recursos]))
+                       .order_by(Regla.dia, Regla.desde)).all()
+    servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
+                          .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
+    return ParaOcupar(
+        grilla_minutos=negocio.grilla_minutos,
+        profesionales=[ProfesionalParaOcupar(id=r.id, nombre=limpiar(r.nombre), atencion=[
+            RatoDeAtencion(dia=g.dia, desde=g.desde, hasta=g.hasta) for g in reglas if g.recurso_id == r.id])
+            for r in recursos],
+        servicios=[ServicioParaOcupar(id=sv.id, nombre=limpiar(sv.nombre),
+                                      duracion_minutos=sv.duracion_minutos + sv.buffer_minutos) for sv in servicios])
+
+
 def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -> Agenda:
     """La agenda de hoy y mañana. Errores: NoExiste. Quién puede verla lo decide la ruta (es_demo y la clave)."""
     momento = ahora or disponibilidad._ahora()
@@ -112,12 +163,14 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
         filas = s.execute(
             select(Reserva, Servicio, Recurso.nombre)
             .join(Servicio, Servicio.id == Reserva.servicio_id).join(Recurso, Recurso.id == Reserva.recurso_id)
-            .where(Reserva.negocio_id == negocio.id, Reserva.inicio >= desde, Reserva.inicio < hasta)
+            .where(Reserva.negocio_id == negocio.id, Reserva.inicio >= desde,
+                   *(() if con_clave else (Reserva.inicio < hasta,)))
             .order_by(Reserva.inicio, Recurso.orden, Reserva.id)).all()
         ids = [reserva.id for reserva, _, _ in filas]
         pagadas = set(s.scalars(select(Pago.reserva_id).where(Pago.reserva_id.in_(ids), Pago.estado == "aprobado"))
                       ) if ids else set()
         por_dia: dict[date, list[TurnoDeLaAgenda]] = {hoy: [], manana: []}
+        despues: list[TurnoDeLaAgenda] = []
         for reserva, servicio, recurso in filas:
             estado = _estado_visible(reserva, momento)
             if estado in SIN_MOSTRAR:
@@ -125,13 +178,17 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
             inicio = reserva.inicio.astimezone(ZONA_HORARIA)
             fin = reserva.fin.astimezone(ZONA_HORARIA)
             dia = inicio.date()
-            if dia not in por_dia:
+            if dia > manana and (estado == "cancelada" or len(despues) >= TOPE_DESPUES):
                 continue
-            por_dia[dia].append(TurnoDeLaAgenda(
+            por_dia.get(dia, despues).append(TurnoDeLaAgenda(
                 reserva_id=reserva.id if con_clave else None, dia=dia.isoformat(), hora=inicio.strftime("%H:%M"),
                 hora_fin=fin.strftime("%H:%M"), servicio=limpiar(reserva.nombre_del(servicio)), profesional=limpiar(recurso),
                 estado=estado, sena=reserva.sena or 0, sena_pagada=reserva.id in pagadas, canal=reserva.origen or "",
                 via=reserva.via or "", inicial=_inicial(reserva.cliente_nombre), termino=reserva.fin <= momento))
+        ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)
+        if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
+            ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]
+        para_ocupar = _para_ocupar(s, negocio) if con_clave else None
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)
 
     datos = metricas.calcular(hoy.isoformat(), hoy.isoformat(), negocio_id, incluir_demo=True, ahora=momento)
@@ -142,6 +199,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
         ahora=momento.astimezone(ZONA_HORARIA).strftime("%H:%M"),
         dias=[DiaDeLaAgenda(fecha=dia.isoformat(), nombre=f"{titulo}, {DIAS_SEMANA[dia.weekday()]} {dia.day}/{dia.month}",
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],
+        despues=despues, bloqueos=ocupados, cierres=cierres, para_ocupar=para_ocupar,
         hoy=NumerosDelDia(visitas=total.visitas, busquedas=total.busquedas, reservas=total.reservas,
                           confirmadas=total.confirmadas, canceladas=total.canceladas,
                           senas_cobradas=total.senas_cobradas, senas_pesos=total.senas_pesos),

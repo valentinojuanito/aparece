@@ -12,17 +12,17 @@ Nada de esto confirma, cobra ni manda mails.
 """
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from . import avisos, catalogo, disponibilidad
+from . import avisos, bloqueos, catalogo, disponibilidad
 from .clientes import _sin_tildes
-from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste, _instante
-from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
+from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste
+from .modelos import MINUTOS_BLOQUE, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
 from .reservas import _transaccion, _viva
 from .semilla import ESTETICA_ID, NEGOCIO_ID
 from .textos import limpiar
@@ -300,20 +300,12 @@ def _negocio(s, negocio_id: object, *, para_cambiar: bool = False) -> Negocio:
     if not disponibilidad.es_id(negocio_id):
         raise NoExiste(_NO_EXISTE)
     consulta = select(Negocio).where(Negocio.id == negocio_id, Negocio.demo.is_(False))
-    if para_cambiar:  # dos ediciones a la vez van de a una (Postgres)
-        consulta = consulta.with_for_update(key_share=True)
+    if para_cambiar:  # dos ediciones a la vez van de a una, y cerrar días espera a quien reserva (ver bloqueos)
+        consulta = consulta.with_for_update()
     negocio = s.scalars(consulta).first()
     if negocio is None:
         raise NoExiste(_NO_EXISTE)
     return negocio
-
-
-def _dias_del_cierre(excepcion: Excepcion) -> tuple[date, date] | None:
-    """(primer día, último día) si son días enteros de Buenos Aires; si no, None."""
-    desde, hasta = excepcion.desde.astimezone(ZONA_HORARIA), excepcion.hasta.astimezone(ZONA_HORARIA)
-    if (desde.hour, desde.minute, hasta.hour, hasta.minute) != (0, 0, 0, 0):
-        return None
-    return desde.date(), hasta.date() - timedelta(days=1)
 
 
 def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = None) -> Ficha:
@@ -339,7 +331,7 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
         servicios=[ServicioDelAlta.model_construct(id=sv.id, nombre=sv.nombre, duracion_minutos=sv.duracion_minutos,
                                                    precio=sv.precio, sena=sv.sena) for sv in servicios],
         cierres=[Cierre(id=e.id, desde=dias[0], hasta=dias[1]) for e in excepciones
-                 if (dias := _dias_del_cierre(e)) is not None],
+                 if (dias := bloqueos.dias_enteros(e)) is not None],
         avisos=avisos_ or [])
 
 
@@ -395,11 +387,7 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
             servicio.activo = False
 
     for dias in datos.cierres:
-        desde, hasta = _instante(dias.desde, 0), _instante(dias.hasta, 24 * 60)
-        s.add(Excepcion(negocio_id=negocio.id, tipo="cierre", desde=desde, hasta=hasta, creado=momento))
-        en_pie = s.scalar(select(func.count()).select_from(Reserva).where(
-            Reserva.negocio_id == negocio.id, _viva(momento), Reserva.inicio < hasta, Reserva.fin > desde,
-            Reserva.inicio > momento))
+        _, en_pie = bloqueos.anotar_cierre(s, negocio, dias.desde, dias.hasta, momento)
         if en_pie:
             avisos_.append(f"En los días que cerraste (desde el {dias.desde:%d/%m}) hay {_turnos(en_pie)}: siguen en "
                            "pie. Si no se atienden, hay que cancelarlos desde la agenda.")

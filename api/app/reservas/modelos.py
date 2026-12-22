@@ -225,8 +225,30 @@ class Reserva(Base):
         return self.servicio_nombre or servicio.nombre
 
 
+class Bloqueo(Base):
+    """Un horario que el negocio dio por fuera del puente (WhatsApp, teléfono, mostrador) y ocupa desde su agenda.
+
+    No es una reserva: no guarda nada de la persona ni cuenta en las métricas. Ocupa sus Bloques igual que una reserva.
+    """
+    __tablename__ = "res_bloqueos"
+    __table_args__ = (
+        Index("ix_res_bloqueos_agenda", "negocio_id", "inicio"),
+        CheckConstraint("inicio < fin", name="ck_res_bloqueos_rango"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
+    recurso_id: Mapped[str] = mapped_column(ForeignKey("res_recursos.id"))
+    inicio: Mapped[datetime] = mapped_column(FechaUTC)
+    fin: Mapped[datetime] = mapped_column(FechaUTC)
+    # Un código de una lista fija (bloqueos.ROTULOS) o vacío: nunca texto libre (regla 3).
+    rotulo: Mapped[str] = mapped_column(String(20), default="")
+
+
 class Bloque(Base):
-    """Cinco minutos de un recurso tomados por una reserva. El UNIQUE impide dos reservas en el mismo horario (regla 2).
+    """Cinco minutos de un recurso tomados por una reserva o por un bloqueo del negocio, uno de los dos. El UNIQUE impide
+    dos en el mismo horario (regla 2).
 
     El UNIQUE solo sirve si «inicio» cae justo en un múltiplo de 5 minutos (9:00:00 y 9:00:01 serían dos filas):
     por eso la base rechaza cualquier otra hora. No hay una forma de escribirlo que valga para los dos motores, así que
@@ -241,10 +263,12 @@ class Bloque(Base):
         CheckConstraint("substr(inicio, 18) = '00.000000' AND "
                         f"CAST(substr(inicio, 15, 2) AS INTEGER) % {MINUTOS_BLOQUE} = 0",
                         name="ck_res_bloques_alineado").ddl_if(dialect="sqlite"),
+        CheckConstraint("(reserva_id IS NULL) <> (bloqueo_id IS NULL)", name="ck_res_bloques_de_uno"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    reserva_id: Mapped[str] = mapped_column(ForeignKey("res_reservas.id"), index=True)
+    reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), index=True, nullable=True)
+    bloqueo_id: Mapped[str | None] = mapped_column(ForeignKey("res_bloqueos.id"), index=True, nullable=True)
     recurso_id: Mapped[str] = mapped_column(ForeignKey("res_recursos.id"))
     inicio: Mapped[datetime] = mapped_column(FechaUTC)
 

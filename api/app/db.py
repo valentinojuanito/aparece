@@ -170,10 +170,37 @@ def _migrar_reservas(motor) -> None:
             con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo} {resto}".rstrip()))
 
 
+def _bloques_de_un_bloqueo(motor) -> None:
+    """Deja que un bloque sea de un bloqueo del negocio y no de una reserva (res_bloques.bloqueo_id). Las tablas nuevas ya
+    nacen así. En Postgres se cambia la tabla en su lugar; SQLite no puede aflojar un NOT NULL, así que se arma de nuevo
+    con sus mismas filas. Todo en una transacción; correrla de nuevo no cambia nada."""
+    revisor = inspect(motor)
+    if "res_bloques" not in revisor.get_table_names() or \
+            "bloqueo_id" in {c["name"] for c in revisor.get_columns("res_bloques")}:
+        return
+    tabla = Base.metadata.tables["res_bloques"]
+    with motor.begin() as con:
+        if motor.dialect.name == "sqlite":
+            for indice in revisor.get_indexes("res_bloques"):
+                con.execute(text(f'DROP INDEX "{indice["name"]}"'))
+            con.execute(text("ALTER TABLE res_bloques RENAME TO res_bloques_vieja"))
+            tabla.create(con)
+            con.execute(text("INSERT INTO res_bloques (id, reserva_id, recurso_id, inicio) "
+                             "SELECT id, reserva_id, recurso_id, inicio FROM res_bloques_vieja"))
+            con.execute(text("DROP TABLE res_bloques_vieja"))
+            return
+        con.execute(text("ALTER TABLE res_bloques ALTER COLUMN reserva_id DROP NOT NULL"))
+        con.execute(text("ALTER TABLE res_bloques ADD COLUMN bloqueo_id VARCHAR(32) REFERENCES res_bloqueos (id)"))
+        con.execute(text("ALTER TABLE res_bloques ADD CONSTRAINT ck_res_bloques_de_uno "
+                         "CHECK ((reserva_id IS NULL) <> (bloqueo_id IS NULL))"))
+        con.execute(text("CREATE INDEX ix_res_bloques_bloqueo_id ON res_bloques (bloqueo_id)"))
+
+
 def _migrar(motor) -> None:
     """Agrega la columna local_id a bases creadas antes del historial y agrupa los diagnósticos viejos por local, y las
     columnas nuevas del puente de reservas."""
     _migrar_reservas(motor)
+    _bloques_de_un_bloqueo(motor)
     columnas = {c["name"] for c in inspect(motor).get_columns("diagnosticos")}
     if "local_id" not in columnas:
         with motor.begin() as con:

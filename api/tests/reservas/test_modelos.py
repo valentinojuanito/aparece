@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import CheckConstraint, UniqueConstraint, func, select
+from sqlalchemy import CheckConstraint, UniqueConstraint, func, insert, select
 from sqlalchemy.exc import IntegrityError
 
 from app.db import sesion
@@ -129,7 +129,8 @@ def test_las_validaciones_tienen_nombre():
         return {c.name for c in modelo.__table__.constraints if isinstance(c, clase)}
 
     assert nombres(modelos.Bloque, UniqueConstraint) == {"uq_res_bloques_recurso_inicio"}
-    assert nombres(modelos.Bloque, CheckConstraint) == {"ck_res_bloques_alineado"}  # una por motor, con el mismo nombre
+    # La alineación es una por motor, con el mismo nombre. «de_uno»: de una reserva o de un bloqueo, nunca de los dos.
+    assert nombres(modelos.Bloque, CheckConstraint) == {"ck_res_bloques_alineado", "ck_res_bloques_de_uno"}
     assert nombres(modelos.Pago, UniqueConstraint) == {"uq_res_pagos_mp_payment"}
     assert nombres(modelos.EventoMP, UniqueConstraint) == {"uq_res_eventos_mp_evento"}
     assert nombres(modelos.Reserva, CheckConstraint) == {
@@ -162,3 +163,49 @@ def test_las_columnas_nuevas_del_dia_6_se_agregan_solas_a_una_base_que_ya_estaba
     with sesion() as s:
         (reserva,) = s.scalars(select(Reserva)).all()
         assert (reserva.via, reserva.confirmada_en, s.get(modelos.Negocio, reserva.negocio_id).prueba) == ("", None, False)
+
+
+def test_los_bloques_de_una_base_vieja_aceptan_un_bloqueo_sin_perder_ninguno():
+    """res_bloques.reserva_id era NOT NULL y no había bloqueo_id: db._migrar lo cambia solo, y correrla otra vez no
+    cambia nada. Los bloques de las reservas que ya estaban siguen, con su UNIQUE."""
+    import os
+
+    from sqlalchemy import inspect, text
+
+    from app import db
+    from app.reservas import bloqueos
+    from app.reservas.reservas import HorarioOcupado
+
+    with sesion() as s:
+        neg, ana, sv = _consultorio(s)
+        A.reservar(s, sv, ana, bsas(LUNES, "9:00"))
+        negocio_id = neg.id
+        antes = s.execute(select(Bloque.id, Bloque.reserva_id, Bloque.inicio).order_by(Bloque.id)).all()
+    with db._engine.begin() as con:
+        if db._engine.dialect.name == "sqlite":
+            con.execute(text("DROP TABLE res_bloques"))
+            con.execute(text(
+                "CREATE TABLE res_bloques (id INTEGER NOT NULL PRIMARY KEY, reserva_id VARCHAR(32) NOT NULL REFERENCES "
+                "res_reservas (id), recurso_id VARCHAR(32) NOT NULL, inicio DATETIME NOT NULL, "
+                "CONSTRAINT uq_res_bloques_recurso_inicio UNIQUE (recurso_id, inicio))"))
+            con.execute(text("CREATE INDEX ix_res_bloques_reserva_id ON res_bloques (reserva_id)"))
+            con.execute(insert(Bloque), [{"id": i, "reserva_id": r, "recurso_id": ana.id, "inicio": n}
+                                         for i, r, n in antes])
+        else:
+            con.execute(text("ALTER TABLE res_bloques DROP COLUMN bloqueo_id"))
+            con.execute(text("ALTER TABLE res_bloques ALTER COLUMN reserva_id SET NOT NULL"))
+    for _ in range(2):
+        db.iniciar(os.environ["DATABASE_URL"])
+        columnas = {c["name"]: c for c in inspect(db._engine).get_columns("res_bloques")}
+        assert columnas["bloqueo_id"]["nullable"] and columnas["reserva_id"]["nullable"]
+        assert "res_bloques_vieja" not in inspect(db._engine).get_table_names()
+        assert {i["name"] for i in inspect(db._engine).get_indexes("res_bloques")} >= {
+            "ix_res_bloques_reserva_id", "ix_res_bloques_bloqueo_id"}
+    with sesion() as s:
+        assert s.execute(select(Bloque.id, Bloque.reserva_id, Bloque.inicio).order_by(Bloque.id)).all() == antes
+        s.add(Bloque(recurso_id=ana.id, inicio=bsas(LUNES, "11:00")))  # ni de una reserva ni de un bloqueo
+        with pytest.raises(IntegrityError):
+            s.flush()
+    with pytest.raises(HorarioOcupado):
+        bloqueos.ocupar(negocio_id, dia=LUNES, hora="09:00", duracion_minutos=30, ahora=A.AHORA)
+    bloqueos.ocupar(negocio_id, dia=LUNES, hora="10:00", duracion_minutos=30, ahora=A.AHORA)
