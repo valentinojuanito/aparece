@@ -90,6 +90,18 @@ class Negocio(Base):
     # uno nuevo pisa la huella y el link viejo deja de andar. None: el negocio no tiene link.
     agenda_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agenda_desde: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Cuántos turnos de cada 10 faltaban antes de empezar, según el dueño (0 a 10). Es lo que dijo en la charla, no un
+    # dato medido: se muestra aparte de la tasa (faltas.py). None: no lo dijo.
+    faltas_de_cada_10: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A qué hora hay alguien para atender el teléfono (minutos desde la medianoche; días como «01234», 0 = lunes). Solo
+    # para contar en el resumen semanal cuántas reservas entraron fuera de ese horario: no cambia cuándo hay turnos.
+    mostrador_desde: Mapped[int] = mapped_column(Integer, default=540)
+    mostrador_hasta: Mapped[int] = mapped_column(Integer, default=1140)
+    mostrador_dias: Mapped[str] = mapped_column(String(7), default="01234")
+    # El resumen semanal por mail (resumen.py): la llave del link para dejar de recibirlo y cuándo lo dejó. None: lo
+    # recibe.
+    resumen_llave: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resumen_baja: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
 
     @property
     def direccion_visible(self) -> str | None:
@@ -207,6 +219,10 @@ class Reserva(Base):
     # Cuándo pasó a confirmada (con seña, cuando entró el pago; sin seña, al reservar). Para las métricas: se guarda
     # aunque después se cancele o se marque la asistencia.
     confirmada_en: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Cuándo se marcó «vino» o «faltó» por última vez, y cuándo se deshizo una marca por última vez. Vacías en lo
+    # marcado antes de que existieran: eso no se puede deshacer.
+    asistencia_marcada: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    asistencia_deshecha: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     cliente_nombre: Mapped[str] = mapped_column(String(120))
     cliente_telefono: Mapped[str] = mapped_column(String(40))
     cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -395,6 +411,7 @@ class Envio(Base):
     # «<tipo>:<id del evento>:<destinatario>:<canal>», por ejemplo «reserva_confirmada:<reserva_id>:persona:mail».
     clave: Mapped[str] = mapped_column(String(160))
     tipo: Mapped[str] = mapped_column(String(40))  # el del aviso (avisos.TEXTOS) o reserva_confirmada/reserva_cancelada
+    # (o «resumen_semanal»: la clave lleva el lunes de la semana, así sale una sola vez)
     destinatario: Mapped[str] = mapped_column(String(10))  # negocio | persona
     canal: Mapped[str] = mapped_column(String(20), default="mail")
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)

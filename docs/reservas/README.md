@@ -16,7 +16,9 @@
 
 10. Un negocio real se da de alta desde una pantalla (`/admin/reservas/alta/`, con `ADMIN_CLAVE`), en tres pasos: negocio, servicios y horario. Al guardar muestra todo lo que se lleva el dueño: link de reservas, QR, link privado de su agenda, link para conectar su Mercado Pago y link para Google. Desde ahí también se edita y se desactiva. La guía para hacerlo con el dueño al lado: [`alta-negocio.md`](alta-negocio.md).
 11. Desde su agenda, con su link privado, el dueño ocupa un horario que dio por WhatsApp, por teléfono o en el mostrador, cierra días y cambia su link. Un horario ocupado usa los mismos bloques que una reserva, así que nadie más lo puede reservar.
-12. La lista de lo que falta antes de cobrarle la seña a un negocio real está en `GET /api/reservas/salud` (`habilitacion`) y en el chequeo, que termina con «Se puede habilitar: sí» o «no, faltan: …». Es para mirar: no habilita nada.
+12. El dueño ve su **tasa de faltas** en la cabecera de su agenda: la semana del alta contra la semana 4, y al lado lo que dijo que le pasaba antes. Con menos de 10 turnos marcados en la semana dice «sin datos suficientes». También le avisa cuántos turnos de ayer quedaron sin marcar, y puede deshacer un «Vino» o «Faltó» dentro de las 24 horas.
+13. Los lunes puede llegarle un **resumen de su semana** por mail: reservas por origen, cuántas entraron fuera del horario del mostrador, señas cobradas y faltas. Sin datos de las personas. Está apagado salvo `RESERVAS_RESUMEN_SEMANAL=1`, y el dueño lo da de baja desde el mismo mail.
+14. La lista de lo que falta antes de cobrarle la seña a un negocio real está en `GET /api/reservas/salud` (`habilitacion`) y en el chequeo, que termina con «Se puede habilitar: sí» o «no, faltan: …». Es para mirar: no habilita nada.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -155,6 +157,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `limites.py` | Pedidos por minuto por IP y teléfonos equivocados por reserva. |
 | `salud.py` | `GET /api/reservas/salud`: si la base responde y qué está configurado, solo con sí o no (público, día 6). |
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
+| `faltas.py` | La tasa de faltas por semana desde el alta, para la agenda y las métricas. Solo lee. |
+| `resumen.py` | El resumen semanal por mail al dueño: los números, cuándo toca y la baja. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
 | `bloqueos.py` | Los horarios que el dueño ocupa por fuera y los días que cierra, desde su agenda. |
 | `alta.py` | El alta y la edición de un negocio real, y el id legible. |
@@ -177,6 +181,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña) o la llave del link del dueño (en `X-Agenda`, leída del `#k=` del link). |
+| `web/app/reservar/resumen/` | Dejar de recibir el resumen semanal, o volver a recibirlo. Se llega desde el mail. |
 | `web/app/reservar/privacidad/` | Qué se guarda al reservar, solo lo que el código guarda de verdad. Link en el pie de `/reservar` y `/turnos`. |
 | `web/app/reservar/_lib/` | Lo común de las pantallas: `diseno.css` (colores, botones, píldoras, estados), `ui.tsx` (piezas), `iconos.tsx` (íconos SVG en línea) y `api.ts` (pedidos a la API y lo que guarda el navegador). Cómo se usa: [`diseno.md`](diseno.md). |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
@@ -188,6 +193,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-arreglos/` | Capturas de los arreglos de la prueba en Windows: `/turnos` (seña simulada, «Con este link…», con el teléfono, 404) y `/reservar/compartir` con la dirección de prueba. |
 | `docs/reservas/capturas-dia7/` | Capturas de la agenda (con y sin clave) y de los dos demos en 390×844. |
 | `docs/reservas/capturas-alta/` | Capturas del alta (tres pasos y «Listo») y de la agenda del dueño con un horario ocupado, con datos inventados. |
+| `docs/reservas/capturas-agenda/` | Capturas de la agenda con la tasa de faltas, del alta con los campos nuevos, del mail del resumen y de la baja, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
 | `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado) y `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio). |
 

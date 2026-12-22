@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, text
 
 from ..db import sesion
-from . import disponibilidad
+from . import disponibilidad, faltas
 from .clientes import CANALES
 from .disponibilidad import DatoInvalido, NoExiste, es_id
 from .modelos import ZONA_HORARIA, Contador, Negocio, Pago, Recurso, Regla, Reserva
@@ -139,6 +139,12 @@ class NegocioDeLasMetricas(BaseModel):
     de_prueba: bool = Field(description="Demo o marcado como prueba.")
 
 
+class FaltasDelNegocio(faltas.Faltas):
+    negocio_id: str
+    nombre: str
+    de_prueba: bool = Field(description="Demo o marcado como prueba.")
+
+
 class Metricas(BaseModel):
     desde: str = Field(description="Primer día, AAAA-MM-DD (Argentina), incluido.")
     hasta: str = Field(description="Último día, AAAA-MM-DD (Argentina), incluido.")
@@ -147,6 +153,8 @@ class Metricas(BaseModel):
     negocios: list[NegocioDeLasMetricas] = Field(description="Los negocios que entran en la cuenta.")
     filas: list[FilaDeMetricas] = Field(description="Una por canal y via con algo para contar.")
     totales: list[FilaDeMetricas] = Field(description="El total de los reales y, aparte, el de los de prueba.")
+    faltas: list[FaltasDelNegocio] = Field(description="La tasa de faltas por semana de cada negocio, desde su alta (no "
+                                                       "depende de «desde» ni de «hasta»). No va en la planilla.")
     avisos: list[str]
 
 
@@ -207,8 +215,10 @@ def _a_utc(dia: date) -> datetime:
 
 
 def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str | None = None,
-             incluir_demo: bool = False, *, ahora: datetime | None = None) -> Metricas:
-    """Las métricas por canal y via entre dos días de Argentina. Errores: DatoInvalido (fechas), NoExiste (negocio)."""
+             incluir_demo: bool = False, *, ahora: datetime | None = None, con_faltas: bool = True) -> Metricas:
+    """Las métricas por canal y via entre dos días de Argentina. Errores: DatoInvalido (fechas), NoExiste (negocio).
+
+    Sin «con_faltas», esa lista va vacía: la agenda sin clave no la muestra y se pide cada 15 segundos."""
     momento = ahora or disponibilidad._ahora()
     primero, ultimo = rango(desde, hasta, ahora=momento)
     if negocio_id is not None and not es_id(negocio_id):
@@ -216,7 +226,8 @@ def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str
     avisos: list[str] = []
 
     with sesion() as s:
-        consulta = select(Negocio.id, Negocio.nombre, Negocio.demo, Negocio.prueba).order_by(Negocio.id)
+        consulta = select(Negocio.id, Negocio.nombre, Negocio.demo, Negocio.prueba, Negocio.creado,
+                          Negocio.faltas_de_cada_10).order_by(Negocio.id)
         if negocio_id is not None:
             consulta = consulta.where(Negocio.id == negocio_id)
         todos = s.execute(consulta).all()
@@ -235,6 +246,7 @@ def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str
         if ids:
             _contadores(s, filas, ids, de_prueba, primero, ultimo)
             _reservas(s, filas, ids, de_prueba, primero, ultimo, momento)
+        por_negocio = faltas.calcular(s, incluidos, momento) if con_faltas else {}
 
     ordenadas = sorted(filas.items(), key=lambda item: (item[0][0], item[0][1], item[0][2]))
     grupos = [False, True] if incluir_demo else [False]
@@ -249,7 +261,9 @@ def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str
         desde=primero.isoformat(), hasta=ultimo.isoformat(), negocio_id=negocio_id, incluye_demo_y_prueba=incluir_demo,
         negocios=[NegocioDeLasMetricas(id=n.id, nombre=n.nombre, de_prueba=de_prueba[n.id]) for n in incluidos],
         filas=[suma.fila(canal, via, prueba) for (prueba, canal, via), suma in ordenadas],
-        totales=totales, avisos=avisos)
+        totales=totales, avisos=avisos,
+        faltas=[FaltasDelNegocio(negocio_id=n.id, nombre=n.nombre, de_prueba=de_prueba[n.id], **dict(por_negocio[n.id]))
+                for n in incluidos if n.id in por_negocio])
 
 
 def _contadores(s, filas, ids, de_prueba, primero: date, ultimo: date) -> None:

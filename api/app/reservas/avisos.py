@@ -3,6 +3,7 @@
 - Al negocio: un turno confirmado o cancelado, y lo de la plata y Mercado Pago (un pago que tiene que devolver, una
   seña sin turno, que dejó de tomar señas). Esos últimos quedan además en res_avisos y se ven en el panel
   (GET /api/reservas/admin/avisos); en la base va solo el tipo y los ids: el texto sale del tipo al mostrarlo.
+- Al negocio, los lunes, el resumen de la semana (resumen.py), si RESERVAS_RESUMEN_SEMANAL=1.
 - A la persona, si dejó su email: el turno confirmado, con el código para ver y cancelar (accesos.py), y la cancelación.
 
 Cómo sale cada uno (la «bandeja de salida», res_envios):
@@ -24,14 +25,15 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, exists, or_, select, update
+from sqlalchemy import and_, event, exists, insert, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import _id, sesion
-from . import accesos, catalogo, mensajes
+from . import accesos, catalogo, mensajes, resumen
 from .ajustes import _entero, _texto, solo_demo
 from .canales import Canal, FallaDeEnvio
 from .clientes import _EMAIL, LARGO_EMAIL
@@ -78,6 +80,11 @@ CANALES: dict[str, Canal] = {"mail": CanalMail()}
 ESPERAS_MINUTOS = (1, 5, 15, 60, 180, 360, 720)
 MAX_INTENTOS = 8
 CADUCA_AVISO = timedelta(days=7)
+# El resumen semanal, si no pudo salir el lunes (Resend caído, la cuota del día): después ya es viejo.
+RESUMEN = "resumen_semanal"
+CADUCA_RESUMEN = timedelta(hours=48)
+# La última semana que esta copia de la API ya anotó: para no mirar la base en cada vuelta. La que manda es la base.
+_semana_anotada: date | None = None
 # Un envío tomado hace más de esto sin resultado (se cortó el proceso en el medio) se vuelve a tomar.
 TOMADO_VENCE = timedelta(minutes=10)
 # Contra quien use las reservas para mandarle mails a otra persona: como mucho 5 mails por día a una misma casilla
@@ -142,6 +149,49 @@ def anotar_reserva(s, reserva: Reserva, tipo: str, *, ahora: datetime | None = N
                         canal=canal, negocio_id=reserva.negocio_id, reserva_id=reserva.id, proximo=momento,
                         caduca=reserva.inicio))
     _despertar_despues_del_commit(s)
+
+
+def anotar_resumenes(*, ahora: datetime | None = None) -> int | None:
+    """Para la tarea periódica: los lunes desde las 9, anota el resumen de la semana de cada negocio. Llamarla de nuevo la
+    misma semana no anota otro. None si no tocaba o está apagado; si no, cuántos anotó."""
+    global _semana_anotada
+    momento = ahora or _ahora()
+    lunes = resumen.semana_que_toca(momento)
+    if not resumen.encendido() or lunes is None or lunes == _semana_anotada:
+        return None
+    if mensajes.web_url() is None:
+        registro.warning("Reservas: el resumen semanal no sale sin RESERVAS_WEB_URL (no tendría link para darse de baja)")
+        return None
+    cuantos = _anotar_resumenes(lunes, momento)
+    _semana_anotada = lunes
+    return cuantos
+
+
+def _anotar_resumenes(lunes: date, momento: datetime) -> int:
+    """Uno por negocio activo que no se haya dado de baja. La clave lleva la semana y es UNIQUE: si ya está (otra copia de
+    la API, un reinicio), ese negocio se saltea. Una transacción por negocio, así uno que choca no frena al resto."""
+    with sesion() as s:
+        ids = s.scalars(select(Negocio.id).where(Negocio.activo.is_(True), Negocio.resumen_baja.is_(None))
+                        .order_by(Negocio.id)).all()
+        claves = {f"{RESUMEN}:{id_}:{lunes.isoformat()}:negocio:mail": id_ for id_ in ids}
+        ya = set(s.scalars(select(Envio.clave).where(Envio.clave.in_(claves)))) if claves else set()
+    cuantos = 0
+    for clave, negocio_id in claves.items():
+        if clave in ya:
+            continue
+        with sesion() as s:
+            try:
+                s.execute(insert(Envio).values(
+                    clave=clave, tipo=RESUMEN, destinatario="negocio", canal="mail", negocio_id=negocio_id,
+                    proximo=momento, caduca=momento + CADUCA_RESUMEN))
+            except IntegrityError:  # lo anotó otra copia recién
+                s.rollback()
+                continue
+            resumen.poner_llave(s, negocio_id)
+            _despertar_despues_del_commit(s)
+            s.commit()
+        cuantos += 1
+    return cuantos
 
 
 def _despertar_despues_del_commit(s) -> None:
@@ -360,6 +410,8 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
     volvió a conectar."""
     if envio.tipo == "reserva_confirmada":
         return reserva is not None and reserva.estado == "confirmada"
+    if envio.tipo == RESUMEN:
+        return resumen.encendido() and negocio.activo and negocio.resumen_baja is None and bool(negocio.resumen_llave)
     if envio.tipo == "sena_devuelta":
         # Dice que el turno sigue confirmado y que el negocio decide si lo mantiene: si se canceló o ya empezó antes de
         # que salga el mail, no hay nada que decidir. (Los de una reserva caducan solos al empezar el turno; este es
@@ -412,6 +464,11 @@ def _preparar(s, envio: Envio, momento: datetime):
     tope = _tope_alcanzado(s, para, momento) if envio.destinatario == "persona" else None
     if tope:
         return Limitado(tope)
+    if envio.tipo == RESUMEN:
+        # Los números se leen ahora; la semana sale de la clave.
+        datos = resumen.de_la_semana(s, negocio, date.fromisoformat(envio.clave.split(":")[2]))
+        mensaje = None if datos.vacio else mensajes.al_negocio_resumen(datos, negocio=negocio)
+        return (mensaje, para) if mensaje else "sin_efecto"
     turno = _turno(s, reserva, negocio) if reserva is not None else None
     responder_a = _email_valido(negocio.email) if envio.destinatario == "persona" and not negocio.demo else None
     if envio.tipo == "reserva_confirmada" and envio.destinatario == "persona":

@@ -156,6 +156,9 @@ export const apiReservas = {
     pedir<ReservaPublica>(`/reservas/${enc(reserva)}/consulta`, dato),
   cancelar: (reserva: string, codigo: string) =>
     pedir<ReservaPublica>(`/reservas/${enc(reserva)}/cancelacion`, { codigo }),
+  // El mail de los lunes al dueño: dejar de recibirlo, o volver. La llave es la del link del mail y solo sirve para eso.
+  resumenPorMail: (negocio: string, llave: string, recibir: boolean) =>
+    pedir<{ recibir: boolean }>(`/negocios/${enc(negocio)}/resumen`, { llave, recibir }),
 };
 
 // Un pedido que tarda: el plan gratis de Render tarda cerca de un minuto en despertar. A los 3 segundos se avisa.

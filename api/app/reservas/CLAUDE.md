@@ -48,6 +48,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
 - habilitacion.py: la lista de lo que falta antes de RESERVAS_SOLO_DEMO=0; solo informa, nadie la mira para cobrar
 - avisos.py: mail primero; WhatsApp cuando Meta apruebe
+- faltas.py: la tasa de faltas (turnos marcados), para la agenda del dueño y las métricas; solo lee
+- resumen.py: el resumen semanal por mail al dueño y su baja; apagado salvo RESERVAS_RESUMEN_SEMANAL=1
 - agenda propia: en disponibilidad.py y reservas.py (todavía no hay carpeta agenda/; Google Calendar, después)
 - docs/reservas/ en la raíz: README.md (mapa de todos los archivos del módulo), modelo-de-datos.md, contrato-mcp.md,
   decisiones.md, deploy.md

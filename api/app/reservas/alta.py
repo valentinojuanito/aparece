@@ -36,7 +36,7 @@ _HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d|24:00")
 _TELEFONO = re.compile(r"[0-9 +()/.-]{6,40}")
 PRECIO_MAXIMO = 100_000_000
 _NO_EXISTE = "No existe ese negocio."
-_CAMPOS = ("nombre", "rubro", "zona", "direccion", "direccion_publica", "telefono", "email")
+_CAMPOS = ("nombre", "rubro", "zona", "direccion", "direccion_publica", "telefono", "email", "faltas_de_cada_10")
 
 
 class IdOcupado(ErrorDeConsulta):
@@ -87,21 +87,26 @@ class _Datos(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _hora_valida(valor: str) -> str:
+    if not _HORA.fullmatch(valor) or int(valor[3:]) % MINUTOS_BLOQUE:
+        raise ValueError("va como HH:MM, en múltiplos de 5 minutos")
+    return valor
+
+
+def _minutos(hora: str) -> int:
+    return int(hora[:2]) * 60 + int(hora[3:])
+
+
 class Tramo(_Datos):
     dia: int = Field(ge=0, le=6, description="0 = lunes … 6 = domingo.")
     desde: str = Field(description="HH:MM.")
     hasta: str = Field(description="HH:MM (24:00 = medianoche).")
 
-    @field_validator("desde", "hasta")
-    @classmethod
-    def _hora(cls, valor: str) -> str:
-        if not _HORA.fullmatch(valor) or int(valor[3:]) % MINUTOS_BLOQUE:
-            raise ValueError("va como HH:MM, en múltiplos de 5 minutos")
-        return valor
+    _hora = field_validator("desde", "hasta")(_hora_valida)
 
     @property
     def minutos(self) -> tuple[int, int]:
-        return tuple(int(h[:2]) * 60 + int(h[3:]) for h in (self.desde, self.hasta))
+        return _minutos(self.desde), _minutos(self.hasta)
 
 
 class Profesional(_Datos):
@@ -145,6 +150,22 @@ class ServicioDelAlta(_Datos):
         return self
 
 
+class Mostrador(_Datos):
+    desde: str = Field(description="HH:MM.")
+    hasta: str = Field(description="HH:MM (24:00 = medianoche).")
+    dias: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7, description="0 = lunes.")
+
+    _hora = field_validator("desde", "hasta")(_hora_valida)
+
+    @model_validator(mode="after")
+    def _en_orden(self) -> Self:
+        if _minutos(self.desde) >= _minutos(self.hasta):
+            raise ValueError("el horario del mostrador termina antes de empezar")
+        if len(set(self.dias)) < len(self.dias):
+            raise ValueError("hay un día repetido en el mostrador")
+        return self
+
+
 class Dias(_Datos):
     """Días enteros sin atención de todo el negocio, los dos incluidos."""
     desde: date
@@ -168,6 +189,11 @@ class DatosDelNegocio(_Datos):
                                                       "agentes, ni en los mails).")
     telefono: Annotated[str, Field(max_length=40)] | None = Field(None, description="El que publica el negocio.")
     email: Annotated[str, Field(max_length=200)] = Field(description="Del dueño: ahí le llegan los avisos.")
+    faltas_de_cada_10: Annotated[int, Field(ge=0, le=10, strict=True)] | None = Field(
+        None, description="Cuántos turnos de cada 10 faltan, según el dueño, antes de empezar. No es un dato medido.")
+    mostrador: Mostrador | None = Field(None, description="Cuándo hay alguien para atender el teléfono: solo para el "
+                                                          "resumen semanal. Sin mandarlo, queda como está (en un alta, "
+                                                          "de lunes a viernes de 9 a 19).")
     profesionales: list[Profesional] = Field(min_length=1, max_length=20)
     servicios: list[ServicioDelAlta] = Field(min_length=1, max_length=40)
     cierres: list[Dias] = Field(default_factory=list, max_length=40, description="Los que se suman.")
@@ -265,6 +291,8 @@ class Ficha(BaseModel):
     direccion_publica: bool
     telefono: str | None
     email: str | None
+    faltas_de_cada_10: int | None
+    mostrador: Mostrador
     activo: bool
     prueba: bool
     mp_conectado: bool
@@ -324,7 +352,9 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
     return Ficha.model_construct(
         negocio_id=negocio.id, nombre=negocio.nombre, rubro=negocio.rubro, zona=negocio.zona,
         direccion=negocio.direccion, direccion_publica=negocio.direccion_publica, telefono=negocio.telefono,
-        email=negocio.email, activo=negocio.activo, prueba=negocio.prueba,
+        email=negocio.email, faltas_de_cada_10=negocio.faltas_de_cada_10, activo=negocio.activo, prueba=negocio.prueba,
+        mostrador=Mostrador.model_construct(desde=_hhmm(negocio.mostrador_desde), hasta=_hhmm(negocio.mostrador_hasta),
+                                            dias=[int(d) for d in negocio.mostrador_dias]),
         mp_conectado=catalogo.mp_conectado(negocio), tiene_link=negocio.agenda_huella is not None,
         profesionales=[Profesional.model_construct(id=r.id, nombre=r.nombre, horario=[
             Tramo.model_construct(dia=g.dia, desde=_hhmm(g.desde), hasta=_hhmm(g.hasta))
@@ -347,6 +377,10 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
     """Pone el negocio como dicen los datos. Lo que falta de la lista queda inactivo. Devuelve los avisos."""
     for campo in _CAMPOS:
         setattr(negocio, campo, getattr(datos, campo))
+    if datos.mostrador is not None:
+        m = datos.mostrador
+        negocio.mostrador_desde, negocio.mostrador_hasta = _minutos(m.desde), _minutos(m.hasta)
+        negocio.mostrador_dias = "".join(str(d) for d in sorted(m.dias))
     recursos, servicios = _propios(s, Recurso, negocio), _propios(s, Servicio, negocio)
 
     quedan = set()
@@ -409,7 +443,8 @@ def _el_mismo(s, negocio_id: str, datos: NegocioNuevo, momento: datetime) -> Fic
     hoy = momento.astimezone(ZONA_HORARIA).date()
 
     def lo_cargado(x) -> tuple:
-        return (*(getattr(x, campo) for campo in _CAMPOS),
+        m = x.mostrador or ficha.mostrador
+        return (*(getattr(x, campo) for campo in _CAMPOS), (m.desde, m.hasta, sorted(m.dias)),
                 [(p.nombre, sorted((t.dia, *t.minutos) for t in p.horario)) for p in x.profesionales],
                 [(v.nombre, v.duracion_minutos, v.precio, v.sena) for v in x.servicios],
                 {(c.desde, c.hasta) for c in x.cierres if c.hasta >= hoy})

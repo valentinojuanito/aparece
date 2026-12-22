@@ -1100,6 +1100,57 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   controlar(await pagina.getByText(/abrí el link privado que te pasó Aparecé/).isVisible(), "no explica cómo entrar");
 });
 
+prueba("agenda del dueño: marca «Vino» en un turno de ayer, ve la tasa en la cabecera y lo deshace", async ({ contexto, base }) => {
+  const id = "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  const ayerAr = iso(ahora - 24 * 60 * MINUTO).slice(0, 10);
+  const semana = (semana, asistio, ausente, en_curso = false) => {
+    const desde = iso(ahora - (22 - 7 * (semana - 1)) * 24 * 60 * MINUTO).slice(0, 10);
+    const hasta = iso(ahora - (16 - 7 * (semana - 1)) * 24 * 60 * MINUTO).slice(0, 10);
+    const marcados = asistio + ausente;
+    return { semana, desde, hasta, en_curso, asistio, ausente, marcados,
+      porcentaje: marcados >= 10 ? Math.round((1000 * ausente) / marcados) / 10 : null };
+  };
+  let marca = null;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.llave !== LLAVE) return [401, { detail: "Ese link de la agenda no anda." }];
+    if (p.metodo === "POST") {
+      marca = p.ruta.endsWith("/deshacer") ? null : p.cuerpo.estado;
+      return [200, {}];
+    }
+    // Con el de ayer se llega a los 10 marcados: antes de eso no hay tasa.
+    const semanas = [semana(1, 7, 3), semana(2, 4, 1), semana(3, 11, 1), semana(4, 7 + (marca ? 1 : 0), 2, true)];
+    return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: id.replace("d1", "e2") })] }),
+      anteriores: [turnoDe({ reserva_id: id, dia: ayerAr, hora: "10:00", hora_fin: "10:45", termino: true,
+        estado: marca ?? "confirmada", se_puede_deshacer: marca !== null })],
+      ayer_sin_marcar: marca ? 0 : 1,
+      faltas: { segun_el_negocio: 3, minimo: 10, semanas, semana_del_alta: semanas[0], semana_4: semanas[3] } }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const cabecera = pagina.getByRole("group", { name: "Faltas" });
+  await cabecera.getByText("Antes, según el negocio").waitFor();
+  controlar((await cabecera.innerText()).includes("3 de cada 10"), "no muestra lo que dijo el negocio");
+  controlar((await cabecera.innerText()).includes("sin datos suficientes (9 de 10 marcados)"), "con 9 marcados no lo dice");
+  await capturar(pagina, "36-agenda-faltas-sin-datos.png");
+  await cabecera.getByRole("button", { name: "Marcar ahora" }).click();
+  const deAyer = pagina.locator("li", { hasText: "10:00" });
+  await deAyer.getByText("Acciones").click();
+  await deAyer.getByRole("button", { name: "Vino" }).click();
+  await pagina.getByText("Listo: quedó que vino.").waitFor();
+  await cabecera.getByText("20%", { exact: true }).waitFor();
+  controlar((await cabecera.innerText()).includes("de faltas, esta semana (2 de 10 turnos marcados)"),
+    `la cabecera dice: ${await cabecera.innerText()}`);
+  controlar(!(await cabecera.getByText("sin marcar").count()), "sigue diciendo que quedó uno sin marcar");
+  await capturar(pagina, "37-agenda-faltas.png");
+  await pagina.getByRole("status").getByRole("button", { name: "Deshacer" }).click();
+  await pagina.getByText("Listo: el turno quedó sin marcar.").waitFor();
+  await cabecera.getByText("Ayer quedó 1 turno sin marcar.").waitFor();
+  const ruta = `/api/reservas/negocios/estetica-real/agenda/reservas/${id}/asistencia`;
+  const posts = pedidos.filter((p) => p.metodo === "POST").map((p) => p.ruta);
+  controlar(JSON.stringify(posts) === JSON.stringify([ruta, `${ruta}/deshacer`]), `acciones: ${posts}`);
+});
+
 prueba("agenda del dueño: ocupar sobre una reserva lo dice y no hace nada; cerrar días avisa los turnos en pie", async ({ contexto, base }) => {
   const LLAVE = "Zz9-_".repeat(8) + "abc";
   const cierre = { id: "c1", desde: mananaAr, hasta: mananaAr, recurso_id: null, profesional: null };
@@ -1152,6 +1203,41 @@ prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada
 });
 
 // --- Alta de un negocio (día 8) ---
+
+prueba("resumen semanal: la baja pide un toque, y desde ahí mismo se puede volver", async ({ contexto, base }) => {
+  const LLAVE = "Rs9-".repeat(8);
+  const pedidos = await conAgenda(contexto, async (p) =>
+    p.cuerpo?.llave === LLAVE ? [200, { recibir: p.cuerpo.recibir }] : [404, { detail: "Ese link no anda." }]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/resumen/?n=estetica-real#k=${LLAVE}`);
+  await pagina.getByText("¿No querés recibir más el resumen semanal?").waitFor();
+  controlar(!pedidos.length, "se dio de baja con solo abrir el link");
+  await capturar(pagina, "38-resumen-baja.png");
+  await pagina.getByRole("button", { name: "No recibirlo más" }).click();
+  await pagina.getByText("Listo: no te llega más").waitFor();
+  await pagina.getByRole("button", { name: "Volver a recibirlo" }).click();
+  await pagina.getByText("Listo: te vuelve a llegar los lunes").waitFor();
+  controlar(JSON.stringify(pedidos.map((p) => [p.ruta, p.cuerpo.recibir])) === JSON.stringify([
+    ["/api/reservas/negocios/estetica-real/resumen", false], ["/api/reservas/negocios/estetica-real/resumen", true]]),
+    `pedidos: ${JSON.stringify(pedidos)}`);
+  controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(k), LLAVE),
+    "guardó la llave");
+  await pagina.goto(`${base}/reservar/resumen/?n=estetica-real#k=${"x".repeat(32)}`);
+  await pagina.reload();
+  await pagina.getByRole("button", { name: "No recibirlo más" }).click();
+  await pagina.getByText("Ese link no anda.").waitFor();
+  // Sin respuesta (la API dormida): dice qué hacer, y no que quedó.
+  await contexto.route("**/api/reservas/negocios/*/resumen", async (ruta) => {
+    await new Promise((listo) => setTimeout(listo, 3500));
+    await ruta.abort();
+  });
+  await pagina.getByRole("button", { name: "No recibirlo más" }).click();
+  await pagina.getByText(/Está tardando más de lo normal/).waitFor();
+  await pagina.getByText("No sabemos si quedó guardado: tocá el botón de nuevo.").waitFor();
+  controlar(!(await pagina.getByText("Listo:").count()), "dice que quedó sin respuesta de la API");
+  await pagina.goto(`${base}/reservar/resumen/?n=estetica-real`);
+  await pagina.getByText("A este link le falta una parte").waitFor();
+});
 
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
   let buena = false;
@@ -1283,6 +1369,7 @@ async function deAltaAAgenda(contexto, base) {
   await pagina.getByLabel("Dirección (opcional)").fill("Calle 50 N.º 123");
   await pagina.getByLabel("Mostrarla a la gente").uncheck();
   await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await pagina.getByLabel("Cuántos le faltan hoy (opcional)").selectOption("3");
   await capturar(pagina, "40-alta-1-negocio.png");
   await pagina.getByRole("button", { name: "Seguir" }).click();
   // Paso 2: dos servicios, uno con seña.
@@ -1299,8 +1386,11 @@ async function deAltaAAgenda(contexto, base) {
   await pagina.getByRole("button", { name: "Dar de alta" }).click();
   await pagina.getByText("Marcá al menos un día de atención.").waitFor();
   for (const dia of ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]) {
-    await pagina.getByRole("checkbox", { name: dia }).check();
+    await pagina.getByRole("checkbox", { name: new RegExp(`^${dia}`) }).check();
   }
+  // El mostrador abre también los sábados, hasta las 20: es solo para el resumen semanal.
+  await pagina.getByRole("checkbox", { name: "Mostrador: sábado" }).check();
+  await pagina.getByLabel("Cierra", { exact: true }).fill("20:00");
   await pagina.getByRole("button", { name: "Agregar un corte al mediodía el domingo" }).click();
   await capturar(pagina, "42-alta-3-horario.png");
   await pagina.getByRole("button", { name: "Dar de alta" }).click();
@@ -1317,11 +1407,20 @@ async function deAltaAAgenda(contexto, base) {
   await fila.getByRole("button", { name: "Editar" }).click();
   controlar(await pagina.getByLabel("Nombre", { exact: true }).inputValue() === nombre, "la edición no vino cargada");
   controlar(!(await pagina.getByLabel("Nombre para el link").count()), "deja cambiar el id");
+  controlar(await pagina.getByLabel("Cuántos le faltan hoy (opcional)").inputValue() === "3", "no guardó lo que dijo el dueño");
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  controlar(await pagina.getByLabel("Cierra", { exact: true }).inputValue() === "20:00" &&
+    await pagina.getByRole("checkbox", { name: "Mostrador: sábado" }).isChecked(), "no guardó el horario del mostrador");
 
   // La agenda, con el link privado: ocupa las 10 de mañana «por WhatsApp».
   const agenda = await contexto.newPage();
   agenda.on("dialog", (d) => void d.accept());
   await agenda.goto(base + new URL(linkAgenda, base).pathname + new URL(linkAgenda, base).search + new URL(linkAgenda, base).hash);
+  // Recién dado de alta: no hay tasa, y al lado va lo que dijo el dueño.
+  const faltas = agenda.getByRole("group", { name: "Faltas" });
+  await faltas.getByText("3 de cada 10").waitFor();
+  controlar((await faltas.innerText()).includes("esta semana: sin datos suficientes (0 de 10 marcados)"), "inventa una tasa");
   await agenda.getByRole("button", { name: "Ocupar horario" }).click();
   await agenda.getByRole("button", { name: "Mañana" }).click();
   await agenda.getByRole("button", { name: "WhatsApp" }).click();

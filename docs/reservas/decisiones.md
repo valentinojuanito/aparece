@@ -528,7 +528,7 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - **(día 6) Las visitas cuentan cargas de la página, no personas:** recargar `/reservar` suma otra. Contar personas pediría guardar algo de cada una (una cookie o la IP), y eso no se guarda.
 - **(día 6) Las búsquedas de los agentes cuentan cada `ver_horarios`:** un agente que pide tres semanas seguidas suma tres. Y un agente que abre la página web en lugar de usar MCP (si corre JavaScript) cuenta como visita de la web, con `via=link`.
 - **(día 6) «Fuera de horario» usa los horarios de hoy:** si un negocio cambia sus horarios, las reservas viejas se miden con los nuevos. No mira feriados ni vacaciones.
-- **(día 6) La asistencia no se puede corregir.** Si el negocio marca «faltó» por error, queda así; hoy solo se arregla con SQL.
+- **(día 6, cambiado el 22/12/2026) La asistencia se puede deshacer solo dentro de las 24 horas.** Antes no se podía corregir. Pasado ese plazo, o si se marcó antes de la rama `puente-agenda`, se arregla solo con SQL.
 
 ## Día 7: Estética Demo, agenda y demo para video
 
@@ -842,3 +842,43 @@ Valentino dejó dicho que en ese caso gana este documento.
 - **La conexión no puede escribir** (`default_transaction_read_only`), y la copia se comprueba antes de darla por buena.
 - **El registro de respaldos es local** (`api/respaldos/registro.json`): el servidor no puede saber si existe una copia en tu computadora.
 - **La copia tiene datos personales** que la retención de 12 meses no alcanza. Por eso `deploy.md` pide borrar las viejas.
+
+## La agenda del dueño, para usar (22/12/2026, rama `puente-agenda`)
+
+Lo pidió Valentino: tasa de faltas, recordatorio por WhatsApp y resumen semanal. Se hicieron el primero y el tercero. Nada de esto confirma reservas ni cambia cómo se cobra, y `RESERVAS_SOLO_DEMO` no se tocó.
+
+### «Recordar» por WhatsApp: no se hizo, espera una decisión
+
+El pedido decía que, si chocaba con este documento, no se hiciera. Choca en dos lugares:
+
+- **El teléfono sale de la agenda.** El día 7 se decidió, y el 22/12 se repitió, que ni el nombre entero ni el teléfono salen nunca de la agenda, tampoco con la clave. El botón tiene que abrir `wa.me/<teléfono>`: con el link del dueño alcanza para leer el teléfono de cada paciente, y ese link es una llave que se puede filtrar.
+- **El link para cancelar no se puede armar.** De cada código se guarda solo la huella, y un código no sale nunca en una respuesta de la API. Sin código, `/turnos` deja ver el turno con el teléfono pero no cancelar: «cancelá desde este link» sería falso. Dar un código nuevo en cada recordatorio rompe esa regla.
+
+Además, la frase pedida («el dueño ve el teléfono de su paciente solo al recordarle un turno») no es exacta: desde el día 4 el mail de cada reserva ya le lleva nombre, teléfono y email.
+
+Opciones: **(a)** permitir el teléfono y el nombre de pila solo en la redirección a WhatsApp, con un link que deja ver el turno y un texto que para cancelar le pide que responda el mensaje; **(b)** lo mismo y además un código nuevo por recordatorio, como excepción escrita a la regla del código; **(c)** dejarlo como está: el dueño le escribe desde el mail de la reserva. Se recomienda (a). No se dejó nada a medio hacer, y por eso el resumen no cuenta turnos recordados.
+
+### Tasa de faltas (`faltas.py`)
+
+- **Tasa = faltó / (vino + faltó).** Un turno sin marcar no cuenta para ningún lado.
+- **Las semanas son de 7 días desde el alta,** por el día del turno, y se comparan la 1 y la 4. Con semanas de calendario, la del alta quedaría cortada.
+- **Con menos de 10 marcados en la semana no hay porcentaje:** «sin datos suficientes», con cuántos van.
+- **Lo que dijo el dueño va aparte,** como «antes, según el negocio», en un número entero de cada 10. No se mezcla ni se resta: uno es lo que recuerda y el otro es lo medido.
+- **En su propia agenda la ve también un negocio demo o de prueba,** con la llave. En `/admin/metricas` esos quedan afuera, salvo con `incluir_demo=1`.
+- **Sin llave ni clave no sale nada** de esto, tampoco en el demo.
+- **«Ayer» es ayer,** pero *Días anteriores* cubre 7 días: el lunes se marca lo del viernes.
+- **Deshacer cambia lo decidido el día 6.** Son 24 horas desde que se marcó, y queda cuándo se marcó y cuándo se deshizo. El turno vuelve a `confirmada`, que es como estaba: no es otra forma de confirmar, porque solo se puede deshacer una asistencia, y esa solo sale de una confirmada. Lo marcado antes de que existiera el registro no se deshace.
+
+### Resumen semanal (`resumen.py`)
+
+- **Lo dispara la tarea periódica de la API,** los lunes de 9 a 24. Es gratis y no suma servicios ni claves. La comparación con el cron de Render y con un monitor externo está en `deploy.md`, paso 16.
+- **Una vez por semana y negocio:** la clave del envío lleva el lunes y tiene `UNIQUE`.
+- **«Reservas» son las que se confirmaron,** por el día en que se hicieron, aunque después se cancelaran. Una retenida que venció sin pagar no cuenta.
+- **«Por IA» suma Claude, ChatGPT, Gemini y los agentes que no se reconocen.** «Por tu link» es todo lo demás que no es QR ni Google, con Instagram y WhatsApp adentro.
+- **Las señas van por el día del pago,** y las faltas, por el día del turno.
+- **El horario del mostrador no es el de atención.** Se carga en el alta y solo sirve para esta cuenta. `fuera_de_horario`, de las métricas, sigue mirando el de atención.
+- **Una semana sin nada no manda mail.** Si no pudo salir en 48 horas, no sale: ya es viejo.
+- **Los demos van solo a `RESERVAS_DEMO_EMAIL`,** con «[Prueba]».
+- **La baja pide un toque.** Abrir el link no alcanza, porque los antivirus de correo abren los links solos. Desde ahí mismo se puede volver.
+- **La llave de la baja se guarda tal cual,** a diferencia de la de la agenda: cada mail la repite y solo prende o apaga este mail.
+- **Sin `RESERVAS_WEB_URL` no sale:** iría sin forma de darse de baja.

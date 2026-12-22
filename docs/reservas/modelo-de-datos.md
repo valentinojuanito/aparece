@@ -17,6 +17,8 @@ res_negocios ─┬─ res_recursos ──── res_reglas
 res_eventos_mp (avisos de Mercado Pago)
 ```
 
+**Faltas y resumen semanal (rama `puente-agenda`):** ninguna tabla nueva. Hay ocho columnas nuevas en tablas que ya existían: en `res_negocios`, `faltas_de_cada_10`, `mostrador_desde`, `mostrador_hasta`, `mostrador_dias`, `resumen_llave` y `resumen_baja`; en `res_reservas`, `asistencia_marcada` y `asistencia_deshecha`. Las agrega `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
+
 **Alta y agenda del dueño (rama `puente-alta`):** `res_bloqueos` es nueva. Hay tres columnas nuevas en tablas que ya existían: `res_negocios.direccion_publica`, `res_reservas.servicio_nombre` y `res_bloques.bloqueo_id`. Además `res_bloques.reserva_id` pasó a aceptar vacío, con la validación `ck_res_bloques_de_uno`. Todo lo hace `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
 
 **Día 6:** `res_contadores` es nueva y `create_all` la crea sola. Además hay tres columnas nuevas en tablas que ya existían: `res_reservas.via`, `res_reservas.confirmada_en` y `res_negocios.prueba`. Como `create_all` no agrega columnas a una tabla que ya está, las agrega `db._migrar()`, que corre sola al arrancar la API (después de `create_all`): solo agrega lo que falta, nunca borra ni cambia nada, y correrla de nuevo no hace nada. No hay que tocar nada en Neon.
@@ -48,6 +50,10 @@ res_eventos_mp (avisos de Mercado Pago)
 | `mp_user_id` | La cuenta de Mercado Pago del negocio (su número de usuario). Se guarda al conectar y es el cobrador que tiene que figurar en cada pago para confirmar una reserva. Desconectar no la borra: sirve para reconocer pagos que entren después. |
 | `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso cuando el token ya venció, los borra. Si Mercado Pago no deja renovar pero el access token todavía vale, se borra solo el refresh (queda vacío) y se sigue cobrando hasta `mp_token_vence`: el negocio tiene que volver a conectar antes. Para cobrar alcanza con el access token y el `mp_user_id`; además tiene que poder leerse con la `RESERVAS_CLAVE_CIFRADO` de ahora y no estar vencido. |
 | `mp_token_vence` | Cuándo vence el access token (Mercado Pago lo da por 180 días). Se renueva solo cuando le quedan menos de 30. |
+| `faltas_de_cada_10` | De cada 10 turnos, a cuántos le faltaban antes de empezar, según el dueño (0 a 10). Es lo que dijo, no un dato medido: se muestra aparte de la tasa. Vacía si no lo dijo. |
+| `mostrador_desde`, `mostrador_hasta`, `mostrador_dias` | Cuándo hay alguien para atender el teléfono: minutos desde la medianoche (540 y 1140) y días (`01234`, 0 es lunes). Solo para contar en el resumen semanal; no cambia cuándo hay turnos. |
+| `resumen_llave` | La llave del link para dejar de recibir el resumen semanal. Se guarda tal cual porque cada mail la vuelve a llevar; no abre nada más. Vacía hasta el primer resumen. |
+| `resumen_baja` | Cuándo el dueño dejó de recibir el resumen. Vacía: lo recibe. |
 
 ### res_recursos: lo que se reserva
 
@@ -81,11 +87,13 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `negocio_id`, `servicio_id`, `recurso_id` | De quién es el turno. |
 | `inicio`, `fin` | El turno, sin el buffer. |
 | `servicio_nombre`, `buffer_minutos`, `precio`, `sena` | Copias del servicio al momento de reservar: editarlo después no cambia una reserva ya hecha. `servicio_nombre` está vacío en las de antes de esta columna, que muestran el nombre actual. |
-| `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. |
+| `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. Dentro de las 24 horas de marcada, una asistencia se puede deshacer y vuelve a `confirmada`. |
 | `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
 | `origen` | El canal por donde entró, de una lista fija: `claude`, `chatgpt`, `gemini`, `web`, `whatsapp` u `otro`. Por MCP sale del nombre del cliente (o, si no alcanza, de su User-Agent); el texto que manda el cliente nunca se guarda. |
 | `via` | (Día 6.) Solo en las de la web: de qué link llegó la persona, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `google`, `link` u `otro`. Sale del parámetro `via` de la dirección de `/reservar`; lo que no es de la lista queda `otro`, y sin parámetro, `link`. Vacía (`''`, nunca NULL) en las de los agentes y en las de antes del día 6. Es una pista para contar: no cambia nada de la reserva. |
 | `confirmada_en` | (Día 6.) Cuándo pasó a confirmada: sin seña, al reservar; con seña, cuando entró el pago verificado. Se queda aunque después se cancele o se marque la asistencia. Vacía si nunca se confirmó (y en las de antes del día 6). Sirve para las métricas. |
+| `asistencia_marcada` | Cuándo se marcó «vino» o «faltó» por última vez. Desde ahí corren las 24 horas para deshacerlo. Vacía en lo marcado antes de que existiera la columna: eso no se puede deshacer. |
+| `asistencia_deshecha` | Cuándo se deshizo una marca por última vez. Vacía si nunca. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
 
@@ -143,7 +151,7 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | --- | --- |
 | `id` | Un uuid4 en hexadecimal: es también la clave de idempotencia en Resend, y no se puede repetir entre una base de prueba y la de producción que usen la misma cuenta. |
 | `clave` | Qué evento es y para quién, por ejemplo `reserva_confirmada:<reserva>:persona:mail` o `aviso:<aviso>:negocio:mail`. Tiene UNIQUE (`uq_res_envios_clave`): cada aviso sale una sola vez aunque el aviso de Mercado Pago llegue repetido o en paralelo. |
-| `tipo` | `reserva_confirmada`, `reserva_cancelada` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). |
+| `tipo` | `reserva_confirmada`, `reserva_cancelada`, `resumen_semanal` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). La clave del resumen lleva el lunes de la semana (`resumen_semanal:<negocio>:<lunes>:negocio:mail`): por eso sale una sola vez por semana. |
 | `destinatario`, `canal` | `negocio` o `persona`; `mail`. **La dirección no se guarda acá:** se lee al mandar, del negocio o de la reserva. |
 | `negocio_id`, `reserva_id`, `aviso_id` | De qué es. |
 | `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio) o `sin_efecto` (la reserva ya no estaba como decía el aviso; o, en un `sena_devuelta`, el turno ya había empezado). Un mail que pasó el tope de mails queda `pendiente`, con `error` `tope_direccion` o `tope_del_dia`. |

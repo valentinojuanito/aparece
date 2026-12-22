@@ -20,6 +20,8 @@ Vas a usar:
 | Quiénes atienden | Cada profesional tiene su agenda | Si atiende solo, no se carga nadie |
 | Días y horarios, con el corte del mediodía | De ahí salen los turnos libres | |
 | Feriados y vacaciones que ya sabe | Esos días no se ofrecen turnos | Los cierra después desde su agenda |
+| De cada 10 turnos, ¿a cuántos le faltan hoy? (opcional) | Se lo muestra su agenda al lado de lo medido, como «antes, según el negocio». Que lo diga a ojo | Queda vacío |
+| A qué hora hay alguien para atender el teléfono | Solo para contar, en el resumen de los lunes, cuántas reservas entraron fuera de ese horario | Queda de lunes a viernes de 9 a 19 |
 | ¿Da turnos por WhatsApp, por teléfono o en el mostrador? | **Si los da, hay que cargarlos en la agenda** (paso 4): si no, alguien puede reservar esa misma hora | |
 
 No le pidas contraseñas de nada. No anotes nada de sus pacientes ni motivos de consulta: no hay dónde cargarlo, a propósito.
@@ -29,7 +31,7 @@ No le pidas contraseñas de nada. No anotes nada de sus pacientes ni motivos de 
 1. Abrí la pantalla de alta, poné la clave y tocá *Dar de alta un negocio*.
 2. **Paso 1, Negocio.** Al escribir el nombre se arma solo el identificador, por ejemplo `consultorio-dra-perez`. Va en su link y en su QR: miralo bien con el dueño. **Después de guardar no se puede cambiar.**
 3. **Paso 2, Servicios.** Nombre, minutos, precio y seña. Poné nombres como los diría un paciente («Limpieza dental»).
-4. **Paso 3, Horario.** Los días que atiende, con el corte del mediodía si lo hay, y los días cerrados.
+4. **Paso 3, Horario.** Los días que atiende, con el corte del mediodía si lo hay, el horario del mostrador (no cambia cuándo hay turnos) y los días cerrados.
 5. *Dar de alta*. Aparece la pantalla **Listo**, con todo lo que se lleva el dueño y un botón *Copiar* en cada cosa.
 
 Si se corta a la mitad, lo cargado queda en esa pestaña (no la cierres): *Seguir con lo que quedó a medias*. Para cambiar algo después, entrá a la misma pantalla y tocá el negocio. Los turnos que ya estaban reservados conservan el servicio, el precio y la seña que tenían.
@@ -57,6 +59,8 @@ Mientras los negocios reales no estén habilitados (`RESERVAS_SOLO_DEMO` en `1`)
    - Abrí su link de reservas y mostrale que esa hora ya no se ofrece.
    - Toca *Liberar* y la hora vuelve.
 4. Mostrale *Cerrar días*, para un feriado o las vacaciones. Los turnos que ya estaban reservados **siguen en pie**: la pantalla dice cuántos son y tiene que avisarles él.
+
+5. Mostrale *Vino* y *Faltó*, que aparecen cuando termina el turno. Si se equivoca, tiene 24 horas para tocar *Deshacer*. Con 10 turnos marcados en una semana, arriba le sale su tasa de faltas; con menos dice «sin datos suficientes». Si se olvidó, los de los últimos 7 días están en *Días anteriores*.
 
 La frase para que le quede: «Cada vez que des un turno por WhatsApp o por teléfono, ocupalo acá. Son dos toques. Si no, otra persona puede reservar esa hora».
 

@@ -7,6 +7,7 @@ import { destinoDeLosLinks } from "../_lib/compartir";
 import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
+import { TasaDeFaltas, type Faltas } from "./faltas";
 import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS, type Bloqueo, type Cierre, type ParaOcupar } from "./ocupar";
 
 // Agenda del negocio: /reservar/agenda/?n=ID. Los turnos de hoy y mañana (hora de Argentina) y los números del día,
@@ -42,7 +43,11 @@ type Turno = {
   via: string;
   inicial: string;
   termino: boolean;
+  // Falta en una API que todavía no publicó la versión nueva, igual que las tres de más abajo.
+  se_puede_deshacer?: boolean;
 };
+
+type Vuelta = { texto: string; ruta: string; listo: string };
 
 type DatosDeLaAgenda = {
   negocio_id: string;
@@ -52,6 +57,9 @@ type DatosDeLaAgenda = {
   ahora: string;
   dias: { fecha: string; nombre: string; turnos: Turno[] }[];
   despues: Turno[];
+  anteriores?: Turno[];
+  ayer_sin_marcar?: number | null;
+  faltas?: Faltas | null;
   bloqueos: Bloqueo[];
   cierres: Cierre[];
   para_ocupar: ParaOcupar | null;
@@ -177,6 +185,7 @@ function sena(t: Turno): string | null {
   return t.sena_pagada ? `Seña ${pesos(t.sena)} paga` : `Seña ${pesos(t.sena)} sin pagar`;
 }
 
+const DESHECHO = "Listo: el turno quedó sin marcar.";
 const LIBERADO = "Listo: ese horario vuelve a ofrecerse.";
 const ABIERTO = "Listo: esos días vuelven a ofrecerse.";
 
@@ -192,8 +201,10 @@ function Agenda() {
   const [pideClave, setPideClave] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  // Lo último que ocupó o cerró, para deshacerlo con un toque desde el mismo aviso.
-  const [deshacer, setDeshacer] = useState<{ texto: string; ruta: string; listo: string } | null>(null);
+  const [verAnteriores, setVerAnteriores] = useState(false);
+  const refAnteriores = useRef<HTMLDetailsElement>(null);
+  // Lo último que ocupó, cerró o marcó, para deshacerlo con un toque desde el mismo aviso.
+  const [deshacer, setDeshacer] = useState<Vuelta | null>(null);
   const [panel, setPanel] = useState<"ocupar" | "cerrar" | null>(null);
   const [linkNuevo, setLinkNuevo] = useState<string | null>(null);
   // Cada pedido lleva su número: solo vale la respuesta del último. Así un refresco que salió antes (con otra clave, o
@@ -294,13 +305,15 @@ function Agenda() {
 
   const rutaAgenda = `/negocios/${encodeURIComponent(negocioId)}/agenda`;
 
-  async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown) {
+  // Con «vuelta», el aviso ofrece deshacer lo que se acaba de hacer.
+  async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) {
     setOcupado(marca);
     setAviso(null);
     setDeshacer(null);
     try {
       await pedir(ruta, { llave, clave }, "POST", cuerpo ?? {});
       setAviso(texto);
+      if (vuelta) setDeshacer(vuelta);
       await cargar();
     } catch (e) {
       setAviso((e as Error).message);
@@ -429,6 +442,8 @@ function Agenda() {
   }
 
   const n = datos.hoy;
+  const anteriores = datos.anteriores ?? [];
+  const sinMarcar = anteriores.filter((t) => t.estado === "confirmada").length;
   const [hoy, manana] = datos.dias.map((d) => d.fecha);
   // Ocupar, cerrar y cambiar el link son del dueño: solo con su link, no con la clave del panel.
   const para = llave && datos.con_clave ? datos.para_ocupar : null;
@@ -491,6 +506,16 @@ function Agenda() {
           <span className="size-2.5 rounded-full bg-(--r-ok)" aria-hidden="true" />
           Actualizada a las {datos.ahora} · se actualiza sola
         </p>
+        {datos.faltas && (
+          <TasaDeFaltas
+            faltas={datos.faltas}
+            sinMarcar={datos.ayer_sin_marcar ?? 0}
+            alMarcar={() => {
+              setVerAnteriores(true);
+              refAnteriores.current?.scrollIntoView({ block: "start" });
+            }}
+          />
+        )}
       </header>
 
       <section aria-label="Números de hoy" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -579,6 +604,28 @@ function Agenda() {
             Ya lo guardé
           </button>
         </section>
+      )}
+
+      {anteriores.length > 0 && (
+        <details
+          ref={refAnteriores}
+          className="mt-6"
+          open={verAnteriores}
+          onToggle={(e) => setVerAnteriores(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer py-2 text-[18px] font-bold">
+            Días anteriores{sinMarcar > 0 && ` · ${sinMarcar} sin marcar`}
+          </summary>
+          {[...new Set(anteriores.map((t) => t.dia))].map((fecha) => (
+            <div key={fecha} className="mt-3">
+              <h3 className="text-[16px] font-semibold">{conMayuscula(diaConNombre(fecha))}</h3>
+              {lineaDelDia(
+                fecha,
+                anteriores.filter((t) => t.dia === fecha),
+              )}
+            </div>
+          ))}
+        </details>
       )}
 
       {datos.dias.map((dia) => (
@@ -751,7 +798,7 @@ function FilaDeTurno({
   conClave: boolean;
   rutas: string;
   ocupado: string | null;
-  actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown) => Promise<void>;
+  actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) => Promise<void>;
 }) {
   const estado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
   const laSena = sena(t);
@@ -760,6 +807,9 @@ function FilaDeTurno({
   const puedeMarcar = conClave && id && t.estado === "confirmada" && t.termino;
   const puedeCancelar = conClave && id && (t.estado === "confirmada" || t.estado === "retenida") && !t.termino;
   const cancelada = t.estado === "cancelada";
+  const vuelta = { texto: "Deshacer", ruta: `${ruta}/asistencia/deshacer`, listo: DESHECHO };
+  const marcar = (estado: "asistio" | "ausente", texto: string) =>
+    void actuar(`${id}-${estado}`, texto, `${ruta}/asistencia`, { estado }, vuelta);
   return (
     <li className="relative flex gap-3">
       <div className="w-[52px] shrink-0 pt-3 text-right">
@@ -780,6 +830,16 @@ function FilaDeTurno({
           {laSena && <span className={`r-estado ${t.sena_pagada ? "r-estado-ok" : "r-estado-sena"}`}>{laSena}</span>}
           <span className="r-estado r-estado-neutro">{deDonde(t)}</span>
         </div>
+        {t.se_puede_deshacer && id && (
+          <button
+            type="button"
+            className="r-enlace mt-1 text-[15px]"
+            disabled={ocupado !== null}
+            onClick={() => void actuar(`${id}-deshacer`, DESHECHO, vuelta.ruta)}
+          >
+            Deshacer
+          </button>
+        )}
         {(puedeMarcar || puedeCancelar) && (
           // Las acciones, plegadas: la agenda queda limpia y se abren solo para el turno que hace falta.
           <details className="mt-1">
@@ -791,7 +851,7 @@ function FilaDeTurno({
                     type="button"
                     disabled={ocupado !== null}
                     className={`${BOTON_PRINCIPAL} w-auto flex-1`}
-                    onClick={() => actuar(`${id}-asistio`, "Listo: quedó que vino.", `${ruta}/asistencia`, { estado: "asistio" })}
+                    onClick={() => marcar("asistio", "Listo: quedó que vino.")}
                   >
                     Vino
                   </button>
@@ -799,7 +859,7 @@ function FilaDeTurno({
                     type="button"
                     disabled={ocupado !== null}
                     className={`${BOTON_SECUNDARIO} w-auto flex-1`}
-                    onClick={() => actuar(`${id}-ausente`, "Listo: quedó que faltó.", `${ruta}/asistencia`, { estado: "ausente" })}
+                    onClick={() => marcar("ausente", "Listo: quedó que faltó.")}
                   >
                     Faltó
                   </button>
