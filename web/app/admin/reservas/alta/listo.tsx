@@ -91,7 +91,9 @@ export function Listo({
           {!ficha.activo
             ? "Está desactivado: su link de reservas no abre hasta que lo vuelvas a activar."
             : conSena && !ficha.mp_conectado
-              ? "Ya se pueden reservar los servicios sin seña. Los que tienen seña, cuando conecte su Mercado Pago."
+              ? ficha.servicios.every((s) => s.sena > 0)
+                ? "Todavía no toma turnos: todos sus servicios llevan seña. Empieza cuando conecte su Mercado Pago."
+                : "Ya se pueden reservar los servicios sin seña. Los que tienen seña, cuando conecte su Mercado Pago."
               : "Ya toma turnos. Esto es lo que se lleva el dueño."}
         </p>
       </header>

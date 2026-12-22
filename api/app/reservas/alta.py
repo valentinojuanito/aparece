@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from . import avisos, bloqueos, catalogo, disponibilidad
 from .clientes import _sin_tildes
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste
-from .modelos import MINUTOS_BLOQUE, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
+from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
 from .reservas import _transaccion, _viva
 from .semilla import ESTETICA_ID, NEGOCIO_ID
 from .textos import limpiar
@@ -36,6 +36,7 @@ _HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d|24:00")
 _TELEFONO = re.compile(r"[0-9 +()/.-]{6,40}")
 PRECIO_MAXIMO = 100_000_000
 _NO_EXISTE = "No existe ese negocio."
+_CAMPOS = ("nombre", "rubro", "zona", "direccion", "direccion_publica", "telefono", "email")
 
 
 class IdOcupado(ErrorDeConsulta):
@@ -344,7 +345,7 @@ def _propios(s, clase, negocio: Negocio) -> dict:
 
 def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> list[str]:
     """Pone el negocio como dicen los datos. Lo que falta de la lista queda inactivo. Devuelve los avisos."""
-    for campo in ("nombre", "rubro", "zona", "direccion", "direccion_publica", "telefono", "email"):
+    for campo in _CAMPOS:
         setattr(negocio, campo, getattr(datos, campo))
     recursos, servicios = _propios(s, Recurso, negocio), _propios(s, Servicio, negocio)
 
@@ -398,10 +399,29 @@ def _turnos(cuantos: int) -> str:
     return f"{cuantos} {'turno' if cuantos == 1 else 'turnos'}"
 
 
+def _el_mismo(s, negocio_id: str, datos: NegocioNuevo, momento: datetime) -> Ficha | None:
+    """La ficha del negocio que ya tiene ese id, si es este mismo pedido repetido: todos los datos iguales y todavía sin
+    link de la agenda («Listo» lo saca apenas aparece, así que nadie llegó a verla). Si no, None."""
+    negocio = s.get(Negocio, negocio_id)
+    if negocio is None or negocio.demo or not negocio.activo or negocio.agenda_huella is not None:
+        return None
+    ficha = _ficha(s, negocio, momento)
+    hoy = momento.astimezone(ZONA_HORARIA).date()
+
+    def lo_cargado(x) -> tuple:
+        return (*(getattr(x, campo) for campo in _CAMPOS),
+                [(p.nombre, sorted((t.dia, *t.minutos) for t in p.horario)) for p in x.profesionales],
+                [(v.nombre, v.duracion_minutos, v.precio, v.sena) for v in x.servicios],
+                {(c.desde, c.hasta) for c in x.cierres if c.hasta >= hoy})
+    return ficha if lo_cargado(ficha) == lo_cargado(datos) else None
+
+
 def crear(datos: NegocioNuevo, *, ahora: datetime | None = None) -> Ficha:
-    """Da de alta un negocio real. Errores: IdOcupado (el id corregido a mano ya está)."""
+    """Da de alta un negocio real. Si es el mismo pedido otra vez (la respuesta anterior se perdió), devuelve el que ya
+    entró. Errores: IdOcupado (el id corregido a mano ya está)."""
     momento = ahora or disponibilidad._ahora()
-    ocupado = "Ya hay un negocio con ese id: «{}». Probá con otro (por ejemplo, con -2 al final)."
+    ocupado = ("Ya hay un negocio con ese id: «{}». Si lo acabás de cargar, está en la lista: editalo ahí. Si es otro, "
+               "probá con otro id (por ejemplo, con -2 al final).")
     with _transaccion() as s:
         negocio_id = datos.id or _id_libre(s, datos.nombre)
         negocio = Negocio(id=negocio_id, creado=momento, nombre=datos.nombre, activo=True, demo=False, prueba=False)
@@ -410,7 +430,10 @@ def crear(datos: NegocioNuevo, *, ahora: datetime | None = None) -> Ficha:
             s.flush()  # decide la clave primaria, no un chequeo previo
         except IntegrityError:
             s.rollback()
-            raise IdOcupado(ocupado.format(negocio_id)) from None
+            ya_esta = _el_mismo(s, negocio_id, datos, momento)
+            if ya_esta is None:
+                raise IdOcupado(ocupado.format(negocio_id)) from None
+            return ya_esta
         avisos_ = _guardar(s, negocio, datos, momento)
         ficha = _ficha(s, negocio, momento, avisos_)
         s.commit()
@@ -424,8 +447,10 @@ def editar(negocio_id: object, datos: NegocioEditado, *, ahora: datetime | None 
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         for cierre_id in dict.fromkeys(datos.quitar_cierres):
             cierre = s.get(Excepcion, cierre_id) if disponibilidad.es_id(cierre_id) else None
-            if cierre is None or cierre.negocio_id != negocio.id or cierre.recurso_id is not None:
-                raise NoExiste("Ese cierre ya no está: volvé a abrir la edición.")
+            if cierre is None:  # el dueño ya lo abrió desde su agenda: es lo que se pedía
+                continue
+            if cierre.negocio_id != negocio.id or cierre.recurso_id is not None:
+                raise NoExiste("Ese cierre no es de este negocio: volvé a abrir la edición.")
             s.delete(cierre)
         avisos_ = _guardar(s, negocio, datos, momento)
         ficha = _ficha(s, negocio, momento, avisos_)

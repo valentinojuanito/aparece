@@ -21,7 +21,7 @@ import secrets
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from ..db import sesion
 from . import mensajes
@@ -69,21 +69,19 @@ def _negocio(s, negocio_id: object) -> Negocio:
 def generar(negocio_id: object, *, con_la_llave: str | None = None, ahora: datetime | None = None) -> LinkDeLaAgenda:
     """Una llave nueva para el negocio. La anterior, si había, deja de andar.
 
-    con_la_llave: la que trae el dueño que la cambia. Se vuelve a mirar con la fila tomada: si dos la cambian a la vez
-    (el dueño y quien se la copió), la vieja sirve una sola vez. LlaveVencida si ya no es la que anda."""
+    con_la_llave: la que trae el dueño que la cambia. La mira la misma sentencia que la cambia: si dos la cambian a la
+    vez (el dueño y quien se la copió), la vieja sirve una sola vez. LlaveVencida si ya no es la que anda."""
     momento = ahora or datetime.now(UTC)
     llave = secrets.token_urlsafe(32)
     with sesion() as s:
         negocio = _negocio(s, negocio_id)
-        if con_la_llave is not None:
-            actual = s.scalar(select(Negocio.agenda_huella).where(Negocio.id == negocio.id)
-                              .with_for_update(key_share=True))
-            if not actual or not hmac.compare_digest(actual, huella(negocio.id, con_la_llave)):
-                raise LlaveVencida("Ese link de la agenda ya no anda.")
-        negocio.agenda_huella = huella(negocio.id, llave)
-        negocio.agenda_desde = momento
-        s.commit()
         nid = negocio.id
+        cambio = update(Negocio).where(Negocio.id == nid).values(agenda_huella=huella(nid, llave), agenda_desde=momento)
+        if con_la_llave is not None:
+            cambio = cambio.where(Negocio.agenda_huella == huella(nid, con_la_llave))
+        if not s.execute(cambio.execution_options(synchronize_session=False)).rowcount:
+            raise LlaveVencida("Ese link de la agenda ya no anda.")
+        s.commit()
     camino = f"/reservar/agenda/?n={nid}#k={llave}"
     web = mensajes.web_url()
     return LinkDeLaAgenda(negocio_id=nid, llave=llave, link=f"{web}{camino}" if web else camino,

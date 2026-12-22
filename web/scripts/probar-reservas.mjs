@@ -1185,6 +1185,69 @@ prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a ped
   controlar(await pagina.evaluate(() => sessionStorage.length) === 0, "Salir dejó algo guardado");
 });
 
+prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los montos con centavos no pasan", async ({ contexto, base }) => {
+  const ficha = (cuerpo) => ({ negocio_id: cuerpo.id, ...cuerpo, activo: true, prueba: false, mp_conectado: false, tiene_link: false,
+    servicios: cuerpo.servicios.map((s) => ({ ...s, id: "s1" })), profesionales: cuerpo.profesionales.map((p) => ({ ...p, id: "p1" })),
+    cierres: [], avisos: [] });
+  let guardado = null;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/id-de-negocio")) return [200, { negocio_id: guardado ? "consultorio-peres-2" : "consultorio-peres" }];
+    if (p.ruta.endsWith("/agenda/link")) return [200, { link: `/reservar/agenda/?n=x#k=${"a".repeat(43)}` }];
+    if (p.ruta.endsWith("/mercadopago/conexion")) return [409, { detail: "Todavía no." }];
+    if (p.metodo === "POST" && p.ruta.endsWith("/negocios")) {
+      const primera = !guardado;
+      guardado = ficha(p.cuerpo);
+      return primera ? [502, "<html>se cortó</html>", "text/html"] : [201, guardado];
+    }
+    if (p.metodo === "PUT") return [200, ficha({ ...p.cuerpo, id: guardado.negocio_id })];
+    if (p.ruta.endsWith("/negocios")) return [200, { negocios: guardado ? [guardado] : [] }];
+    return [200, guardado];
+  });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await boton("Entrar").click();
+  await boton("Dar de alta un negocio").click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Peres");
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "consultorio-peres"));
+  await pagina.getByLabel("Rubro").selectOption("odontologia");
+  await pagina.getByLabel("Zona").fill("La Plata");
+  await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await boton("Seguir").click();
+  await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("Limpieza");
+  for (const mal of ["5000.00", "5.00", "5000,50"]) {
+    await pagina.getByLabel("Seña", { exact: true }).fill(mal);
+    await boton("Seguir").click();
+    await pagina.getByText(/van en pesos, sin centavos/).waitFor();
+    await pagina.getByLabel("Seña", { exact: true }).fill("");
+  }
+  await pagina.getByLabel("Seña", { exact: true }).fill("$ 5.000");
+  await boton("Seguir").click();
+  await boton("Arrancar con lunes a viernes, 9 a 13 y 15 a 19").click();
+  await boton("Dar de alta").click();
+  await pagina.getByText("No pudimos completar el pedido.", { exact: false }).waitFor();
+  // Va y vuelve hasta el paso 1: el id no se propone de nuevo.
+  await boton("Volver").click();
+  await boton("Volver").click();
+  await pagina.waitForTimeout(700);
+  for (let i = 0; i < 2; i++) await boton("Seguir").click();
+  await boton("Dar de alta").click();
+  await pagina.getByText("Todavía no toma turnos: todos sus servicios llevan seña.", { exact: false }).waitFor();
+  const altas = pedidos.filter((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).map((p) => p.cuerpo);
+  controlar(altas.length === 2 && JSON.stringify(altas[0]) === JSON.stringify(altas[1]), "el reintento no mandó lo mismo");
+  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000, `mandó ${JSON.stringify(altas[0])}`);
+  // Quien atiende solo se llama como el negocio: al corregir el nombre, se corrige también.
+  await boton("Volver a los negocios").click();
+  await boton("Editar").click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Pérez");
+  for (let i = 0; i < 2; i++) await boton("Seguir").click();
+  await boton("Guardar los cambios").click();
+  await pagina.getByRole("heading", { name: "Consultorio Pérez" }).waitFor();
+  const put = pedidos.find((p) => p.metodo === "PUT").cuerpo;
+  controlar(put.profesionales[0].nombre === "Consultorio Pérez", `el profesional quedó como ${put.profesionales[0].nombre}`);
+});
+
 const API_LOCAL = (process.env.API_LOCAL ?? "").replace(/\/+$/, "");
 const DE_PUNTA_A_PUNTA = "de punta a punta con la API local: alta de un negocio, ocupar un horario y cambiar el link";
 if (API_LOCAL && process.env.CLAVE_PANEL) {

@@ -4,13 +4,14 @@ El id sale legible del nombre y no cambia nunca; el negocio nace activo, sin dem
 no borra nada ni cambia una reserva ya hecha; desactivar lo saca de lo público y sus turnos siguen en su agenda.
 """
 
+import time
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import alta, catalogo, disponibilidad, mensajes, reservas, semilla
+from app.reservas import alta, bloqueos, catalogo, disponibilidad, llave_agenda, mensajes, reservas, semilla
 from app.reservas.disponibilidad import armar_horario_id
 from app.reservas.modelos import Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
 
@@ -99,7 +100,7 @@ def test_un_id_largo_repetido_entra_en_32(panel):
 def test_el_id_se_puede_corregir_antes_de_guardar_y_despues_no(panel):
     ficha = _crear(panel, id="dra-perez")
     assert ficha["negocio_id"] == "dra-perez"
-    repetido = panel.post(BASE, json=datos(id="dra-perez"), headers=PANEL)
+    repetido = panel.post(BASE, json=datos(id="dra-perez", nombre="Otra Dra. Pérez"), headers=PANEL)
     assert repetido.status_code == 409 and "dra-perez" in repetido.json()["detail"]
     cambio = panel.put(f"{BASE}/dra-perez", json=_para_editar(ficha, id="otro-id"), headers=PANEL)
     assert cambio.status_code == 422
@@ -390,11 +391,60 @@ def test_dos_altas_a_la_vez_con_el_mismo_id_dejan_una(panel):
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(6) as hilos:
-        estados = list(hilos.map(lambda _: panel.post(BASE, json=datos(id="dra-perez"), headers=PANEL).status_code,
-                                 range(6)))
+        estados = list(hilos.map(lambda n: panel.post(BASE, json=datos(id="dra-perez", nombre=f"Dra. Pérez {n}"),
+                                                      headers=PANEL).status_code, range(6)))
     assert sorted(estados) == [201] + [409] * 5
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(Servicio)) == 2
+
+
+def test_repetir_el_mismo_alta_devuelve_el_negocio_que_ya_entro(panel):
+    """La respuesta se perdió y la pantalla manda lo mismo: no queda un segundo negocio ni un error que lleve a crearlo."""
+    pedido = datos(id="dra-perez", cierres=[{"desde": MARTES.isoformat(), "hasta": MARTES.isoformat()}])
+    primera, otra_vez = (panel.post(BASE, json=pedido, headers=PANEL) for _ in range(2))
+    assert (primera.status_code, otra_vez.status_code) == (201, 201) and otra_vez.json() == primera.json()
+    with sesion() as s:
+        assert s.scalar(select(func.count()).select_from(Servicio)) == 2
+        assert s.scalar(select(func.count()).select_from(Excepcion)) == 1
+    for cambio in ({"email": "otro@ejemplo.com.ar"}, {"zona": "City Bell"}, {"cierres": []},
+                   {"servicios": pedido["servicios"][:1]}):
+        distinto = panel.post(BASE, json=pedido | cambio, headers=PANEL)
+        assert distinto.status_code == 409 and "dra-perez" in distinto.json()["detail"]
+    # Con el link de la agenda ya entregado no es un reintento: devolverlo haría que «Listo» le cambie el link al dueño.
+    llave_agenda.generar("dra-perez")
+    assert panel.post(BASE, json=pedido, headers=PANEL).status_code == 409
+
+
+def test_sacar_un_cierre_que_el_dueno_ya_abrio_no_frena_la_edicion(panel):
+    ficha = _crear(panel, cierres=[{"desde": MARTES.isoformat(), "hasta": MARTES.isoformat()}])
+    cierre = ficha["cierres"][0]["id"]
+    bloqueos.abrir(cierre, negocio_id=ficha["negocio_id"])
+    r = panel.put(f"{BASE}/{ficha['negocio_id']}", headers=PANEL,
+                  json=_para_editar(ficha, zona="City Bell", quitar_cierres=[cierre]))
+    assert r.status_code == 200 and (r.json()["zona"], r.json()["cierres"]) == ("City Bell", [])
+
+
+@pytest.mark.parametrize("que", [Negocio, Servicio])
+def test_una_reserva_que_espero_a_que_lo_desactiven_no_entra(panel, que):
+    """Llegó antes de que se guardara el cambio y leyó «activo»: al tomar la fila del negocio lo mira de nuevo."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ficha = _crear(panel)
+    servicio = ficha["servicios"][0]["id"]
+    horario = armar_horario_id(servicio, ficha["profesionales"][0]["id"], bsas(LUNES, "9:00"))
+    with ThreadPoolExecutor(1) as hilo:
+        with reservas._transaccion() as s:
+            s.scalar(select(Negocio.id).where(Negocio.id == ficha["negocio_id"]).with_for_update())
+            s.get(que, ficha["negocio_id"] if que is Negocio else servicio).activo = False
+            s.flush()
+            pedido = hilo.submit(reservas.retener, horario, "Juana Prueba", "11 5555-1234", canal="web")
+            time.sleep(0.5)
+            assert not pedido.done()
+            s.commit()
+        with pytest.raises(disponibilidad.NoExiste):
+            pedido.result(timeout=20)
+    with sesion() as s:
+        assert s.scalar(select(func.count()).select_from(Reserva)) == 0
 
 
 def test_via_google_cuenta_en_las_metricas(panel):

@@ -505,9 +505,10 @@ def _tomar(s, reserva_id: object) -> Reserva | None:
                      .execution_options(populate_existing=True)).first()
 
 
-def _compartir_negocio(s, negocio_id: str) -> None:
-    """Toma la fila del negocio de forma compartida: no estorba a otras reservas, solo espera a quien cierra días."""
-    s.scalar(select(Negocio.id).where(Negocio.id == negocio_id).with_for_update(read=True, key_share=True))
+def _compartir_negocio(s, negocio_id: str) -> bool:
+    """Toma la fila del negocio de forma compartida: no estorba a otras reservas, solo espera a quien cierra días, lo
+    edita o lo desactiva. Devuelve si está activo, leído con la fila ya tomada."""
+    return s.scalar(select(Negocio.activo).where(Negocio.id == negocio_id).with_for_update(read=True, key_share=True))
 
 
 def _cerraron_despues_de_vencer(s, reserva: Reserva) -> bool:
@@ -640,8 +641,11 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             raise no_retener
 
         # Cerrar días (bloqueos.cerrar) toma la fila del negocio: así la reserva entra antes, y el dueño la ve, o
-        # espera y ya encuentra el día cerrado.
-        _compartir_negocio(s, negocio.id)
+        # espera y ya encuentra el día cerrado. Editarlo y desactivarlo, igual: lo que se leyó arriba pudo cambiar en
+        # esa espera.
+        if not _compartir_negocio(s, negocio.id) or \
+                not s.scalar(select(Servicio.activo).where(Servicio.id == servicio.id)):
+            raise NoExiste("Ese horario ya no existe: pedí los horarios de nuevo.")
         # Reglas, excepciones, anticipación y días hacia adelante. Quién se queda con el horario lo decide después el
         # UNIQUE de res_bloques (regla 2), no esta lectura.
         dia = inicio.astimezone(ZONA_HORARIA).date()

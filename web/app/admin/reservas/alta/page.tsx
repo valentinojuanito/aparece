@@ -208,6 +208,18 @@ function Panel({
     }
   }
 
+  const editar = (id: string) => pedir<Ficha>(clave, `/negocios/${encodeURIComponent(id)}`, "PUT", paraLaApi(f));
+
+  // El id queda fijo antes de mandar: si la respuesta se pierde, el reintento lleva el mismo y la API devuelve el que ya
+  // entró, en vez de crear otro con -2.
+  async function darDeAlta(): Promise<Ficha> {
+    const id =
+      f.id ||
+      (await pedir<{ negocio_id: string }>(clave, `/id-de-negocio?nombre=${encodeURIComponent(f.nombre.trim())}`)).negocio_id;
+    cambiar({ id, idAMano: true });
+    return pedir<Ficha>(clave, "/negocios", "POST", paraLaApi({ ...f, id }));
+  }
+
   async function seguir(paso: number) {
     const falta = loQueFalta(f, paso);
     if (falta) return setFalla(falta);
@@ -217,12 +229,7 @@ function Panel({
     setOcupado(true);
     setFalla(null);
     try {
-      const ficha = await conDemora(
-        f.editando
-          ? pedir<Ficha>(clave, `/negocios/${encodeURIComponent(f.editando)}`, "PUT", paraLaApi(f))
-          : pedir<Ficha>(clave, "/negocios", "POST", paraLaApi(f)),
-        setLento,
-      );
+      const ficha = await conDemora(f.editando ? editar(f.editando) : darDeAlta(), setLento);
       guardarBorrador(null);
       ir({ cual: "listo", ficha, nuevo: !f.editando });
     } catch (e) {

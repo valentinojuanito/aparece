@@ -160,7 +160,10 @@ export function deLaFicha(f: Ficha): Formulario {
   const profesionales = f.profesionales.map((p) => {
     const semana = semanaVacia();
     for (const t of p.horario) semana[t.dia].push({ desde: t.desde, hasta: aCampo(t.hasta) });
-    return { id: p.id, nombre: p.nombre, semana };
+    // Si atiende una sola persona y no se cargó quién, se llama como el negocio (paraLaApi): se muestra vacío, así sigue
+    // al nombre del negocio cuando se corrige.
+    const nombre = f.profesionales.length === 1 && p.nombre === f.nombre ? "" : p.nombre;
+    return { id: p.id, nombre, semana };
   });
   const primera = JSON.stringify(profesionales[0]?.semana);
   return {
@@ -188,11 +191,12 @@ export function deLaFicha(f: Ficha): Formulario {
   };
 }
 
-// «20.000» o «$ 20000» → 20000. Vacío, null. Lo que no es un número entero, NaN.
+// «20.000» o «$ 20000» → 20000. Vacío, null. Lo que no es un número entero, NaN: el punto vale solo para los miles
+// («5000.00» no es quinientos mil).
 export function plata(texto: string): number | null {
-  const limpio = texto.replace(/[$\s.]/g, "");
+  const limpio = texto.replace(/[$\s]/g, "");
   if (!limpio) return null;
-  return /^\d{1,9}$/.test(limpio) ? Number(limpio) : NaN;
+  return /^(\d{1,9}|\d{1,3}(\.\d{3}){1,2})$/.test(limpio) ? Number(limpio.replaceAll(".", "")) : NaN;
 }
 
 export const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
@@ -215,7 +219,7 @@ export function loQueFalta(f: Formulario, paso: number): string | null {
       const precio = plata(s.precio);
       const sena = plata(s.sena);
       if (Number.isNaN(precio) || Number.isNaN(sena))
-        return `En «${s.nombre}», el precio y la seña van en pesos, solo con números.`;
+        return `En «${s.nombre}», el precio y la seña van en pesos, sin centavos: por ejemplo, 20.000.`;
       if (precio !== null && (sena ?? 0) > precio) return `En «${s.nombre}», la seña es más que el precio.`;
     }
     if (f.profesionales.length > 1 && f.profesionales.some((p) => !p.nombre.trim()))

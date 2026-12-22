@@ -802,6 +802,10 @@ Valentino dejó dicho que en ese caso gana este documento.
 ### Alta (`alta.py`, `/admin/reservas/alta`)
 
 - **El id sale del nombre** y se corrige solo antes de guardar. Dos altas a la vez con el mismo id: decide la clave primaria. Los ids de los demos están reservados.
+- **Repetir el mismo alta no crea otro negocio.** Si la respuesta se pierde (corte de datos en el celular), el reintento lleva el mismo id: con todos los datos iguales y sin link de la agenda todavía, la API devuelve el que ya entró. Con algo distinto, 409.
+- **El punto en un monto separa miles y nada más:** «20.000» vale; «5000.00» se rechaza, en vez de guardarse cien veces más grande.
+- **Quien atiende solo y no cargó su nombre se llama como el negocio,** y cambia con él.
+- **Desactivar o editar un negocio espera a las reservas en curso,** y la reserva que esperó vuelve a mirar si el negocio y el servicio siguen activos (`reservas._compartir_negocio`).
 - **Una dirección no pública no sale en ningún lado:** ni en la web, ni en las tools, ni en los mails.
 - **Editar no borra.** Un servicio o un profesional que se saca queda inactivo, porque sus reservas lo nombran. La reserva guarda también el nombre del servicio (`servicio_nombre`), además de la duración, el precio y la seña que ya copiaba.
 - **Los demos no se tocan desde el alta:** los carga la semilla.
