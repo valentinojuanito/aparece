@@ -479,6 +479,7 @@ Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de u
 
 - **Quién la ve:** un negocio de demostración, cualquiera, sin clave. Uno real, solo con `X-Clave: <ADMIN_CLAVE>`; sin clave o con una equivocada, 401, también si el negocio no existe (así no se puede averiguar qué ids existen). Con la clave, uno que no existe da 404. Una clave equivocada da 401 también en el demo. Sin `ADMIN_CLAVE` configurada, o corta, un negocio real da 503 y el demo se sigue viendo sin clave.
 - **Qué trae cada turno:** `dia`, `hora`, `hora_fin`, `servicio`, `profesional`, `estado` (`retenida`, `confirmada`, `cancelada`, `asistio` o `ausente`; las vencidas no salen), `sena` (en pesos), `sena_pagada` (Mercado Pago confirmó el pago), `canal`, `via`, `inicial` (la inicial del nombre con punto, «J.») y `termino` (ya terminó: se puede marcar la asistencia). **Nunca** el nombre entero, el teléfono, el email ni el código. `reserva_id` sale solo con la clave (para marcar la asistencia o cancelar en `/admin`); sin clave, `null`.
+- **Faltas (rama `puente-agenda`), solo con la llave o la clave:** `faltas` (la tasa por semana desde el alta; ver «Faltas» abajo), `ayer_sin_marcar` (cuántos turnos de ayer quedaron sin marcar) y `anteriores` (de los últimos 7 días, los turnos sin marcar y los que todavía se pueden deshacer, con los mismos campos de cada turno). Cada turno trae `se_puede_deshacer`. Sin llave ni clave: `null`, vacío o `false`.
 - **Los números del día** (`hoy`): `visitas`, `busquedas`, `reservas`, `confirmadas`, `canceladas`, `senas_cobradas` y `senas_pesos` de hoy, los mismos que da `GET /admin/metricas` para hoy y ese negocio (las reservas se cuentan por el día en que se hicieron, no por el del turno).
 - Además: `negocio_id`, `negocio` (nombre), `demo`, `con_clave`, `ahora` (HH:MM de Argentina), `dias` (dos, con `fecha`, `nombre` —«Hoy, martes 15/12»— y `turnos` ordenados por hora) y `avisos` (en el demo, el de demostración).
 - `formato=csv` o `formato=csv_ar` (para Excel en castellano: punto y coma y BOM) devuelve los turnos en una planilla con las columnas `dia`, `hora`, `hora_fin`, `servicio`, `profesional`, `estado`, `sena`, `sena_pagada`, `canal`, `via`, `inicial`: sin el número de reserva ni datos de la persona. Pide la clave también en el demo.
@@ -491,10 +492,15 @@ Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de u
 | `POST /api/reservas/negocios/{negocio_id}/agenda/bloqueos/{bloqueo_id}/liberacion` | Lo libera. 404 si no es de ese negocio |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/cierres` | Cierra un día o un rango. Las reservas que ya había siguen en pie y la respuesta dice cuántas son |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/cierres/{cierre_id}/apertura` | Los vuelve a abrir |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia/deshacer` | Deshace un «Vino» o «Faltó» marcado hace menos de 24 horas: el turno vuelve a `confirmada`. Repetirlo no cambia nada. 409 si pasó el plazo o si se marcó antes de que existiera el registro; 404 si no es de ese negocio |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/link` | Cambia el link privado: devuelve el nuevo, una sola vez, y el anterior deja de andar al instante |
 
 Las tools no cambiaron. `ver_horarios` deja de ofrecer un horario ocupado o un día cerrado, y `reservar` responde que ya no está disponible, igual que si lo hubiera tomado otra reserva. Un agente nunca ve que fue un bloqueo ni su rótulo.
 - `Cache-Control: no-store`. Gasta del balde de lo que lee. Un parámetro de más da 422. Solo lee: no confirma, retiene ni cancela nada. Las acciones de la página van a las rutas del panel de siempre (`/admin/reservas/{id}/asistencia` y `/admin/reservas/{id}/cancelacion`).
+
+## La baja del resumen semanal
+
+`POST /api/reservas/negocios/{negocio_id}/resumen` con `{"llave": "…", "recibir": false}` deja de mandarle al dueño el resumen de los lunes; con `true`, vuelve. Responde `{"recibir": …}`. La llave va en el link de cada resumen y no sirve para otra cosa: no abre la agenda ni muestra datos. Si no es la de ese negocio, o el negocio no existe, 404 con el mismo texto. La llama la página `/reservar/resumen/`; no es una tool, y las tools no cambiaron.
 
 ## Lo que llama Mercado Pago
 
@@ -524,6 +530,7 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | `GET /api/reservas/admin/avisos?negocio_id=…` | Los últimos 100 avisos para los negocios: pagos para devolver (`pago_sin_turno`, `pago_doble`), pagos que no coinciden con la seña (`pago_no_coincide`), señas devueltas o con contracargo de una reserva confirmada que todavía no empezó (`sena_devuelta`), Mercado Pago conectado (`mp_conectado`), que no deja renovar el permiso y hay que volver a conectar antes de la fecha de corte del panel (`mp_reconectar`), que llegó esa fecha de corte (`mp_corte`, día 4) o sin permiso (`mp_sin_cobro`). Cada uno con `tipo`, `texto`, `reserva_id` y `mp_payment_id` (el número de operación en Mercado Pago). Sin datos del cliente. Desde el día 4, cada uno sale además por mail al negocio. |
 | `GET /api/reservas/admin/envios?negocio_id=…` | (Día 4.) Si los mails salen: `{"mail_configurado", "faltan_variables", "link_en_los_mails", "aviso", "envios"}`. `envios` son los últimos 100 mails (al negocio y a las personas) con `tipo`, `destinatario` (`negocio` o `persona`, nunca la dirección), `estado` (`pendiente`, `enviando`, `enviado`, `fallido`, `sin_destino`, `caducado` o `sin_efecto`), `intentos`, `proximo`, `enviado`, `error` (un código fijo: `http_422`, `red`, `timeout`, `cuota_diaria`, `tope_direccion`, `tope_del_dia`…) y `proveedor_id` (el id del mail en Resend, para buscarlo en su panel). |
 | `POST /api/reservas/admin/reservas/{reserva_id}/asistencia` | (Día 6.) Con `{"estado": "asistio"}` o `{"estado": "ausente"}`, y nada más (sin notas). Marca si la persona vino o faltó, solo en una reserva confirmada y solo cuando el turno ya terminó. Devuelve la reserva. Marcar lo mismo otra vez da 200 sin cambiar nada; 409 si el turno todavía no terminó («El turno todavía no terminó: la asistencia se marca cuando termina.»), si ya estaba marcada al revés o si la reserva no está confirmada; 404 si no existe; 422 con otro estado o un campo de más (sin repetir lo que se mandó). No confirma ni cancela nada. |
+| `POST /api/reservas/admin/reservas/{reserva_id}/asistencia/deshacer` | (Rama `puente-agenda`.) Lo mismo que hace el dueño desde su agenda: deshace la marca dentro de las 24 horas. Sin cuerpo. |
 | `GET /api/reservas/negocios/{negocio_id}/agenda?formato=…` | (Día 7.) La agenda de hoy y mañana: ver «Agenda» abajo. Es la única ruta fuera de `/admin` que acepta la clave: el demo se ve sin ella, un negocio real solo con ella. |
 | `GET /api/reservas/admin/metricas?desde=…&hasta=…&negocio_id=…&incluir_demo=1&formato=csv` | (Día 6.) De dónde vienen las reservas y cuántas se concretan, por canal y via. Todo opcional: `desde` y `hasta` son días de Argentina (`AAAA-MM-DD`, incluidos; sin fechas, los últimos 30 días; hasta 366 días); `negocio_id`, uno solo (404 si no existe); `incluir_demo=1` suma el demo y los negocios marcados como prueba, siempre aparte; `formato=csv` devuelve una planilla con las mismas columnas, y `formato=csv_ar` la misma planilla para Excel en castellano (ver abajo). 422 con fechas mal escritas o al revés, un rango largo, otro formato o un parámetro de más. Ver abajo. |
 | `POST /api/reservas/admin/reservas/{reserva_id}/cancelacion` | (Día 4.) Cancela un turno cuando lo pide el negocio (por ejemplo, alguien que reservó por un agente sin email y llamó al negocio). No pide código: la llave es `ADMIN_CLAVE`. Si el turno estaba confirmado, les avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails. Mismos errores que `cancelar_reserva`, salvo los del código. |
@@ -563,6 +570,7 @@ Ejemplo de `GET …/mercadopago` con el negocio conectado:
 - `negocios`: los que entran en la cuenta, con `id`, `nombre` y `de_prueba` (demo o marcado como prueba).
 - `filas`: una por canal y via con algo para contar, ordenadas (las de prueba al final).
 - `totales`: el total de los negocios reales y, con `incluir_demo=1`, otro aparte con `de_prueba: true`. Nunca se suman entre sí.
+- `faltas`: la tasa de faltas de cada negocio que entra en la cuenta (`negocio_id`, `nombre`, `de_prueba` y los campos de «Faltas», abajo). Va desde el alta de cada uno: no depende de `desde` ni de `hasta`. No sale en el CSV.
 - `avisos`: por ejemplo, que se pidió un negocio de prueba sin `incluir_demo=1`, o que la respuesta incluye negocios de prueba.
 
 Cada fila (y cada total, con `canal: "total"` y `via: ""`):
@@ -580,6 +588,8 @@ Cada fila (y cada total, con `canal: "total"` y `via: ""`):
 | `porcentaje_retenidas_confirmadas` | De las retenidas, qué porcentaje se confirmó, con un decimal. `null` sin retenidas. |
 | `minutos_promedio_retener_a_confirmar` | Entre las retenidas que se confirmaron, minutos promedio entre reservar y pagar. `null` si no hubo. |
 | `fuera_de_horario` | Reservas hechas en un momento en que el negocio no atiende (según sus horarios semanales de hoy). |
+
+**Faltas** (`faltas.py`; en la agenda y en las métricas): `segun_el_negocio` (de cada 10, los que faltaban antes según el dueño, o `null`: no es un dato medido), `minimo` (10), `semanas`, `semana_del_alta` y `semana_4` (`null` si no llegó). Cada semana son 7 días desde el alta, por el día del turno: `semana`, `desde`, `hasta`, `en_curso`, `asistio`, `ausente`, `marcados` y `porcentaje` (`ausente` sobre los marcados; `null` con menos de 10: sin datos suficientes).
 
 Ejemplo de una fila:
 

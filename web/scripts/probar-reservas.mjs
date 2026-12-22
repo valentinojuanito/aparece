@@ -1360,6 +1360,7 @@ async function deAltaAAgenda(contexto, base) {
   await pagina.getByLabel("Dirección (opcional)").fill("Calle 50 N.º 123");
   await pagina.getByLabel("Mostrarla a la gente").uncheck();
   await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await pagina.getByLabel("Cuántos le faltan hoy (opcional)").selectOption("3");
   await capturar(pagina, "40-alta-1-negocio.png");
   await pagina.getByRole("button", { name: "Seguir" }).click();
   // Paso 2: dos servicios, uno con seña.
@@ -1376,8 +1377,11 @@ async function deAltaAAgenda(contexto, base) {
   await pagina.getByRole("button", { name: "Dar de alta" }).click();
   await pagina.getByText("Marcá al menos un día de atención.").waitFor();
   for (const dia of ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]) {
-    await pagina.getByRole("checkbox", { name: dia }).check();
+    await pagina.getByRole("checkbox", { name: new RegExp(`^${dia}`) }).check();
   }
+  // El mostrador abre también los sábados, hasta las 20: es solo para el resumen semanal.
+  await pagina.getByRole("checkbox", { name: "Mostrador: sábado" }).check();
+  await pagina.getByLabel("Cierra", { exact: true }).fill("20:00");
   await pagina.getByRole("button", { name: "Agregar un corte al mediodía el domingo" }).click();
   await capturar(pagina, "42-alta-3-horario.png");
   await pagina.getByRole("button", { name: "Dar de alta" }).click();
@@ -1394,11 +1398,20 @@ async function deAltaAAgenda(contexto, base) {
   await fila.getByRole("button", { name: "Editar" }).click();
   controlar(await pagina.getByLabel("Nombre", { exact: true }).inputValue() === nombre, "la edición no vino cargada");
   controlar(!(await pagina.getByLabel("Nombre para el link").count()), "deja cambiar el id");
+  controlar(await pagina.getByLabel("Cuántos le faltan hoy (opcional)").inputValue() === "3", "no guardó lo que dijo el dueño");
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  controlar(await pagina.getByLabel("Cierra", { exact: true }).inputValue() === "20:00" &&
+    await pagina.getByRole("checkbox", { name: "Mostrador: sábado" }).isChecked(), "no guardó el horario del mostrador");
 
   // La agenda, con el link privado: ocupa las 10 de mañana «por WhatsApp».
   const agenda = await contexto.newPage();
   agenda.on("dialog", (d) => void d.accept());
   await agenda.goto(base + new URL(linkAgenda, base).pathname + new URL(linkAgenda, base).search + new URL(linkAgenda, base).hash);
+  // Recién dado de alta: no hay tasa, y al lado va lo que dijo el dueño.
+  const faltas = agenda.getByRole("group", { name: "Faltas" });
+  await faltas.getByText("3 de cada 10").waitFor();
+  controlar((await faltas.innerText()).includes("esta semana: sin datos suficientes (0 de 10 marcados)"), "inventa una tasa");
   await agenda.getByRole("button", { name: "Ocupar horario" }).click();
   await agenda.getByRole("button", { name: "Mañana" }).click();
   await agenda.getByRole("button", { name: "WhatsApp" }).click();

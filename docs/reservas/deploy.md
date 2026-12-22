@@ -89,6 +89,7 @@ Las variables de Mercado Pago las vas a tener después del paso 4. Mientras falt
 | `RESERVAS_MAIL_REMITENTE` | `Aparecé Reservas <reservas@avisos.aparece.com.ar>` (con tu dominio del paso 7), o `Aparecé Reservas <onboarding@resend.dev>` para probar sin dominio | Quién manda los mails. Con el de prueba (`@resend.dev`), Resend entrega solo al mail con el que creaste la cuenta: Aparecé manda entonces solo a `RESERVAS_DEMO_EMAIL`. |
 | `RESERVAS_DEMO_EMAIL` | Tu mail (el de la cuenta de Resend, si usás el remitente de prueba) | Adónde van los mails del Consultorio Demo. **Una reserva del demo manda mails solo si se hizo con ese mismo mail:** entonces llegan los dos, el de la persona y el del negocio. Si se reservó con otro mail o sin mail, no sale ninguno (tampoco el del negocio). Ojo: en el demo Claude dice siempre que no llega ningún código por mail, también cuando reservás con este mail y los mails sí llegan; el demo no promete mails para que la respuesta no sirva para adivinar esta dirección. El demo lo puede usar cualquiera: así no sirve para mandarle mails a otro. Sin esta variable, el demo no manda mails. |
 | `RESERVAS_WEB_URL` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | La web del paso 8: de acá salen el link «ver o cancelar el turno» de los mails y la vuelta de Mercado Pago después de pagar. Tiene que ser `https://`: si no, los mails van sin link (con el número y el código escritos) y Mercado Pago no vuelve solo a la web. |
+| `RESERVAS_RESUMEN_SEMANAL` | Nada por ahora. `1` cuando quieras prender el resumen de los lunes (paso 16) | Manda a cada dueño los números de su semana. Sin la variable, o con otro valor, no sale ninguno. |
 | `CORS_ORIGINS` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | Le dice al navegador que la web del paso 8 puede llamar a esta API. Si no coincide letra por letra, la página dice «No pudimos cargar los turnos». |
 
 **Para probar con cuentas de prueba** (paso 9) sumá además:
@@ -269,7 +270,7 @@ Las columnas y la tabla nuevas del día 6 se agregan solas al arrancar la API: n
 2. **La de un negocio real: con el link privado del negocio.** Cada negocio tiene un link que es la llave de su agenda, y de ninguna otra. Se lo sacás vos y se lo pasás al dueño, que lo guarda en el celu y entra sin escribir nada:
    1. En `/docs`, **POST `/api/reservas/admin/negocios/{negocio_id}/agenda/link`** con el id del negocio y tu `ADMIN_CLAVE`. *Execute*.
    2. En la respuesta está `link` (`…/reservar/agenda/?n=el-negocio#k=…`). **Sale una sola vez:** no queda guardado en ningún lado, ni se puede volver a pedir el mismo. Copialo y pasáselo solo al dueño, por un canal privado. Viene entero si `RESERVAS_WEB_URL` está cargada (paso 8); si no, empieza en `/reservar/…` y hay que ponerle adelante la dirección de la web.
-   3. El dueño lo abre: ve los turnos de hoy y mañana de **su** negocio, marca quién vino o faltó, cancela y baja el CSV. No abre `/admin`, las métricas ni la agenda de otro negocio. La página le avisa que el link es la llave: que no lo comparta ni deje la agenda abierta en una pantalla que vean los clientes.
+   3. El dueño lo abre: ve los turnos de hoy y mañana de **su** negocio, marca quién vino o faltó (y lo deshace dentro de las 24 horas), ve su tasa de faltas, cancela y baja el CSV. No abre `/admin`, las métricas ni la agenda de otro negocio. La página le avisa que el link es la llave: que no lo comparta ni deje la agenda abierta en una pantalla que vean los clientes.
    4. **Si el link se filtra o el dueño lo pierde:** el mismo POST saca uno nuevo y el anterior deja de andar en el próximo pedido. **DELETE** en la misma dirección lo borra sin sacar otro. **GET** dice si el negocio tiene link y desde cuándo (nunca el link).
 
    **`ADMIN_CLAVE` no se le da nunca a un negocio:** abre todo `/admin` (todos los negocios, los links de Mercado Pago, los cobros). La agenda de un negocio real también abre con esa clave, para que la mire alguien de Aparecé: la página la pide si se entra sin el link, la guarda solo en esa pestaña (al cerrarla, se borra) y *Salir* la borra antes.
@@ -368,6 +369,30 @@ Un monitor externo entra a `/api/reservas/salud` cada 5 minutos y te manda un ma
 4. Palabra: `"base_responde":true` (con las comillas y sin espacios). Que avise cuando **no** esté.
 5. Intervalo: 5 minutos. Dejá marcado tu mail.
 6. Para probarlo, poné un minuto una palabra que no exista: tiene que llegar el mail. Volvé a poner la buena.
+
+## 16. El resumen semanal del dueño
+
+Los lunes desde las 9 (hora de Argentina), un mail a cada dueño con la semana anterior, de lunes a domingo: reservas por origen (IA, su link, QR, Google), cuántas entraron fuera del horario del mostrador, señas cobradas y, si marcó al menos 10 turnos, su tasa de faltas. Sin nombres ni teléfonos. Si la semana no tuvo nada, no sale.
+
+**Está apagado.** Para prenderlo:
+
+1. Mirá que los mails anden (paso 7) y que `RESERVAS_WEB_URL` esté cargada: sin ella no hay link para darse de baja y el resumen no sale.
+2. En Render, *Environment*: `RESERVAS_RESUMEN_SEMANAL` = `1`. *Save and deploy*.
+3. Con `RESERVAS_SOLO_DEMO` en `1`, solo sale el de los demos, a `RESERVAS_DEMO_EMAIL` y con «[Prueba]» en el asunto. A un negocio real no le llega nada hasta que pongas ese interruptor en `0`.
+4. El lunes, en `GET /api/reservas/admin/envios`, los de tipo `resumen_semanal` dicen si salieron: `enviado`; `sin_destino` (no le toca recibir mails); `sin_efecto` (semana vacía o se dio de baja).
+
+Para apagarlo, borrá la variable. El dueño se da de baja solo, desde el link del mail, y ahí mismo puede volver.
+
+**Cómo se dispara.** Lo hace la misma tarea que ya busca pagos cada 2 minutos adentro de la API: no hay nada que crear y no cuesta nada aparte. Se comparó con:
+
+| Opción | Costo | Por qué no |
+| --- | --- | --- |
+| Cron job de Render | Desde USD 1 por mes ([doc de Render](https://render.com/docs/cronjobs), leída el 22/12/2026) | Otro servicio para mantener, con las mismas variables cargadas otra vez |
+| Un monitor externo que llama a una ruta protegida | Gratis | Otra ruta y otra clave para cuidar, por algo que la API ya puede hacer sola |
+
+No sale dos veces la misma semana, aunque la API se reinicie o corran dos copias: lo impide un `UNIQUE` en la base.
+
+**El límite:** la API tiene que estar despierta en algún momento del lunes entre las 9 y las 24. En el plan gratis se duerme; si nadie la usa en todo ese rato, esa semana no hay resumen. En el plan pago no pasa.
 
 ## El plan gratis
 

@@ -372,6 +372,7 @@ export function PasoHorario({ f, cambiar }: Paso) {
               <input
                 type="checkbox"
                 className="size-6 accent-(--r-marca)"
+                aria-label={`Mostrador: ${dia.toLowerCase()}`}
                 checked={f.mostrador.dias.includes(n)}
                 onChange={(e) =>
                   cambiar({

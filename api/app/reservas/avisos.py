@@ -80,12 +80,12 @@ CANALES: dict[str, Canal] = {"mail": CanalMail()}
 ESPERAS_MINUTOS = (1, 5, 15, 60, 180, 360, 720)
 MAX_INTENTOS = 8
 CADUCA_AVISO = timedelta(days=7)
-# Un envío tomado hace más de esto sin resultado (se cortó el proceso en el medio) se vuelve a tomar.
 # El resumen semanal, si no pudo salir el lunes (Resend caído, la cuota del día): después ya es viejo.
 RESUMEN = "resumen_semanal"
 CADUCA_RESUMEN = timedelta(hours=48)
 # La última semana que esta copia de la API ya anotó: para no mirar la base en cada vuelta. La que manda es la base.
 _semana_anotada: date | None = None
+# Un envío tomado hace más de esto sin resultado (se cortó el proceso en el medio) se vuelve a tomar.
 TOMADO_VENCE = timedelta(minutes=10)
 # Contra quien use las reservas para mandarle mails a otra persona: como mucho 5 mails por día a una misma casilla
 # (con «+algo» o, en Gmail, con puntos, es la misma: ver buzon), y un tope por día para todos los mails a personas
