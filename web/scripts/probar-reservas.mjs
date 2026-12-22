@@ -1100,6 +1100,57 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   controlar(await pagina.getByText(/abrí el link privado que te pasó Aparecé/).isVisible(), "no explica cómo entrar");
 });
 
+prueba("agenda del dueño: marca «Vino» en un turno de ayer, ve la tasa en la cabecera y lo deshace", async ({ contexto, base }) => {
+  const id = "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  const ayerAr = iso(ahora - 24 * 60 * MINUTO).slice(0, 10);
+  const semana = (semana, asistio, ausente, en_curso = false) => {
+    const desde = iso(ahora - (22 - 7 * (semana - 1)) * 24 * 60 * MINUTO).slice(0, 10);
+    const hasta = iso(ahora - (16 - 7 * (semana - 1)) * 24 * 60 * MINUTO).slice(0, 10);
+    const marcados = asistio + ausente;
+    return { semana, desde, hasta, en_curso, asistio, ausente, marcados,
+      porcentaje: marcados >= 10 ? Math.round((1000 * ausente) / marcados) / 10 : null };
+  };
+  let marca = null;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.llave !== LLAVE) return [401, { detail: "Ese link de la agenda no anda." }];
+    if (p.metodo === "POST") {
+      marca = p.ruta.endsWith("/deshacer") ? null : p.cuerpo.estado;
+      return [200, {}];
+    }
+    // Con el de ayer se llega a los 10 marcados: antes de eso no hay tasa.
+    const semanas = [semana(1, 7, 3), semana(2, 4, 1), semana(3, 11, 1), semana(4, 7 + (marca ? 1 : 0), 2, true)];
+    return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: id.replace("d1", "e2") })] }),
+      anteriores: [turnoDe({ reserva_id: id, dia: ayerAr, hora: "10:00", hora_fin: "10:45", termino: true,
+        estado: marca ?? "confirmada", se_puede_deshacer: marca !== null })],
+      ayer_sin_marcar: marca ? 0 : 1,
+      faltas: { segun_el_negocio: 3, minimo: 10, semanas, semana_del_alta: semanas[0], semana_4: semanas[3] } }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const cabecera = pagina.getByRole("group", { name: "Faltas" });
+  await cabecera.getByText("Antes, según el negocio").waitFor();
+  controlar((await cabecera.innerText()).includes("3 de cada 10"), "no muestra lo que dijo el negocio");
+  controlar((await cabecera.innerText()).includes("sin datos suficientes (9 de 10 marcados)"), "con 9 marcados no lo dice");
+  await capturar(pagina, "36-agenda-faltas-sin-datos.png");
+  await cabecera.getByRole("button", { name: "Marcar ahora" }).click();
+  const deAyer = pagina.locator("li", { hasText: "10:00" });
+  await deAyer.getByText("Acciones").click();
+  await deAyer.getByRole("button", { name: "Vino" }).click();
+  await pagina.getByText("Listo: quedó que vino.").waitFor();
+  await cabecera.getByText("20%", { exact: true }).waitFor();
+  controlar((await cabecera.innerText()).includes("de faltas, esta semana (2 de 10 turnos marcados)"),
+    `la cabecera dice: ${await cabecera.innerText()}`);
+  controlar(!(await cabecera.getByText("sin marcar").count()), "sigue diciendo que quedó uno sin marcar");
+  await capturar(pagina, "37-agenda-faltas.png");
+  await pagina.getByRole("status").getByRole("button", { name: "Deshacer" }).click();
+  await pagina.getByText("Listo: el turno quedó sin marcar.").waitFor();
+  await cabecera.getByText("Ayer quedó 1 turno sin marcar.").waitFor();
+  const ruta = `/api/reservas/negocios/estetica-real/agenda/reservas/${id}/asistencia`;
+  const posts = pedidos.filter((p) => p.metodo === "POST").map((p) => p.ruta);
+  controlar(JSON.stringify(posts) === JSON.stringify([ruta, `${ruta}/deshacer`]), `acciones: ${posts}`);
+});
+
 prueba("agenda del dueño: ocupar sobre una reserva lo dice y no hace nada; cerrar días avisa los turnos en pie", async ({ contexto, base }) => {
   const LLAVE = "Zz9-_".repeat(8) + "abc";
   const cierre = { id: "c1", desde: mananaAr, hasta: mananaAr, recurso_id: null, profesional: null };

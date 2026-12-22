@@ -63,6 +63,10 @@ _ERROR_INTERNO = "No pudimos completar el pedido por un error nuestro. Probá de
 registro = logging.getLogger(__name__)
 
 
+# Hasta cuándo se puede deshacer una marca de «vino» o «faltó».
+PLAZO_PARA_DESHACER = timedelta(hours=24)
+
+
 def _ahora() -> datetime:
     """Un solo reloj para todo el módulo: el del motor de horarios (los tests lo reemplazan en un solo lugar)."""
     return disponibilidad._ahora()
@@ -804,7 +808,8 @@ def marcar_asistencia(reserva_id: object, estado: object, *, negocio_id: str | N
     ADMIN_CLAVE) y la de la agenda del dueño (con negocio_id: una reserva de otro negocio no existe para él).
 
     Por la máquina de estados: solo una confirmada, y solo cuando el turno ya terminó. Marcar lo mismo otra vez es un
-    reintento y no cambia nada; cambiar de asistio a ausente (o al revés) no se puede. Solo el estado: sin notas.
+    reintento y no cambia nada; para cambiar de asistio a ausente (o al revés) primero se deshace (deshacer_asistencia).
+    Solo el estado y cuándo se marcó: sin notas.
     Errores: DatoInvalido (estado), NoExiste, TransicionInvalida.
     """
     if estado not in ("asistio", "ausente"):
@@ -818,12 +823,44 @@ def marcar_asistencia(reserva_id: object, estado: object, *, negocio_id: str | N
             return _publicar(s, reserva, momento, ya_existia=False,
                              aclaraciones=("La asistencia de ese turno ya estaba marcada así: no cambió nada.",))
         if reserva.estado in ("asistio", "ausente"):
-            raise TransicionInvalida("La asistencia de ese turno ya está marcada: no se puede cambiar.")
+            raise TransicionInvalida("La asistencia de ese turno ya está marcada. Si fue un error, primero deshacela.")
         if reserva.estado != "confirmada":
             raise TransicionInvalida("Solo se marca la asistencia de un turno confirmado.")
         if reserva.fin > momento:
             raise TransicionInvalida("El turno todavía no terminó: la asistencia se marca cuando termina.")
-        reserva.estado = estado
+        reserva.estado, reserva.asistencia_marcada = estado, momento
+        publica = _publicar(s, reserva, momento, ya_existia=False)
+        s.commit()
+    return publica
+
+
+def se_puede_deshacer(reserva: Reserva, momento: datetime) -> bool:
+    """¿La marca de asistencia es de las últimas 24 horas? Las de antes de guardar la hora no se deshacen."""
+    return (reserva.estado in ("asistio", "ausente") and reserva.asistencia_marcada is not None
+            and momento <= reserva.asistencia_marcada + PLAZO_PARA_DESHACER)
+
+
+def deshacer_asistencia(reserva_id: object, *, negocio_id: str | None = None,
+                        ahora: datetime | None = None) -> ReservaPublica:
+    """Saca una marca de «vino» o «faltó» puesta por error, hasta 24 horas después: el turno vuelve a quedar como estaba
+    antes de marcarlo. La llaman las mismas dos rutas que marcar_asistencia.
+
+    No es otra forma de confirmar: solo vale para un turno que ya estaba confirmado cuando se marcó. Si no tiene marca, es
+    un reintento y no cambia nada. Queda anotado cuándo se deshizo. Errores: NoExiste, TransicionInvalida.
+    """
+    momento = ahora or _ahora()
+    with _transaccion() as s:
+        reserva = _tomar(s, reserva_id)
+        if reserva is None or _de_otro_negocio(reserva, negocio_id):
+            raise NoExiste(_NO_EXISTE)
+        if reserva.estado == "confirmada":
+            return _publicar(s, reserva, momento, ya_existia=False,
+                             aclaraciones=("Ese turno no tiene la asistencia marcada: no cambió nada.",))
+        if reserva.estado not in ("asistio", "ausente"):
+            raise TransicionInvalida("Ese turno no tiene la asistencia marcada.")
+        if not se_puede_deshacer(reserva, momento):
+            raise TransicionInvalida("Esa marca ya no se puede deshacer: el plazo es de 24 horas.")
+        reserva.estado, reserva.asistencia_deshecha = "confirmada", momento
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
     return publica

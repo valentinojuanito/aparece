@@ -90,6 +90,9 @@ class Negocio(Base):
     # uno nuevo pisa la huella y el link viejo deja de andar. None: el negocio no tiene link.
     agenda_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agenda_desde: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Cuántos turnos de cada 10 faltaban antes de empezar, según el dueño (0 a 10). Es lo que dijo en la charla, no un
+    # dato medido: se muestra aparte de la tasa (faltas.py). None: no lo dijo.
+    faltas_de_cada_10: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     @property
     def direccion_visible(self) -> str | None:
@@ -207,6 +210,10 @@ class Reserva(Base):
     # Cuándo pasó a confirmada (con seña, cuando entró el pago; sin seña, al reservar). Para las métricas: se guarda
     # aunque después se cancele o se marque la asistencia.
     confirmada_en: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Cuándo se marcó «vino» o «faltó» por última vez, y cuándo se deshizo una marca por última vez. Vacías en lo
+    # marcado antes de que existieran: eso no se puede deshacer.
+    asistencia_marcada: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    asistencia_deshecha: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     cliente_nombre: Mapped[str] = mapped_column(String(120))
     cliente_telefono: Mapped[str] = mapped_column(String(40))
     cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)

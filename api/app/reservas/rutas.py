@@ -342,6 +342,18 @@ def marcar_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str, cuerpo: 
         raise _http(falla) from None
 
 
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia/deshacer", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
+def deshacer_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str,
+                                        x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño saca un «vino» o «faltó» que puso por error en un turno de SU negocio, hasta 24 horas después."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return reservas.deshacer_asistencia(reserva_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
 class HorarioParaOcupar(_Cuerpo):
     dia: date = Field(description="AAAA-MM-DD, Argentina.")
     hora: str = Field(description="HH:MM de inicio, Argentina, en múltiplos de 5 minutos.")
@@ -697,10 +709,20 @@ def cancelar_como_negocio(reserva_id: str):
 @admin_router.post("/reservas/{reserva_id}/asistencia", response_model=ReservaPublica)
 def marcar_asistencia(reserva_id: str, cuerpo: Asistencia):
     """El negocio marca si la persona vino o faltó, cuando el turno ya terminó. Solo un turno confirmado; marcar lo
-    mismo otra vez no cambia nada y cambiar de idea da 409. No confirma ni cancela nada: sirve para medir las faltas."""
+    mismo otra vez no cambia nada y para cambiar de idea primero se deshace. No confirma ni cancela nada: sirve para medir las faltas."""
     _sin_campos_de_mas(cuerpo)
     try:
         return reservas.marcar_asistencia(reserva_id, cuerpo.estado)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/reservas/{reserva_id}/asistencia/deshacer", response_model=ReservaPublica)
+def deshacer_asistencia(reserva_id: str):
+    """Saca un «vino» o «faltó» puesto por error, hasta 24 horas después de marcarlo. El turno queda como antes de
+    marcarlo; uno que no estaba marcado no cambia."""
+    try:
+        return reservas.deshacer_asistencia(reserva_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

@@ -89,7 +89,8 @@ def test_el_demo_se_ve_sin_clave_con_la_reserva_de_la_web(demo):
     assert turno == {
         "reserva_id": None, "dia": "2026-12-16", "hora": "09:00", "hora_fin": "09:45", "servicio": "Limpieza",
         "profesional": turno["profesional"], "estado": "confirmada", "sena": 0, "sena_pagada": False, "canal": "web",
-        "via": "qr", "inicial": "J.", "termino": False}
+        "via": "qr", "inicial": "J.", "termino": False,
+        "se_puede_deshacer": False}
     assert turno["profesional"].startswith("Dra. Ana")
     assert hecha["reserva_id"] not in respuesta.text
 
@@ -98,7 +99,8 @@ def test_la_agenda_no_tiene_datos_personales_ni_el_codigo(demo):
     codigo = secrets.token_urlsafe(24)
     hecha = _reservar(demo, codigo=codigo)
     for headers in ({}, PANEL):
-        texto = _agenda(demo, headers=headers).text
+        # Sin el número de reserva: es hexadecimal al azar y alguna vez trae un «5555» o un «1234» propio.
+        texto = _agenda(demo, headers=headers).text.replace(hecha["reserva_id"], "")
         for dato in ("Juana", "Prueba", "5555", "1234", "juana", "example.com", "telefono", "email",
                      codigo, "codigo"):
             assert dato not in texto, dato

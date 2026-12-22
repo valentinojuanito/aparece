@@ -89,6 +89,7 @@ export type Ficha = {
   direccion_publica: boolean;
   telefono: string | null;
   email: string | null;
+  faltas_de_cada_10?: number | null;
   activo: boolean;
   prueba: boolean;
   mp_conectado: boolean;
@@ -123,6 +124,8 @@ export type Formulario = {
   direccionPublica: boolean;
   telefono: string;
   email: string;
+  // Cuántos faltan de cada 10, según el dueño: "0" a "10", o "" si no lo dijo.
+  faltas: string;
   servicios: { id: string | null; nombre: string; duracion: string; precio: string; sena: string }[];
   profesionales: { id: string | null; nombre: string; semana: Semana }[];
   mismoHorario: boolean;
@@ -145,6 +148,7 @@ export const formularioVacio = (): Formulario => ({
   direccionPublica: true,
   telefono: "",
   email: "",
+  faltas: "",
   servicios: [servicioVacio()],
   profesionales: [{ id: null, nombre: "", semana: semanaVacia() }],
   mismoHorario: true,
@@ -178,6 +182,7 @@ export function deLaFicha(f: Ficha): Formulario {
     direccionPublica: f.direccion_publica,
     telefono: f.telefono ?? "",
     email: f.email ?? "",
+    faltas: f.faltas_de_cada_10 == null ? "" : String(f.faltas_de_cada_10),
     servicios: f.servicios.map((s) => ({
       id: s.id,
       nombre: s.nombre,
@@ -249,6 +254,7 @@ export function paraLaApi(f: Formulario) {
     direccion_publica: f.direccionPublica,
     telefono: f.telefono.trim() || null,
     email: f.email.trim(),
+    faltas_de_cada_10: f.faltas === "" ? null : Number(f.faltas),
     servicios: f.servicios.map((s) => ({
       id: s.id,
       nombre: s.nombre.trim(),

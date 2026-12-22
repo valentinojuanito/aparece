@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from sqlalchemy import String, Text, UniqueConstraint
 
 from app.db import Base
@@ -186,14 +187,16 @@ def test_cancelar_sin_codigo_solo_desde_el_panel():
 
 
 
-def test_marcar_asistencia_solo_desde_el_panel():
-    """Asistió o faltó lo marca el negocio: ninguna tool la llama, y en rutas.py solo una ruta del panel (día 6)."""
-    assert not [ll for ll in _llamadas("mcp_server.py") if _nombre(ll) == "marcar_asistencia"]
+@pytest.mark.parametrize("accion", ["marcar_asistencia", "deshacer_asistencia"])
+def test_marcar_y_deshacer_la_asistencia_solo_desde_el_panel_o_la_agenda(accion):
+    """Asistió o faltó lo marca (y lo deshace) el negocio: ninguna tool la llama, y en rutas.py solo la ruta del panel
+    (día 6) y la de la agenda del dueño."""
+    assert not [ll for ll in _llamadas("mcp_server.py") if _nombre(ll) == accion]
     arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
     funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
-                 and any(isinstance(n, ast.Call) and _nombre(n) == "marcar_asistencia" for n in ast.walk(f))]
-    assert sorted(f.name for f in funciones) == ["marcar_asistencia", "marcar_asistencia_desde_la_agenda"]
-    _solo_panel_o_dueno(funciones, "marcar_asistencia")
+                 and any(isinstance(n, ast.Call) and _nombre(n) == accion for n in ast.walk(f))]
+    assert sorted(f.name for f in funciones) == [accion, f"{accion}_desde_la_agenda"]
+    _solo_panel_o_dueno(funciones, accion)
 
 
 def _solo_panel_o_dueno(funciones, llamada: str) -> None:
@@ -232,7 +235,7 @@ def test_ocupar_cerrar_y_cambiar_el_link_solo_con_la_llave_del_dueno():
 
 
 def test_via_y_los_contadores_no_cambian_ninguna_reserva():
-    """metricas.py solo lee y cuenta: no retiene, confirma, cancela ni marca nada (día 6, punto D)."""
+    """metricas.py y faltas.py solo leen y cuentan: no retiene, confirma, cancela ni marca nada (día 6, punto D)."""
     cambian = {"retener", "confirmar", "cancelar", "_cancelar", "cancelar_por_el_negocio", "registrar_pago",
-               "marcar_asistencia", "ocupar_bloques", "reservar", "vencer_retenidas", "update", "delete"}
-    assert not [ll for ll in _llamadas("metricas.py") if _nombre(ll) in cambian]
+               "marcar_asistencia", "deshacer_asistencia", "ocupar_bloques", "reservar", "vencer_retenidas", "update", "delete"}
+    assert not [ll for ll in _llamadas("metricas.py") + _llamadas("faltas.py") if _nombre(ll) in cambian]

@@ -144,6 +144,20 @@ export function PasoNegocio({ f, cambiar, clave }: Paso & { clave: string }) {
           />
           <span className={AYUDA}>Ahí le llegan los avisos de cada turno. No se publica.</span>
         </label>
+        <label className={ETIQUETA}>
+          Cuántos le faltan hoy (opcional)
+          <select className={CAMPO} value={f.faltas} onChange={(e) => cambiar({ faltas: e.target.value })}>
+            <option value="">No lo dijo</option>
+            {Array.from({ length: 11 }, (_, n) => (
+              <option key={n} value={String(n)}>
+                {n} de cada 10
+              </option>
+            ))}
+          </select>
+          <span className={AYUDA}>
+            Lo que te dijo el dueño, a ojo. En su agenda sale al lado de la tasa medida, como «antes, según el negocio».
+          </span>
+        </label>
       </div>
     </section>
   );
