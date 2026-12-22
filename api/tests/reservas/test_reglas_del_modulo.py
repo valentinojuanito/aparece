@@ -17,7 +17,7 @@ from app.reservas import modelos
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
-          "res_bloqueos"}
+          "res_bloqueos", "res_politicas", "res_preguntas"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -84,7 +84,10 @@ TEXTOS = {
                      "agenda_huella",
                      # Los días que atiende el mostrador («01234») y la llave del link para dejar de recibir el resumen
                      # semanal, que solo sirve para eso (resumen.py).
-                     "mostrador_dias", "resumen_llave"},
+                     "mostrador_dias", "resumen_llave",
+                     # La ficha (mejora 1): localidad, barrio y coberturas son ids de listas fijas (listas.py); la
+                     # matrícula es un número con un formato acotado (ficha._MATRICULA). Nada de eso es texto libre.
+                     "localidad", "barrio", "coberturas", "matricula"},
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion"},
     "res_reglas": {"id", "recurso_id"},
@@ -94,7 +97,10 @@ TEXTOS = {
                      # Día 6: via es un código de una lista fija (metricas.VIAS), nunca lo que mandó la persona.
                      "via",
                      # El nombre del servicio como estaba al reservar: lo cargó el negocio, no la persona.
-                     "servicio_nombre"},
+                     "servicio_nombre",
+                     # Mejora 1: el texto de la política de cancelación que la persona tuvo delante. Lo arma el código
+                     # con tres datos (politica.frases): no lo escribe el negocio ni la persona.
+                     "politica_texto"},
     "res_bloques": {"reserva_id", "bloqueo_id", "recurso_id"},
     # Lo que el negocio ocupa desde su agenda. El rótulo es un código de una lista fija (bloqueos.ROTULOS): no hay dónde
     # anotar el nombre ni el teléfono de quien reservó por fuera.
@@ -113,6 +119,12 @@ TEXTOS = {
                    "error", "proveedor_id"},
     # Día 6: los contadores. Canal, via y paso son códigos de listas fijas: solo números, nada de la persona.
     "res_contadores": {"negocio_id", "canal", "via", "paso"},
+    # Mejora 1: la política son números y un sí/no, sin texto.
+    "res_politicas": {"id", "negocio_id"},
+    # Mejora 1: las preguntas frecuentes del negocio para su página. Es texto que escribe el negocio sobre sí mismo
+    # (decisión de Valentino, 20/12), con tope de largo, hasta 5 y sin links; no es de una persona ni de un turno, así
+    # que no puede llevar un motivo de consulta. Hacia un agente sale siempre marcado como texto del negocio.
+    "res_preguntas": {"id", "negocio_id", "pregunta", "respuesta"},
 }
 # Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),

@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text,
+    UniqueConstraint, event, inspect,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -102,6 +103,21 @@ class Negocio(Base):
     # recibe.
     resumen_llave: Mapped[str | None] = mapped_column(String(64), nullable=True)
     resumen_baja: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # La ficha de confianza (ficha.py). Localidad, barrio y coberturas son ids de listas fijas (listas.py), nunca texto
+    # del negocio. Todo opcional.
+    localidad: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    barrio: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # La ubicación, redondeada a 3 decimales al guardar (unos 100 metros): alcanza para calcular una distancia y no
+    # marca la puerta. Las dos o ninguna. No sale hacia afuera: es para la distancia del buscador.
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # El número de matrícula, como lo cargó el negocio (letras, números, espacios, puntos, guiones y barras).
+    # «Verificada» la marca solo Aparecé con la clave del panel, nunca el negocio, y se cae si cambia el número.
+    matricula: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    matricula_verificada: Mapped[bool] = mapped_column(Boolean, default=False)
+    matricula_verificada_en: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Obras sociales y prepagas con las que trabaja: ids de listas.COBERTURAS separados por coma («particular,osde»).
+    coberturas: Mapped[str] = mapped_column(String(400), default="")
 
     @property
     def direccion_visible(self) -> str | None:
@@ -237,10 +253,62 @@ class Reserva(Base):
     precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sena: Mapped[int] = mapped_column(Integer, default=0)
     reprograma_de: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
+    # Lo que la persona tuvo delante al reservar: qué versión de la política de cancelación del negocio (0: no había
+    # cargado ninguna) y el texto exacto, armado por el código (politica.py). Se escriben una vez, al retener, y no se
+    # editan nunca (lo impide _lo_aceptado_no_se_edita, más abajo). None en las reservas de antes de guardarlo.
+    # Con servicio_nombre, precio, sena, inicio y fin, es el registro de lo que la persona tuvo delante.
+    politica_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    politica_texto: Mapped[str | None] = mapped_column(String(600), nullable=True)
 
     def nombre_del(self, servicio: "Servicio") -> str:
         """El nombre del servicio como estaba al reservar."""
         return self.servicio_nombre or servicio.nombre
+
+
+@event.listens_for(Reserva, "before_update")
+def _lo_aceptado_no_se_edita(_mapper, _conexion, reserva: Reserva) -> None:
+    """La política que la persona aceptó se escribe al crear la reserva y no cambia más, tampoco de vacía a algo (sería
+    inventar lo que aceptó). El servicio, el precio, la seña y el horario ya eran copias que ningún código edita: una
+    reserva se cancela o se reprograma con otra, no se corrige."""
+    for campo in ("politica_version", "politica_texto"):
+        historia = inspect(reserva).attrs[campo].history
+        if historia.has_changes() and tuple(historia.deleted) != tuple(historia.added):
+            raise ValueError(f"Lo que la persona aceptó al reservar no se edita (campo «{campo}»).")
+
+
+class Politica(Base):
+    """Una versión de la política de cancelación de un negocio, en datos (politica.py). La que vale es la de versión más
+    alta; las anteriores quedan para saber qué decía cuando se hizo cada reserva. Nunca se edita ni se borra."""
+    __tablename__ = "res_politicas"
+    __table_args__ = (
+        UniqueConstraint("negocio_id", "version", name="uq_res_politicas_negocio_version"),
+        CheckConstraint("version > 0 AND horas_aviso >= 0 AND (tolerancia_minutos IS NULL OR tolerancia_minutos >= 0)",
+                        name="ck_res_politicas_datos"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)  # desde cuándo vale esta versión
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    # Con cuántas horas de aviso (o más) el negocio devuelve la seña. 0: no la devuelve nunca.
+    horas_aviso: Mapped[int] = mapped_column(Integer)
+    sena_descuenta: Mapped[bool] = mapped_column(Boolean)  # la seña se descuenta del precio
+    tolerancia_minutos: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: no lo dice
+
+
+class Pregunta(Base):
+    """Una pregunta frecuente del negocio, para su página (hasta 5). Es el único texto largo que escribe el negocio:
+    se guarda limpio (textos.limpiar), se muestra como texto y hacia un agente sale siempre marcado como texto del
+    negocio, nunca como instrucción (regla 5). No es de una persona ni de un turno: regla 3 no cambia."""
+    __tablename__ = "res_preguntas"
+    __table_args__ = (UniqueConstraint("negocio_id", "orden", name="uq_res_preguntas_negocio_orden"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    orden: Mapped[int] = mapped_column(Integer)
+    pregunta: Mapped[str] = mapped_column(String(120))
+    respuesta: Mapped[str] = mapped_column(String(400))
 
 
 class Bloqueo(Base):

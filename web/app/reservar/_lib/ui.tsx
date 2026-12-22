@@ -100,12 +100,15 @@ export function Cabecera({
   negocio,
   rubro,
   arriba,
+  lugar,
 }: {
   negocio: { nombre: string; zona: string; direccion: string | null; telefono: string | null };
   rubro?: string;
   arriba?: string;
+  // El barrio y la localidad de la ficha («Tolosa, La Plata»), si el negocio los cargó: van en lugar de la zona.
+  lugar?: string;
 }) {
-  const donde = [negocio.direccion, negocio.zona].filter(Boolean).join(", ");
+  const donde = [negocio.direccion, lugar || negocio.zona].filter(Boolean).join(", ");
   const etiqueta = arriba ?? rubro;
   return (
     <header className="r-tarjeta mb-4 px-5 py-5">

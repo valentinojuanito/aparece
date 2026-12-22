@@ -7,7 +7,8 @@ Uso, desde la carpeta api/ y con el entorno virtual activado:
 
 Mira GET /api/reservas/salud (la base, el commit, el interruptor RESERVAS_SOLO_DEMO, los mails, Mercado Pago y la
 búsqueda de pagos), que el servidor MCP responda con las tools que tiene este código, que los dos demos se vean por
-REST, que la agenda del demo se vea sin clave y sin datos de las personas, y que el panel no abra sin clave. Con --web,
+REST, que ver_servicios y ver_negocio del demo traigan la política de cancelación, que la agenda del demo se vea sin clave y
+sin datos de las personas, y que el panel no abra sin clave. Con --web,
 además, que las páginas carguen y que la API le deje llamar a la web (CORS).
 
 Al final va la lista de habilitación: lo que tiene que estar antes de poner RESERVAS_SOLO_DEMO=0. Termina con una línea,
@@ -178,6 +179,15 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
         salida.append(_mal("ver_servicios del demo no responde"))
     else:
         salida.append(_bien(f"ver_servicios del demo: {len(servicios.json().get('servicios', []))} servicios"))
+        salida.append(_bien("ver_servicios del demo trae la política de cancelación") if _trae_politica(servicios.json())
+                      else _mal("ver_servicios del demo no trae la política de cancelación: ¿el deploy es de este "
+                                "código?"))
+    ficha = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/ficha")
+    if isinstance(ficha, str) or ficha.status_code != 200 or not _trae_politica(ficha.json()) \
+            or "asistencia" not in ficha.json():
+        salida.append(_mal("ver_negocio del demo no responde con su ficha"))
+    else:
+        salida.append(_bien("ver_negocio del demo: la ficha, con su política y su asistencia"))
     horarios = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/horarios",
                       params={"servicio_id": DEMO_SERVICIO})
     if isinstance(horarios, str) or horarios.status_code != 200:
@@ -202,6 +212,43 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
     else:
         salida.append(_mal(f"El panel de reservas sin clave {panel if isinstance(panel, str) else 'respondió ' + str(panel.status_code)}: tendría que ser 401"))
     return salida
+
+
+def _trae_politica(respuesta: dict) -> bool:
+    """¿La respuesta trae la política como la lee una persona? Con su versión y su texto."""
+    politica = respuesta.get("politica")
+    return (isinstance(politica, dict) and isinstance(politica.get("version"), int)
+            and isinstance(politica.get("texto"), str) and bool(politica["texto"].strip()))
+
+
+def _la_web_muestra_la_politica(cliente_web: httpx.Client, web: str) -> bool | None:
+    """¿La página de reservas publicada es la que muestra la política antes de reservar y de pagar? La marca queda
+    adentro de la web al compilarla (web/app/reservar/layout.tsx). None si la página no se pudo leer."""
+    respuesta = _pedir(cliente_web, "GET", f"{web}/reservar/?n={DEMO}")
+    if isinstance(respuesta, str) or respuesta.status_code != 200:
+        return None
+    return re.search(r'<meta name="politica-antes-de-pagar" content="si"', respuesta.text) is not None
+
+
+def _politica_a_la_vista(cliente: httpx.Client, api: str, web: str | None,
+                         cliente_web: httpx.Client | None) -> tuple[str, str] | None:
+    """Lo que la base no puede decir: que la política se muestre de verdad antes de pagar, por las tools y REST (el
+    mismo dato) y en la página de reservas. None si se ve en los dos lados."""
+    servicios = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/servicios")  # sin via: no cuenta visitas
+    if isinstance(servicios, str) or servicios.status_code != 200 or not _trae_politica(servicios.json()):
+        return "✘", "ver_servicios no trae la política de cancelación: los agentes no la pueden mostrar antes de pagar"
+    lista = _rpc(cliente, api, {"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}})
+    tools = {} if isinstance(lista, str) else {t["name"]: t for t in lista.get("result", {}).get("tools", [])}
+    if "politica" not in tools.get("ver_servicios", {}).get("outputSchema", {}).get("properties", {}) or \
+            "politica_version" not in tools.get("reservar", {}).get("inputSchema", {}).get("properties", {}):
+        return "✘", "Las tools de /mcp no muestran la política de cancelación antes de reservar"
+    visible = _la_web_muestra_la_politica(cliente_web, web) if web and cliente_web else None
+    if visible is None:
+        return "a confirmar", ("Las reservas guardan la política y las tools la muestran; falta mirar que la página de "
+                               "reservas la muestre antes de pagar: corré esto con --web")
+    if not visible:
+        return "✘", "La página de reservas publicada no muestra la política de cancelación antes de pagar"
+    return None
 
 
 def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str, web: str) -> list[Resultado]:
@@ -264,6 +311,8 @@ def chequear_habilitacion(cliente: httpx.Client, api: str, web: str | None, clie
         elif del_qr != "propia":
             lista["dominio"] = ("a confirmar", "El dominio de la API es propio; falta mirar el que va en el QR: corré esto "
                                                "con --web")
+    if lista["politica"][0] == "✔":
+        lista["politica"] = _politica_a_la_vista(cliente, api, web, cliente_web) or lista["politica"]
     abierto = datos.get("solo_demo") is False
     return [Resultado("?" if marca == "a confirmar" else marca, texto, punto=PUNTOS[clave],
                       cuenta=abierto or clave == "demo_simulado")

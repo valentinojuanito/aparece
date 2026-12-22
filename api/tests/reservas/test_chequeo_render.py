@@ -94,7 +94,9 @@ def test_con_todo_bien_no_hay_ninguna_cruz_y_no_cambia_nada(publicada, mp, resen
     bien = "\n".join(textos(resultados, "✔"))
     for esperado in ("La base responde", "Commit publicado: abcdef0", "Los mails están configurados",
                      "Mercado Pago está configurado", "La búsqueda de pagos corrió hace 0 minutos",
-                     "/mcp responde", "Las 6 tools son las de este código", "encuentra el Consultorio Demo",
+                     "/mcp responde", "Las 7 tools son las de este código", "encuentra el Consultorio Demo",
+                     "ver_servicios del demo trae la política de cancelación",
+                     "ver_negocio del demo: la ficha, con su política y su asistencia",
                      "encuentra la Estética Demo", "La agenda del demo se ve sin clave, sin datos de las personas",
                      "La web carga /reservar/agenda/?n=consultorio-demo",
                      "ver_servicios del demo: 3 servicios", "El panel de reservas no abre sin clave (401)",

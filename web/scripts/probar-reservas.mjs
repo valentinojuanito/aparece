@@ -106,14 +106,25 @@ function reservaEn(estado, cambios = {}) {
   return Object.assign(r, cambios);
 }
 
-// Intercepta /api/reservas/** con un manejador por prueba; anota cada pedido.
-async function conApi(contexto, manejar) {
+// La presentación de cada negocio de ejemplo (GET …/pagina): la del real, con sus datos estructurados, y la del demo.
+const PAGINAS = { [EJEMPLO.pagina.ficha.negocio.id]: EJEMPLO.pagina, [EJEMPLO.pagina_demo.ficha.negocio.id]: EJEMPLO.pagina_demo };
+
+// Intercepta /api/reservas/** con un manejador por prueba; anota cada pedido. La presentación del negocio no pasa por
+// el manejador: sale de PAGINAS (o 404) y sus pedidos quedan aparte, en pedidos.deLaPagina. Con sinPagina, da 404.
+async function conApi(contexto, manejar, { sinPagina = false } = {}) {
   const pedidos = [];
+  pedidos.deLaPagina = [];
   await contexto.route("**/api/reservas/**", async (ruta) => {
     const p = ruta.request();
     const url = new URL(p.url());
     const cuerpo = p.postData() ? JSON.parse(p.postData()) : null;
     const anotado = { metodo: p.method(), ruta: url.pathname, query: url.search, cuerpo };
+    if (url.pathname.endsWith("/pagina")) {
+      pedidos.deLaPagina.push({ ...anotado, url: url.searchParams.get("url") });
+      const deEjemplo = sinPagina ? null : PAGINAS[url.pathname.split("/").at(-2)];
+      return ruta.fulfill({ status: deEjemplo ? 200 : 404, contentType: "application/json",
+        body: JSON.stringify(deEjemplo ?? { detail: "No existe ese negocio." }) });
+    }
     pedidos.push(anotado);
     const r = await manejar(anotado);
     if (r === "cortar") return ruta.abort("connectionreset");
@@ -267,16 +278,20 @@ prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
   await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
 
-  // JSON-LD: un negocio real, con «</script>» en el nombre, queda adentro del JSON y se lee igual.
+  // JSON-LD: el que manda la API, tal cual. Un negocio real con «</script>» en el nombre queda adentro del JSON y se
+  // lee igual.
+  await pagina.locator('script[type="application/ld+json"]').waitFor({ state: "attached" });
   const ld = await pagina.locator('script[type="application/ld+json"]').textContent();
   controlar(ld && !ld.includes("</"), "el JSON-LD no escapa «<»");
-  const datos = JSON.parse(ld);
+  controlar(JSON.stringify(JSON.parse(ld)) === JSON.stringify(EJEMPLO.pagina.json_ld), "el JSON-LD no es el de la API");
+  const [datos, preguntas] = JSON.parse(ld)["@graph"];
   controlar(datos["@type"] === "Dentist" && datos.name === EJEMPLO.servicios.negocio.nombre, "JSON-LD con otro nombre o tipo");
-  controlar(!("aggregateRating" in datos) && !("review" in datos), "JSON-LD con puntajes o reseñas");
+  controlar(!/aggregateRating|"review"/.test(ld), "JSON-LD con puntajes o reseñas");
   controlar(datos.makesOffer.length === 2 && datos.makesOffer[0].price === 30000 && !("price" in datos.makesOffer[1]),
     "JSON-LD con precios inventados");
   controlar(datos.potentialAction["@type"] === "ReserveAction", "JSON-LD sin ReserveAction");
-  controlar(!(await pagina.locator("b").count()), "el nombre del negocio metió HTML en la página");
+  controlar(preguntas["@type"] === "FAQPage" && preguntas.mainEntity.length === 2, "JSON-LD sin las preguntas frecuentes");
+  controlar(!(await pagina.locator("b, i").count()), "un texto del negocio metió HTML en la página");
 
   await pagina.getByRole("button", { name: /Limpieza/ }).click();
   await pagina.getByRole("heading", { name: "Elegí el día y el horario" }).waitFor();
@@ -301,8 +316,14 @@ prueba("reservar con seña: código nuevo, va a /turnos/ y el pago es la acción
   controlar(/^[A-Za-z0-9_-]{32}$/.test(codigoMandado ?? ""), "no mandó un código de 32 caracteres");
   const post = pedidos.find((p) => p.metodo === "POST" && p.ruta.endsWith("/reservas"));
   controlar(post.cuerpo.horario_id === EJEMPLO.horarios.horarios[0].horario_id, "reservó otro horario que el elegido");
-  controlar(JSON.stringify(Object.keys(post.cuerpo).sort()) === JSON.stringify(["codigo", "email", "horario_id", "nombre", "telefono", "via"]),
+  controlar(JSON.stringify(Object.keys(post.cuerpo).sort()) ===
+    JSON.stringify(["codigo", "email", "horario_id", "nombre", "politica_version", "telefono", "via"]),
     "el pedido de reserva lleva campos de más");
+  // La reserva lleva la versión de la política que la página mostró arriba del botón.
+  controlar(post.cuerpo.politica_version === EJEMPLO.servicios.politica.version, "no mandó la versión de la política que mostró");
+  // Y /turnos/ muestra la que quedó guardada en la reserva.
+  await pagina.getByRole("heading", { name: "Política de cancelación con la que reservaste" }).waitFor();
+  await pagina.getByText(EJEMPLO.reserva.politica.texto, { exact: true }).waitFor();
   // Sin «via» en la dirección, la reserva cuenta como llegada por el link común.
   controlar(post.cuerpo.via === "link", `mandó via=${post.cuerpo.via} sin via en la dirección`);
   controlar(pedidos.find((p) => p.ruta.endsWith("/servicios")).query === "?via=link", "la visita no se contó con via=link");
@@ -435,7 +456,123 @@ prueba("negocio de demostración: lo dice y no lleva JSON-LD", async ({ contexto
   await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios_demo.negocio.id}`);
   await pagina.getByText(EJEMPLO.servicios_demo.avisos[0]).waitFor();
   controlar((await pagina.getByText(/Negocio de demostración/).count()) === 1, "el aviso de demostración sale repetido");
+  // Lo simulado se dice: el título lo aclara, la página no se indexa y no hay datos que lo presenten como real.
+  await pagina.waitForFunction((titulo) => document.title === titulo, EJEMPLO.pagina_demo.titulo);
+  await pagina.getByRole("heading", { name: "Preguntas frecuentes" }).waitFor();
   controlar(!(await pagina.locator('script[type="application/ld+json"]').count()), "el demo lleva JSON-LD");
+  controlar((await pagina.locator('meta[name="robots"]').count()) === 1, "quedaron dos etiquetas robots");
+  controlar(/noindex/.test(await pagina.locator('meta[name="robots"]').getAttribute("content")), "el demo se puede indexar");
+  // Sin política cargada, lo dice con la frase fija de la API: no inventa una.
+  await pagina.getByText(EJEMPLO.servicios_demo.politica.texto, { exact: true }).waitFor();
+});
+
+prueba("la página del negocio le sirve de web: presentación, política y preguntas frecuentes antes de los horarios", async ({ contexto, base }) => {
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "no" }];
+  });
+  const id = EJEMPLO.servicios.negocio.id;
+  const f = EJEMPLO.pagina.ficha;
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${id}&via=qr`);
+  await pagina.getByRole("heading", { name: "Preguntas frecuentes" }).waitFor();
+  // El <head> de este negocio: título y descripción con nombre, rubro y barrio, y el link canónico sin «via».
+  controlar(await pagina.title() === EJEMPLO.pagina.titulo, `el título quedó en «${await pagina.title()}»`);
+  controlar(/Odontología en Tolosa, La Plata/.test(EJEMPLO.pagina.titulo), "el título de ejemplo no lleva rubro y barrio");
+  controlar((await pagina.locator('meta[name="description"]').count()) === 1, "quedaron dos descripciones");
+  controlar(await pagina.locator('meta[name="description"]').getAttribute("content") === EJEMPLO.pagina.descripcion, "la descripción no es la de la API");
+  const canonica = await pagina.locator('link[rel="canonical"]').getAttribute("href");
+  controlar(canonica === `${base}/reservar/?n=${id}`, `el link canónico quedó en ${canonica}`);
+  controlar(pedidos.deLaPagina.length === 1 && pedidos.deLaPagina[0].url === canonica, "no pidió la presentación con su dirección pública");
+  controlar(/noindex/.test(await pagina.locator('meta[name="robots"]').getAttribute("content")), "en el puente, /reservar no se indexa");
+  controlar(await pagina.locator('meta[name="politica-antes-de-pagar"][content="si"]').count(), "falta la marca que lee chequeo_render.py");
+  // La presentación: barrio en lugar de la zona, dirección (es pública), horario, matrícula, coberturas y política.
+  const cabecera = await pagina.locator("header").first().innerText();
+  controlar(cabecera.includes("Calle 7 1234, Tolosa, La Plata") && cabecera.includes("Odontología"), `la cabecera dice: ${cabecera}`);
+  const atencion = await pagina.locator("section[aria-labelledby=sobre-atencion]").innerText();
+  controlar(/Lunes\s+09:00 a 13:00 y 15:00 a 19:00/.test(atencion) && /Miércoles\s+09:00 a 13:00/.test(atencion), `el horario dice: ${atencion}`);
+  controlar(atencion.includes("Matrícula verificada por Aparecé: MP 12345") && atencion.includes("Trabaja con: Particular, IOMA."), "faltan la matrícula o las coberturas");
+  for (const frase of EJEMPLO.servicios.politica.frases) await pagina.getByText(frase, { exact: true }).waitFor();
+  // Las preguntas son texto del negocio: lo que parece HTML o una orden se ve tal cual, como texto.
+  const preguntas = pagina.locator("section[aria-labelledby=sobre-preguntas]");
+  for (const p of f.texto_del_negocio.preguntas_frecuentes) {
+    await preguntas.getByText(p.pregunta, { exact: true }).waitFor();
+    await preguntas.getByText(p.respuesta, { exact: true }).waitFor();
+  }
+  controlar(!(await pagina.locator("i, b").count()), "una pregunta frecuente metió HTML en la página");
+  controlar(!(await pagina.getByText(f.texto_del_negocio.nota).count()), "la nota para agentes se le mostró a la persona");
+  await capturar(pagina, "50-pagina-del-negocio.png");
+  // Todo eso va antes de los horarios: en el paso del horario ya no está, y la política vuelve arriba del botón.
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByRole("heading", { name: "Elegí el día y el horario" }).waitFor();
+  controlar(!(await preguntas.count()), "las preguntas siguen en el paso del horario");
+  await hora(pagina, "09:00").click();
+  const formulario = pagina.locator("form#datos-del-turno");
+  await formulario.getByText("Política de cancelación de este turno").waitFor();
+  for (const frase of EJEMPLO.servicios.politica.frases) await formulario.getByText(frase, { exact: true }).waitFor();
+  await capturar(pagina, "51-politica-antes-de-pagar.png");
+  // Al salir de la página, el link canónico de este negocio no queda puesto en otra.
+  await pagina.goto(`${base}/turnos/`);
+  controlar(!(await pagina.locator('link[rel="canonical"]').count()), "el link canónico quedó en /turnos/");
+});
+
+prueba("si la presentación no llega, igual se reserva viendo la política", async ({ contexto, base }) => {
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "no" }];
+  }, { sinPagina: true });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+  await pagina.getByText(EJEMPLO.servicios.politica.frases[0], { exact: true }).waitFor();
+  controlar(pedidos.deLaPagina.length === 1, "no pidió la presentación");
+  controlar(!(await pagina.locator('script[type="application/ld+json"]').count()), "armó datos estructurados sin la API");
+  controlar(!(await pagina.getByRole("heading", { name: "Preguntas frecuentes" }).count()), "mostró preguntas que no llegaron");
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await hora(pagina, "09:00").click();
+  await pagina.locator("form#datos-del-turno").getByText(EJEMPLO.servicios.politica.frases[0], { exact: true }).waitFor();
+});
+
+prueba("si el negocio cambió su política, no reserva sin mostrar la nueva", async ({ contexto, base }) => {
+  const nueva = { ...EJEMPLO.servicios.politica, version: 3, horas_aviso: 48,
+    frases: ["Si cancelás con 48 horas o más de anticipación, te devuelven la seña; con menos, no."],
+    texto: "Si cancelás con 48 horas o más de anticipación, te devuelven la seña; con menos, no." };
+  let cambio = false;
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, cambio ? { ...EJEMPLO.servicios, politica: nueva } : EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    if (p.ruta.endsWith("/reservas") && p.metodo === "POST") {
+      if (p.cuerpo.politica_version !== 3) {
+        cambio = true;
+        return [409, { detail: "El negocio cambió su política de cancelación desde que la viste. Volvé a pedir los servicios del negocio." }];
+      }
+      return [201, { ...reservaEn("retenida", { politica: { version: 3, texto: nueva.texto } }), codigo_vale: true }];
+    }
+    return [200, reservaEn("retenida", { politica: { version: 3, texto: nueva.texto } })];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await hora(pagina, "09:00").click();
+  await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.getByText("El negocio cambió su política de cancelación y todavía no reservamos nada.", { exact: false }).waitFor();
+  const formulario = pagina.locator("form#datos-del-turno");
+  await formulario.getByText(nueva.frases[0], { exact: true }).waitFor();
+  controlar(!(await formulario.getByText(EJEMPLO.servicios.politica.frases[0], { exact: true }).count()), "sigue mostrando la política vieja");
+  // No es un horario ocupado: no ofrece elegir otro, y lo escrito sigue ahí. La visita no se contó de nuevo.
+  controlar(!(await pagina.getByRole("button", { name: "Elegir otro horario" }).count()), "lo tomó como un horario ocupado");
+  controlar(await pagina.getByLabel("Nombre y apellido").inputValue() === "Ana Pérez", "se perdió lo escrito");
+  controlar(pedidos.filter((p) => p.ruta.endsWith("/servicios")).at(-1).query === "", "volvió a contar la visita");
+  await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
+  await pagina.waitForURL(/\/turnos\/\?r=/);
+  const posts = pedidos.filter((p) => p.metodo === "POST" && p.ruta.endsWith("/reservas")).map((p) => p.cuerpo);
+  controlar(posts.length === 2 && posts[0].politica_version === 2 && posts[1].politica_version === 3, "no reservó con la versión nueva");
+  controlar(posts[0].codigo === posts[1].codigo, "cambió el código del pedido");
+  await pagina.getByText(nueva.texto, { exact: true }).waitFor();
 });
 
 prueba("el pie de /reservar y de /turnos lleva a la privacidad, que dice lo que se guarda", async ({ contexto, base }) => {
@@ -790,9 +927,10 @@ prueba("la página para reservar manda la via de su dirección, de la lista fija
     await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
     const ultimo = pedidos.filter((p) => p.ruta.endsWith("/servicios")).at(-1);
     controlar(ultimo.query === `?via=${mandada}`, `con via=${enLaDireccion} pidió ${ultimo.query}`);
-    // El JSON-LD sigue con el link limpio, sin via.
-    const ld = JSON.parse(await pagina.locator('script[type="application/ld+json"]').textContent());
-    controlar(!ld.url.includes("via="), "el JSON-LD lleva via");
+    // La dirección de la página que va en los datos estructurados sigue limpia, sin via.
+    await pagina.locator('script[type="application/ld+json"]').waitFor({ state: "attached" });
+    const pedida = pedidos.deLaPagina.at(-1).url;
+    controlar(pedida === `${base}/reservar/?n=${id}`, `pidió los datos estructurados para ${pedida}`);
     await pagina.close();
   }
 });
@@ -1393,6 +1531,122 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   controlar(put.prueba === false, "no sacó la marca de prueba");
 });
 
+prueba("si la API todavía no manda la política, no deja reservar sin mostrarla: pide probar de nuevo", async ({ contexto, base }) => {
+  // La web y la API se publican por separado: por unos minutos puede responder la API de antes.
+  const { politica: _, ...deAntes } = EJEMPLO.servicios;
+  let nueva = false;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, nueva ? EJEMPLO.servicios : deAntes];
+    return [404, { detail: "no" }];
+  }, { sinPagina: true });
+  const pagina = await contexto.newPage();
+  const errores = [];
+  pagina.on("pageerror", (e) => errores.push(e.message));
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByText("Estamos actualizando la página. Probá de nuevo en un par de minutos.").waitFor();
+  controlar(!errores.length, `la página se rompió: ${errores[0]}`);
+  controlar(!(await pagina.getByRole("heading", { name: "Elegí el servicio" }).count()), "ofreció reservar sin la política");
+  nueva = true;
+  await pagina.getByRole("button", { name: /Probar de nuevo|Reintentar/ }).click();
+  await pagina.getByText(EJEMPLO.servicios.politica.frases[0], { exact: true }).waitFor();
+});
+
+prueba("alta: la ficha y la política se cargan en la misma pantalla, también la del demo; la matrícula la marca Aparecé", async ({ contexto, base }) => {
+  const listas = {
+    localidades: [
+      { id: "caba", nombre: "Ciudad de Buenos Aires", barrios: [{ id: "palermo", nombre: "Palermo" }] },
+      { id: "la-plata", nombre: "La Plata", barrios: [{ id: "tolosa", nombre: "Tolosa" }, { id: "city-bell", nombre: "City Bell" }] },
+    ],
+    coberturas: [{ id: "particular", nombre: "Particular" }, { id: "ioma", nombre: "IOMA" }, { id: "osde", nombre: "OSDE" }],
+  };
+  const SIN = "El negocio todavía no cargó su política de cancelación: si cancelás, la devolución de la seña se arregla con el negocio.";
+  let guardada = { negocio_id: "consultorio-demo", nombre: "Consultorio <b>Demo</b>", demo: false, prueba: false, localidad: null, barrio: null,
+    lat: null, lng: null, matricula: null, matricula_verificada: false, coberturas: [], politica: null, politica_version: 0,
+    politica_texto: SIN, preguntas: [] };
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/listas-de-ficha")) return [200, listas];
+    if (p.ruta.endsWith("/matricula-verificada")) return [200, (guardada = { ...guardada, matricula_verificada: p.cuerpo.verificada })];
+    if (p.ruta.endsWith("/ficha") && p.metodo === "PUT") {
+      if (p.cuerpo.preguntas.some((q) => q.respuesta.includes("www."))) return [422, { detail: "La respuesta no puede llevar links ni direcciones de páginas." }];
+      const cambia = JSON.stringify(p.cuerpo.politica) !== JSON.stringify(guardada.politica) && p.cuerpo.politica;
+      guardada = { ...guardada, ...p.cuerpo, politica: p.cuerpo.politica ?? guardada.politica,
+        lat: p.cuerpo.lat === null ? null : Math.round(p.cuerpo.lat * 1000) / 1000, lng: p.cuerpo.lng === null ? null : Math.round(p.cuerpo.lng * 1000) / 1000,
+        matricula_verificada: guardada.matricula_verificada && p.cuerpo.matricula === guardada.matricula,
+        politica_version: guardada.politica_version + (cambia ? 1 : 0),
+        politica_texto: cambia ? "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no." : guardada.politica_texto };
+      return [200, guardada];
+    }
+    if (p.ruta.endsWith("/ficha")) return [200, guardada];
+    return [200, { negocios: [] }];
+  });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await boton("Entrar").click();
+  // Los demos no salen en la lista del alta, pero su ficha se abre desde acá.
+  await boton("Ficha de Consultorio Demo").click();
+  await pagina.getByRole("heading", { name: "Consultorio <b>Demo</b>" }).waitFor();
+  controlar(!(await pagina.locator("h1 b").count()), "el nombre del negocio metió HTML en el panel");
+  await pagina.getByText(SIN, { exact: true }).waitFor();
+  controlar(await pagina.getByLabel("Barrio").isDisabled(), "deja elegir barrio sin localidad");
+  await pagina.getByLabel(/^Localidad/).selectOption("la-plata");
+  await pagina.getByLabel("Barrio").selectOption("tolosa");
+  // La ubicación va con las dos coordenadas; la tolerancia sola no alcanza para una política.
+  await pagina.getByLabel("Latitud (opcional)").fill("-34,92145");
+  await boton("Guardar la ficha").click();
+  await pagina.getByText("La ubicación va con latitud y longitud, o sin ninguna de las dos.").waitFor();
+  await pagina.getByLabel("Longitud (opcional)").fill("-57.95453");
+  await pagina.getByLabel("Minutos de tolerancia por llegar tarde (opcional)").fill("10");
+  await boton("Guardar la ficha").click();
+  await pagina.getByText("Para cargar la tolerancia, cargá también las horas de aviso de la política.").waitFor();
+  await pagina.getByLabel("Horas de aviso para cancelar y que se devuelva la seña").fill("24");
+  await pagina.getByLabel("Número de matrícula (opcional)").fill("MP 12345");
+  await pagina.getByLabel("IOMA").check();
+  // Las preguntas: hasta 5, con tope de largo, y la API rechaza los links.
+  await boton("Agregar una pregunta").click();
+  await boton("Guardar la ficha").click();
+  await pagina.getByText("A la pregunta 1 le falta el texto: completala o quitala.").waitFor();
+  controlar(await pagina.getByLabel("Pregunta 1").getAttribute("maxlength") === "120" && await pagina.getByLabel("Respuesta").getAttribute("maxlength") === "400",
+    "las preguntas no tienen tope de largo");
+  await pagina.getByLabel("Pregunta 1").fill("¿Atienden con obra social?");
+  await pagina.getByLabel("Respuesta").fill("Mirá www.ejemplo.com");
+  controlar(!(await boton("La comprobamos: marcarla como verificada").count()), "deja verificar un número que todavía no se guardó");
+  await boton("Guardar la ficha").click();
+  await pagina.getByText("La respuesta no puede llevar links ni direcciones de páginas.").waitFor();
+  await pagina.getByLabel("Respuesta").fill("Sí: IOMA y particulares.");
+  for (let i = 0; i < 4; i++) await boton("Agregar una pregunta").click();
+  controlar(!(await boton("Agregar una pregunta").count()), "deja cargar más de 5 preguntas");
+  for (let i = 0; i < 4; i++) await boton("Quitar esta pregunta").last().click();
+  await boton("Guardar la ficha").click();
+  await pagina.getByText("Guardado. La política quedó en la versión 1", { exact: false }).waitFor();
+  const put = pedidos.filter((p) => p.metodo === "PUT").at(-1);
+  controlar(put.ruta === "/api/reservas/admin/negocios/consultorio-demo/ficha" && put.clave === CLAVE_PANEL, "guardó en otro lado o sin la clave");
+  controlar(JSON.stringify(put.cuerpo) === JSON.stringify({ localidad: "la-plata", barrio: "tolosa", lat: -34.92145, lng: -57.95453,
+    matricula: "MP 12345", coberturas: ["ioma"], politica: { horas_aviso: 24, sena_descuenta: true, tolerancia_minutos: 10 },
+    preguntas: [{ pregunta: "¿Atienden con obra social?", respuesta: "Sí: IOMA y particulares." }] }), `mandó ${JSON.stringify(put.cuerpo)}`);
+  // «Verificada» no viaja con la ficha: es otro pedido, que hace Aparecé con su botón.
+  controlar(!("matricula_verificada" in put.cuerpo), "la ficha manda la marca de verificada");
+  await pagina.getByText("Así la lee hoy una persona (versión 1)").waitFor();
+  await capturar(pagina, "52-alta-ficha-y-politica.png");
+  controlar(await pagina.getByLabel("Latitud (opcional)").inputValue() === "-34.921", "no muestra la ubicación redondeada");
+  await pagina.getByText("Sin verificar", { exact: true }).waitFor();
+  // Marcar la matrícula no pisa lo que se está cargando sin guardar.
+  await boton("Agregar una pregunta").click();
+  await pagina.getByLabel("Pregunta 2").fill("¿Hay estacionamiento?");
+  await boton("La comprobamos: marcarla como verificada").click();
+  await pagina.getByText("Verificada por Aparecé", { exact: true }).waitFor();
+  controlar(await pagina.getByLabel("Pregunta 2").inputValue() === "¿Hay estacionamiento?", "marcar la matrícula borró lo que se estaba cargando");
+  await boton("Quitar esta pregunta").last().click();
+  const marca = pedidos.find((p) => p.ruta.endsWith("/matricula-verificada"));
+  controlar(marca.metodo === "POST" && JSON.stringify(marca.cuerpo) === JSON.stringify({ verificada: true }), "no marcó la matrícula con su pedido");
+  // Guardar lo mismo no crea otra versión de la política.
+  await boton("Guardar la ficha").click();
+  await pagina.getByText("Guardado.", { exact: true }).waitFor();
+  await boton("Volver").click();
+  await boton("Dar de alta un negocio").waitFor();
+});
+
 const API_LOCAL = (process.env.API_LOCAL ?? "").replace(/\/+$/, "");
 const DE_PUNTA_A_PUNTA = "de punta a punta con la API local: alta de un negocio, ocupar un horario y cambiar el link";
 if (API_LOCAL && process.env.CLAVE_PANEL) {
@@ -1496,7 +1750,10 @@ async function deAltaAAgenda(contexto, base) {
     await reservar.getByRole("button", { name: /Consulta/ }).click();
     const boton = reservar.getByRole("button", { name: /^\d\d:\d\d/ });
     await boton.first().waitFor();
-    await reservar.getByRole("button", { name: `${Number(mananaAr.slice(8))}/${Number(mananaAr.slice(5, 7))}` }).click();
+    // El botón del día («mié 23/12»), no los de las horas: si hoy ya no quedan horarios, mañana es el día que se muestra
+    // y cada hora lleva esa fecha en su nombre.
+    const delDia = new RegExp(`^\\D{3}\\s*${Number(mananaAr.slice(8))}/${Number(mananaAr.slice(5, 7))}$`);
+    await reservar.getByRole("button", { name: delDia }).click();
     const horas = (await boton.allInnerTexts()).map((h) => h.slice(0, 5));
     await reservar.close();
     return horas;

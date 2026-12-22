@@ -491,6 +491,16 @@ function PantallaDelTurno({
         <Dato nombre="Número de reserva" valor={d.reserva_id} />
       </dl>
 
+      {/* La política que la persona tuvo delante al reservar: vale esa, aunque el negocio después cambie la suya. */}
+      {d.politica && (
+        <section aria-labelledby="politica-aceptada" className="r-tarjeta mt-4 px-5 py-4 text-[15px]">
+          <h2 id="politica-aceptada" className="text-[13px] font-semibold tracking-wide text-(--r-texto-2) uppercase">
+            Política de cancelación con la que reservaste
+          </h2>
+          <p className="mt-1 leading-snug">{d.politica.texto}</p>
+        </section>
+      )}
+
       {codigo && activa && (
         <section aria-label="Link del turno" className="r-tarjeta mt-4 border-(--r-marca-suave) bg-(--r-marca-suave) px-5 py-5">
           <p className="text-[16px] font-bold">Guardá este link para ver o cancelar el turno</p>

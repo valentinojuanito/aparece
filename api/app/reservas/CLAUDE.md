@@ -46,6 +46,10 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - rutas.py: API REST /api/reservas/... para la web pública, el panel y los avisos
 - alta.py: alta y edición de un negocio real, solo con X-Clave (guía: docs/reservas/alta-negocio.md)
 - bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
+- ficha.py: la ficha de confianza (ver_negocio), la asistencia propia de 90 días y lo que carga el panel
+- politica.py: la política de cancelación en datos, por versiones; el texto lo arma el código y cada reserva guarda el que aceptó
+- listas.py: listas fijas de barrios, localidades y obras sociales
+- pagina.py: título, descripción y JSON-LD de la página pública de un negocio, solo con datos reales (null en demo y de prueba)
 - habilitacion.py: la lista de lo que falta antes de RESERVAS_SOLO_DEMO=0; solo informa, nadie la mira para cobrar
 - avisos.py: mail primero; WhatsApp cuando Meta apruebe
 - faltas.py: la tasa de faltas (turnos marcados), para la agenda del dueño y las métricas; solo lee
@@ -60,6 +64,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 res_negocios → res_recursos (profesional, sillón, cancha) → res_servicios (duración,
 buffer, precio, seña) → res_reglas (día, desde, hasta, recurso) → res_excepciones
 (feriados, vacaciones) → res_reservas → res_bloques → res_pagos y res_eventos_mp.
+La ficha suma res_politicas (una fila por versión de la política) y res_preguntas (hasta 5
+preguntas frecuentes por negocio).
 
 Estados: retenida → confirmada | vencida | cancelada. confirmada → cancelada | asistio |
 ausente. Una retenida vence a los RESERVAS_MINUTOS_RETENCION (15) y libera sus bloques.

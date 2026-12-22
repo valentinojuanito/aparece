@@ -10,12 +10,12 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import exists, func, inspect, select
 
 from ..db import sesion
 from . import avisos, catalogo, mail, mensajes
 from .ajustes import ajustes_mp
-from .modelos import EventoMP, Negocio, Reserva
+from .modelos import EventoMP, Negocio, Politica, Reserva, Servicio
 
 Marca = Literal["✔", "✘", "a confirmar"]
 
@@ -83,10 +83,34 @@ def _dominio(hay_reales: bool | None) -> Punto:
 
 
 def _politica() -> Punto:
-    # Mejora 1 (ficha de confianza): guarda en la reserva qué versión de la política vio la persona antes de pagar.
-    if any("politica" in columna.name for columna in Reserva.__table__.columns):
-        return _punto("politica", "✔", "La política de cancelación se ve antes de pagar.")
-    return _punto("politica", "✘", "Falta la mejora 1: que la política de cancelación se vea antes de pagar.")
+    """Lo lee de la base de verdad: que cada reserva pueda guardar la política que la persona tuvo delante (las columnas
+    están en res_reservas, no solo en el código) y que ningún negocio real activo que pide seña esté sin política
+    cargada: a esa persona, antes de pagar, se le diría «el negocio todavía no cargó su política». Los de demostración
+    y los de prueba de Aparecé no cuentan. Que la web y las tools la muestren lo mira scripts/chequeo_render.py desde
+    afuera."""
+    try:
+        with sesion() as s:
+            base = inspect(s.connection())
+            guarda = base.has_table(Politica.__tablename__) and {"politica_version", "politica_texto"} <= {
+                columna["name"] for columna in base.get_columns(Reserva.__tablename__)}
+            sin_cargar = guarda and s.scalar(
+                select(func.count()).select_from(Negocio).where(
+                    Negocio.demo.is_(False), Negocio.prueba.is_(False), Negocio.activo.is_(True),
+                    exists().where(Servicio.negocio_id == Negocio.id, Servicio.activo.is_(True), Servicio.sena > 0),
+                    ~exists().where(Politica.negocio_id == Negocio.id)))
+    except Exception:  # noqa: BLE001  como en salud: si la base no anda, se dice y nada más
+        return _punto("politica", "a confirmar", "La base no responde: no se sabe si las reservas guardan la política "
+                                                 "de cancelación que vio la persona.")
+    if not guarda:
+        return _punto("politica", "✘", "La base todavía no guarda en cada reserva la política de cancelación que vio la "
+                                       "persona: falta que corra la migración (se corre sola al arrancar la API).")
+    if sin_cargar:
+        cuantos = "Hay 1 negocio real activo que pide seña y no cargó" if sin_cargar == 1 else \
+            f"Hay {sin_cargar} negocios reales activos que piden seña y no cargaron"
+        return _punto("politica", "✘", f"{cuantos} su política de cancelación: cargala en el panel (alta de negocios, "
+                                       "«Ficha y política»).")
+    return _punto("politica", "✔", "Cada reserva guarda la política de cancelación que la persona vio antes de pagar, y "
+                                   "ningún negocio real que pide seña está sin política cargada.")
 
 
 def _demo(cobra: bool) -> Punto:

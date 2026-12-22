@@ -164,6 +164,17 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_reservas", "asistencia_marcada", ""),
     ("res_reservas", "asistencia_deshecha", ""),
     ("res_reservas", "recordatorio_abierto", ""),
+    # La ficha de confianza y la política en datos (mejora 1).
+    ("res_negocios", "localidad", ""),
+    ("res_negocios", "barrio", ""),
+    ("res_negocios", "lat", ""),
+    ("res_negocios", "lng", ""),
+    ("res_negocios", "matricula", ""),
+    ("res_negocios", "matricula_verificada", "NOT NULL DEFAULT FALSE"),
+    ("res_negocios", "matricula_verificada_en", ""),
+    ("res_negocios", "coberturas", "NOT NULL DEFAULT ''"),
+    ("res_reservas", "politica_version", ""),
+    ("res_reservas", "politica_texto", ""),
 )
 
 

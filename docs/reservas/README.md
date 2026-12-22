@@ -20,6 +20,9 @@
 13. En los turnos confirmados de hoy y mañana, el dueño toca **Recordar por WhatsApp** y se abre su WhatsApp con el mensaje escrito; lo manda él. El teléfono y el nombre salen solo en esa redirección. En el demo se abre sin número.
 14. Los lunes puede llegarle un **resumen de su semana** por mail: reservas por origen, cuántas entraron fuera del horario del mostrador, señas cobradas, recordatorios y faltas. Sin datos de las personas. Está apagado salvo `RESERVAS_RESUMEN_SEMANAL=1`, y el dueño lo da de baja desde el mismo mail.
 15. La lista de lo que falta antes de cobrarle la seña a un negocio real está en `GET /api/reservas/salud` (`habilitacion`) y en el chequeo, que termina con «Se puede habilitar: sí» o «no, faltan: …». Es para mirar: no habilita nada.
+16. Cada negocio tiene su **ficha de confianza**, que un agente pide con `ver_negocio` para contarlo o compararlo con otro: barrio, matrícula (solo si Aparecé la verificó), obras sociales, política de cancelación, asistencia propia de los últimos 90 días (con 20 turnos marcados o más), desde cuándo está en la red y el primer horario libre de hoy y de mañana. No hay reseñas ni puntajes. Se carga en el alta, en «Ficha y política».
+17. La **política de cancelación** está en datos (horas de aviso, si la seña se descuenta, tolerancia) y el texto lo arma el código. La persona la ve antes de reservar y de pagar, en la web y por un agente, y cada reserva guarda la versión y el texto que aceptó. La devolución de la seña no es automática: la hace el negocio.
+18. La página `/reservar/?n=negocio` le sirve de **web al negocio**: presentación, horario de atención, servicios con precio, política y hasta 5 preguntas frecuentes, con su título, su descripción y su JSON-LD armados solo con datos reales. Los demos y los negocios de prueba no llevan JSON-LD y no se indexan; el puente entero sigue con `noindex` hasta que llegue a `main`.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -164,6 +167,10 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
 | `bloqueos.py` | Los horarios que el dueño ocupa por fuera y los días que cierra, desde su agenda. |
 | `alta.py` | El alta y la edición de un negocio real, y el id legible. |
+| `ficha.py` | La ficha de confianza de un negocio: lo que ve un agente (`ver_negocio`) y la web, la asistencia propia de los últimos 90 días, y lo que carga el panel (barrio, ubicación, matrícula, coberturas, política y preguntas frecuentes). |
+| `politica.py` | La política de cancelación en datos: las versiones (`res_politicas`), las frases que arma el código y lo que queda guardado en cada reserva. |
+| `listas.py` | Las listas fijas de la ficha: localidades, barrios de CABA y de La Plata, y obras sociales y prepagas. |
+| `pagina.py` | Lo que la página `/reservar` de un negocio necesita para servirle de web: título, descripción, si se indexa y su JSON-LD, armado solo con datos reales. |
 | `habilitacion.py` | La lista de lo que tiene que estar antes de `RESERVAS_SOLO_DEMO=0`. |
 | `llave_agenda.py` | El link privado de la agenda del dueño: una llave por negocio (en la base, solo su huella) que abre su agenda y sus acciones, y nada más. |
 | `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
@@ -179,8 +186,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
 | `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
 | `api/scripts/respaldo.py` | Baja una copia de la base a esta computadora, solo lectura, sin mostrar la cadena de conexión. Va a `api/respaldos/`, que no va a git. |
-| `web/app/admin/reservas/alta/` | El alta y la edición de un negocio real, y la pantalla «Listo». La clave del panel, solo en la pestaña. |
-| `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
+| `web/app/admin/reservas/alta/` | El alta y la edición de un negocio real, la pantalla «Listo» y, en la misma pantalla, «Ficha y política» (`ficha.tsx`): barrio, ubicación, matrícula, coberturas, política de cancelación y preguntas frecuentes, también de los demos. La clave del panel, solo en la pestaña. |
+| `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), que también le sirve de web al negocio: presentación, horario de atención, política de cancelación y preguntas frecuentes antes de los horarios, y la política otra vez antes de pagar. El título, la descripción, el link canónico y el JSON-LD se los da la API (`…/pagina`). |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña) o la llave del link del dueño (en `X-Agenda`, leída del `#k=` del link). |
 | `web/app/reservar/resumen/` | Dejar de recibir el resumen semanal, o volver a recibirlo. Se llega desde el mail. |
@@ -196,7 +203,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-dia7/` | Capturas de la agenda (con y sin clave) y de los dos demos en 390×844. |
 | `docs/reservas/capturas-alta/` | Capturas del alta (tres pasos y «Listo») y de la agenda del dueño con un horario ocupado, con datos inventados. |
 | `docs/reservas/capturas-agenda/` | Capturas de la agenda con la tasa de faltas y con «Recordar», del alta con los campos nuevos, del mail del resumen y de la baja, con datos inventados. |
+| `docs/reservas/capturas-ficha/` | Capturas de la página del negocio (presentación, política y preguntas frecuentes), de la política antes de pagar y de «Ficha y política» en el alta, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
-| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado) y `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio). |
+| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.

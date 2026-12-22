@@ -29,6 +29,23 @@ export type ServicioOfrecido = {
   se_puede_reservar: boolean;
 };
 
+// La política de cancelación del negocio: tres datos, y las frases que arma la API con ellos (no las escribe el negocio).
+// «texto» es lo que se muestra antes de reservar y de pagar, tal cual, y lo que queda guardado en la reserva.
+export type PoliticaPublica = {
+  version: number;
+  // false si el negocio todavía no cargó ninguna: el texto lo dice.
+  cargada: boolean;
+  desde: string | null;
+  horas_aviso: number | null;
+  sena_descuenta: boolean | null;
+  tolerancia_minutos: number | null;
+  frases: string[];
+  texto: string;
+};
+
+// La que la persona tuvo delante al reservar: no cambia aunque el negocio cambie la suya.
+export type PoliticaAceptada = { version: number; texto: string };
+
 export type ServiciosDelNegocio = {
   negocio: FichaDelNegocio;
   toma_senas: boolean;
@@ -37,7 +54,53 @@ export type ServiciosDelNegocio = {
   servicios: ServicioOfrecido[];
   // Si a quien deja su email le llega la confirmación con el link: si es false, la página no lo promete.
   avisa_por_mail: boolean;
+  politica: PoliticaPublica;
   avisos: string[];
+};
+
+// --- La página del negocio (GET /negocios/{id}/pagina): su ficha pública, y lo que va en el <head> ---
+
+export type PreguntaFrecuente = { pregunta: string; respuesta: string };
+
+export type FichaPublica = {
+  negocio: FichaDelNegocio;
+  localidad: string | null;
+  barrio: string | null;
+  matricula_verificada: boolean;
+  matricula: string | null;
+  politica: PoliticaPublica;
+  asistencia: { porcentaje: number | null; turnos_marcados: number | null; dias: number; texto: string };
+  en_la_red_desde: string;
+  antiguedad: string;
+  toma_senas: boolean;
+  sena_simulada: boolean;
+  avisa_por_mail: boolean;
+  coberturas: string[];
+  horario_de_atencion: { dia: number; dia_semana: string; desde: string; hasta: string }[];
+  servicios: {
+    servicio_id: string;
+    nombre: string;
+    duracion_minutos: number;
+    precio: number | null;
+    sena: number;
+    se_puede_reservar: boolean;
+    primer_horario_hoy: HorarioLibre | null;
+    primer_horario_manana: HorarioLibre | null;
+  }[];
+  zona_horaria: string;
+  hoy: string;
+  // Lo único que escribe el negocio: se muestra como texto, nunca como HTML.
+  texto_del_negocio: { nota: string; preguntas_frecuentes: PreguntaFrecuente[] };
+  avisos: string[];
+};
+
+export type PaginaDelNegocio = {
+  ficha: FichaPublica;
+  titulo: string;
+  descripcion: string;
+  // false en un negocio de demostración o de prueba: la página lleva noindex y no tiene datos estructurados.
+  indexable: boolean;
+  json_ld: Record<string, unknown> | null;
 };
 
 export type Recurso = { id: string; nombre: string };
@@ -84,6 +147,8 @@ export type ReservaPublica = {
   sin_cobro: boolean;
   recibe_codigo: boolean;
   proximo_paso: string;
+  // null en las reservas de antes de que se guardara.
+  politica: PoliticaAceptada | null;
   avisos: string[];
 };
 
@@ -138,6 +203,10 @@ export const apiReservas = {
   // Con via (solo la página para reservar), la API cuenta una visita: solo el número, por día y via. Sin via, no cuenta.
   servicios: (negocio: string, via?: Via) =>
     pedir<ServiciosDelNegocio>(`/negocios/${enc(negocio)}/servicios${via ? `?via=${enc(via)}` : ""}`),
+  // La presentación del negocio. «url» es la dirección pública de su página (va en los datos estructurados): la API la
+  // acepta solo si es exactamente la de ese negocio, así que se manda solo cuando es https o de esta máquina.
+  pagina: (negocio: string, url?: string) =>
+    pedir<PaginaDelNegocio>(`/negocios/${enc(negocio)}/pagina${url ? `?url=${enc(url)}` : ""}`),
   horarios: (negocio: string, servicio: string, desde?: string) =>
     pedir<HorariosLibres>(
       `/negocios/${enc(negocio)}/horarios?servicio_id=${enc(servicio)}${desde ? `&desde=${enc(desde)}` : ""}`,
@@ -149,6 +218,8 @@ export const apiReservas = {
     email: string | null;
     codigo: string;
     via: Via;
+    // La versión de la política que la página le mostró: si el negocio la cambió mientras tanto, la API no reserva (409).
+    politica_version: number;
   }) =>
     pedir<ReservaDeLaWeb>("/reservas", pedido),
   // POST para que el código y el teléfono no viajen en la dirección.

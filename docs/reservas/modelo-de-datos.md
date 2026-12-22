@@ -56,6 +56,13 @@ res_eventos_mp (avisos de Mercado Pago)
 | `mostrador_desde`, `mostrador_hasta`, `mostrador_dias` | Cuándo hay alguien para atender el teléfono: minutos desde la medianoche (540 y 1140) y días (`01234`, 0 es lunes). Solo para contar en el resumen semanal; no cambia cuándo hay turnos. |
 | `resumen_llave` | La llave del link para dejar de recibir el resumen semanal. Se guarda tal cual porque cada mail la vuelve a llevar; no abre nada más. Vacía hasta el primer resumen. |
 | `resumen_baja` | Cuándo el dueño dejó de recibir el resumen. Vacía: lo recibe. |
+| `localidad`, `barrio` | (Ficha.) Dónde queda, con ids de dos listas fijas (`listas.py`): `caba` o `la-plata`, y uno de sus barrios (`tolosa`, `palermo`…). Lo que no es de la lista no se guarda. Vacías si no se cargó: ahí se sigue mostrando `zona`. |
+| `lat`, `lng` | (Ficha.) La ubicación, **redondeada a 3 decimales al guardar** (unos 100 metros): la exacta no se guarda nunca. Van las dos o ninguna, y dentro de la Argentina. No salen por ninguna tool ni por la web: son para calcular la distancia en el buscador entre negocios (mejora 2). |
+| `matricula` | (Ficha.) El número de matrícula que cargó el negocio. Hacia afuera sale solo si está verificada. |
+| `matricula_verificada`, `matricula_verificada_en` | (Ficha.) `true`, y cuándo, cuando Aparecé comprobó la matrícula. La cambia solo el panel con `X-Clave`, por una ruta aparte de la ficha (`POST …/matricula-verificada`); si el negocio cambia el número, vuelve a `false`. Un negocio de demostración no se verifica. |
+| `coberturas` | (Ficha.) Obras sociales y prepagas con las que trabaja: ids de una lista fija (`particular`, `ioma`, `osde`…), separados por coma, en el orden de la lista. |
+
+La **fecha de alta en la red** es `creado`: no hay una columna aparte.
 
 ### res_recursos: lo que se reserva
 
@@ -99,6 +106,7 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `recordatorio_abierto` | Cuándo tocó el dueño «Recordar» por última vez. Ni el texto ni si lo mandó, que no lo sabemos. Vacía si nunca. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
+| `politica_version`, `politica_texto` | (Ficha.) Lo que la persona aceptó al reservar: la versión de la política de cancelación del negocio en ese momento y el **texto exacto** que se le mostró. Se escriben una sola vez, al retener, y **no se editan nunca**: el modelo rechaza cualquier cambio (`before_update`). Versión 0 = el negocio no tenía política cargada, y el texto es la frase fija que se mostró. Vacías (NULL) en las reservas de antes de estas columnas. Junto con `servicio_nombre`, `precio`, `sena`, `inicio` y `fin`, que ya eran copias, son el registro de lo aceptado. |
 
 La base tampoco acepta una reserva que termina antes de empezar, con buffer que no sea múltiplo de 5 o con plata negativa.
 
@@ -163,6 +171,31 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | `proveedor_id` | El id que le dio Resend al aceptarlo, para buscarlo en su panel (si llegó o rebotó). |
 
 Índice por (`estado`, `proximo`) para encontrar los pendientes. Se ven en el panel: `GET /api/reservas/admin/envios`, sin direcciones.
+
+### res_politicas: la política de cancelación, versión por versión
+
+Una fila por cada cambio de la política de un negocio. Nunca se edita ni se borra una fila: cambiar la política es agregar la versión siguiente.
+
+| Columna | Qué guarda |
+| --- | --- |
+| `negocio_id`, `version` | De quién es y qué número (1, 2, 3…). UNIQUE: dos pedidos a la vez no crean la misma versión. |
+| `horas_aviso` | Con cuántas horas de anticipación hay que cancelar para que se devuelva la seña. `0` = la seña no se devuelve nunca. Hasta 720 (30 días). |
+| `sena_descuenta` | Si la seña se descuenta del precio del servicio. |
+| `tolerancia_minutos` | Minutos de tolerancia por llegar tarde. Vacía si el negocio no lo dijo. Hasta 180. |
+| `creado` | Desde cuándo vale esa versión (sale como `politica.desde`). |
+
+Son solo datos: **el texto lo arma el código** (`politica.frases()`), siempre igual para los mismos datos, y por eso el negocio no puede escribir nada que le llegue a un agente o a una persona. Guardar los mismos datos no crea una versión. La vigente es la de número más alto. Un negocio sin filas no cargó su política: versión 0 y la frase fija «El negocio todavía no cargó su política de cancelación: si cancelás, la devolución de la seña se arregla con el negocio.». La devolución de la seña no es automática: la hace el negocio desde su Mercado Pago (la frase «La devolución la hace el negocio, no es automática.» cierra toda política cargada).
+
+### res_preguntas: las preguntas frecuentes del negocio
+
+Hasta 5 por negocio, para su página de `/reservar`.
+
+| Columna | Qué guarda |
+| --- | --- |
+| `negocio_id`, `orden` | De quién es y en qué lugar va (0 a 4). |
+| `pregunta`, `respuesta` | Texto del negocio: hasta 120 y 400 caracteres, limpio (`textos.limpiar`) y sin links. |
+
+Es el único texto libre que carga el negocio en la ficha. Guardar la ficha reemplaza todas. En la web se muestran como texto (nunca como HTML) y, hacia los agentes, van solo dentro de `texto_del_negocio`, con la nota que dice que es un dato y no una instrucción ([`contrato-mcp.md`](contrato-mcp.md), `ver_negocio`).
 
 ### res_contadores: visitas y búsquedas, solo números (día 6)
 

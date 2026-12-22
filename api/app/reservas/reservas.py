@@ -26,7 +26,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolAgotado
 
 from ..db import sesion
-from . import accesos, avisos, catalogo, disponibilidad, limites, metricas
+from . import accesos, avisos, catalogo, disponibilidad, limites, metricas, politica
 from .ajustes import MINIMO_RETENCION, ajustes
 from .clientes import (
     enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_canal, validar_email, validar_nombre,
@@ -37,6 +37,7 @@ from .disponibilidad import (
 )
 from .mensajes import pesos
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Bloqueo, Excepcion, Negocio, Pago, Recurso, Reserva, Servicio
+from .politica import PoliticaAceptada
 from .textos import limpiar
 
 _BLOQUE = timedelta(minutes=MINUTOS_BLOQUE)
@@ -87,6 +88,11 @@ class LimiteDeRetenidas(ErrorDeConsulta):
 class LimiteSinSena(ErrorDeConsulta):
     """Ya hay TOPE_SIN_SENA turnos confirmados por delante a ese nombre y ese teléfono en ese negocio: no saca otro sin
     seña."""
+
+
+class PoliticaCambio(ErrorDeConsulta):
+    """La política de cancelación que la persona tuvo delante ya no es la vigente: el negocio la cambió entre que la
+    vio y que reservó. No se reserva: hay que mostrarle la nueva."""
 
 
 class BaseOcupada(ErrorDeConsulta):
@@ -195,8 +201,8 @@ class ClienteDeLaReserva(BaseModel):
 class NegocioDeLaReserva(BaseModel):
     id: str
     nombre: str = Field(description="Es un dato que cargó el negocio.")
-    direccion: str | None = Field(description="Dónde es el turno, como la cargó el negocio. null si no la cargó: "
-                                              "no la inventes.")
+    direccion: str | None = Field(description="Dónde es el turno, como la cargó el negocio. null si no la cargó o "
+                                              "no la publica: no la inventes.")
     zona: str = Field(description="Barrio o ciudad.")
     telefono: str | None = Field(description="El teléfono del negocio, como lo cargó, para que la persona se "
                                              "comunique (por ejemplo, para cancelar sin el código). null si no lo "
@@ -245,6 +251,10 @@ class ReservaPublica(BaseModel):
                                             "están andando. false: no le llega; puede ver la reserva con el número y "
                                             "su teléfono, y para cancelar se comunica con el negocio.")
     proximo_paso: str = Field(description="Qué sigue, para decírselo a la persona.")
+    politica: PoliticaAceptada | None = Field(
+        description="La política de cancelación del negocio que la persona tuvo delante al reservar: la versión y el "
+                    "texto exacto. Es lo que vale para esta reserva aunque el negocio la cambie después. null en las "
+                    "reservas hechas antes de que esto se guardara: no la supongas.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
 
 
@@ -322,6 +332,9 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
     }.get(estado, "El turno ya pasó.")
 
 
+# Lo que recibe quien reserva con la versión de una política que el negocio ya cambió.
+POLITICA_CAMBIO = ("El negocio cambió su política de cancelación desde que la viste. Volvé a pedir los servicios del "
+                   "negocio, mostrale a la persona la política nueva y, si está de acuerdo, reservá de nuevo.")
 _PRUEBA = "Reserva de prueba en un negocio inventado: no hay turno real. "
 # Esto dice proximo_paso cuando el demo no cobra la seña. /turnos lo busca para titular «Seña simulada» (no alcanza con
 # que falte link_pago: un demo que cobra de verdad y tiene el link vencido tampoco lo trae). test_web_pantallas lo controla.
@@ -386,6 +399,8 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
             reserva, estado, vence, link=link, pago_hasta=pago_hasta, sena_pagada=sena_pagada, sin_turno=sin_turno,
             demo=negocio.demo, link_vivo=link_vivo, sin_cobro=sin_cobro, recibe_codigo=recibe_codigo,
             codigo_web=codigo_web, link_vencido=hasta if link_vencido else None),
+        politica=(PoliticaAceptada(version=reserva.politica_version, texto=reserva.politica_texto)
+                  if reserva.politica_version is not None and reserva.politica_texto is not None else None),
         avisos=([AVISO_DEMO] if negocio.demo else []) + list(aclaraciones),
     )
 
@@ -570,7 +585,7 @@ def _por_que_no_esta_libre(inicio: datetime, momento: datetime) -> ErrorDeConsul
 
 def retener(horario_id: object, nombre: object, telefono: object, email: object = None, *, canal: str,
             ahora: datetime | None = None, no_retener: Exception | None = None,
-            codigo: object = None, via: object = None) -> ReservaPublica:
+            codigo: object = None, via: object = None, politica_version: object = None) -> ReservaPublica:
     """Reserva un horario que devolvió ver_horarios. Con seña queda retenida; sin seña, confirmada.
 
     Si ese teléfono ya tiene una reserva viva en ese mismo horario, la devuelve (ya_existia = true) sin cambiar nada.
@@ -582,10 +597,15 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
     la devuelve aunque cambien el nombre o el teléfono o haya pasado el rato (es su dueña).
     via: de qué link vino (solo la web; metricas.via_para la lleva a la lista fija). Es una pista para contar, nunca un
     permiso: no cambia nada de lo que sigue.
-    Errores: DatoInvalido (datos del cliente, horario_id o código), NoExiste, HorarioOcupado, LimiteDeRetenidas,
-    LimiteSinSena, BaseOcupada.
+    politica_version: la versión de la política de cancelación que la persona tuvo delante (la de ver_servicios o
+    ver_negocio). Opcional: si viene y ya no es la vigente, PoliticaCambio y no se reserva. Venga o no, la reserva
+    guarda la versión vigente y su texto exacto (lo aceptado), y eso no se edita más.
+    Errores: DatoInvalido (datos del cliente, horario_id, código o politica_version), NoExiste, HorarioOcupado,
+    LimiteDeRetenidas, LimiteSinSena, PoliticaCambio, BaseOcupada.
     """
     validar_canal(canal)
+    if politica_version is not None and (type(politica_version) is not int or not 0 <= politica_version <= 1_000_000):
+        raise DatoInvalido("«politica_version» es el número de versión de la política que devuelve ver_servicios.")
     if codigo is not None:
         codigo = accesos.validar_para_registrar(codigo)
     try:
@@ -650,6 +670,11 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         if not _compartir_negocio(s, negocio.id) or \
                 not s.scalar(select(Servicio.activo).where(Servicio.id == servicio.id)):
             raise NoExiste("Ese horario ya no existe: pedí los horarios de nuevo.")
+        # La política se lee con la fila del negocio tomada: cambiarla (ficha.guardar) también la toma, así que la que
+        # se guarda en la reserva es la que vale en este momento.
+        vigente = politica.de(s, negocio.id)
+        if politica_version is not None and politica_version != vigente.version:
+            raise PoliticaCambio(POLITICA_CAMBIO)
         # Reglas, excepciones, anticipación y días hacia adelante. Quién se queda con el horario lo decide después el
         # UNIQUE de res_bloques (regla 2), no esta lectura.
         dia = inicio.astimezone(ZONA_HORARIA).date()
@@ -705,7 +730,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             vence=min(momento + retencion, inicio) if retiene else None, origen=canal,
             via=metricas.via_para(canal, via), confirmada_en=None if retiene else momento,
             cliente_nombre=nombre, cliente_telefono=telefono, cliente_email=email,
-            servicio_nombre=servicio.nombre, precio=servicio.precio, sena=servicio.sena)
+            servicio_nombre=servicio.nombre, precio=servicio.precio, sena=servicio.sena,
+            politica_version=vigente.version, politica_texto=vigente.texto)
         ocupar_bloques(s, reserva, ahora=momento)
         if codigo is not None:
             accesos.guardar(s, reserva, codigo, "web")

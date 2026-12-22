@@ -79,9 +79,23 @@ Usá el link de cada lugar y no uno para todo: así se ve de dónde llega cada r
 
 - La reserva se confirma sola cuando Mercado Pago aprueba el pago. Si la persona no paga en 15 minutos, el horario se libera.
 - **La devolución no es automática.** Si alguien cancela y corresponde devolver, la hace el negocio desde su Mercado Pago (en la actividad, tocando el cobro). Aparecé no puede devolver: la plata nunca pasa por nosotros.
-- Que defina ahora qué hace con la seña cuando le cancelan, y con cuánta anticipación. Que sea lo mismo para todos.
+- Que defina ahora qué hace con la seña cuando le cancelan, y con cuánta anticipación. Que sea lo mismo para todos. Eso se carga en «Ficha y política» (abajo) y es lo que la persona lee antes de pagar.
 - Puede pasar que un pago entre tarde, cuando otra persona ya tomó esa hora. Le llega un mail: devuelve la seña o acuerda otro horario.
 - No le prometas cuántas reservas va a tener ni que la IA lo va a nombrar. Lo que hacemos es que, cuando lo encuentran, puedan reservar.
+
+## 7. La ficha y la política de cancelación
+
+En el alta (`/admin/reservas/alta`), al lado de cada negocio está «Ficha y política». Es lo que ven las personas y los asistentes para comparar negocios; todo es opcional y nada se inventa.
+
+- **Dónde queda:** localidad y barrio, de una lista. La latitud y la longitud son opcionales: se guardan redondeadas (unos 100 metros) y no se muestran; van a servir para decir a qué distancia queda. La dirección exacta sale solo si en el alta quedó marcada «Mostrarla a la gente».
+- **Matrícula:** el número lo carga el negocio. La gente lo ve recién cuando Aparecé lo comprobó: el botón «La comprobamos: marcarla como verificada» es nuestro, se toca después de mirar el registro del colegio, y si el número cambia hay que verificarlo de nuevo.
+- **Obras sociales y prepagas:** de una lista fija. «Particular» es una más.
+- **Política de cancelación:** tres datos. Con cuántas horas de aviso se devuelve la seña (0 = no se devuelve nunca), si la seña se descuenta del precio y cuántos minutos de tolerancia hay. Con eso el sistema arma el texto, siempre igual; el dueño no escribe la política. Cada cambio es una versión nueva: vale para las reservas nuevas, y cada reserva ya hecha conserva la que aceptó. Una vez cargada, se cambia pero no se borra.
+- **Preguntas frecuentes:** hasta 5 (pregunta de hasta 120 caracteres, respuesta de hasta 400), para su página. Sin links, sin datos de pacientes y sin prometer resultados.
+
+Un negocio real que pide seña **tiene que tener la política cargada** antes de cobrar: si no, la persona lee «el negocio todavía no cargó su política» justo antes de pagar, y la lista de habilitación lo marca.
+
+La misma pantalla tiene, abajo, las fichas de los dos negocios de demostración, para probar.
 
 ## Antes de la primera seña de un negocio real
 
@@ -92,5 +106,5 @@ Mientras falte algo de esta lista, `RESERVAS_SOLO_DEMO` queda en `1` y ningún n
 3. **Dominio propio:** el link y el QR no apuntan a `onrender.com`.
 4. **Plan de Render:** la API está en un plan pago, que no se duerme. Se mira a mano.
 5. **Respaldo:** hay uno de menos de 7 días, y alguna vez se restauró uno en una base aparte y tenía las reservas.
-6. **Política de cancelación:** la persona la ve antes de pagar. Todavía no está hecho.
+6. **Política de cancelación:** la persona la ve antes de pagar, en la web y por un agente, y cada reserva guarda la versión y el texto que aceptó. El chequeo lo mira de verdad: en la base (las columnas y la tabla están, y ningún negocio real activo que pide seña está sin política) y desde afuera (las tools la devuelven y `/reservar` la muestra). La devolución sigue sin ser automática: la hace el negocio.
 7. **Demo simulado:** ningún negocio de demostración cobra señas de verdad.

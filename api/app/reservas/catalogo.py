@@ -10,11 +10,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import cifrado, disponibilidad
+from . import cifrado, disponibilidad, politica
 from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar, solo_demo
 from .clientes import _sin_tildes
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
 from .modelos import Negocio, Servicio
+from .politica import PoliticaPublica
 from .textos import limpiar
 
 # Cuántos negocios devuelve una búsqueda como mucho. Si hay más, se dice y se pide afinar.
@@ -70,7 +71,9 @@ class FichaDelNegocio(NegocioDeLaConsulta):
     """Los datos comerciales que publica el negocio: los muestra la página de reservas y van en su JSON-LD."""
     rubro: str = Field(description="odontologia, estetica, peluqueria, kinesiologia… (como lo cargó Aparecé).")
     zona: str = Field(description="Barrio o ciudad.")
-    direccion: str | None = Field(description="Como la cargó el negocio. null si no la cargó: no la inventes.")
+    direccion: str | None = Field(description="Como la cargó el negocio. null si no la cargó o no la publica: no "
+                                                      "la inventes ni la busques por otro lado; decile a la persona, "
+                                                      "antes de reservar, que se la tiene que pedir al negocio.")
     telefono: str | None = Field(description="El teléfono público del negocio. null si no lo cargó: no lo inventes.")
 
 
@@ -86,6 +89,10 @@ class ServiciosDelNegocio(BaseModel):
     avisa_por_mail: bool = Field(description="true si a quien deja su email al reservar le llega por mail la "
                                              "confirmación con el código para ver y cancelar. false en el negocio de "
                                              "demostración o si los mails no están andando: no lo prometas.")
+    politica: PoliticaPublica = Field(description="La política de cancelación del negocio, armada por el sistema con "
+                                                  "los datos que cargó. Leele «texto» a la persona antes de reservar "
+                                                  "y de pagar una seña, tal cual; si cargada es false, decile que el "
+                                                  "negocio no cargó su política y no inventes una.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
 
 
@@ -269,16 +276,37 @@ def toma_senas(negocio: Negocio) -> bool:
     return negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True)
 
 
+NO_EXISTE = "No existe ese negocio: buscalo con buscar_negocios y usá el negocio_id que devuelve."
+
+
+def negocio_activo(s, negocio_id: object) -> Negocio:
+    """El negocio, si existe y está activo. Si no, NoExiste (lo mismo para los dos casos)."""
+    negocio = s.get(Negocio, negocio_id) if es_id(negocio_id) else None
+    if negocio is None or not negocio.activo:
+        raise NoExiste(NO_EXISTE)
+    return negocio
+
+
+def ficha_del(negocio: Negocio) -> FichaDelNegocio:
+    """Los datos comerciales del negocio, limpios y con la dirección solo si la publica."""
+    return FichaDelNegocio(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo,
+                           rubro=limpiar(negocio.rubro, 40), zona=limpiar(negocio.zona),
+                           direccion=limpiar(negocio.direccion_visible, 200) or None,
+                           telefono=limpiar(negocio.telefono, 40) or None)
+
+
+def servicios_activos(s, negocio: Negocio) -> list[Servicio]:
+    return s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
+                     .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
+
+
 def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
-    """Los servicios activos de un negocio activo, con duración, precio y seña."""
+    """Los servicios activos de un negocio activo, con duración, precio y seña, y la política de cancelación."""
     with sesion() as s:
-        negocio = s.get(Negocio, negocio_id) if es_id(negocio_id) else None
-        if negocio is None or not negocio.activo:
-            raise NoExiste("No existe ese negocio: buscalo con buscar_negocios y usá el negocio_id que devuelve.")
-        servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
-                              .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
+        negocio = negocio_activo(s, negocio_id)
+        servicios = servicios_activos(s, negocio)
+        de_cancelacion = politica.de(s, negocio.id)
     senas = toma_senas(negocio)
-    simulada = negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True)
     ofrecidos = [ServicioOfrecido(servicio_id=sv.id, nombre=limpiar(sv.nombre), precio=sv.precio, sena=sv.sena,
                                   descripcion=limpiar(sv.descripcion, 300) or None, pide_sena=sv.sena > 0,
                                   se_puede_reservar=senas or sv.sena == 0, duracion_minutos=sv.duracion_minutos)
@@ -287,15 +315,16 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
     if not all(o.se_puede_reservar for o in ofrecidos):
         avisos.append(SIN_SENAS)
     return ServiciosDelNegocio(
-        negocio=FichaDelNegocio(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo,
-                                rubro=limpiar(negocio.rubro, 40), zona=limpiar(negocio.zona),
-                                direccion=limpiar(negocio.direccion_visible, 200) or None,
-                                telefono=limpiar(negocio.telefono, 40) or None),
-        toma_senas=senas, sena_simulada=simulada, servicios=ofrecidos, avisa_por_mail=_avisa_por_mail(negocio), avisos=avisos,
-    )
+        negocio=ficha_del(negocio), toma_senas=senas, sena_simulada=sena_simulada(negocio), servicios=ofrecidos,
+        avisa_por_mail=avisa_por_mail(negocio), politica=de_cancelacion, avisos=avisos)
 
 
-def _avisa_por_mail(negocio: Negocio) -> bool:
+def sena_simulada(negocio: Negocio) -> bool:
+    """Un negocio de demostración que no cobra de verdad: su seña no se paga y no hay link."""
+    return bool(negocio.demo and not cobra_de_verdad(negocio, aunque_haya_vencido=True))
+
+
+def avisa_por_mail(negocio: Negocio) -> bool:
     from . import avisos  # avisos importa este módulo: se importa recién acá
 
     return avisos.avisa_por_mail(negocio)
