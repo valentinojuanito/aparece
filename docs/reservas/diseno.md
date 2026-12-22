@@ -28,6 +28,7 @@ salen impresos o como imagen y no leen CSS.
 | `--r-sena` / `--r-sena-fondo` | `#92400e` / `#fef3c7` | Falta la seña, seña simulada, demo |
 | `--r-error` / `--r-error-fondo` | `#991b1b` / `#fef2f2` | Errores, cancelar, cancelado, aviso de prueba |
 | `--r-neutro` / `--r-neutro-fondo` | `#475569` / `#f1f5f9` | Vencida, ya pasó, sin estado |
+| `--r-ocupado` / `--r-ocupado-fondo` | `#155e75` / `#e0f4f9` | Horario que ocupó el dueño, en su agenda |
 | `--r-acento` | `#ff6b4a` | Solo decorativo (la franja de la historia, el anillo de lo nuevo): **nunca texto** |
 
 El esquema es siempre claro (`color-scheme: light`): con el celular en modo oscuro, los campos y los controles del
@@ -71,7 +72,7 @@ navegador no se ponen negros sobre la página clara.
 | `.r-enlace` | Un link de acción secundaria, de 48 px de alto |
 | `.r-pildora` | Lo que se elige (horario, día, profesional): `aria-pressed="true"` es la elegida |
 | `.r-campo` | Campo de texto |
-| `.r-estado` y `-ok`, `-sena`, `-error`, `-neutro`, `-marca` | El chip de un estado |
+| `.r-estado` y `-ok`, `-sena`, `-error`, `-neutro`, `-marca`, `-ocupado` | El chip de un estado |
 | `.r-nuevo` | Resaltado de 2 s de un turno nuevo en la agenda: solo color, no mueve nada |
 | `.r-aparecer` | Entrada corta de un bloque nuevo (sin movimiento si se pidió menos) |
 

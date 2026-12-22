@@ -1,0 +1,91 @@
+# Dar de alta un negocio
+
+Guía para hacer el alta con el dueño al lado, en unos 10 minutos. No hace falta saber programar: todo se hace en pantallas.
+
+Vas a usar:
+
+- **La pantalla de alta:** `https://aparece-reservas-web.onrender.com/admin/reservas/alta/` (cuando haya dominio propio, el del dominio). Pide la clave del panel, `ADMIN_CLAVE`. La clave queda solo en esa pestaña. **Nunca se la des a un negocio ni la escribas en su celular:** abre los datos de todos.
+- **El celular del dueño**, para conectar su Mercado Pago y guardar su agenda.
+
+## 1. Antes: qué pedirle al dueño
+
+| Qué | Para qué | Si no lo tiene |
+| --- | --- | --- |
+| Nombre del negocio, zona y dirección | Es lo que ve quien reserva | Si atiende en su casa o no quiere publicarla, desmarcá «Mostrarla a la gente»: no sale en ningún lado |
+| Su mail | Ahí le llega un aviso por cada turno | Es obligatorio |
+| Teléfono del negocio (opcional) | Para que quien reservó se pueda comunicar | Queda vacío |
+| Los servicios que quiere ofrecer y cuánto dura cada uno | Con 2 o 3 alcanza para empezar; después se suman | Mínimo uno |
+| El precio de cada uno (opcional) | Se muestra al reservar | Queda sin publicar |
+| La seña de cada uno | Lo que paga la persona para guardar el turno. 0 es sin seña | Empezá sin seña: se cambia después |
+| Quiénes atienden | Cada profesional tiene su agenda | Si atiende solo, no se carga nadie |
+| Días y horarios, con el corte del mediodía | De ahí salen los turnos libres | |
+| Feriados y vacaciones que ya sabe | Esos días no se ofrecen turnos | Los cierra después desde su agenda |
+| ¿Da turnos por WhatsApp, por teléfono o en el mostrador? | **Si los da, hay que cargarlos en la agenda** (paso 4): si no, alguien puede reservar esa misma hora | |
+
+No le pidas contraseñas de nada. No anotes nada de sus pacientes ni motivos de consulta: no hay dónde cargarlo, a propósito.
+
+## 2. El alta
+
+1. Abrí la pantalla de alta, poné la clave y tocá *Dar de alta un negocio*.
+2. **Paso 1, Negocio.** Al escribir el nombre se arma solo el identificador, por ejemplo `consultorio-dra-perez`. Va en su link y en su QR: miralo bien con el dueño. **Después de guardar no se puede cambiar.**
+3. **Paso 2, Servicios.** Nombre, minutos, precio y seña. Poné nombres como los diría un paciente («Limpieza dental»).
+4. **Paso 3, Horario.** Los días que atiende, con el corte del mediodía si lo hay, y los días cerrados.
+5. *Dar de alta*. Aparece la pantalla **Listo**, con todo lo que se lleva el dueño y un botón *Copiar* en cada cosa.
+
+Si se corta a la mitad, lo cargado queda en esa pestaña (no la cierres): *Seguir con lo que quedó a medias*. Para cambiar algo después, entrá a la misma pantalla y tocá el negocio. Los turnos que ya estaban reservados conservan el servicio, el precio y la seña que tenían.
+
+Apenas guardás, los servicios **sin seña** ya se pueden reservar. Los que tienen seña, recién cuando conecta su Mercado Pago.
+
+## 3. Conectar su Mercado Pago
+
+Solo si algún servicio tiene seña.
+
+1. En *Listo*, tocá *Pedir el link* y mandáselo por WhatsApp. **Vence en 60 minutos y sirve una sola vez.** Si se pasa, pedí otro.
+2. Lo abre él, en su celular, con **su** cuenta de Mercado Pago (la del negocio), y acepta.
+3. Tiene que ver «Mercado Pago conectado».
+
+La seña le llega directo a su cuenta. Aparecé no toca esa plata ni le cobra comisión; Mercado Pago le descuenta la suya, como en cualquier cobro.
+
+Mientras los negocios reales no estén habilitados (`RESERVAS_SOLO_DEMO` en `1`), en lugar del link sale un aviso que lo dice. No es un error: ver «Antes de la primera seña», abajo.
+
+## 4. Mostrarle su agenda
+
+1. En *Listo*, copiá **el link privado de su agenda** y mandáselo solo a él. **Sale una sola vez.** Que lo abra y lo guarde en la pantalla de inicio del celular.
+2. Explicale que ese link es una llave: quien lo tenga ve sus turnos. Si lo pierde o se lo pasó a alguien, toca *Cambiar mi link* en su agenda y el viejo deja de andar al instante. Si ya no puede entrar, se lo cambiás vos desde la pantalla de alta.
+3. **Practiquen juntos un turno que dio por WhatsApp:**
+   - *Ocupar horario* → elige el día, la hora y el servicio (o cuánto dura) → *Ocupar*.
+   - Abrí su link de reservas y mostrale que esa hora ya no se ofrece.
+   - Toca *Liberar* y la hora vuelve.
+4. Mostrale *Cerrar días*, para un feriado o las vacaciones. Los turnos que ya estaban reservados **siguen en pie**: la pantalla dice cuántos son y tiene que avisarles él.
+
+La frase para que le quede: «Cada vez que des un turno por WhatsApp o por teléfono, ocupalo acá. Son dos toques. Si no, otra persona puede reservar esa hora».
+
+Si la hora ya tiene una reserva, le dice «Ya hay una reserva a esa hora» y no cambia nada: gana la que estaba primero.
+
+## 5. Poner el link donde lo ven sus clientes
+
+- **Instagram:** *Editar perfil* → *Enlaces* → pegar el link de Instagram, que está en «Cartel, historia y más links» (en *Listo*, debajo del QR).
+- **Google:** en *Listo*, copiá el link **Para Google**. En su Perfil de Negocio, *Editar perfil* → «Enlaces de citas» (según el rubro, Google lo llama «Reservas») → pegar y guardar. Google puede tardar en mostrarlo y no todos los rubros tienen ese campo. Si no está, que lo ponga como sitio web solo si no tiene uno.
+- **Mostrador:** el QR está en *Listo* y el cartel, en «Cartel, historia y más links». Si arriba dice que es un QR de prueba, **no lo imprimas**: la dirección va a cambiar.
+
+Usá el link de cada lugar y no uno para todo: así se ve de dónde llega cada reserva.
+
+## 6. Qué decirle de la seña y la cancelación
+
+- La reserva se confirma sola cuando Mercado Pago aprueba el pago. Si la persona no paga en 15 minutos, el horario se libera.
+- **La devolución no es automática.** Si alguien cancela y corresponde devolver, la hace el negocio desde su Mercado Pago (en la actividad, tocando el cobro). Aparecé no puede devolver: la plata nunca pasa por nosotros.
+- Que defina ahora qué hace con la seña cuando le cancelan, y con cuánta anticipación. Que sea lo mismo para todos.
+- Puede pasar que un pago entre tarde, cuando otra persona ya tomó esa hora. Le llega un mail: devuelve la seña o acuerda otro horario.
+- No le prometas cuántas reservas va a tener ni que la IA lo va a nombrar. Lo que hacemos es que, cuando lo encuentran, puedan reservar.
+
+## Antes de la primera seña de un negocio real
+
+Mientras falte algo de esta lista, `RESERVAS_SOLO_DEMO` queda en `1` y ningún negocio real cobra ni recibe mails. Lo pone en `0` Valentino, y nadie más. La lista la muestra el chequeo ([`deploy.md`](deploy.md), sección 12), que termina con «Se puede habilitar: sí» o «no, faltan: …».
+
+1. **Webhook de Mercado Pago:** la clave secreta está cargada y ya entró un aviso con la firma válida.
+2. **Remitente propio:** los mails salen de un dominio de Aparecé y no del de prueba de Resend, que no les llega a los pacientes.
+3. **Dominio propio:** el link y el QR no apuntan a `onrender.com`.
+4. **Plan de Render:** la API está en un plan pago, que no se duerme. Se mira a mano.
+5. **Respaldo:** hay uno de menos de 7 días, y alguna vez se restauró uno en una base aparte y tenía las reservas.
+6. **Política de cancelación:** la persona la ve antes de pagar. Todavía no está hecho.
+7. **Demo simulado:** ningún negocio de demostración cobra señas de verdad.

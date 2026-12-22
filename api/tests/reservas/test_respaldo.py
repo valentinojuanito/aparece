@@ -110,5 +110,5 @@ def test_de_verdad_baja_una_copia_con_las_reservas(base, tmp_path):
         A.reservar(s, A.servicio(s, neg), A.recurso(s, neg), bsas(LUNES, "9:00"))
     archivo = respaldo.respaldar(os.environ["RESERVAS_TESTS_DB"], tmp_path / "r")
     datos = subprocess.run(["pg_restore", "--data-only", "--table=res_reservas", "--file=-", str(archivo)],
-                           capture_output=True, text=True, check=True).stdout
+                           capture_output=True, text=True, encoding="utf-8", check=True).stdout
     assert "Cliente de prueba" in datos

@@ -6,7 +6,7 @@ Uso, desde la carpeta api/ (cómo cargar la variable en Windows y cómo restaura
 
 La cadena de conexión va en RESERVAS_RESPALDO_URL, solo en esa ventana: nunca en el comando ni en un archivo. No se
 muestra nunca. Hace falta pg_dump de la misma versión que la base o más nueva; si no está en el PATH, RESERVAS_PG_BIN
-es la carpeta donde está (por ejemplo C:\\Program Files\\PostgreSQL\\17\\bin).
+es la carpeta donde está (por ejemplo C:\\Program Files\\PostgreSQL\\16\\bin).
 
 Guarda respaldos/reservas-AAAA-MM-DD-HHMM.dump y lo anota en respaldos/registro.json, que lee chequeo_render.py. La
 carpeta no va a git: la copia tiene nombres, teléfonos y mails de personas. Borrá las viejas y no la compartas.

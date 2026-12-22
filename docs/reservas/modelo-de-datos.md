@@ -9,12 +9,15 @@ res_negocios ─┬─ res_recursos ──── res_reglas
               ├─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
               │                ├─ res_pagos
               │                └─ res_accesos   (huellas de los códigos para ver y cancelar)
+              ├─ res_bloqueos ─── res_bloques   (horarios que el dueño dio por fuera)
               ├─ res_conexiones_mp (links para conectar su Mercado Pago)
               ├─ res_avisos        (lo que el negocio tiene que saber o hacer)
               ├─ res_envios        (mails para mandar: la bandeja de salida)
               └─ res_contadores    (visitas y búsquedas por día: solo números)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+**Alta y agenda del dueño (rama `puente-alta`):** `res_bloqueos` es nueva. Hay tres columnas nuevas en tablas que ya existían: `res_negocios.direccion_publica`, `res_reservas.servicio_nombre` y `res_bloques.bloqueo_id`. Además `res_bloques.reserva_id` pasó a aceptar vacío, con la validación `ck_res_bloques_de_uno`. Todo lo hace `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
 
 **Día 6:** `res_contadores` es nueva y `create_all` la crea sola. Además hay tres columnas nuevas en tablas que ya existían: `res_reservas.via`, `res_reservas.confirmada_en` y `res_negocios.prueba`. Como `create_all` no agrega columnas a una tabla que ya está, las agrega `db._migrar()`, que corre sola al arrancar la API (después de `create_all`): solo agrega lo que falta, nunca borra ni cambia nada, y correrla de nuevo no hace nada. No hay que tocar nada en Neon.
 
@@ -37,6 +40,7 @@ res_eventos_mp (avisos de Mercado Pago)
 | --- | --- |
 | `nombre`, `rubro`, `zona` | Como en el resto de Aparecé (`zona` es el barrio o la ciudad). |
 | `direccion`, `telefono`, `email` | Datos comerciales que el negocio publica: para decirle al cliente dónde es y para avisarle al negocio. Desde el día 4, `telefono` sale en `ver_servicios` y en cada reserva (para que la persona se comunique, por ejemplo para cancelar sin el código), y a `email` le llegan los avisos por mail (también es el «responder a» de los mails a la persona). |
+| `direccion_publica` | `false` si el negocio no quiere que se vea su dirección: no sale en la web, ni en las tools, ni en los mails. `true` por defecto. |
 | `grilla_minutos` | Cada cuántos minutos puede empezar un turno (30 por defecto, múltiplo de 5). |
 | `activo` | Si está dado de baja, no se muestra. |
 | `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
@@ -76,11 +80,11 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | --- | --- |
 | `negocio_id`, `servicio_id`, `recurso_id` | De quién es el turno. |
 | `inicio`, `fin` | El turno, sin el buffer. |
-| `buffer_minutos`, `precio`, `sena` | Copias del servicio al momento de reservar. |
+| `servicio_nombre`, `buffer_minutos`, `precio`, `sena` | Copias del servicio al momento de reservar: editarlo después no cambia una reserva ya hecha. `servicio_nombre` está vacío en las de antes de esta columna, que muestran el nombre actual. |
 | `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. |
 | `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
 | `origen` | El canal por donde entró, de una lista fija: `claude`, `chatgpt`, `gemini`, `web`, `whatsapp` u `otro`. Por MCP sale del nombre del cliente (o, si no alcanza, de su User-Agent); el texto que manda el cliente nunca se guarda. |
-| `via` | (Día 6.) Solo en las de la web: de qué link llegó la persona, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `link` u `otro`. Sale del parámetro `via` de la dirección de `/reservar`; lo que no es de la lista queda `otro`, y sin parámetro, `link`. Vacía (`''`, nunca NULL) en las de los agentes y en las de antes del día 6. Es una pista para contar: no cambia nada de la reserva. |
+| `via` | (Día 6.) Solo en las de la web: de qué link llegó la persona, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `google`, `link` u `otro`. Sale del parámetro `via` de la dirección de `/reservar`; lo que no es de la lista queda `otro`, y sin parámetro, `link`. Vacía (`''`, nunca NULL) en las de los agentes y en las de antes del día 6. Es una pista para contar: no cambia nada de la reserva. |
 | `confirmada_en` | (Día 6.) Cuándo pasó a confirmada: sin seña, al reservar; con seña, cuando entró el pago verificado. Se queda aunque después se cancele o se marque la asistencia. Vacía si nunca se confirmó (y en las de antes del día 6). Sirve para las métricas. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
@@ -91,9 +95,13 @@ El `id` de una reserva es un uuid4 en hexadecimal (32 caracteres, al azar): no s
 
 ### res_bloques: el candado contra las dobles reservas
 
-Una fila por cada 5 minutos que una reserva le ocupa a un recurso (turno + buffer): `reserva_id`, `recurso_id`, `inicio`. Tiene `UNIQUE(recurso_id, inicio)`: la base no deja que dos reservas tengan el mismo bloque. Un turno de 30 minutos con 10 de buffer son 8 filas.
+Una fila por cada 5 minutos que una reserva le ocupa a un recurso (turno + buffer), o que ocupó el dueño por fuera: `reserva_id` o `bloqueo_id` (siempre uno de los dos y nunca los dos: `ck_res_bloques_de_uno`), `recurso_id`, `inicio`. Tiene `UNIQUE(recurso_id, inicio)`: la base no deja que dos reservas, ni una reserva y un horario ocupado, tengan el mismo bloque. Un turno de 30 minutos con 10 de buffer son 8 filas.
 
 Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltiplo de 5 minutos (9:00:00 y 9:00:01 serían dos filas distintas). La base lo exige con la validación `ck_res_bloques_alineado`, escrita una vez para Postgres y otra para SQLite. Los bloques se escriben solo con `reservas.ocupar_bloques()`.
+
+### res_bloqueos: los horarios que el dueño dio por fuera
+
+`negocio_id`, `recurso_id`, `inicio`, `fin` y `rotulo` (`whatsapp`, `telefono`, `mostrador` o vacío: una lista fija, no un texto libre). No es una reserva: no tiene nombre, teléfono, seña ni estado, y no cuenta en las métricas. Ocupa sus `res_bloques` con el mismo `reservas.ocupar_bloques()` y en la misma transacción que lo crea. Liberarlo borra la fila y sus bloques. Los días cerrados no van acá: son `res_excepciones` de todo el negocio.
 
 ### res_pagos: la seña de una reserva
 
@@ -154,7 +162,7 @@ Una fila por día, negocio, canal, via y paso, con cuántas veces pasó. **Nada 
 | `fecha` | El día, en hora de Argentina. |
 | `negocio_id` | De qué negocio. |
 | `canal` | El de `res_reservas.origen`: `web` para las visitas, el del agente para las búsquedas. |
-| `via` | En las visitas, la de la dirección de `/reservar` (`qr`, `instagram`, `whatsapp_link`, `link` u `otro`). En las búsquedas, vacía (`''`, nunca NULL). |
+| `via` | En las visitas, la de la dirección de `/reservar` (`qr`, `instagram`, `whatsapp_link`, `google`, `link` u `otro`). En las búsquedas, vacía (`''`, nunca NULL). |
 | `paso` | `visita` (la página `/reservar` cargó los servicios del negocio) o `busqueda` (un agente pidió `ver_horarios`). |
 | `cantidad` | Cuántas veces. Siempre mayor que cero. |
 

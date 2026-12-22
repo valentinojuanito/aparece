@@ -147,7 +147,7 @@ Para desconectar un negocio: **DELETE** en la misma dirección (borra su permiso
 
 **Cancelar un turno a pedido del negocio** (por ejemplo, alguien que reservó por Claude sin dejar email y llamó para cancelar): en `/docs`, **POST `/api/reservas/admin/reservas/{reserva_id}/cancelacion`** con el número de reserva y tu `ADMIN_CLAVE`. No pide el código. Si el turno estaba confirmado, le avisa por mail al negocio y a la persona (si dejó email); una reserva que esperaba la seña se cancela sin mails, como cuando vence.
 
-**Cargar el email de un negocio real** (para que le lleguen los avisos): hoy los negocios se cargan en la base. En Neon, *SQL Editor*, en el proyecto `aparece-reservas`, sobre la base `neondb`: `UPDATE res_negocios SET email = 'turnos@ejemplo.com' WHERE id = 'el-id-del-negocio';`.
+**Cargar el email de un negocio real** (para que le lleguen los avisos): se carga en el alta y se cambia en la misma pantalla (`/admin/reservas/alta/`, sección 13).
 
 Si preferís la terminal, el paso 2 es:
 
@@ -285,6 +285,89 @@ python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com
 ```
 
 Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato). Mira `/api/reservas/salud` (la base, el commit publicado, `RESERVAS_SOLO_DEMO`, los mails, Mercado Pago, si el demo cobra y si la búsqueda de pagos corre), que `/mcp` responda con las tools de este código, que los dos demos aparezcan buscando «demo», la agenda del demo sin clave y sin datos de las personas, que el panel no abra sin clave y, con `--web`, que carguen `/reservar`, `/turnos`, `/reservar/compartir` y `/reservar/agenda`, y que la API le deje llamar a la web (CORS). Si la API dormía, el primer pedido tarda un minuto. Si dice que la búsqueda de pagos no corrió, probalo de nuevo en 3 minutos.
+
+Al final muestra la **lista de habilitación**: lo que tiene que estar en ✔ antes de poner `RESERVAS_SOLO_DEMO=0`. La última línea es «Se puede habilitar: sí» o «no, faltan: …». Dos cosas no se pueden leer desde el código y salen con `?`, «a confirmar». Cuando las hayas mirado vos, sumalas al comando:
+
+```bash
+python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas-web.onrender.com --plan-pago --respaldo-restaurado
+```
+
+- `--plan-pago`: miraste en Render que la API no está en el plan gratis.
+- `--respaldo-restaurado`: restauraste un respaldo en una base aparte y tenía las reservas (sección 14).
+
+Corrélo en la computadora donde hacés los respaldos: el último lo lee de ahí. Mientras `RESERVAS_SOLO_DEMO` siga en `1`, lo que falta de la lista no hace fallar el chequeo, salvo una cosa: que el demo cobre señas de verdad. **Si sale «EL DEMO COBRA SEÑAS DE VERDAD»**, sacá `RESERVAS_DEMO_COBRA` en Render o desconectá el Mercado Pago del demo (paso 5): cualquiera que llegue desde un video paga plata real.
+
+La lista también está en `/api/reservas/salud`, sin ningún valor secreto. Es para mirar: no habilita ni bloquea nada.
+
+## 13. Dar de alta un negocio
+
+La pantalla es `https://aparece-reservas-web.onrender.com/admin/reservas/alta/` y pide tu `ADMIN_CLAVE`. Cómo hacerlo con el dueño al lado, paso por paso: [`alta-negocio.md`](alta-negocio.md). Las columnas y la tabla nuevas se agregan solas al arrancar la API: no hay que tocar nada en Neon.
+
+## 14. Respaldo de la base
+
+Un script baja una copia entera de la base a un archivo de tu computadora. **Solo lee**, y nunca muestra la cadena de conexión. **Corrélo antes de la beta del 14/1**, y después una vez por semana.
+
+La copia tiene nombres, teléfonos y mails de personas. Queda en `api/respaldos/`, que no va a git. No la mandes ni la subas a ningún lado, y borrá las viejas.
+
+**La primera vez, en Windows:** instalá PostgreSQL **16** desde [postgresql.org/download/windows](https://www.postgresql.org/download/windows/). En el instalador alcanza con dejar marcado *Command Line Tools*. Que sea la 16, la misma versión que la base de Neon: con una más vieja no se puede hacer la copia, y con una más nueva la restauración puede cortarse.
+
+**Cada respaldo:**
+
+1. En Neon, proyecto `aparece-reservas`, *Connect*: copiá la *connection string* de `neondb`, con *Connection pooling* apagado.
+2. En PowerShell, desde la carpeta `api` y con el entorno activado:
+
+   ```powershell
+   $env:RESERVAS_PG_BIN = "C:\Program Files\PostgreSQL\16\bin"
+   ```
+
+   ```powershell
+   $env:RESERVAS_RESPALDO_URL = Read-Host "Pegá la cadena de conexión"
+   ```
+
+   ```powershell
+   python scripts/respaldo.py
+   ```
+
+   Con `Read-Host` la cadena no queda en el historial de PowerShell. Vale solo para esa ventana: cerrala al terminar.
+3. Tiene que decir «✔ Respaldo listo» y el archivo, `respaldos/reservas-AAAA-MM-DD-HHMM.dump`. Si algo falla, lo dice y no deja un archivo a medias.
+
+En Linux o Mac es igual, con `read -rs RESERVAS_RESPALDO_URL && export RESERVAS_RESPALDO_URL` y sin `RESERVAS_PG_BIN` si `pg_dump` ya está instalado.
+
+**Restaurarlo en una base aparte** (una vez antes de la beta, para saber que sirve). Nunca sobre `neondb`:
+
+1. En Neon, en el mismo proyecto, *Databases* → *New database*, con el nombre `prueba_respaldo`. Vacía.
+2. *Connect*, elegí la base **`prueba_respaldo`** y copiá su cadena, sin *Connection pooling*. **Mirá que termine en `/prueba_respaldo`** antes de seguir.
+3. En PowerShell, desde `api`, con el nombre de tu archivo:
+
+   ```powershell
+   $env:RESERVAS_PRUEBA_URL = Read-Host "Pegá la cadena de prueba_respaldo"
+   ```
+
+   ```powershell
+   & "C:\Program Files\PostgreSQL\16\bin\pg_restore.exe" --no-owner --no-privileges --exit-on-error --dbname $env:RESERVAS_PRUEBA_URL respaldos\reservas-AAAA-MM-DD-HHMM.dump
+   ```
+
+4. En Neon, *SQL Editor*, corré esto en `neondb` y en `prueba_respaldo`:
+
+   ```sql
+   SELECT count(*) AS reservas, max(creado) AS ultima FROM res_reservas;
+   ```
+
+   Tiene que dar lo mismo, salvo las reservas que entraron después del respaldo.
+5. Borrá la base `prueba_respaldo` (tiene los mismos datos personales) y cerrá la ventana de PowerShell. Desde ahí podés sumar `--respaldo-restaurado` al chequeo.
+
+## 15. Que avise si se cae
+
+Un monitor externo entra a `/api/reservas/salud` cada 5 minutos y te manda un mail si no responde. Con [UptimeRobot](https://uptimerobot.com) alcanza el plan gratis (control cada 5 minutos y aviso por mail; sus [términos](https://uptimerobot.com/terms) lo permiten para uso comercial, leído el 22/12/2026).
+
+**Hacelo cuando la API esté en el plan pago de Render.** Un control cada 5 minutos no la deja dormir: en el plan gratis se gasta casi solo las 750 horas del mes, que son de toda la cuenta. También deja la base de Neon despierta todo el día: mirá en Neon cuántas horas incluye tu plan.
+
+1. Creá la cuenta con el mail donde querés los avisos y confirmalo.
+2. *New monitor*, tipo **Keyword**. No el HTTP común: `/salud` responde bien aunque la base esté caída, y hay que mirar lo que dice.
+3. URL: `https://aparece-reservas-api.onrender.com/api/reservas/salud`
+4. Palabra: `"base_responde":true` (con las comillas y sin espacios). Que avise cuando **no** esté.
+5. Intervalo: 5 minutos. Dejá marcado tu mail.
+6. Para probarlo, poné un minuto una palabra que no exista: tiene que llegar el mail. Volvé a poner la buena.
 
 ## El plan gratis
 

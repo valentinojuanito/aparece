@@ -62,6 +62,8 @@ jobs:
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      CLAVE_DE_PRUEBA: clave-de-prueba-de-la-ci-no-abre-nada-0001  # inventada: solo para la API local de este job
     defaults:
       run:
         working-directory: web
@@ -93,12 +95,19 @@ jobs:
         working-directory: api
         env:
           DATABASE_URL: sqlite:///${{ runner.temp }}/demo.db
+          ADMIN_CLAVE: ${{ env.CLAVE_DE_PRUEBA }}
         run: |
           pip install -r requirements.txt
           python -m app.reservas.semilla
           nohup python -m uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8000/api/reservas/salud > /dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/api.log"; exit 1
+      - name: Alta de un negocio y agenda del dueño, de punta a punta con la API local
+        env:
+          SOLO: de punta a punta
+          API_LOCAL: http://localhost:8000
+          CLAVE_PANEL: ${{ env.CLAVE_DE_PRUEBA }}
+        run: node scripts/probar-reservas.mjs || { cat "$RUNNER_TEMP/api.log"; exit 1; }
       - name: De punta a punta con la API local (si el demo no tiene horarios hoy ni mañana, avisa y sigue)
         env:
           SIN_HORARIO: omitir

@@ -432,7 +432,7 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 **De qué link vino: `via` (día 6).** Solo por REST, para la web. Es una pista para contar, nunca un permiso: no cambia nada de la reserva ni de la respuesta.
 
 - La página `/reservar/?n=…&via=…` lee `via` de su dirección y la manda en dos lugares: en `GET …/servicios?via=…` (cuenta una visita a ese negocio ese día, con esa via) y en el cuerpo de `POST /reservas` (se guarda en la reserva). Sin `via` en la dirección manda `link`.
-- Valores: `qr`, `instagram`, `whatsapp_link`, `link`, `otro`. Sin mayúsculas ni espacios de los costados. Cualquier otro texto se guarda como `otro` (no da error y no se repite en ningún lado); vacío o sin `via`, `link`.
+- Valores: `qr`, `instagram`, `whatsapp_link`, `google` (el link para el Perfil de Negocio de Google), `link`, `otro`. Sin mayúsculas ni espacios de los costados. Cualquier otro texto se guarda como `otro` (no da error y no se repite en ningún lado); vacío o sin `via`, `link`.
 - Por MCP no hay `via`: las reservas de los agentes la tienen vacía y se cuentan por su canal (`origen`).
 - No se usa `r` (en `/turnos/` es el número de reserva): un `r` en el cuerpo da 422, como cualquier campo de más.
 - `GET …/servicios` sin `via` no cuenta nada (es otro programa, o la página para compartir).
@@ -482,6 +482,18 @@ Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de u
 - **Los números del día** (`hoy`): `visitas`, `busquedas`, `reservas`, `confirmadas`, `canceladas`, `senas_cobradas` y `senas_pesos` de hoy, los mismos que da `GET /admin/metricas` para hoy y ese negocio (las reservas se cuentan por el día en que se hicieron, no por el del turno).
 - Además: `negocio_id`, `negocio` (nombre), `demo`, `con_clave`, `ahora` (HH:MM de Argentina), `dias` (dos, con `fecha`, `nombre` —«Hoy, martes 15/12»— y `turnos` ordenados por hora) y `avisos` (en el demo, el de demostración).
 - `formato=csv` o `formato=csv_ar` (para Excel en castellano: punto y coma y BOM) devuelve los turnos en una planilla con las columnas `dia`, `hora`, `hora_fin`, `servicio`, `profesional`, `estado`, `sena`, `sena_pagada`, `canal`, `via`, `inicial`: sin el número de reserva ni datos de la persona. Pide la clave también en el demo.
+- **Lo que ocupó el negocio:** `bloqueos` (los horarios que ocupó: `id`, día, hora, profesional y `rotulo`) y `cierres` (los días cerrados). Sin clave salen los de hoy y mañana, sin `id` ni rótulo; en el demo, nunca con rótulo. Con la llave o la clave salen además `despues` (los turnos de después de mañana, hasta 200) y `para_ocupar` (sus profesionales y servicios, para el formulario).
+- **Lo que hace el dueño, solo con su llave** (`X-Agenda`, la de su link privado): la clave del panel no vale en estas rutas.
+
+| Ruta (con `X-Agenda`) | Qué hace |
+| --- | --- |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/bloqueos` | Ocupa un horario que el negocio dio por fuera. 201; 409 si ya hay una reserva o algo ocupado a esa hora (no cambia nada) |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/bloqueos/{bloqueo_id}/liberacion` | Lo libera. 404 si no es de ese negocio |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/cierres` | Cierra un día o un rango. Las reservas que ya había siguen en pie y la respuesta dice cuántas son |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/cierres/{cierre_id}/apertura` | Los vuelve a abrir |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/link` | Cambia el link privado: devuelve el nuevo, una sola vez, y el anterior deja de andar al instante |
+
+Las tools no cambiaron. `ver_horarios` deja de ofrecer un horario ocupado o un día cerrado, y `reservar` responde que ya no está disponible, igual que si lo hubiera tomado otra reserva. Un agente nunca ve que fue un bloqueo ni su rótulo.
 - `Cache-Control: no-store`. Gasta del balde de lo que lee. Un parámetro de más da 422. Solo lee: no confirma, retiene ni cancela nada. Las acciones de la página van a las rutas del panel de siempre (`/admin/reservas/{id}/asistencia` y `/admin/reservas/{id}/cancelacion`).
 
 ## Lo que llama Mercado Pago
@@ -501,6 +513,11 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 
 | Ruta | Qué hace |
 | --- | --- |
+| `GET /api/reservas/admin/negocios` | Los negocios reales, activos o no. Sin los demos. |
+| `GET /api/reservas/admin/id-de-negocio?nombre=…` | El id que propone para ese nombre: sin acentos y libre (`-2` si ya está). |
+| `POST /api/reservas/admin/negocios` | Da de alta un negocio real con sus servicios, profesionales y horario. 201; 409 si el id ya está; 422 si falta algo. |
+| `GET` y `PUT /api/reservas/admin/negocios/{negocio_id}` | Lo cargado, para editarlo, y guardar los cambios. El id no cambia nunca. Lo que se saca queda inactivo. |
+| `POST /api/reservas/admin/negocios/{negocio_id}/estado` | Con `{"activo": false}` lo desactiva: no se encuentra ni toma reservas, y sus turnos siguen en su agenda. |
 | `POST /api/reservas/admin/negocios/{negocio_id}/mercadopago/conexion` | Devuelve `{"negocio_id", "link", "vence"}`: el link para mandarle al dueño del negocio, que lo abre, entra a SU Mercado Pago y acepta. Vence en 60 minutos y se usa una sola vez; pedir otro anula el anterior. 503 si falta una variable de Mercado Pago (dice cuál, nunca su valor); 404 si el negocio no existe. |
 | `GET /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Si toma señas: `{"negocio_id", "conectado", "toma_senas", "mp_user_id", "token_vence", "faltan_variables", "aviso"}`. Nunca devuelve tokens. |
 | `DELETE /api/reservas/admin/negocios/{negocio_id}/mercadopago` | Desconecta: borra los tokens del negocio y deja de tomar señas. Lo mismo que el GET. El permiso en Mercado Pago lo quita el dueño desde su cuenta. No se frena aunque haya señas en curso: si quedan links de pago que todavía pueden cobrar, el `aviso` de esta respuesta lo dice (ver abajo). |
