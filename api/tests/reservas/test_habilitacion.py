@@ -74,12 +74,13 @@ def test_la_politica_se_lee_de_la_base_un_negocio_real_con_sena_y_sin_politica_l
     assert "Consultorio Real" not in punto.texto and negocio_id not in punto.texto  # /salud es público: sin nombres
     ficha.guardar(negocio_id, {"politica": {"horas_aviso": 24, "sena_descuenta": True}})
     assert _puntos()["politica"].marca == "✔"
-    # Los inactivos y los de demostración no cuentan; dos reales sin política, se dice cuántos.
+    # Los inactivos, los de demostración y los de prueba no cuentan; dos reales sin política, se dice cuántos.
     _real_con_sena(activo=False)
     _real_con_sena(demo=True)
+    _real_con_sena(prueba=True)
     assert _puntos()["politica"].marca == "✔"
     _real_con_sena()
-    _real_con_sena(prueba=True)
+    _real_con_sena()
     assert _puntos()["politica"].texto.startswith("Hay 2 negocios reales activos que piden seña y no cargaron")
 
 

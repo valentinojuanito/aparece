@@ -85,8 +85,9 @@ def _dominio(hay_reales: bool | None) -> Punto:
 def _politica() -> Punto:
     """Lo lee de la base de verdad: que cada reserva pueda guardar la política que la persona tuvo delante (las columnas
     están en res_reservas, no solo en el código) y que ningún negocio real activo que pide seña esté sin política
-    cargada: a esa persona, antes de pagar, se le diría «el negocio todavía no cargó su política». Que la web y las
-    tools la muestren lo mira scripts/chequeo_render.py desde afuera."""
+    cargada: a esa persona, antes de pagar, se le diría «el negocio todavía no cargó su política». Los de demostración
+    y los de prueba de Aparecé no cuentan. Que la web y las tools la muestren lo mira scripts/chequeo_render.py desde
+    afuera."""
     try:
         with sesion() as s:
             base = inspect(s.connection())
@@ -94,7 +95,7 @@ def _politica() -> Punto:
                 columna["name"] for columna in base.get_columns(Reserva.__tablename__)}
             sin_cargar = guarda and s.scalar(
                 select(func.count()).select_from(Negocio).where(
-                    Negocio.demo.is_(False), Negocio.activo.is_(True),
+                    Negocio.demo.is_(False), Negocio.prueba.is_(False), Negocio.activo.is_(True),
                     exists().where(Servicio.negocio_id == Negocio.id, Servicio.activo.is_(True), Servicio.sena > 0),
                     ~exists().where(Politica.negocio_id == Negocio.id)))
     except Exception:  # noqa: BLE001  como en salud: si la base no anda, se dice y nada más

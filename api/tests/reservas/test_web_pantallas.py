@@ -16,9 +16,11 @@ from pathlib import Path
 import pytest
 
 from app.db import sesion
-from app.reservas import catalogo, disponibilidad
+from app.reservas import catalogo, disponibilidad, pagina
 from app.reservas.catalogo import SIN_SENAS, ServiciosDelNegocio
 from app.reservas.disponibilidad import AVISO_DEMO, HorariosLibres, consultar_horarios
+from app.reservas.ficha import NOTA_DEL_TEXTO
+from app.reservas.pagina import PaginaDelNegocio
 from app.reservas.rutas import ReservaDeLaWeb
 
 from . import ayudas as A
@@ -142,12 +144,45 @@ def test_las_respuestas_de_ejemplo_son_las_de_la_api():
     ejemplo = json.loads((WEB / "scripts" / "reservas-ejemplo.json").read_text(encoding="utf-8"))
     for clave, modelo in [("servicios", ServiciosDelNegocio), ("servicios_demo", ServiciosDelNegocio),
                           ("servicios_sin_senas", ServiciosDelNegocio), ("horarios", HorariosLibres),
-                          ("reserva", ReservaDeLaWeb)]:
+                          ("reserva", ReservaDeLaWeb), ("pagina", PaginaDelNegocio),
+                          ("pagina_demo", PaginaDelNegocio)]:
         # Ida y vuelta por el modelo: ni un campo de más ni uno de menos, y con los mismos valores.
         assert modelo.model_validate(ejemplo[clave]).model_dump(mode="json") == ejemplo[clave], clave
     # El aviso para agentes del ejemplo es, letra por letra, el que manda la API.
     assert ejemplo["servicios_sin_senas"]["avisos"] == [SIN_SENAS]
     assert ejemplo["servicios_demo"]["avisos"] == [AVISO_DEMO]
+    # La página de ejemplo es la del mismo negocio, con la misma política, y lo que va en el <head> es lo que arma el
+    # código con esa ficha: el título, la descripción y los datos estructurados no se escriben a mano.
+    for clave, servicios in (("pagina", "servicios"), ("pagina_demo", "servicios_demo")):
+        de_ejemplo = PaginaDelNegocio.model_validate(ejemplo[clave])
+        assert ejemplo[clave]["ficha"]["negocio"] == ejemplo[servicios]["negocio"]
+        assert ejemplo[clave]["ficha"]["politica"] == ejemplo[servicios]["politica"]
+        assert de_ejemplo.titulo == pagina.titulo(de_ejemplo.ficha)
+        assert de_ejemplo.descripcion == pagina.descripcion(de_ejemplo.ficha)
+    real = PaginaDelNegocio.model_validate(ejemplo["pagina"])
+    url = real.json_ld["@graph"][0]["url"]
+    assert pagina.validar_url(url, real.ficha.negocio.id) == url
+    assert real.indexable and real.json_ld == pagina.datos_estructurados(real.ficha, url)
+    # Lo simulado se dice: el demo no se indexa ni lleva datos estructurados.
+    assert ejemplo["pagina_demo"]["indexable"] is False and ejemplo["pagina_demo"]["json_ld"] is None
+    assert ejemplo["pagina_demo"]["ficha"]["texto_del_negocio"]["nota"] == NOTA_DEL_TEXTO
+
+
+def test_la_pagina_muestra_la_politica_antes_de_pagar_y_manda_su_version():
+    """Lo que promete la marca «politica-antes-de-pagar» del layout, que lee scripts/chequeo_render.py: la política va en
+    el paso de los datos, adentro del formulario que se manda, y la reserva lleva la versión que se mostró."""
+    layout = _codigo(PANTALLAS / "reservar" / "layout.tsx")
+    assert '"politica-antes-de-pagar": "si"' in layout and "index: false" in layout
+    reservar = _codigo(PANTALLAS / "reservar" / "page.tsx")
+    formulario = reservar.split('<form id="datos-del-turno"')[1].split("</form>")[0]
+    assert "<Politica politica={ficha.politica}" in formulario
+    assert "politica_version: ficha.politica.version" in reservar
+    # Las frases de la política y las preguntas del negocio van como texto: nada de HTML armado a mano con ellas.
+    assert reservar.count("dangerouslySetInnerHTML") == 1 and "__html: jsonLd(pagina.json_ld)" in reservar
+    # Los datos estructurados ya no se arman en la web: son los de la API, que no los manda para un demo ni de prueba.
+    assert "schema.org" not in reservar and "@type" not in _codigo(PANTALLAS / "reservar" / "_lib" / "jsonld.ts")
+    turnos = _codigo(PANTALLAS / "turnos" / "page.tsx")
+    assert "d.politica.texto" in turnos and "dangerouslySetInnerHTML" not in turnos
 
 
 def test_la_web_reconoce_los_avisos_que_la_api_escribe_para_agentes(base, monkeypatch):

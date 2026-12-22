@@ -293,3 +293,113 @@ export function paraLaApi(f: Formulario) {
   };
   return f.editando ? { ...datos, quitar_cierres: f.quitarCierres } : { ...datos, id: f.id || null };
 }
+
+// --- Ficha y política (api/app/reservas/ficha.py): barrio, ubicación, matrícula, coberturas, política y preguntas ---
+
+export type Opcion = { id: string; nombre: string };
+export type ListasDeFicha = { localidades: (Opcion & { barrios: Opcion[] })[]; coberturas: Opcion[] };
+export type DatosDePolitica = { horas_aviso: number; sena_descuenta: boolean; tolerancia_minutos: number | null };
+export type Pregunta = { pregunta: string; respuesta: string };
+export type FichaDeConfianza = {
+  negocio_id: string;
+  nombre: string;
+  demo: boolean;
+  prueba: boolean;
+  localidad: string | null;
+  barrio: string | null;
+  lat: number | null;
+  lng: number | null;
+  matricula: string | null;
+  // La cambia solo Aparecé, con su botón: no es un campo de la ficha.
+  matricula_verificada: boolean;
+  coberturas: string[];
+  politica: DatosDePolitica | null;
+  politica_version: number;
+  politica_texto: string;
+  preguntas: Pregunta[];
+};
+
+export const PREGUNTAS_MAXIMAS = 5;
+// Los negocios de demostración no salen en la lista del alta, pero su ficha se carga igual, para mostrar cómo queda.
+export const NEGOCIOS_DEMO = [
+  { negocio_id: "consultorio-demo", nombre: "Consultorio Demo" },
+  { negocio_id: "estetica-demo", nombre: "Estética Demo" },
+];
+
+export type FormularioDeFicha = {
+  localidad: string;
+  barrio: string;
+  lat: string;
+  lng: string;
+  matricula: string;
+  coberturas: string[];
+  // Vacío mientras no se cargue una política: sin horas de aviso, no se manda ninguna.
+  horasAviso: string;
+  senaDescuenta: boolean;
+  tolerancia: string;
+  preguntas: Pregunta[];
+};
+
+export const deLaFichaDeConfianza = (f: FichaDeConfianza): FormularioDeFicha => ({
+  localidad: f.localidad ?? "",
+  barrio: f.barrio ?? "",
+  lat: f.lat === null ? "" : String(f.lat),
+  lng: f.lng === null ? "" : String(f.lng),
+  matricula: f.matricula ?? "",
+  coberturas: f.coberturas,
+  horasAviso: f.politica ? String(f.politica.horas_aviso) : "",
+  senaDescuenta: f.politica ? f.politica.sena_descuenta : true,
+  tolerancia: f.politica?.tolerancia_minutos == null ? "" : String(f.politica.tolerancia_minutos),
+  preguntas: f.preguntas,
+});
+
+// «-34,921» o «-34.921» → -34.921. Vacío, null. Lo que no es un número, NaN.
+function coordenada(texto: string): number | null {
+  const limpio = texto.trim().replace(",", ".");
+  if (!limpio) return null;
+  return /^-?\d{1,3}(\.\d+)?$/.test(limpio) ? Number(limpio) : NaN;
+}
+
+const entero = (texto: string): number | null => (/^\d{1,4}$/.test(texto.trim()) ? Number(texto.trim()) : null);
+
+// Qué falta, en palabras. La API vuelve a mirar todo.
+export function loQueFaltaEnLaFicha(f: FormularioDeFicha): string | null {
+  const lat = coordenada(f.lat);
+  const lng = coordenada(f.lng);
+  if (Number.isNaN(lat) || Number.isNaN(lng)) return "La latitud y la longitud son números, por ejemplo -34.921 y -57.954.";
+  if ((lat === null) !== (lng === null)) return "La ubicación va con latitud y longitud, o sin ninguna de las dos.";
+  if (f.horasAviso.trim() === "") {
+    if (f.tolerancia.trim()) return "Para cargar la tolerancia, cargá también las horas de aviso de la política.";
+  } else {
+    const horas = entero(f.horasAviso);
+    if (horas === null || horas > 720) return "Las horas de aviso van en un número de 0 a 720.";
+    if (f.tolerancia.trim() && (entero(f.tolerancia) === null || entero(f.tolerancia)! > 180))
+      return "La tolerancia va en minutos, de 0 a 180.";
+  }
+  for (const [i, p] of f.preguntas.entries()) {
+    if (!p.pregunta.trim() || !p.respuesta.trim())
+      return `A la pregunta ${i + 1} le falta ${p.pregunta.trim() ? "la respuesta" : "el texto"}: completala o quitala.`;
+  }
+  return null;
+}
+
+export function fichaParaLaApi(f: FormularioDeFicha) {
+  return {
+    localidad: f.localidad || null,
+    barrio: f.barrio || null,
+    lat: coordenada(f.lat),
+    lng: coordenada(f.lng),
+    matricula: f.matricula.trim() || null,
+    coberturas: f.coberturas,
+    // Sin horas de aviso no va política: la API deja la que estaba (una cargada no se borra).
+    politica:
+      f.horasAviso.trim() === ""
+        ? null
+        : {
+            horas_aviso: Number(f.horasAviso.trim()),
+            sena_descuenta: f.senaDescuenta,
+            tolerancia_minutos: f.tolerancia.trim() === "" ? null : Number(f.tolerancia.trim()),
+          },
+    preguntas: f.preguntas.map((p) => ({ pregunta: p.pregunta.trim(), respuesta: p.respuesta.trim() })),
+  };
+}

@@ -27,12 +27,15 @@ import {
   telefonoEnMemoria,
   type HorarioLibre,
   type HorariosLibres,
+  type PaginaDelNegocio,
+  type PoliticaPublica,
   type ServicioOfrecido,
   type ServiciosDelNegocio,
   viaDeLaDireccion,
 } from "./_lib/api";
 import { IconoCalendario, IconoPersona, IconoReloj, IconoSeguir, IconoVolver } from "./_lib/iconos";
-import { datosEstructurados, jsonLd } from "./_lib/jsonld";
+import { destinoDeLosLinks } from "./_lib/compartir";
+import { jsonLd, ponerEnElHead } from "./_lib/jsonld";
 import {
   AvisoLento,
   Avisos,
@@ -54,6 +57,10 @@ import {
 // Página pública de reservas de un negocio: /reservar/?n=ID. Se exporta estática y lee todo de la API desde el
 // navegador. Solo ofrece lo que devuelve la API: servicios, días y horarios.
 //
+// También le sirve de web al negocio: en el paso 1, antes de los horarios, van su nombre, rubro, barrio, dirección (si
+// es pública), horario de atención, servicios con precio, política de cancelación y preguntas frecuentes. La política
+// se vuelve a mostrar en el paso 3, pegada al botón de reservar y pagar.
+//
 // Tres pasos, uno por pantalla: el servicio, el día y el horario, y los datos (con el resumen arriba y el botón fijo
 // abajo). Lo escrito en el paso 3 vive arriba de todo: si el horario se ocupa y se elige otro, no se pierde.
 export default function Pagina() {
@@ -74,6 +81,8 @@ function Reservar() {
   const router = useRouter();
 
   const [ficha, setFicha] = useState<ServiciosDelNegocio | null>(null);
+  // La presentación del negocio. Si no llega, la página igual deja reservar: la política viene también en «ficha».
+  const [pagina, setPagina] = useState<PaginaDelNegocio | null>(null);
   const [fallaFicha, setFallaFicha] = useState<string | null>(null);
   const [lento, setLento] = useState(false);
   const [intento, setIntento] = useState(0);
@@ -123,6 +132,51 @@ function Reservar() {
       vivo = false;
     };
   }, [negocioId, via, intento]);
+
+  // La dirección pública de esta página (la misma base que arma /reservar/compartir): es el link canónico y la que va
+  // en los datos estructurados.
+  const canonica = useMemo(
+    () =>
+      typeof window === "undefined" || !FORMA_ID.test(negocioId)
+        ? ""
+        : `${destinoDeLosLinks(window.location.origin).base}/reservar/?n=${negocioId}`,
+    [negocioId],
+  );
+
+  useEffect(() => {
+    setPagina(null);
+    if (!canonica) return;
+    let vivo = true;
+    // La API acepta la dirección solo si es https o de esta máquina; con otra (una prueba por la red de casa), va sin ella.
+    const url = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(canonica) ? canonica : undefined;
+    apiReservas
+      .pagina(negocioId, url)
+      .catch((e) => (url && e instanceof ErrorApi && e.estado === 422 ? apiReservas.pagina(negocioId) : Promise.reject(e)))
+      .then((p) => vivo && setPagina(p))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [negocioId, canonica, intento]);
+
+  // El título, la descripción y el link canónico de este negocio. Un demo o un negocio de prueba no se indexa nunca,
+  // aunque algún día el layout deje de decir noindex.
+  useEffect(() => {
+    if (!pagina || !canonica) return;
+    const titulo = document.title;
+    document.title = pagina.titulo;
+    const deshacer = [
+      ponerEnElHead('meta[name="description"]', "meta", { name: "description", content: pagina.descripcion }),
+      ponerEnElHead('link[rel="canonical"]', "link", { rel: "canonical", href: canonica }),
+    ];
+    if (!pagina.indexable) {
+      deshacer.push(ponerEnElHead('meta[name="robots"]', "meta", { name: "robots", content: "noindex, nofollow" }));
+    }
+    return () => {
+      document.title = titulo;
+      deshacer.forEach((volver) => volver());
+    };
+  }, [pagina, canonica]);
 
   // Al cambiar de paso, la página vuelve arriba (debajo del aviso de demo, si hay).
   useEffect(() => {
@@ -198,9 +252,26 @@ function Reservar() {
     if (servicio) cargarHorarios(servicio);
   }
 
+  // La API no reservó porque el negocio cambió su política desde que se cargó la página: se trae la nueva y se muestra.
+  // Sin via: no cuenta otra visita.
+  async function laPoliticaCambio(vista: number): Promise<boolean> {
+    try {
+      const nueva = await apiReservas.servicios(negocioId);
+      if (nueva.politica.version === vista) return false;
+      setFicha(nueva);
+      setFallaReserva(
+        "El negocio cambió su política de cancelación y todavía no reservamos nada. Leela de nuevo, arriba del botón, y " +
+          "si estás de acuerdo tocá «Reservar» otra vez.",
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function reservar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!horario || enviando) return;
+    if (!horario || !ficha || enviando) return;
     setEnviando(true);
     setFallaReserva(null);
     setOtroHorario(false);
@@ -215,6 +286,7 @@ function Reservar() {
           email: email.trim() || null,
           codigo,
           via,
+          politica_version: ficha.politica.version,
         }),
         setLento,
       );
@@ -233,7 +305,9 @@ function Reservar() {
       }
       router.push(`/turnos/?r=${r.reserva_id}`);
     } catch (err) {
+      const cambio = err instanceof ErrorApi && err.estado === 409 && (await laPoliticaCambio(ficha.politica.version));
       setEnviando(false);
+      if (cambio) return;
       if (err instanceof SinRespuesta) {
         setFallaReserva(
           "No sabemos si se hizo la reserva: tocá «Reservar» de nuevo. Si ya se hizo, te mostramos la misma: no se duplica.",
@@ -251,9 +325,6 @@ function Reservar() {
       setFallaReserva("No pudimos hacer la reserva. Revisá la conexión y probá de nuevo.");
     }
   }
-
-  const url = typeof window === "undefined" ? "" : `${window.location.origin}/reservar/?n=${negocioId}`;
-  const datosLd = useMemo(() => (ficha && url ? datosEstructurados(ficha, url) : null), [ficha, url]);
 
   if (fallaFicha) {
     return (
@@ -309,11 +380,18 @@ function Reservar() {
 
   return (
     <Marco barra={barra}>
-      {datosLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(datosLd) }} />}
+      {/* Los datos estructurados los arma la API solo con lo que cargó un negocio real: null en un demo o de prueba. */}
+      {pagina?.json_ld && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(pagina.json_ld) }} />
+      )}
       <Avisos demo={n.demo} avisos={ficha.avisos} />
       <div ref={arriba} className={n.demo ? "scroll-mt-28" : "scroll-mt-4"} />
       {paso === 1 ? (
-        <Cabecera negocio={n} rubro={RUBROS[n.rubro]} />
+        <Cabecera
+          negocio={n}
+          rubro={RUBROS[n.rubro]}
+          lugar={[pagina?.ficha.barrio, pagina?.ficha.localidad].filter(Boolean).join(", ")}
+        />
       ) : (
         // En los pasos 2 y 3, el negocio sigue arriba, en una línea.
         <p className="mb-3 text-[15px] font-bold">
@@ -342,6 +420,7 @@ function Reservar() {
               </li>
             ))}
           </ul>
+          <SobreElNegocio politica={ficha.politica} pagina={pagina} />
         </section>
       )}
 
@@ -458,6 +537,8 @@ function Reservar() {
                   : `Para confirmar el turno se paga una seña de ${pesos(sena)} con Mercado Pago, en la cuenta del negocio. Te guardamos el lugar unos minutos mientras pagás.`}
               </p>
             )}
+            {/* Lo último antes del botón: la política con la que se reserva. Es el texto que queda guardado en el turno. */}
+            <Politica politica={ficha.politica} titulo="Política de cancelación de este turno" />
           </form>
         </section>
       )}
@@ -505,6 +586,84 @@ function TarjetaDeServicio({
       </span>
       {s.se_puede_reservar && <IconoSeguir className="size-5 text-(--r-marca)" />}
     </button>
+  );
+}
+
+// La política de cancelación, en las frases que arma la API con los datos del negocio (no las escribe el negocio).
+function Politica({ politica, titulo }: { politica: PoliticaPublica; titulo: string }) {
+  return (
+    <div data-politica={politica.version} className="r-aviso bg-(--r-marca-suave)">
+      <p className="font-bold">{titulo}</p>
+      {politica.frases.map((frase) => (
+        <p key={frase} className="mt-1">
+          {frase}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+// Lo que hace que esta página le sirva de web al negocio: cuándo atiende, con qué coberturas trabaja, su política de
+// cancelación y sus preguntas frecuentes. Las preguntas y las respuestas son lo único que escribió el negocio: van como
+// texto (React las escapa), nunca como HTML.
+function SobreElNegocio({ politica, pagina }: { politica: PoliticaPublica; pagina: PaginaDelNegocio | null }) {
+  const f = pagina?.ficha;
+  const dias = new Map<string, string[]>();
+  for (const tramo of f?.horario_de_atencion ?? []) {
+    dias.set(tramo.dia_semana, [...(dias.get(tramo.dia_semana) ?? []), `${tramo.desde} a ${tramo.hasta}`]);
+  }
+  const preguntas = f?.texto_del_negocio.preguntas_frecuentes ?? [];
+  const titulo = "text-[17px] font-bold";
+  return (
+    <div className="mt-6 grid gap-4">
+      {f && (dias.size > 0 || f.matricula_verificada || f.coberturas.length > 0) && (
+        <section aria-labelledby="sobre-atencion" className="r-tarjeta px-5 py-4">
+          <h2 id="sobre-atencion" className={titulo}>
+            Horario de atención
+          </h2>
+          {dias.size > 0 ? (
+            <dl className="mt-2 grid gap-1 text-[15px]">
+              {Array.from(dias, ([dia, tramos]) => (
+                <div key={dia} className="flex gap-3">
+                  <dt className="w-24 shrink-0 font-medium">{conMayuscula(dia)}</dt>
+                  <dd className="text-(--r-texto-2)">{tramos.join(" y ")}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-2 text-[15px] text-(--r-texto-2)">El negocio todavía no lo cargó.</p>
+          )}
+          {f.matricula_verificada && (
+            <p className="r-estado r-estado-ok mt-3">
+              Matrícula verificada por Aparecé{f.matricula ? `: ${f.matricula}` : ""}
+            </p>
+          )}
+          {f.coberturas.length > 0 && (
+            <p className="mt-3 text-[15px]">
+              <span className="font-medium">Trabaja con:</span>{" "}
+              <span className="text-(--r-texto-2)">{f.coberturas.join(", ")}.</span>
+            </p>
+          )}
+        </section>
+      )}
+      <Politica politica={politica} titulo="Política de cancelación" />
+      {preguntas.length > 0 && (
+        <section aria-labelledby="sobre-preguntas" className="r-tarjeta px-5 py-4">
+          <h2 id="sobre-preguntas" className={titulo}>
+            Preguntas frecuentes
+          </h2>
+          <p className="text-[14px] text-(--r-texto-2)">Las respondió el negocio.</p>
+          <dl className="mt-2 grid gap-3 text-[15px]">
+            {preguntas.map((p, i) => (
+              <div key={i}>
+                <dt className="font-semibold break-words">{p.pregunta}</dt>
+                <dd className="mt-0.5 break-words text-(--r-texto-2)">{p.respuesta}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+    </div>
   );
 }
 

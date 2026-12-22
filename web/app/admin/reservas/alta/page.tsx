@@ -21,12 +21,14 @@ import {
   guardarBorrador,
   guardarClave,
   loQueFalta,
+  NEGOCIOS_DEMO,
   paraLaApi,
   pedir,
   type Ficha,
   type Formulario,
   type NegocioDelPanel,
 } from "../_lib/panel";
+import { FichaYPolitica } from "./ficha";
 import { Listo } from "./listo";
 import { PasoHorario, PasoNegocio, PasoServicios } from "./pasos";
 
@@ -35,7 +37,12 @@ import { PasoHorario, PasoNegocio, PasoServicios } from "./pasos";
 
 const PASOS = 3;
 const PEDIDO = "No pudimos completar el pedido. Probá de nuevo.";
-type Vista = { cual: "lista" } | { cual: "formulario"; paso: number } | { cual: "listo"; ficha: Ficha; nuevo: boolean };
+type Vista =
+  | { cual: "lista" }
+  | { cual: "formulario"; paso: number }
+  | { cual: "listo"; ficha: Ficha; nuevo: boolean }
+  // La ficha de confianza y la política de un negocio (también de uno de demostración).
+  | { cual: "ficha"; negocioId: string };
 
 export default function Pagina() {
   const [clave, setClave] = useState<string | null>(null);
@@ -240,6 +247,9 @@ function Panel({
     }
   }
 
+  if (vista.cual === "ficha")
+    return <FichaYPolitica clave={clave} negocioId={vista.negocioId} alFallar={alFallar} alVolver={volver} />;
+
   if (vista.cual === "listo")
     return <Listo clave={clave} ficha={vista.ficha} nuevo={vista.nuevo} alFallar={alFallar} alVolver={volver} />;
 
@@ -323,6 +333,14 @@ function Panel({
               <button type="button" className="r-enlace" disabled={ocupado} onClick={() => void abrir(n.negocio_id, "editar")}>
                 Editar
               </button>
+              <button
+                type="button"
+                className="r-enlace"
+                disabled={ocupado}
+                onClick={() => ir({ cual: "ficha", negocioId: n.negocio_id })}
+              >
+                Ficha y política
+              </button>
               <button type="button" className="r-enlace" disabled={ocupado} onClick={() => void abrir(n.negocio_id, "links")}>
                 Sus links
               </button>
@@ -333,6 +351,27 @@ function Panel({
           </li>
         ))}
       </ul>
+      <section aria-labelledby="demos" className="r-tarjeta mt-4 px-5 py-4">
+        <h2 id="demos" className="text-[16px] font-bold">
+          Negocios de demostración
+        </h2>
+        <p className="text-[14px] leading-snug text-(--r-texto-2)">
+          No se editan acá, pero su ficha y su política sí se cargan, para mostrar cómo quedan.
+        </p>
+        <div className="mt-1 flex flex-wrap gap-x-5">
+          {NEGOCIOS_DEMO.map((n) => (
+            <button
+              key={n.negocio_id}
+              type="button"
+              className="r-enlace"
+              disabled={ocupado}
+              onClick={() => ir({ cual: "ficha", negocioId: n.negocio_id })}
+            >
+              Ficha de {n.nombre}
+            </button>
+          ))}
+        </div>
+      </section>
       <button type="button" className="r-enlace mt-6" onClick={alSalir}>
         Salir
       </button>
