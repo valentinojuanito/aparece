@@ -7,10 +7,20 @@ Uso, desde la carpeta api/ y con el entorno virtual activado:
 
 Mira GET /api/reservas/salud (la base, el commit, el interruptor RESERVAS_SOLO_DEMO, los mails, Mercado Pago y la
 búsqueda de pagos), que el servidor MCP responda con las tools que tiene este código, que los dos demos se vean por
-REST, que la agenda del demo se vea sin clave y sin datos de las personas, y que el panel no abra sin clave. Con --web, además, que las páginas carguen y que la API le deje llamar a la web (CORS).
+REST, que la agenda del demo se vea sin clave y sin datos de las personas, y que el panel no abra sin clave. Con --web,
+además, que las páginas carguen y que la API le deje llamar a la web (CORS).
 
-Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato, ni bien ni mal). Termina con 0 si no hubo ningún
-✘ y con 1 si hubo alguno. No necesita ninguna clave: no lee api/.env.
+Al final va la lista de habilitación: lo que tiene que estar antes de poner RESERVAS_SOLO_DEMO=0. Termina con una línea,
+«Se puede habilitar: sí» o «no, faltan: …». Lo que no se puede leer desde afuera se confirma a mano, después de mirarlo:
+
+    --plan-pago              miré en Render que el plan de la API no es el gratis
+    --respaldo-restaurado    ya restauré un respaldo en una base aparte y tenía las reservas
+
+El respaldo de menos de 7 días sale de api/respaldos/registro.json, que escribe respaldo.py en esta computadora.
+
+Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar), ? (a confirmar a mano) o · (dato, ni bien ni mal). Termina
+con 0 si no hubo ningún ✘ y con 1 si hubo alguno. Lo que falta de la lista de habilitación no cuenta mientras
+RESERVAS_SOLO_DEMO siga cerrado, salvo un demo que cobra de verdad: eso cuenta siempre. No necesita ninguna clave: no lee api/.env.
 
 Render gratis se duerme: el primer pedido puede tardar un minuto. Si dice que la búsqueda de pagos no corrió, probá
 de nuevo en 3 minutos.
@@ -18,6 +28,7 @@ de nuevo en 3 minutos.
 
 import argparse
 import asyncio
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +37,9 @@ from urllib.parse import urlsplit
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import respaldo  # noqa: E402  el de esta carpeta: solo se lee cuándo fue el último
 
 DEMO = "consultorio-demo"
 ESTETICA = "estetica-demo"
@@ -41,8 +55,10 @@ INICIO = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
 
 @dataclass
 class Resultado:
-    marca: str  # ✔, ✘ o ·
+    marca: str  # ✔, ✘, ? o ·
     texto: str
+    punto: str = ""  # de la lista de habilitación, el nombre corto para la última línea
+    cuenta: bool = True  # si es ✘, ¿el chequeo termina con 1?
 
     def __str__(self) -> str:
         return f"{self.marca} {self.texto}"
@@ -206,8 +222,65 @@ def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str,
     return salida
 
 
+PUNTOS = {"webhook": "el webhook de Mercado Pago", "remitente": "el remitente propio", "dominio": "el dominio propio",
+          "plan_render": "el plan de Render", "respaldo_reciente": "un respaldo de menos de 7 días",
+          "respaldo_restaurado": "restaurar un respaldo", "politica": "la política de cancelación antes de pagar",
+          "demo_simulado": "que el demo no cobre de verdad"}
+
+
+def _direccion_del_qr(cliente_web: httpx.Client, web: str) -> str:
+    """«propia» o «prueba»: la que quedó adentro de la web al compilarla (NEXT_PUBLIC_RESERVAS_WEB_PUBLICA). Vacía si no
+    se pudo leer."""
+    respuesta = _pedir(cliente_web, "GET", f"{web}/reservar/compartir/")
+    if isinstance(respuesta, str) or respuesta.status_code != 200:
+        return ""
+    encontrada = re.search(r'<meta name="direccion-del-qr" content="(propia|prueba)"', respuesta.text)
+    return encontrada.group(1) if encontrada else ""
+
+
+def chequear_habilitacion(cliente: httpx.Client, api: str, web: str | None, cliente_web: httpx.Client | None, *,
+                          plan_pago: bool = False, respaldo_restaurado: bool = False,
+                          respaldos: Path = respaldo.CARPETA) -> list[Resultado]:
+    """La lista que publica /salud, completada con lo que se ve desde esta computadora y lo confirmado a mano."""
+    respuesta = _pedir(cliente, "GET", f"{api}/api/reservas/salud")
+    datos = respuesta.json() if not isinstance(respuesta, str) and respuesta.status_code == 200 else {}
+    lista = {p["clave"]: (p["marca"], p["texto"]) for p in datos.get("habilitacion", [])}
+    if set(lista) != set(PUNTOS):
+        return [_mal("No se pudo leer la lista de habilitación de /salud: ¿el deploy es de este código?")]
+    if plan_pago:
+        lista["plan_render"] = ("✔", "El plan de Render no es el gratis (confirmado a mano)")
+    if respaldo_restaurado:
+        lista["respaldo_restaurado"] = ("✔", "Ya se restauró un respaldo en una base aparte (confirmado a mano)")
+    ultimo = respaldo.ultimo_respaldo(respaldos)
+    if respaldo.es_reciente(ultimo):
+        lista["respaldo_reciente"] = ("✔", f"Hay un respaldo del {ultimo:%d/%m/%Y} en esta computadora")
+    else:
+        lista["respaldo_reciente"] = ("✘", (f"El último respaldo es del {ultimo:%d/%m/%Y}" if ultimo else
+                                            "No hay ningún respaldo en esta computadora") + ": corré scripts/respaldo.py")
+    if lista["dominio"][0] == "✔":
+        del_qr = _direccion_del_qr(cliente_web, web) if web and cliente_web else ""
+        if del_qr == "prueba":
+            lista["dominio"] = ("✘", "La dirección que va en el QR es de prueba (NEXT_PUBLIC_RESERVAS_WEB_PUBLICA)")
+        elif del_qr != "propia":
+            lista["dominio"] = ("a confirmar", "El dominio de la API es propio; falta mirar el que va en el QR: corré esto "
+                                               "con --web")
+    abierto = datos.get("solo_demo") is False
+    return [Resultado("?" if marca == "a confirmar" else marca, texto, punto=PUNTOS[clave],
+                      cuenta=abierto or clave == "demo_simulado")
+            for clave, (marca, texto) in ((clave, lista[clave]) for clave in PUNTOS)]
+
+
+def se_puede_habilitar(resultados: list[Resultado]) -> str:
+    puntos = [r for r in resultados if r.punto]
+    if not puntos:
+        return "Se puede habilitar: no, no se pudo leer la lista."
+    faltan = [r.punto + (" (a confirmar)" if r.marca == "?" else "") for r in puntos if r.marca != "✔"]
+    return f"Se puede habilitar: no, faltan: {', '.join(faltan)}." if faltan else "Se puede habilitar: sí."
+
+
 def chequear(api: str, web: str | None = None, *, cliente_api: httpx.Client | None = None,
-             cliente_web: httpx.Client | None = None, esperadas: list[str] | None = None) -> list[Resultado]:
+             cliente_web: httpx.Client | None = None, esperadas: list[str] | None = None,
+             **a_mano) -> list[Resultado]:
     """Todos los chequeos, en orden. Los clientes se pueden pasar (los tests usan la API en memoria)."""
     api, web = api.rstrip("/"), web.rstrip("/") if web else None
     cliente_api = cliente_api or httpx.Client(timeout=ESPERA, follow_redirects=True)
@@ -215,23 +288,31 @@ def chequear(api: str, web: str | None = None, *, cliente_api: httpx.Client | No
     resultados += chequear_mcp(cliente_api, api, esperadas if esperadas is not None else tools_de_este_codigo())
     resultados += chequear_demo(cliente_api, api)
     if web:
-        resultados += chequear_web(cliente_web or httpx.Client(timeout=ESPERA, follow_redirects=True), cliente_api,
-                                   api, web)
-    return resultados
+        cliente_web = cliente_web or httpx.Client(timeout=ESPERA, follow_redirects=True)
+        resultados += chequear_web(cliente_web, cliente_api, api, web)
+    lista = chequear_habilitacion(cliente_api, api, web, cliente_web, **a_mano)
+    if any(r.punto for r in lista):
+        resultados.append(_dato("Lista de habilitación, para poner RESERVAS_SOLO_DEMO=0:"))
+    return resultados + lista
 
 
 def main(argumentos: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Chequeo del puente de reservas publicado (solo lee).")
     parser.add_argument("--url", required=True, help="La URL de la API, por ejemplo https://aparece-reservas-api.onrender.com")
     parser.add_argument("--web", help="La URL de la web del puente, para chequear las páginas y CORS")
+    parser.add_argument("--plan-pago", action="store_true", help="Ya miré en Render que el plan de la API no es el gratis")
+    parser.add_argument("--respaldo-restaurado", action="store_true",
+                        help="Ya restauré un respaldo en una base aparte y tenía las reservas")
     opciones = parser.parse_args(argumentos)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # la consola de Windows
-    resultados = chequear(opciones.url, opciones.web)
+    resultados = chequear(opciones.url, opciones.web, plan_pago=opciones.plan_pago,
+                          respaldo_restaurado=opciones.respaldo_restaurado)
     for resultado in resultados:
         print(resultado)
-    malos = sum(resultado.marca == "✘" for resultado in resultados)
+    malos = sum(resultado.marca == "✘" and resultado.cuenta for resultado in resultados)
     print("Todo bien." if not malos else f"{malos} {'cosa' if malos == 1 else 'cosas'} para mirar.")
+    print(se_puede_habilitar(resultados))
     return 1 if malos else 0
 
 

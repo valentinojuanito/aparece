@@ -14,6 +14,7 @@ from sqlalchemy import text
 from ..db import sesion
 from . import avisos, catalogo, mail, pagos_mp, semilla
 from .ajustes import ajustes_mp, faltan_para_cobrar, solo_demo
+from .habilitacion import Punto, puntos
 from .modelos import Negocio
 
 
@@ -31,6 +32,8 @@ class Salud(BaseModel):
     minutos_desde_la_ultima_busqueda_de_pagos: int | None = Field(
         description="Desde la última vuelta completa de la búsqueda de pagos de la tarea periódica, en este proceso. "
                     "null si todavía no corrió desde que arrancó (corre cada RESERVAS_MP_MINUTOS_TAREA).")
+    habilitacion: list[Punto] = Field(
+        description="Lo que tiene que estar antes de poner RESERVAS_SOLO_DEMO=0. Es una lista para mirar: no habilita nada.")
 
 
 def _commit() -> str | None:
@@ -58,4 +61,5 @@ def salud(*, ahora: datetime | None = None) -> Salud:
     return Salud(commit=_commit(), base_responde=base_responde, solo_demo=solo_demo(), mails_configurados=mails,
                  remitente_de_prueba=avisos.remitente_de_prueba() if mails else None,
                  mp_configurado=not faltan_para_cobrar(), demo_cobra=ajustes_mp().demo_cobra,
-                 demo_conectado=demo_conectado, minutos_desde_la_ultima_busqueda_de_pagos=minutos)
+                 demo_conectado=demo_conectado, minutos_desde_la_ultima_busqueda_de_pagos=minutos,
+                 habilitacion=puntos())

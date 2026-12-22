@@ -77,7 +77,8 @@ def publicada(mp, resend, monkeypatch):
 
 
 def textos(resultados, marca) -> list[str]:
-    return [r.texto for r in resultados if r.marca == marca]
+    """Sin la lista de habilitación, que tiene sus tests en test_habilitacion.py."""
+    return [r.texto for r in resultados if r.marca == marca and not r.punto]
 
 
 def test_las_tools_esperadas_salen_del_codigo():
@@ -147,3 +148,4 @@ def test_termina_con_1_si_hubo_alguna_cruz(monkeypatch, capsys, marcas, codigo):
     assert chequeo.main(["--url", "https://api.aparece.test"]) == codigo
     salida = capsys.readouterr().out
     assert ("Todo bien." in salida) is (codigo == 0)
+    assert salida.strip().splitlines()[-1].startswith("Se puede habilitar: no")
