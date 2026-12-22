@@ -355,7 +355,8 @@ def reservar(
     = None,
     politica_version: Annotated[int | None, Field(description="El número de versión de la política de cancelación "
                                                               "que le mostraste a la persona (politica.version de "
-                                                              "ver_servicios o de ver_negocio), tal cual. Si ya no es "
+                                                              "ver_servicios o de ver_negocio), tal cual; si el "
+                                                              "negocio no cargó su política, es 0. Si ya no es "
                                                               "la vigente, no reserva y te lo dice. No lo inventes: "
                                                               "si no le mostraste la política, mostrásela primero.")]
     = None,

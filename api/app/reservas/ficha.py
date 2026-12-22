@@ -158,11 +158,11 @@ class FichaDelPanel(BaseModel):
 
 
 class Asistencia(BaseModel):
-    porcentaje: int | None = Field(description="De los turnos que el negocio marcó en ese plazo, a qué porcentaje fue "
-                                               "la persona. null si no hay datos suficientes: no lo estimes.")
+    porcentaje: int | None = Field(description="De los turnos que el negocio marcó en ese plazo, a qué porcentaje "
+                                               "fueron sus clientes. null si no hay datos suficientes: no lo estimes.")
     turnos_marcados: int | None = Field(description="Sobre cuántos turnos marcados se calculó. null si no hay porcentaje.")
     dias: int = Field(description="El plazo que se mira, en días.")
-    texto: str = Field(description="Lo mismo, en una frase para la persona.")
+    texto: str = Field(description="Lo mismo, en una frase para decirle a quien pregunta.")
 
 
 class TramoDeAtencion(BaseModel):
