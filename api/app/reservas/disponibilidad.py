@@ -319,19 +319,19 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
     if sigue_en:
         avisos.append(f"Hay más horarios: pedilos de nuevo con desde = {sigue_en.isoformat()}.")
 
-    def _local(instante: datetime) -> datetime:
-        return instante.astimezone(ZONA_HORARIA)
-
     return HorariosLibres(
         negocio=NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo),
         servicio=ServicioDeLaConsulta(id=servicio.id, nombre=limpiar(servicio.nombre), precio=servicio.precio,
                                       duracion_minutos=servicio.duracion_minutos, sena=servicio.sena),
         zona_horaria=ZONA_HORARIA.key, hoy=hoy, desde=primer_dia, reservable_hasta=reservable_hasta,
         hasta=sigue_en - timedelta(days=1) if sigue_en else ultimo_dia, hay_mas=sigue_en is not None, avisos=avisos,
-        horarios=[
-            HorarioLibre(horario_id=h.horario_id, inicio=_local(h.inicio), fin=_local(h.fin),
-                         dia_semana=DIAS_SEMANA[_local(h.inicio).weekday()],
-                         recurso=RecursoDelHorario(id=h.recurso_id, nombre=limpiar(h.recurso_nombre)))
-            for h in elegidos
-        ],
+        horarios=[publicar_horario(h) for h in elegidos],
     )
+
+
+def publicar_horario(h: Horario) -> HorarioLibre:
+    """Un horario del motor, listo para mostrar: en hora de Argentina y con el nombre del recurso limpio."""
+    inicio = h.inicio.astimezone(ZONA_HORARIA)
+    return HorarioLibre(horario_id=h.horario_id, inicio=inicio, fin=h.fin.astimezone(ZONA_HORARIA),
+                        dia_semana=DIAS_SEMANA[inicio.weekday()],
+                        recurso=RecursoDelHorario(id=h.recurso_id, nombre=limpiar(h.recurso_nombre)))

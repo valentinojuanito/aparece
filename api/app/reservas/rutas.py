@@ -28,15 +28,18 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import agenda, alta, avisos, bloqueos, catalogo, limites, llave_agenda, metricas, pagos_mp, recordar, reservas, resumen, salud
+from . import (
+    agenda, alta, avisos, bloqueos, catalogo, ficha, limites, listas, llave_agenda, metricas, pagina, pagos_mp, recordar,
+    reservas, resumen, salud,
+)
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
 from .reservas import (
-    BaseOcupada, CodigoVencido, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, ReservaPublica,
-    TransicionInvalida,
+    BaseOcupada, CodigoVencido, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, PoliticaCambio,
+    ReservaPublica, TransicionInvalida,
 )
 from .textos import limpiar
 
@@ -137,7 +140,8 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
-    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado)):
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado,
+                          PoliticaCambio)):
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})
@@ -197,6 +201,10 @@ class PedidoDeReserva(_Cuerpo):
                                               "whatsapp_link, link u otro (lo que no es de la lista se guarda como «otro»; sin "
                                               "via, «link»). La página lo saca del parámetro «via» de su dirección. "
                                               "Sirve solo para contar: no cambia nada de la reserva.")
+    politica_version: int | None = Field(None, strict=True, description="Opcional. La versión de la política de "
+                                         "cancelación que la página le mostró a la persona (politica.version de los "
+                                         "servicios). Si ya no es la vigente, 409 y no reserva: hay que mostrarle la "
+                                         "nueva.")
 
 
 class ConsultaDeReserva(_Cuerpo):
@@ -243,6 +251,31 @@ def servicios(negocio_id: str, via: str | None = None):
     if via is not None:
         metricas.contar("visita", ficha.negocio.id, "web", metricas.via_para("web", via))
     return ficha
+
+
+@router.get("/negocios/{negocio_id}/ficha", response_model=ficha.FichaPublica, dependencies=[Depends(_limite_lectura)])
+def ver_ficha(negocio_id: str):
+    """La ficha de un negocio, como la tool ver_negocio: barrio, matrícula verificada o no, política de cancelación,
+    asistencia, antigüedad, si toma señas y el primer horario libre de hoy y de mañana de cada servicio."""
+    try:
+        with reservas.errores_de_la_base():
+            return ficha.ver_negocio(negocio_id)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
+
+
+@router.get("/negocios/{negocio_id}/pagina", response_model=pagina.PaginaDelNegocio,
+            dependencies=[Depends(_limite_lectura)])
+def ver_pagina(negocio_id: str, url: str | None = None):
+    """Lo que necesita la página pública del negocio (/reservar?n=…): su ficha, el título y la descripción, si se
+    indexa y sus datos estructurados (JSON-LD), que son null en un negocio de demostración o de prueba. Solo para la
+    web: no hay una tool igual. «url» (opcional) es la dirección pública de esa página, que la web sabe y la API no: va
+    en los datos estructurados solo si es exactamente la de ese negocio (si no, 422)."""
+    try:
+        with reservas.errores_de_la_base():
+            return pagina.de(negocio_id, url)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
 
 
 @router.get("/negocios/{negocio_id}/horarios", response_model=HorariosLibres, dependencies=[Depends(_limite_lectura)])
@@ -499,7 +532,7 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     _sin_campos_de_mas(pedido)
     try:
         publica = pagos_mp.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web",
-                                    codigo=pedido.codigo, via=pedido.via)
+                                    codigo=pedido.codigo, via=pedido.via, politica_version=pedido.politica_version)
     except ErrorDeConsulta as error:
         raise _http(error) from None
     if publica.ya_existia:
@@ -651,6 +684,42 @@ def editar_un_negocio(negocio_id: str, datos: alta.NegocioEditado):
     reservas ya hechas conservan el servicio, el precio y la seña que tenían."""
     try:
         return alta.editar(negocio_id, datos)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/listas-de-ficha", response_model=listas.Listas)
+def ver_listas_de_ficha():
+    """Las listas fijas de la ficha (localidades con sus barrios, y coberturas), para los desplegables del panel."""
+    return listas.para_el_panel()
+
+
+@admin_router.get("/negocios/{negocio_id}/ficha", response_model=ficha.FichaDelPanel)
+def ver_ficha_del_panel(negocio_id: str):
+    """La ficha de confianza como está cargada (barrio, ubicación, matrícula, coberturas, política y preguntas
+    frecuentes). También la de un negocio de demostración: se carga para mostrar cómo queda."""
+    try:
+        return ficha.ver_del_panel(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.put("/negocios/{negocio_id}/ficha", response_model=ficha.FichaDelPanel)
+def guardar_ficha(negocio_id: str, datos: ficha.DatosDeFicha):
+    """Deja la ficha como dicen los datos. Si la política cambia, es una versión nueva (las reservas ya hechas conservan
+    la que aceptaron); si cambia el número de matrícula, deja de estar verificada. «Verificada» no se cambia por acá."""
+    try:
+        return ficha.guardar(negocio_id, datos)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios/{negocio_id}/matricula-verificada", response_model=ficha.FichaDelPanel)
+def marcar_matricula_verificada(negocio_id: str, datos: ficha.MatriculaVerificada):
+    """Aparecé comprobó (o dejó de dar por comprobada) la matrícula del negocio. Solo con la clave del panel: el negocio
+    no tiene forma de marcarla. 422 si no cargó un número o si es un negocio de demostración."""
+    try:
+        return ficha.verificar_matricula(negocio_id, datos.verificada)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

@@ -35,6 +35,15 @@
       }
     ],
     "avisa_por_mail": true,
+    "politica": {
+      "version": 2, "cargada": true, "desde": "2026-12-01", "horas_aviso": 24, "sena_descuenta": true,
+      "tolerancia_minutos": 10,
+      "frases": ["Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no.",
+                 "La seña se descuenta del precio del servicio.",
+                 "Tolerancia por llegar tarde: 10 minutos.",
+                 "La devolución la hace el negocio, no es automática."],
+      "texto": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática."
+    },
     "avisos": []
   },
   "servicios_demo": {
@@ -62,6 +71,12 @@
       }
     ],
     "avisa_por_mail": false,
+    "politica": {
+      "version": 0, "cargada": false, "desde": null, "horas_aviso": null, "sena_descuenta": null,
+      "tolerancia_minutos": null,
+      "frases": ["El negocio todavía no cargó su política de cancelación: si cancelás, la devolución de la seña se arregla con el negocio."],
+      "texto": "El negocio todavía no cargó su política de cancelación: si cancelás, la devolución de la seña se arregla con el negocio."
+    },
     "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
   },
   "servicios_sin_senas": {
@@ -99,6 +114,15 @@
       }
     ],
     "avisa_por_mail": true,
+    "politica": {
+      "version": 2, "cargada": true, "desde": "2026-12-01", "horas_aviso": 24, "sena_descuenta": true,
+      "tolerancia_minutos": 10,
+      "frases": ["Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no.",
+                 "La seña se descuenta del precio del servicio.",
+                 "Tolerancia por llegar tarde: 10 minutos.",
+                 "La devolución la hace el negocio, no es automática."],
+      "texto": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática."
+    },
     "avisos": ["Este negocio todavía no toma reservas con seña: los servicios con se_puede_reservar = false no se pueden reservar por ahora. No los ofrezcas como reservables; los demás sí."]
   },
   "horarios": {
@@ -169,6 +193,7 @@
     "sin_cobro": false,
     "recibe_codigo": true,
     "proximo_paso": "Para confirmar el turno hay que pagar la seña de $5.000 con el link de Mercado Pago (link_pago), que cobra en la cuenta del negocio. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 16/12. El link cobra hasta las 10:13; si no se paga a tiempo, el horario se libera. Con el link que te dio la página web al reservar ves o cancelás el turno; guardá también el número de reserva.",
+    "politica": { "version": 2, "texto": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática." },
     "avisos": [],
     "codigo_vale": true
   }

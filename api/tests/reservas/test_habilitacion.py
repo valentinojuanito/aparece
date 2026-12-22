@@ -8,7 +8,9 @@ import httpx
 import pytest
 
 from app.db import sesion
-from app.reservas import habilitacion, semilla
+from sqlalchemy import text
+
+from app.reservas import ficha, habilitacion, semilla
 from app.reservas.modelos import EventoMP, Negocio
 
 from . import ayudas as A
@@ -34,9 +36,10 @@ def _real(activo=True):
 
 @pytest.fixture()
 def lista(mp, resend, monkeypatch):
-    """Todo lo que se puede ver desde el servidor, bien (menos la política, que todavía no existe)."""
+    """Todo lo que se puede ver desde el servidor, bien."""
     monkeypatch.delenv("RESERVAS_SOLO_DEMO")
     monkeypatch.setenv("RESERVAS_WEB_URL", WEB)
+    monkeypatch.setenv("RESERVAS_MCP_HOSTS", "testserver")  # se lee al arrancar: el chequeo le pregunta a /mcp
     with sesion() as s:
         semilla.sembrar(s)
         s.commit()
@@ -47,10 +50,45 @@ def _puntos() -> dict:
     return {p.clave: p for p in habilitacion.puntos()}
 
 
-def test_con_todo_puesto_queda_solo_lo_que_se_confirma_a_mano_y_la_politica(lista):
+def test_con_todo_puesto_queda_solo_lo_que_se_confirma_a_mano(lista):
     assert {c: p.marca for c, p in _puntos().items()} == {
         "webhook": "✔", "remitente": "✔", "dominio": "✔", "plan_render": "a confirmar",
-        "respaldo_reciente": "a confirmar", "respaldo_restaurado": "a confirmar", "politica": "✘", "demo_simulado": "✔"}
+        "respaldo_reciente": "a confirmar", "respaldo_restaurado": "a confirmar", "politica": "✔", "demo_simulado": "✔"}
+
+
+def _real_con_sena(**datos) -> str:
+    with sesion() as s:
+        negocio = A.negocio(s, nombre="Consultorio Real", **datos)
+        A.servicio(s, negocio, sena=5000)
+        s.commit()
+        return negocio.id
+
+
+def test_la_politica_se_lee_de_la_base_un_negocio_real_con_sena_y_sin_politica_la_deja_en_falta(lista):
+    """El punto no mira el código: mira que las reservas guarden la política y que nadie pague una seña sin verla."""
+    _real()  # un negocio real sin servicios con seña no hace falta que la tenga
+    assert _puntos()["politica"].marca == "✔"
+    negocio_id = _real_con_sena()
+    punto = _puntos()["politica"]
+    assert punto.marca == "✘" and punto.texto.startswith("Hay 1 negocio real activo que pide seña y no cargó")
+    assert "Consultorio Real" not in punto.texto and negocio_id not in punto.texto  # /salud es público: sin nombres
+    ficha.guardar(negocio_id, {"politica": {"horas_aviso": 24, "sena_descuenta": True}})
+    assert _puntos()["politica"].marca == "✔"
+    # Los inactivos y los de demostración no cuentan; dos reales sin política, se dice cuántos.
+    _real_con_sena(activo=False)
+    _real_con_sena(demo=True)
+    assert _puntos()["politica"].marca == "✔"
+    _real_con_sena()
+    _real_con_sena(prueba=True)
+    assert _puntos()["politica"].texto.startswith("Hay 2 negocios reales activos que piden seña y no cargaron")
+
+
+def test_si_la_base_no_guarda_la_politica_en_la_reserva_el_punto_queda_en_falta(lista):
+    with sesion() as s:
+        s.execute(text("ALTER TABLE res_reservas DROP COLUMN politica_texto"))
+        s.commit()
+    punto = _puntos()["politica"]
+    assert punto.marca == "✘" and "migración" in punto.texto
 
 
 def test_sin_el_secreto_del_webhook(lista, monkeypatch):
@@ -104,7 +142,7 @@ def test_si_la_base_no_responde_no_da_nada_por_bueno(lista, monkeypatch):
 
     monkeypatch.setattr(habilitacion, "sesion", rota)
     puntos = _puntos()
-    assert puntos["webhook"].marca == puntos["demo_simulado"].marca == "a confirmar"
+    assert puntos["webhook"].marca == puntos["demo_simulado"].marca == puntos["politica"].marca == "a confirmar"
 
 
 def test_salud_publica_la_lista_sin_ningun_valor(lista, mp, cliente):
@@ -119,8 +157,9 @@ def test_salud_publica_la_lista_sin_ningun_valor(lista, mp, cliente):
 # --- El chequeo ---
 
 
-def _web(direccion: str | None = "propia") -> httpx.Client:
+def _web(direccion: str | None = "propia", politica: bool = True) -> httpx.Client:
     meta = f'<meta name="direccion-del-qr" content="{direccion}"/>' if direccion else ""
+    meta += '<meta name="politica-antes-de-pagar" content="si"/>' if politica else ""
     return httpx.Client(transport=httpx.MockTransport(lambda _p: httpx.Response(200, html=f"<html><head>{meta}</head>")))
 
 
@@ -148,11 +187,30 @@ def test_dice_que_no_se_puede_y_que_falta(lista, cliente, tmp_path):
     resultados = _chequear(cliente, tmp_path)
     assert chequeo.se_puede_habilitar(resultados) == (
         "Se puede habilitar: no, faltan: el plan de Render (a confirmar), un respaldo de menos de 7 días, restaurar un "
-        "respaldo (a confirmar), la política de cancelación antes de pagar.")
+        "respaldo (a confirmar).")
+
+
+def test_la_politica_tambien_se_mira_desde_afuera_en_las_tools_y_en_la_pagina(lista, cliente, respaldos, monkeypatch):
+    carpeta = respaldos(1)
+    a_mano = {"plan_pago": True, "respaldo_restaurado": True}
+
+    def politica(**cambios):
+        [punto] = [r for r in _chequear(cliente, carpeta, **(a_mano | cambios)) if r.punto == chequeo.PUNTOS["politica"]]
+        return punto
+
+    assert politica().marca == "✔"
+    # Sin mirar la web no se sabe si la página la muestra; si la página publicada no es la de este código, falta.
+    sin_web = politica(web=None)
+    assert sin_web.marca == "?" and "--web" in sin_web.texto
+    assert "la política de cancelación antes de pagar (a confirmar)" in chequeo.se_puede_habilitar([sin_web])
+    vieja = politica(web=_web(politica=False))
+    assert vieja.marca == "✘" and "página de reservas publicada no muestra la política" in vieja.texto
+    # Si ver_servicios no la trae (un deploy de otro código), los agentes no la pueden mostrar.
+    monkeypatch.setattr(chequeo, "_trae_politica", lambda _respuesta: False)
+    assert politica().marca == "✘" and "ver_servicios no trae la política" in politica().texto
 
 
 def test_dice_que_si_solo_con_todo_en_verde(lista, cliente, respaldos, monkeypatch):
-    monkeypatch.setattr(habilitacion, "_politica", lambda: habilitacion._punto("politica", "✔", "Se ve."))
     carpeta = respaldos(6)
     a_mano = {"plan_pago": True, "respaldo_restaurado": True}
     assert chequeo.se_puede_habilitar(_chequear(cliente, carpeta, **a_mano)) == "Se puede habilitar: sí."
@@ -182,7 +240,7 @@ def test_mientras_sigue_cerrado_lo_que_falta_no_hace_fallar_el_chequeo_salvo_el_
     conectar(mp, semilla.NEGOCIO_ID, "777123", ahora=A.AHORA)
     assert cuentan() == ["que el demo no cobre de verdad"]
     monkeypatch.setenv("RESERVAS_SOLO_DEMO", "0")  # abierto: cuenta todo lo que falta
-    assert len(cuentan()) == 3
+    assert cuentan() == ["un respaldo de menos de 7 días", "que el demo no cobre de verdad"]  # la política ya está
 
 
 def test_un_deploy_viejo_sin_la_lista_no_se_da_por_bueno():
