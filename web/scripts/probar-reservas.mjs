@@ -211,7 +211,7 @@ prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto,
   );
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/turnos/?r=${id}&status=approved`);
-  await pagina.getByText("Abriste esta página en otro navegador").waitFor();
+  await pagina.getByText("poné el teléfono con el que reservaste").waitFor();
   controlar(pedidos.length === 0, "consultó sin código ni teléfono");
   // Arreglos del 18/12: dice qué reserva se está buscando, por si hay dos abiertas.
   controlar(await pagina.getByText(`Reserva número ${id}`).isVisible(), "no dice qué número de reserva consulta");
@@ -1151,6 +1151,60 @@ prueba("agenda del dueño: marca «Vino» en un turno de ayer, ve la tasa en la 
   controlar(JSON.stringify(posts) === JSON.stringify([ruta, `${ruta}/deshacer`]), `acciones: ${posts}`);
 });
 
+prueba("agenda del dueño: «Recordar» abre WhatsApp en otra pestaña y la agenda nunca ve el teléfono", async ({ contexto, base }) => {
+  const id = "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  let abierto = null;
+  await conAgenda(contexto, async () => [200, agendaDe({ demo: false, conClave: true, turnos: [
+    turnoDe({ reserva_id: id, se_puede_recordar: true, recordatorio_abierto: abierto }),
+    turnoDe({ reserva_id: id.replace("f1", "e2"), hora: "16:00", estado: "cancelada", se_puede_recordar: false }),
+  ] })]);
+  // La API de verdad redirige a wa.me (lo prueba test_recordar.py). Acá no: Playwright no intercepta una redirección y la
+  // prueba saldría a WhatsApp. Se anota lo que mandó el formulario y la pestaña nueva muestra una página simulada.
+  const formularios = [];
+  await contexto.route("**/recordatorio", async (ruta) => {
+    const p = ruta.request();
+    formularios.push({ metodo: p.method(), url: p.url(), cuerpo: p.postData(), referer: p.headers().referer ?? null });
+    abierto = "15/12 a las 10:32";
+    return ruta.fulfill({ status: 200, contentType: "text/html", body: "Hola Juana, 5491155551234" });
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const boton = pagina.getByRole("button", { name: "Recordar por WhatsApp" });
+  await boton.waitFor();
+  controlar(await boton.count() === 1, "ofrece recordar uno cancelado");
+  await capturar(pagina, "38-agenda-recordar.png");
+  const [otra] = await Promise.all([contexto.waitForEvent("page"), boton.click()]);
+  await otra.waitForLoadState();
+  controlar(await otra.evaluate(() => window.opener) === null, "la pestaña de WhatsApp puede tocar la agenda");
+  const [f] = formularios;
+  controlar(formularios.length === 1 && f.metodo === "POST" && f.cuerpo === `llave=${LLAVE}` && !f.url.includes(LLAVE)
+    && f.url.endsWith(`/api/reservas/negocios/estetica-real/agenda/reservas/${id}/recordatorio`), JSON.stringify(f));
+  controlar(!f.referer, `mandó de dónde venía: ${f.referer}`);
+  await otra.close();
+  await pagina.bringToFront();
+  await pagina.getByText("Abriste el recordatorio el 15/12 a las 10:32.").waitFor({ timeout: 20000 });
+  controlar(await pagina.getByRole("button", { name: "Recordar de nuevo" }).isVisible(), "no deja recordarlo de nuevo");
+  controlar(!/5555|Juana/.test(await pagina.content()), "el teléfono o el nombre quedaron en la agenda");
+  // Con la clave del panel no se ofrece: es del dueño.
+  const panel = await contexto.newPage();
+  await panel.addInitScript((c) => sessionStorage.setItem("aparece-agenda-clave", c), CLAVE_PANEL);
+  await panel.goto(`${base}/reservar/agenda/?n=estetica-real`);
+  await panel.getByText("Acciones").first().waitFor();
+  controlar(!(await panel.getByText("Recordar").count()), "ofrece recordar con la clave del panel");
+});
+
+prueba("agenda del demo: «Recordar» abre WhatsApp sin número y con un texto de ejemplo", async ({ contexto, base }) => {
+  const ejemplo = "https://wa.me/?text=Hola%20Ana%2C%20te%20recordamos%20tu%20turno";
+  await conAgenda(contexto, async () => [200, agendaDe({ turnos: [turnoDe({ ejemplo_de_recordatorio: ejemplo })] })]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
+  const link = pagina.getByRole("link", { name: "Recordar por WhatsApp" });
+  await link.waitFor();
+  controlar(await link.getAttribute("href") === ejemplo && await link.getAttribute("target") === "_blank", "no abre el ejemplo");
+  await capturar(pagina, "39-agenda-recordar-demo.png");
+});
+
 prueba("agenda del dueño: ocupar sobre una reserva lo dice y no hace nada; cerrar días avisa los turnos en pie", async ({ contexto, base }) => {
   const LLAVE = "Zz9-_".repeat(8) + "abc";
   const cierre = { id: "c1", desde: mananaAr, hasta: mananaAr, recurso_id: null, profesional: null };
@@ -1272,7 +1326,7 @@ prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a ped
 });
 
 prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los montos con centavos no pasan", async ({ contexto, base }) => {
-  const ficha = (cuerpo) => ({ negocio_id: cuerpo.id, ...cuerpo, activo: true, prueba: false, mp_conectado: false, tiene_link: false,
+  const ficha = (cuerpo) => ({ negocio_id: cuerpo.id, ...cuerpo, activo: true, mp_conectado: false, tiene_link: false,
     servicios: cuerpo.servicios.map((s) => ({ ...s, id: "s1" })), profesionales: cuerpo.profesionales.map((p) => ({ ...p, id: "p1" })),
     cierres: [], avisos: [] });
   let guardado = null;
@@ -1300,6 +1354,9 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   await pagina.getByLabel("Rubro").selectOption("odontologia");
   await pagina.getByLabel("Zona").fill("La Plata");
   await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  const dePrueba = pagina.getByLabel("Es un negocio de prueba");
+  controlar(!(await dePrueba.isChecked()), "el alta nace marcada de prueba");
+  await dePrueba.check();
   await boton("Seguir").click();
   await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("Limpieza");
   for (const mal of ["5000.00", "5.00", "5000,50"]) {
@@ -1322,16 +1379,18 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   await pagina.getByText("Todavía no toma turnos: todos sus servicios llevan seña.", { exact: false }).waitFor();
   const altas = pedidos.filter((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).map((p) => p.cuerpo);
   controlar(altas.length === 2 && JSON.stringify(altas[0]) === JSON.stringify(altas[1]), "el reintento no mandó lo mismo");
-  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000, `mandó ${JSON.stringify(altas[0])}`);
+  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000 && altas[0].prueba === true, `mandó ${JSON.stringify(altas[0])}`);
   // Quien atiende solo se llama como el negocio: al corregir el nombre, se corrige también.
   await boton("Volver a los negocios").click();
   await boton("Editar").click();
   await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Pérez");
+  await pagina.getByLabel("Es un negocio de prueba").uncheck();
   for (let i = 0; i < 2; i++) await boton("Seguir").click();
   await boton("Guardar los cambios").click();
   await pagina.getByRole("heading", { name: "Consultorio Pérez" }).waitFor();
   const put = pedidos.find((p) => p.metodo === "PUT").cuerpo;
   controlar(put.profesionales[0].nombre === "Consultorio Pérez", `el profesional quedó como ${put.profesionales[0].nombre}`);
+  controlar(put.prueba === false, "no sacó la marca de prueba");
 });
 
 const API_LOCAL = (process.env.API_LOCAL ?? "").replace(/\/+$/, "");

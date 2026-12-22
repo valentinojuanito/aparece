@@ -90,7 +90,9 @@ def test_el_demo_se_ve_sin_clave_con_la_reserva_de_la_web(demo):
         "reserva_id": None, "dia": "2026-12-16", "hora": "09:00", "hora_fin": "09:45", "servicio": "Limpieza",
         "profesional": turno["profesional"], "estado": "confirmada", "sena": 0, "sena_pagada": False, "canal": "web",
         "via": "qr", "inicial": "J.", "termino": False,
-        "se_puede_deshacer": False}
+        "se_puede_deshacer": False, "se_puede_recordar": False, "recordatorio_abierto": None,
+        "ejemplo_de_recordatorio": turno["ejemplo_de_recordatorio"]}
+    assert turno["ejemplo_de_recordatorio"].startswith("https://wa.me/?text=%28Ejemplo%20")
     assert turno["profesional"].startswith("Dra. Ana")
     assert hecha["reserva_id"] not in respuesta.text
 

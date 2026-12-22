@@ -43,6 +43,10 @@ export default function Privacidad() {
           Se usan para tu turno: reservarlo, mostrártelo y, si dejaste email, mandarte la confirmación. En la agenda
           que el negocio mira en el mostrador se ve solo la inicial de tu nombre.
         </p>
+        <p>
+          Para recordarte el turno, el negocio puede abrir WhatsApp con tu nombre y tu teléfono y escribirte desde su
+          celular. Guardamos cuándo lo abrió, no el mensaje.
+        </p>
       </Seccion>
 
       <Seccion titulo="La seña">

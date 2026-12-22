@@ -143,6 +143,26 @@ def test_un_negocio_nuevo_nace_activo_real_y_sin_mercado_pago(panel):
     assert ficha["activo"] is True and ficha["mp_conectado"] is False and ficha["tiene_link"] is False
 
 
+def test_se_marca_de_prueba_y_solo_cambia_si_se_manda(panel):
+    """Lo marca Aparecé desde el alta, para probar «Recordar» antes de abrir los negocios reales."""
+    ficha = _crear(panel, id="mi-prueba", prueba=True)
+    nid = ficha["negocio_id"]
+    assert ficha["prueba"] is True
+    assert _crear(panel, id="mi-prueba", prueba=True)["negocio_id"] == nid  # el mismo pedido otra vez
+    assert panel.post(BASE, json=datos(id="mi-prueba", prueba=False), headers=PANEL).status_code == 409
+    for cambio, queda in (({}, True), ({"prueba": False}, False), ({}, False), ({"prueba": True}, True)):
+        r = panel.put(f"{BASE}/{nid}", json=_para_editar(ficha, **cambio), headers=PANEL)
+        assert r.status_code == 200 and r.json()["prueba"] is queda, r.text
+
+
+def test_de_prueba_no_abre_los_cobros(panel, monkeypatch):
+    monkeypatch.setenv("RESERVAS_SOLO_DEMO", "1")
+    rutas = [f"{BASE}/{_crear(panel, id=i, prueba=p)['negocio_id']}/mercadopago/conexion"
+             for i, p in (("real-uno", False), ("prueba-uno", True))]
+    real, prueba = (panel.post(ruta, headers=PANEL) for ruta in rutas)
+    assert real.status_code == prueba.status_code >= 400 and real.json() == prueba.json()
+
+
 def test_sin_mercado_pago_el_servicio_con_sena_no_se_reserva_y_el_otro_si(panel):
     ficha = _crear(panel)
     nid = ficha["negocio_id"]

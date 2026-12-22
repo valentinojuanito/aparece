@@ -202,6 +202,16 @@ def test_marcar_y_deshacer_la_asistencia_solo_desde_el_panel_o_la_agenda(accion)
     _solo_panel_o_dueno(funciones, accion)
 
 
+def test_recordar_solo_desde_la_agenda_del_dueno():
+    """Es lo único que saca el teléfono de una persona: con la llave del dueño y por una reserva de su negocio."""
+    assert not [ll for ll in _llamadas("mcp_server.py") if _nombre(ll) == "preparar"]
+    arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
+    funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
+                 and any(isinstance(n, ast.Call) and _nombre(n) == "preparar" for n in ast.walk(f))]
+    assert [f.name for f in funciones] == ["recordar_desde_la_agenda"]
+    _solo_panel_o_dueno(funciones, "preparar")
+
+
 def _solo_panel_o_dueno(funciones, llamada: str) -> None:
     """Cada ruta que cancela sin código o marca la asistencia es del panel (admin_router, con ADMIN_CLAVE) o de la
     agenda del dueño: entonces pide su llave (_solo_el_dueno, antes de actuar) y pasa negocio_id, para que una reserva

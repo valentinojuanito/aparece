@@ -17,6 +17,8 @@ res_negocios ─┬─ res_recursos ──── res_reglas
 res_eventos_mp (avisos de Mercado Pago)
 ```
 
+**«Recordar» (rama `puente-recordar`):** una columna nueva, `res_reservas.recordatorio_abierto`. La agrega `db.iniciar()` al arrancar. No hay que tocar nada en Neon.
+
 **Faltas y resumen semanal (rama `puente-agenda`):** ninguna tabla nueva. Hay ocho columnas nuevas en tablas que ya existían: en `res_negocios`, `faltas_de_cada_10`, `mostrador_desde`, `mostrador_hasta`, `mostrador_dias`, `resumen_llave` y `resumen_baja`; en `res_reservas`, `asistencia_marcada` y `asistencia_deshecha`. Las agrega `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
 
 **Alta y agenda del dueño (rama `puente-alta`):** `res_bloqueos` es nueva. Hay tres columnas nuevas en tablas que ya existían: `res_negocios.direccion_publica`, `res_reservas.servicio_nombre` y `res_bloques.bloqueo_id`. Además `res_bloques.reserva_id` pasó a aceptar vacío, con la validación `ck_res_bloques_de_uno`. Todo lo hace `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
@@ -94,6 +96,7 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `confirmada_en` | (Día 6.) Cuándo pasó a confirmada: sin seña, al reservar; con seña, cuando entró el pago verificado. Se queda aunque después se cancele o se marque la asistencia. Vacía si nunca se confirmó (y en las de antes del día 6). Sirve para las métricas. |
 | `asistencia_marcada` | Cuándo se marcó «vino» o «faltó» por última vez. Desde ahí corren las 24 horas para deshacerlo. Vacía en lo marcado antes de que existiera la columna: eso no se puede deshacer. |
 | `asistencia_deshecha` | Cuándo se deshizo una marca por última vez. Vacía si nunca. |
+| `recordatorio_abierto` | Cuándo tocó el dueño «Recordar» por última vez. Ni el texto ni si lo mandó, que no lo sabemos. Vacía si nunca. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
 

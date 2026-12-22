@@ -19,15 +19,16 @@ import html
 import math
 from datetime import date
 from typing import Literal
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import agenda, alta, avisos, bloqueos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, resumen, salud
+from . import agenda, alta, avisos, bloqueos, catalogo, limites, llave_agenda, metricas, pagos_mp, recordar, reservas, resumen, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -352,6 +353,36 @@ def deshacer_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str,
         return reservas.deshacer_asistencia(reserva_id, negocio_id=negocio_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
+
+
+async def _llave_del_formulario(request: Request) -> str:
+    """El campo «llave» del formulario, que es lo único que lleva. Vacía si no vino así."""
+    try:
+        campos = parse_qs((await request.body()).decode("ascii"), strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        return ""
+    return campos.get("llave", [""])[0]
+
+
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/recordatorio", status_code=303,
+             response_class=RedirectResponse)
+def recordar_desde_la_agenda(negocio_id: str, reserva_id: str, request: Request,
+                             llave: str = Depends(_llave_del_formulario)) -> Response:
+    """El dueño abre WhatsApp con el recordatorio de un turno de SU negocio ya escrito. No manda nada.
+
+    Es un formulario (`application/x-www-form-urlencoded`, con la llave de su link en `llave`) que se abre en una pestaña
+    nueva: responde 303 a wa.me. Así el teléfono y el nombre van solo en esa redirección y ninguna página los lee, y la
+    llave no queda en la dirección. Si no se puede, una página corta que lo explica."""
+    sin_guardar = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    try:
+        _limite_escritura(request)
+        _solo_el_dueno(negocio_id, llave)
+        return RedirectResponse(recordar.preparar(reserva_id, negocio_id=negocio_id), 303, headers=sin_guardar)
+    except (reservas.ErrorDeConsulta, HTTPException) as falla:
+        error = falla if isinstance(falla, HTTPException) else _http(falla)
+    pagina = _PAGINA.format(titulo="No abrimos WhatsApp", texto=html.escape(f"{error.detail} Cerrá esta pestaña para "
+                                                                            "volver a tu agenda."))
+    return HTMLResponse(pagina, error.status_code, headers={**(error.headers or {}), **sin_guardar})
 
 
 class ResumenPorMail(_Cuerpo):

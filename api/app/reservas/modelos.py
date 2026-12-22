@@ -223,6 +223,8 @@ class Reserva(Base):
     # marcado antes de que existieran: eso no se puede deshacer.
     asistencia_marcada: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     asistencia_deshecha: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Cuándo tocó el dueño «Recordar» por última vez (recordar.py). Solo eso: ni el texto ni si lo mandó.
+    recordatorio_abierto: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     cliente_nombre: Mapped[str] = mapped_column(String(120))
     cliente_telefono: Mapped[str] = mapped_column(String(40))
     cliente_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
