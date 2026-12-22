@@ -28,6 +28,9 @@
   --r-sena-fondo: #fef3c7;
   --r-error: #991b1b;
   --r-error-fondo: #fef2f2;
+  /* Lo que el negocio ocupó por su cuenta: en la agenda se distingue de un turno de Aparecé. */
+  --r-ocupado: #155e75;
+  --r-ocupado-fondo: #e0f4f9;
   --r-neutro: #475569;
   --r-neutro-fondo: #f1f5f9;
   /* Solo decorativo */
@@ -198,6 +201,10 @@
   .r-estado-neutro {
     background: var(--r-neutro-fondo);
     color: var(--r-neutro);
+  }
+  .r-estado-ocupado {
+    background: var(--r-ocupado-fondo);
+    color: var(--r-ocupado);
   }
   .r-estado-marca {
     background: var(--r-marca-suave);

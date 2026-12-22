@@ -2,12 +2,16 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { API_RESERVAS, FORMA_ID, pesos } from "../_lib/api";
+import { API_RESERVAS, conMayuscula, FORMA_ID, pesos } from "../_lib/api";
+import { destinoDeLosLinks } from "../_lib/compartir";
+import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
+import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS, type Bloqueo, type Cierre, type ParaOcupar } from "./ocupar";
 
 // Agenda del negocio: /reservar/agenda/?n=ID. Los turnos de hoy y mañana (hora de Argentina) y los números del día,
 // sin datos de las personas (solo la inicial). Se actualiza sola cada 15 segundos.
+// Con el link del dueño, además: ocupar un horario que dio por fuera, cerrar días y cambiar su link.
 // La del demo se ve sin clave. La de un negocio real, y las acciones (vino o faltó, cancelar, bajar el CSV), piden:
 // - el link privado del dueño (/reservar/agenda/?n=ID#k=LLAVE): la llave va después de «#», que no viaja en la
 //   dirección, y se manda solo en X-Agenda a la agenda de ese negocio (ver api/app/reservas/llave_agenda.py). Queda en
@@ -47,6 +51,10 @@ type DatosDeLaAgenda = {
   con_clave: boolean;
   ahora: string;
   dias: { fecha: string; nombre: string; turnos: Turno[] }[];
+  despues: Turno[];
+  bloqueos: Bloqueo[];
+  cierres: Cierre[];
+  para_ocupar: ParaOcupar | null;
   hoy: {
     visitas: number;
     busquedas: number;
@@ -169,6 +177,9 @@ function sena(t: Turno): string | null {
   return t.sena_pagada ? `Seña ${pesos(t.sena)} paga` : `Seña ${pesos(t.sena)} sin pagar`;
 }
 
+const LIBERADO = "Listo: ese horario vuelve a ofrecerse.";
+const ABIERTO = "Listo: esos días vuelven a ofrecerse.";
+
 // --- Pantalla ---
 
 function Agenda() {
@@ -181,9 +192,15 @@ function Agenda() {
   const [pideClave, setPideClave] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Lo último que ocupó o cerró, para deshacerlo con un toque desde el mismo aviso.
+  const [deshacer, setDeshacer] = useState<{ texto: string; ruta: string; listo: string } | null>(null);
+  const [panel, setPanel] = useState<"ocupar" | "cerrar" | null>(null);
+  const [linkNuevo, setLinkNuevo] = useState<string | null>(null);
   // Cada pedido lleva su número: solo vale la respuesta del último. Así un refresco que salió antes (con otra clave, o
   // antes de marcar o cancelar) no pisa lo que pasó después.
   const ultimo = useRef(0);
+  // Mientras cambia el link no se refresca: un pedido con la llave vieja daría «ya no anda».
+  const cambiandoLink = useRef(false);
   // Lo nuevo de cada refresco se resalta 2 segundos. En la primera carga no hay nada «nuevo».
   const vistos = useRef<Set<string> | null>(null);
   const [nuevos, setNuevos] = useState<Set<string>>(new Set());
@@ -200,7 +217,7 @@ function Agenda() {
   }, []);
 
   const cargar = useCallback(async () => {
-    if (!FORMA_ID.test(negocioId)) return;
+    if (!FORMA_ID.test(negocioId) || cambiandoLink.current) return;
     const este = ++ultimo.current;
     try {
       const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda`, { llave, clave });
@@ -275,9 +292,12 @@ function Agenda() {
     };
   }, [lista, negocioId, cargar]);
 
+  const rutaAgenda = `/negocios/${encodeURIComponent(negocioId)}/agenda`;
+
   async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown) {
     setOcupado(marca);
     setAviso(null);
+    setDeshacer(null);
     try {
       await pedir(ruta, { llave, clave }, "POST", cuerpo ?? {});
       setAviso(texto);
@@ -285,6 +305,62 @@ function Agenda() {
     } catch (e) {
       setAviso((e as Error).message);
     } finally {
+      setOcupado(null);
+    }
+  }
+
+  // Ocupar y cerrar: si sale bien, se cierra el panel y el aviso ofrece deshacerlo; si no, devuelve la falla para que
+  // el panel la muestre al lado de lo que se tocó.
+  async function enviar(ruta: string, cuerpo: unknown, alSalirBien: (r: unknown) => void): Promise<string | null> {
+    setOcupado(ruta);
+    setAviso(null);
+    setDeshacer(null);
+    try {
+      alSalirBien(await (await pedir(ruta, { llave, clave }, "POST", cuerpo)).json());
+      setPanel(null);
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    } finally {
+      await cargar();
+      setOcupado(null);
+    }
+  }
+
+  const ocupar = (cuerpo: Record<string, unknown>) =>
+    enviar(`${rutaAgenda}/bloqueos`, cuerpo, (r) => {
+      const b = r as Bloqueo;
+      setAviso(`Listo: ocupaste el ${diaConNombre(b.dia)} de ${b.hora} a ${b.hora_fin}. Ya no se ofrece.`);
+      if (b.id) setDeshacer({ texto: "Liberar", ruta: `${rutaAgenda}/bloqueos/${b.id}/liberacion`, listo: LIBERADO });
+    });
+
+  const cerrar = (cuerpo: Record<string, unknown>) =>
+    enviar(`${rutaAgenda}/cierres`, cuerpo, (r) => {
+      const { cierre: c, turnos_en_pie: n } = r as { cierre: Cierre; turnos_en_pie: number };
+      const quedan =
+        n === 1 ? " Queda 1 turno en pie: si no lo atendés, cancelalo." : ` Quedan ${n} turnos en pie: si no los atendés, cancelalos.`;
+      setAviso(`Listo, cerrado: ${rangoDeDias(c)}.${n ? quedan : ""}`);
+      if (c.id) setDeshacer({ texto: "Volver a abrir", ruta: `${rutaAgenda}/cierres/${c.id}/apertura`, listo: ABIERTO });
+    });
+
+  async function cambiarLink() {
+    if (!window.confirm("¿Cambiar tu link? El de ahora deja de andar al instante, también en otros celulares.")) return;
+    setOcupado("link");
+    cambiandoLink.current = true;
+    ultimo.current++;
+    setAviso(null);
+    setDeshacer(null);
+    try {
+      const nuevo = (await (await pedir(`${rutaAgenda}/link`, { llave, clave }, "POST")).json()) as { llave: string; link: string };
+      // Sin RESERVAS_WEB_URL en la API, el link viene desde «/reservar»: se completa con la dirección de la web.
+      setLinkNuevo(nuevo.link.startsWith("/") ? destinoDeLosLinks(window.location.origin).base + nuevo.link : nuevo.link);
+      // La página sigue con la llave nueva y la dirección queda lista para guardar; la vieja no queda en el historial.
+      window.history.replaceState(window.history.state, "", `#k=${nuevo.llave}`);
+      setLlave(nuevo.llave);
+    } catch (e) {
+      setAviso((e as Error).message);
+    } finally {
+      cambiandoLink.current = false;
       setOcupado(null);
     }
   }
@@ -353,6 +429,58 @@ function Agenda() {
   }
 
   const n = datos.hoy;
+  const [hoy, manana] = datos.dias.map((d) => d.fecha);
+  // Ocupar, cerrar y cambiar el link son del dueño: solo con su link, no con la clave del panel.
+  const para = llave && datos.con_clave ? datos.para_ocupar : null;
+  const fila = (t: Turno, i: number) => (
+    <FilaDeTurno
+      key={t.reserva_id ?? `${t.dia}-${t.hora}-${i}`}
+      turno={t}
+      nuevo={nuevos.has(claveDelTurno(t))}
+      conClave={datos.con_clave}
+      rutas={llave ? `${rutaAgenda}/reservas/` : `/admin/reservas/`}
+      ocupado={ocupado}
+      actuar={actuar}
+    />
+  );
+  // La línea de tiempo de un día: los turnos y lo que ocupó el negocio, por hora.
+  const lineaDelDia = (fecha: string, turnos: Turno[]) => {
+    const filas = [
+      ...turnos.map((t, i) => ({ hora: t.hora, orden: 0, fila: fila(t, i) })),
+      ...datos.bloqueos
+        .filter((b) => b.dia === fecha)
+        .map((b, i) => ({
+          hora: b.hora,
+          orden: 1,
+          fila: (
+            <FilaDeBloqueo
+              key={b.id ?? `bloqueo-${b.hora}-${i}`}
+              bloqueo={b}
+              // Quien atiende solo suele llamarse como el negocio: no se repite.
+              conQuien={b.profesional !== datos.negocio}
+              ocupado={ocupado}
+              alLiberar={
+                para && b.id
+                  ? () => void actuar(`${b.id}`, LIBERADO, `${rutaAgenda}/bloqueos/${b.id}/liberacion`)
+                  : undefined
+              }
+            />
+          ),
+        })),
+    ].sort((a, b) => a.hora.localeCompare(b.hora) || a.orden - b.orden);
+    if (!filas.length) return <p className="r-tarjeta mt-2 px-5 py-4 text-[15px] text-(--r-texto-2)">Sin turnos.</p>;
+    return (
+      // La hora a la izquierda, un punto del color del estado y la tarjeta.
+      <ol className="relative mt-3 grid gap-3 before:absolute before:top-2 before:bottom-2 before:left-[67px] before:w-0.5 before:bg-(--r-borde)">
+        {filas.map((f) => f.fila)}
+      </ol>
+    );
+  };
+  const cerradoEl = (fecha: string) =>
+    datos.cierres.some((c) => c.profesional === null && c.desde <= fecha && fecha <= c.hasta);
+  const masAdelante = [
+    ...new Set([...datos.despues.map((t) => t.dia), ...datos.bloqueos.map((b) => b.dia).filter((d) => d > manana)]),
+  ].sort();
   return (
     <Marco>
       <Avisos demo={datos.demo} avisos={datos.avisos} />
@@ -373,44 +501,146 @@ function Agenda() {
       </section>
 
       <Falla texto={falla} accion={{ texto: "Probar de nuevo", alTocar: () => void cargar() }} />
+      {para && (
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          {(
+            [
+              ["ocupar", "Ocupar horario"],
+              ["cerrar", "Cerrar días"],
+            ] as const
+          ).map(([cual, texto]) => (
+            <button
+              key={cual}
+              type="button"
+              aria-expanded={panel === cual}
+              className={`${cual === "ocupar" ? BOTON_PRINCIPAL : BOTON_SECUNDARIO} w-full px-3`}
+              onClick={() => {
+                setPanel(panel === cual ? null : cual);
+                setAviso(null);
+                setDeshacer(null);
+              }}
+            >
+              {texto}
+            </button>
+          ))}
+        </div>
+      )}
+      {para && panel === "ocupar" && (
+        <PanelOcupar
+          hoy={hoy}
+          manana={manana}
+          ahora={datos.ahora}
+          para={para}
+          tomados={[
+            ...[...datos.dias.flatMap((d) => d.turnos), ...datos.despues].filter((t) => t.estado !== "cancelada"),
+            ...datos.bloqueos,
+          ]}
+          cierres={datos.cierres}
+          enviando={ocupado !== null}
+          enviar={ocupar}
+          alCerrar={() => setPanel(null)}
+        />
+      )}
+      {para && panel === "cerrar" && (
+        <PanelCerrar
+          hoy={hoy}
+          manana={manana}
+          para={para}
+          cierres={datos.cierres}
+          enviando={ocupado !== null}
+          enviar={cerrar}
+          alCerrar={() => setPanel(null)}
+        />
+      )}
       {aviso && (
-        <p role="status" className="r-aviso r-aparecer mt-4 bg-(--r-marca-suave)">
-          {aviso}
-        </p>
+        <div role="status" className="r-aviso r-aparecer mt-4 bg-(--r-marca-suave)">
+          <p>{aviso}</p>
+          {deshacer && (
+            <button
+              type="button"
+              className="r-enlace"
+              disabled={ocupado !== null}
+              onClick={() => void actuar(deshacer.ruta, deshacer.listo, deshacer.ruta)}
+            >
+              {deshacer.texto}
+            </button>
+          )}
+        </div>
+      )}
+      {linkNuevo && (
+        <section aria-label="Tu link nuevo" className="r-tarjeta r-aparecer mt-4 border-2 border-(--r-marca) px-5 py-5">
+          <h2 className="titular text-[20px] font-bold">Este es tu link nuevo</h2>
+          <p className="mt-1 mb-3 text-[15px] leading-snug text-(--r-texto-2)">
+            Copialo y guardalo ahora: no se vuelve a mostrar. El anterior ya no anda.
+          </p>
+          <Texto>{linkNuevo}</Texto>
+          <Copiar texto={linkNuevo} que="tu link nuevo" />
+          <button type="button" className="r-enlace mt-1" onClick={() => setLinkNuevo(null)}>
+            Ya lo guardé
+          </button>
+        </section>
       )}
 
       {datos.dias.map((dia) => (
         <section key={dia.fecha} className="mt-7" aria-label={dia.nombre}>
-          <h2 className="text-[18px] font-bold">{dia.nombre}</h2>
-          {dia.turnos.length === 0 ? (
-            <p className="r-tarjeta mt-2 px-5 py-4 text-[15px] text-(--r-texto-2)">Sin turnos.</p>
-          ) : (
-            // La línea de tiempo: la hora a la izquierda, un punto del color del estado y la tarjeta del turno.
-            <ol className="relative mt-3 grid gap-3 before:absolute before:top-2 before:bottom-2 before:left-[67px] before:w-0.5 before:bg-(--r-borde)">
-              {dia.turnos.map((t, i) => (
-                <FilaDeTurno
-                  key={t.reserva_id ?? `${t.hora}-${i}`}
-                  turno={t}
-                  nuevo={nuevos.has(claveDelTurno(t))}
-                  conClave={datos.con_clave}
-                  rutas={
-                    llave
-                      ? `/negocios/${encodeURIComponent(negocioId)}/agenda/reservas/`
-                      : `/admin/reservas/`
-                  }
-                  ocupado={ocupado}
-                  actuar={actuar}
-                />
-              ))}
-            </ol>
-          )}
+          <h2 className="flex flex-wrap items-center gap-2 text-[18px] font-bold">
+            {dia.nombre}
+            {cerradoEl(dia.fecha) && <span className="r-estado r-estado-ocupado">Cerrado</span>}
+          </h2>
+          {lineaDelDia(dia.fecha, dia.turnos)}
         </section>
       ))}
+
+      {masAdelante.length > 0 && (
+        <section className="mt-7" aria-label="Más adelante">
+          <h2 className="text-[18px] font-bold">Más adelante</h2>
+          {masAdelante.map((fecha) => (
+            <div key={fecha} className="mt-4">
+              <h3 className="text-[16px] font-semibold">{conMayuscula(diaConNombre(fecha))}</h3>
+              {lineaDelDia(
+                fecha,
+                datos.despues.filter((t) => t.dia === fecha),
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {datos.cierres.length > 0 && (
+        <section className="mt-7" aria-label="Días cerrados">
+          <h2 className="text-[18px] font-bold">Días cerrados</h2>
+          <ul className="mt-3 grid gap-2">
+            {datos.cierres.map((c, i) => (
+              <li
+                key={c.id ?? i}
+                className="flex flex-wrap items-center justify-between gap-x-3 rounded-2xl bg-(--r-ocupado-fondo) px-4 py-1"
+              >
+                <span className="py-2.5 text-[16px] font-semibold">
+                  {rangoDeDias(c)}
+                  {c.profesional && <span className="font-normal text-(--r-texto-2)"> · {c.profesional}</span>}
+                </span>
+                {para && c.id && (
+                  <button
+                    type="button"
+                    className="r-enlace"
+                    disabled={ocupado !== null}
+                    onClick={() => void actuar(`${c.id}`, ABIERTO, `${rutaAgenda}/cierres/${c.id}/apertura`)}
+                  >
+                    Volver a abrir
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="mt-8">
         {datos.con_clave ? (
           <details className="r-tarjeta px-5 py-1">
-            <summary className="r-enlace cursor-pointer">Bajar la agenda o salir</summary>
+            <summary className="r-enlace cursor-pointer">
+              {llave ? "Bajar la agenda o cambiar mi link" : "Bajar la agenda o salir"}
+            </summary>
             <div className="grid gap-2 pt-2 pb-4 sm:grid-cols-2">
               <button type="button" className={BOTON_SECUNDARIO} onClick={() => bajar("csv")}>
                 <IconoDescargar className="size-5" />
@@ -421,10 +651,20 @@ function Agenda() {
                 CSV para Excel
               </button>
               {llave ? (
-                <p className="text-[14px] leading-snug text-(--r-texto-2) sm:col-span-2">
-                  Este link es la llave de tu agenda: no lo compartas ni la dejes abierta en una pantalla que vean
-                  los clientes. Si se filtró, pedile uno nuevo a Aparecé y el de ahora deja de andar.
-                </p>
+                <>
+                  <p className="text-[14px] leading-snug text-(--r-texto-2) sm:col-span-2">
+                    Este link es la llave de tu agenda: no lo compartas ni la dejes abierta en una pantalla que vean
+                    los clientes. Si se filtró, cambialo y el de ahora deja de andar.
+                  </p>
+                  <button
+                    type="button"
+                    className={BOTON_SECUNDARIO}
+                    disabled={ocupado !== null}
+                    onClick={() => void cambiarLink()}
+                  >
+                    Cambiar mi link
+                  </button>
+                </>
               ) : (
                 <button type="button" className="r-enlace" onClick={salir}>
                   Salir
@@ -457,6 +697,44 @@ function Numero({ valor, texto }: { valor: number | string; texto: string }) {
       <p className="text-[26px] leading-none font-bold">{valor}</p>
       <p className="mt-1.5 text-[14px] leading-tight text-(--r-texto-2)">{texto}</p>
     </div>
+  );
+}
+
+function FilaDeBloqueo({
+  bloqueo: b,
+  conQuien,
+  ocupado,
+  alLiberar,
+}: {
+  bloqueo: Bloqueo;
+  conQuien: boolean;
+  ocupado: string | null;
+  alLiberar?: () => void;
+}) {
+  return (
+    <li className="relative flex gap-3">
+      <div className="w-[52px] shrink-0 pt-3 text-right">
+        <p className="text-[17px] leading-tight font-bold">{b.hora}</p>
+        <p className="text-[13px] text-(--r-texto-2)">{b.hora_fin}</p>
+      </div>
+      <span
+        aria-hidden="true"
+        className="relative z-10 mt-4 size-3.5 shrink-0 rounded-full bg-(--r-ocupado) ring-4 ring-(--r-fondo)"
+      />
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 rounded-2xl border border-(--r-ocupado) bg-(--r-ocupado-fondo) px-4 py-1.5">
+        <div className="py-1.5">
+          <p className="text-[16px] leading-snug font-semibold text-(--r-ocupado)">
+            Ocupado{b.rotulo && ` · ${ROTULOS[b.rotulo] ?? "Otro"}`}
+          </p>
+          {conQuien && <p className="text-[14px] text-(--r-texto-2)">{b.profesional}</p>}
+        </div>
+        {alLiberar && (
+          <button type="button" className="r-enlace" disabled={ocupado !== null} onClick={alLiberar}>
+            Liberar
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 

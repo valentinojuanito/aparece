@@ -60,6 +60,9 @@ def test_la_agenda_manda_la_clave_solo_a_la_agenda_y_al_panel():
     rutas = set(re.findall(r"`(/[a-z/]+)", codigo))
     assert rutas == {"/negocios/", "/admin/reservas/"}, rutas
     assert codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
+    # Los paneles de ocupar y cerrar no hablan con la API ni ven la llave: los manda la página.
+    paneles = _codigo(AGENDA.parent / "ocupar.tsx")
+    assert not [p for p in ("fetch(", "X-Agenda", "llave", "Storage", "location.") if p in paneles]
     # La clave queda solo en la pestaña: nunca en localStorage ni en una cookie.
     assert "sessionStorage" in codigo and "localStorage" not in codigo and "document.cookie" not in codigo
 

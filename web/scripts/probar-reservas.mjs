@@ -75,7 +75,7 @@ const MINUTO = 60 * 1000;
 const CODIGO = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
 
 async function capturar(pagina, nombre) {
-  if (process.env.CAPTURAS) await pagina.screenshot({ path: path.join(process.env.CAPTURAS, nombre), fullPage: true });
+  if (process.env.CAPTURAS) await pagina.screenshot({ path: path.join(process.env.CAPTURAS, nombre), fullPage: true, animations: "disabled" });
 }
 
 function reservaEn(estado, cambios = {}) {
@@ -943,7 +943,7 @@ const CLAVE_PANEL = "clave-larga-del-panel-de-reservas-0001";
 const hoyAr = iso(ahora).slice(0, 10);
 const mananaAr = iso(ahora + 24 * 60 * MINUTO).slice(0, 10);
 
-function agendaDe({ demo = true, conClave = false, turnos = [] } = {}) {
+function agendaDe({ demo = true, conClave = false, turnos = [], bloqueos = [], cierres = [] } = {}) {
   return {
     negocio_id: demo ? "consultorio-demo" : "estetica-real",
     negocio: demo ? "Consultorio Demo" : "Estética Real",
@@ -954,6 +954,15 @@ function agendaDe({ demo = true, conClave = false, turnos = [] } = {}) {
       { fecha: hoyAr, nombre: "Hoy, martes 15/12", turnos: turnos.filter((t) => t.dia === hoyAr) },
       { fecha: mananaAr, nombre: "Mañana, miércoles 16/12", turnos: turnos.filter((t) => t.dia === mananaAr) },
     ],
+    despues: turnos.filter((t) => t.dia > mananaAr),
+    bloqueos,
+    cierres,
+    para_ocupar: conClave ? {
+      grilla_minutos: 30,
+      profesionales: [{ id: "ana", nombre: "Dra. Ana Demo",
+        atencion: [0, 1, 2, 3, 4, 5, 6].map((dia) => ({ dia, desde: 540, hasta: 780 })) }],
+      servicios: [{ id: "limpieza", nombre: "Limpieza", duracion_minutos: 30 }],
+    } : null,
     hoy: { visitas: 3, busquedas: 2, reservas: turnos.length, confirmadas: turnos.length, canceladas: 0,
       senas_cobradas: 0, senas_pesos: 0 },
     avisos: demo ? ["Negocio de demostración: los datos y los horarios son inventados, para probar."] : [],
@@ -1074,7 +1083,7 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   await pagina.locator("li", { hasText: "08:00" }).getByText("Acciones").click();
   await pagina.getByRole("button", { name: "Vino" }).click();
   await pagina.getByText("Listo: quedó que vino.").waitFor();
-  await pagina.getByText("Bajar la agenda o salir").click();
+  await pagina.getByText("Bajar la agenda o cambiar mi link").click();
   controlar(await pagina.getByText(/Este link es la llave de tu agenda/).isVisible(), "no avisa que el link es la llave");
   controlar(!(await pagina.getByRole("button", { name: "Salir" }).count()), "con el link ofrece Salir");
   controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
@@ -1089,6 +1098,57 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   await pagina.reload();
   await pagina.getByText(/Este link de la agenda ya no anda/).waitFor();
   controlar(await pagina.getByText(/abrí el link privado que te pasó Aparecé/).isVisible(), "no explica cómo entrar");
+});
+
+prueba("agenda del dueño: ocupar sobre una reserva lo dice y no hace nada; cerrar días avisa los turnos en pie", async ({ contexto, base }) => {
+  const LLAVE = "Zz9-_".repeat(8) + "abc";
+  const cierre = { id: "c1", desde: mananaAr, hasta: mananaAr, recurso_id: null, profesional: null };
+  let cerrado = false;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/bloqueos")) return [409, { detail: "Ya hay una reserva a esa hora." }];
+    if (p.ruta.endsWith("/cierres")) {
+      cerrado = true;
+      return [201, { cierre, turnos_en_pie: 1 }];
+    }
+    if (p.ruta.endsWith("/apertura")) {
+      cerrado = false;
+      return [200, { ok: true }];
+    }
+    return [200, agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: "a".repeat(32), hora_fin: "09:30" })],
+      cierres: cerrado ? [cierre] : [],
+      bloqueos: [{ id: "b1", dia: mananaAr, hora: "10:00", hora_fin: "10:30", recurso_id: "ana", profesional: "Dra. Ana Demo", rotulo: "telefono" }] })];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  await pagina.getByText("Ocupado · Teléfono").waitFor();
+  await pagina.getByRole("button", { name: "Ocupar horario" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  // El turno de las 9 y el bloqueo de las 10 no se ofrecen; lo que quedó en el medio, sí.
+  const horas = await pagina.getByRole("button", { name: /^Ocupar a las / }).allInnerTexts();
+  controlar(horas.join() === "09:30,10:30,11:00,11:30,12:00,12:30", `horas ofrecidas: ${horas}`);
+  await pagina.getByRole("button", { name: "Ocupar a las 11:00" }).click();
+  await pagina.getByRole("alert").getByText("Ya hay una reserva a esa hora.").waitFor();
+  const post = pedidos.find((p) => p.metodo === "POST");
+  controlar(JSON.stringify(post.cuerpo) === JSON.stringify({ dia: mananaAr, hora: "11:00", recurso_id: "ana", servicio_id: "limpieza" }),
+    `cuerpo: ${JSON.stringify(post.cuerpo)}`);
+  await pagina.getByRole("button", { name: "Cerrar días" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  await pagina.getByRole("button", { name: "Cerrar el día" }).click();
+  await pagina.getByText(/Queda 1 turno en pie/).waitFor();
+  await pagina.getByText("Cerrado", { exact: true }).waitFor();
+  await pagina.getByRole("region", { name: "Días cerrados" }).getByRole("button", { name: "Volver a abrir" }).click();
+  await pagina.getByText("Listo: esos días vuelven a ofrecerse.").waitFor();
+  controlar(!(await pagina.getByRole("region", { name: "Días cerrados" }).count()), "sigue cerrado");
+  controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
+});
+
+prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada para ocupar", async ({ contexto, base }) => {
+  await conAgenda(contexto, async () => [200, agendaDe({
+    bloqueos: [{ id: null, dia: mananaAr, hora: "10:00", hora_fin: "10:30", recurso_id: null, profesional: "Dra. Ana Demo", rotulo: null }] })]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
+  await pagina.getByText("Ocupado", { exact: true }).waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /Ocupar|Liberar|Cerrar/ }).count()), "el demo ofrece acciones");
 });
 
 // --- Alta de un negocio (día 8) ---
@@ -1194,6 +1254,51 @@ async function deAltaAAgenda(contexto, base) {
   await fila.getByRole("button", { name: "Editar" }).click();
   controlar(await pagina.getByLabel("Nombre", { exact: true }).inputValue() === nombre, "la edición no vino cargada");
   controlar(!(await pagina.getByLabel("Nombre para el link").count()), "deja cambiar el id");
+
+  // La agenda, con el link privado: ocupa las 10 de mañana «por WhatsApp».
+  const agenda = await contexto.newPage();
+  agenda.on("dialog", (d) => void d.accept());
+  await agenda.goto(base + new URL(linkAgenda, base).pathname + new URL(linkAgenda, base).search + new URL(linkAgenda, base).hash);
+  await agenda.getByRole("button", { name: "Ocupar horario" }).click();
+  await agenda.getByRole("button", { name: "Mañana" }).click();
+  await agenda.getByRole("button", { name: "WhatsApp" }).click();
+  await capturar(agenda, "44-agenda-ocupar.png");
+  await agenda.getByRole("button", { name: "Ocupar a las 10:00" }).click();
+  await agenda.getByText(/Listo: ocupaste el .* de 10:00 a 10:30/).waitFor();
+  await agenda.getByText("Ocupado · WhatsApp").waitFor();
+  await capturar(agenda, "45-agenda-con-bloqueo.png");
+
+  // En /reservar esa hora ya no está; al liberarla, vuelve.
+  const horasDeManana = async () => {
+    const reservar = await contexto.newPage();
+    await reservar.goto(`${base}/reservar/?n=${elId}`);
+    await reservar.getByRole("button", { name: /Consulta/ }).click();
+    const boton = reservar.getByRole("button", { name: /^\d\d:\d\d/ });
+    await boton.first().waitFor();
+    await reservar.getByRole("button", { name: `${Number(mananaAr.slice(8))}/${Number(mananaAr.slice(5, 7))}` }).click();
+    const horas = (await boton.allInnerTexts()).map((h) => h.slice(0, 5));
+    await reservar.close();
+    return horas;
+  };
+  const conBloqueo = await horasDeManana();
+  controlar(conBloqueo.includes("09:30") && conBloqueo.includes("10:30"), `faltan horas libres: ${conBloqueo}`);
+  controlar(!conBloqueo.includes("10:00"), "las 10:00 ocupadas se siguen ofreciendo");
+  await agenda.locator("li", { hasText: "Ocupado · WhatsApp" }).getByRole("button", { name: "Liberar" }).click();
+  await agenda.getByText("Listo: ese horario vuelve a ofrecerse.").waitFor();
+  controlar((await horasDeManana()).includes("10:00"), "al liberarlas, las 10:00 no volvieron");
+
+  // Cambia su link: la página sigue andando con el nuevo y el viejo ya no abre.
+  await agenda.getByText("Bajar la agenda o cambiar mi link").click();
+  await agenda.getByRole("button", { name: "Cambiar mi link" }).click();
+  await agenda.getByText("Este es tu link nuevo").waitFor();
+  await capturar(agenda, "46-agenda-link-nuevo.png");
+  const linkNuevo = await agenda.getByText(/\/reservar\/agenda\/\?n=/).innerText();
+  controlar(linkNuevo !== linkAgenda && agenda.url().endsWith(new URL(linkNuevo, base).hash), "la página no quedó con el link nuevo");
+  await agenda.reload();
+  await agenda.getByRole("button", { name: "Ocupar horario" }).waitFor();
+  const vieja = await contexto.newPage();
+  await vieja.goto(base + new URL(linkAgenda, base).pathname + new URL(linkAgenda, base).search + new URL(linkAgenda, base).hash);
+  await vieja.getByText(/Este link de la agenda ya no anda/).waitFor();
 }
 
 // --- Correr ---
