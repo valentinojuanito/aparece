@@ -774,7 +774,7 @@ def _exigir_que_alcance_para_una_sena(negocio_id: str, momento: datetime) -> Non
 def _cuerpo_de_preferencia(reserva: Reserva, servicio: Servicio, negocio: Negocio, momento: datetime) -> dict:
     hasta = (reserva.vence - MARGEN_DEL_LINK).astimezone(ZONA_HORARIA)
     desde = (momento - timedelta(minutes=5)).astimezone(ZONA_HORARIA)
-    titulo = limpiar(f"Seña: {limpiar(servicio.nombre)} en {limpiar(negocio.nombre)}", 250)
+    titulo = limpiar(f"Seña: {limpiar(reserva.nombre_del(servicio))} en {limpiar(negocio.nombre)}", 250)
     return {
         # Sin datos del cliente: ni en el título ni en la referencia.
         "items": [{"id": servicio.id, "title": titulo, "quantity": 1, "unit_price": reserva.sena,

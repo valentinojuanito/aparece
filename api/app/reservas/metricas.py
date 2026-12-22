@@ -1,6 +1,6 @@
 """De dónde vienen las reservas y cuántas se concretan: «via», los contadores y las métricas del panel (día 6).
 
-- via: solo en las reservas de la web, de qué link llegó la persona (qr, instagram, whatsapp_link, link u otro). La
+- via: solo en las reservas de la web, de qué link llegó la persona (qr, instagram, google, whatsapp_link, link u otro). La
   pone el código a partir del parámetro «via» de la dirección de /reservar: lo que no está en la lista queda «otro» y,
   sin parámetro, «link». Por MCP queda vacía. Es una pista para contar, nunca un permiso: no cambia límites, precios,
   estados ni nada del recorrido, igual que el canal de origen (decisiones.md, día 2 y día 6).
@@ -31,7 +31,7 @@ from .disponibilidad import DatoInvalido, NoExiste, es_id
 from .modelos import ZONA_HORARIA, Contador, Negocio, Pago, Recurso, Regla, Reserva
 
 # De qué link vino una reserva de la web. Lista fija: lo que no está acá se guarda como «otro».
-VIAS = ("qr", "instagram", "whatsapp_link", "link", "otro")
+VIAS = ("qr", "instagram", "google", "whatsapp_link", "link", "otro")
 # Sin parámetro «via», la persona llegó por el link común (el que el negocio pasó a mano, sin marcar).
 VIA_SIN_PARAMETRO = "link"
 PASOS = ("visita", "busqueda")
@@ -109,7 +109,7 @@ def _sumar(fecha: date, negocio_id: str, canal: str, via: str, paso: str) -> Non
 class FilaDeMetricas(BaseModel):
     """Los números de un canal y una via (o el total). Las reservas se cuentan por el día en que se hicieron."""
     canal: str = Field(description="claude, chatgpt, gemini, web, whatsapp, otro o «total».")
-    via: str = Field(description="Solo en la web: qr, instagram, whatsapp_link, link u otro. Vacía en el resto.")
+    via: str = Field(description="Solo en la web: qr, instagram, google, whatsapp_link, link u otro. Vacía en el resto.")
     de_prueba: bool = Field(description="true: números del demo o de negocios marcados como prueba. No sumar a los "
                                         "reales.")
     visitas: int = Field(description="Veces que la página para reservar cargó los servicios del negocio.")

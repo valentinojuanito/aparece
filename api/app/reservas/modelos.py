@@ -68,6 +68,9 @@ class Negocio(Base):
     zona: Mapped[str] = mapped_column(String(120), default="")  # barrio o ciudad, como en el resto de Aparecé
     # Datos comerciales que el negocio publica (para avisarle y para decirle al cliente dónde es).
     direccion: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # false: la dirección no sale en ningún lado (ni en la web, ni para los agentes, ni en los mails). Para mostrarla se
+    # usa siempre direccion_visible.
+    direccion_publica: Mapped[bool] = mapped_column(Boolean, default=True)
     telefono: Mapped[str | None] = mapped_column(String(40), nullable=True)
     email: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # Cada cuántos minutos puede empezar un turno.
@@ -87,6 +90,11 @@ class Negocio(Base):
     # uno nuevo pisa la huella y el link viejo deja de andar. None: el negocio no tiene link.
     agenda_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agenda_desde: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+
+    @property
+    def direccion_visible(self) -> str | None:
+        """La dirección, si el negocio la publica. Lo que sale hacia afuera pasa por acá."""
+        return self.direccion if self.direccion_publica else None
 
 
 class Recurso(Base):
@@ -193,8 +201,8 @@ class Reserva(Base):
     # Hasta cuándo se guarda el lugar de una retenida.
     vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     origen: Mapped[str] = mapped_column(String(40), default="")  # canal: claude, chatgpt, gemini, web, whatsapp u otro
-    # Solo en las reservas de la web: de qué link llegó (qr, instagram, whatsapp_link, link u otro; metricas.VIAS). Lo
-    # pone el código desde el parámetro «via» de la dirección. Es una pista para contar, nunca un permiso. Vacío por MCP.
+    # Solo en las reservas de la web: de qué link llegó (qr, instagram, google, whatsapp_link, link u otro; metricas.VIAS).
+    # Lo pone el código desde el parámetro «via» de la dirección. Es una pista para contar, nunca un permiso. Vacío por MCP.
     via: Mapped[str] = mapped_column(String(20), default="")
     # Cuándo pasó a confirmada (con seña, cuando entró el pago; sin seña, al reservar). Para las métricas: se guarda
     # aunque después se cancele o se marque la asistencia.
@@ -205,10 +213,16 @@ class Reserva(Base):
     # Cuándo se borraron nombre, teléfono y email de la persona (12 meses después del turno, ver retencion.py). La
     # reserva queda, sin datos personales, para las métricas. None mientras los datos están.
     datos_borrados: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
-    # Copias del servicio al reservar, en pesos: lo que se le dijo al cliente no cambia si después cambia el precio.
+    # Copias del servicio al reservar: lo que se le dijo al cliente no cambia si después se edita el servicio (la plata,
+    # en pesos). El nombre es '' en las reservas de antes de guardarlo: se muestra el del servicio (ver nombre_del).
+    servicio_nombre: Mapped[str] = mapped_column(String(120), default="")
     precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sena: Mapped[int] = mapped_column(Integer, default=0)
     reprograma_de: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
+
+    def nombre_del(self, servicio: "Servicio") -> str:
+        """El nombre del servicio como estaba al reservar."""
+        return self.servicio_nombre or servicio.nombre
 
 
 class Bloque(Base):

@@ -43,7 +43,7 @@ class TurnoDeLaAgenda(BaseModel):
     sena: int = Field(description="La seña del turno, en pesos. 0 si no lleva.")
     sena_pagada: bool = Field(description="true si Mercado Pago confirmó el pago de la seña.")
     canal: str = Field(description="claude, chatgpt, gemini, web, whatsapp u otro.")
-    via: str = Field(description="Solo en la web: qr, instagram, whatsapp_link, link u otro.")
+    via: str = Field(description="Solo en la web: qr, instagram, google, whatsapp_link, link u otro.")
     inicial: str = Field(description="La inicial del nombre, con punto (por ejemplo «J.»). Nada más de la persona.")
     termino: bool = Field(description="true si el turno ya terminó (se puede marcar la asistencia).")
 
@@ -110,7 +110,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
         if negocio is None:
             raise NoExiste("No existe ese negocio.")
         filas = s.execute(
-            select(Reserva, Servicio.nombre, Recurso.nombre)
+            select(Reserva, Servicio, Recurso.nombre)
             .join(Servicio, Servicio.id == Reserva.servicio_id).join(Recurso, Recurso.id == Reserva.recurso_id)
             .where(Reserva.negocio_id == negocio.id, Reserva.inicio >= desde, Reserva.inicio < hasta)
             .order_by(Reserva.inicio, Recurso.orden, Reserva.id)).all()
@@ -129,7 +129,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
                 continue
             por_dia[dia].append(TurnoDeLaAgenda(
                 reserva_id=reserva.id if con_clave else None, dia=dia.isoformat(), hora=inicio.strftime("%H:%M"),
-                hora_fin=fin.strftime("%H:%M"), servicio=limpiar(servicio), profesional=limpiar(recurso),
+                hora_fin=fin.strftime("%H:%M"), servicio=limpiar(reserva.nombre_del(servicio)), profesional=limpiar(recurso),
                 estado=estado, sena=reserva.sena or 0, sena_pagada=reserva.id in pagadas, canal=reserva.origen or "",
                 via=reserva.via or "", inicial=_inicial(reserva.cliente_nombre), termino=reserva.fin <= momento))
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)

@@ -153,6 +153,8 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_negocios", "agenda_huella", ""),
     ("res_negocios", "agenda_desde", ""),
     ("res_reservas", "datos_borrados", ""),
+    ("res_negocios", "direccion_publica", "NOT NULL DEFAULT TRUE"),
+    ("res_reservas", "servicio_nombre", "NOT NULL DEFAULT ''"),
 )
 
 

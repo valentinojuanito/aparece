@@ -140,7 +140,8 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
     # en Postgres por igual. Con muchos negocios, esto pasa a la base.
     elegidos = []
     for negocio in activos:
-        campos = [_normal(limpiar(v, 200)) for v in (negocio.nombre, negocio.rubro, negocio.zona, negocio.direccion)]
+        campos = [_normal(limpiar(v, 200)) for v in (negocio.nombre, negocio.rubro, negocio.zona,
+                                                      negocio.direccion_visible)]
         if rubro and rubro not in campos[1]:
             continue
         if zona and not _zona_coincide(zona, campos[2], campos[3]):
@@ -155,7 +156,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
     elegidos.sort(key=lambda n: (_normal(n.nombre), n.id))
 
     negocios = [NegocioEncontrado(negocio_id=n.id, nombre=limpiar(n.nombre), rubro=limpiar(n.rubro, 40),
-                                  zona=limpiar(n.zona), direccion=limpiar(n.direccion, 200) or None, demo=n.demo)
+                                  zona=limpiar(n.zona), direccion=limpiar(n.direccion_visible, 200) or None, demo=n.demo)
                 for n in elegidos[:TOPE_NEGOCIOS]]
     hay_mas = len(elegidos) > TOPE_NEGOCIOS
     avisos = [AVISO_DEMO] if any(n.demo for n in negocios) else []
@@ -288,7 +289,7 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
     return ServiciosDelNegocio(
         negocio=FichaDelNegocio(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo,
                                 rubro=limpiar(negocio.rubro, 40), zona=limpiar(negocio.zona),
-                                direccion=limpiar(negocio.direccion, 200) or None,
+                                direccion=limpiar(negocio.direccion_visible, 200) or None,
                                 telefono=limpiar(negocio.telefono, 40) or None),
         toma_senas=senas, sena_simulada=simulada, servicios=ofrecidos, avisa_por_mail=_avisa_por_mail(negocio), avisos=avisos,
     )

@@ -364,10 +364,10 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     return ReservaPublica(
         reserva_id=reserva.id, estado=estado, ya_existia=ya_existia,
         negocio=NegocioDeLaReserva(id=negocio.id, nombre=limpiar(negocio.nombre), zona=limpiar(negocio.zona),
-                                   direccion=limpiar(negocio.direccion, 200) or None,
+                                   direccion=limpiar(negocio.direccion_visible, 200) or None,
                                    telefono=limpiar(negocio.telefono, 40) or None, demo=negocio.demo),
         servicio=ServicioDeLaConsulta(
-            id=servicio.id, nombre=limpiar(servicio.nombre), precio=reserva.precio, sena=reserva.sena,
+            id=servicio.id, nombre=limpiar(reserva.nombre_del(servicio)), precio=reserva.precio, sena=reserva.sena,
             duracion_minutos=(reserva.fin - reserva.inicio) // timedelta(minutes=1)),
         recurso=RecursoDelHorario(id=recurso.id, nombre=limpiar(recurso.nombre)),
         inicio=inicio, fin=reserva.fin.astimezone(ZONA_HORARIA), dia_semana=DIAS_SEMANA[inicio.weekday()],
@@ -674,7 +674,7 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             vence=min(momento + retencion, inicio) if retiene else None, origen=canal,
             via=metricas.via_para(canal, via), confirmada_en=None if retiene else momento,
             cliente_nombre=nombre, cliente_telefono=telefono, cliente_email=email,
-            precio=servicio.precio, sena=servicio.sena)
+            servicio_nombre=servicio.nombre, precio=servicio.precio, sena=servicio.sena)
         ocupar_bloques(s, reserva, ahora=momento)
         if codigo is not None:
             accesos.guardar(s, reserva, codigo, "web")

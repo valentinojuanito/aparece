@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import agenda, avisos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, salud
+from . import agenda, alta, avisos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -52,6 +52,10 @@ def _explicar(errores: list[dict]) -> str:
             partes.append("el cuerpo no es un JSON válido")
         elif not campo:
             partes.append("el cuerpo tiene que ser un objeto JSON con los campos del pedido")
+        elif tipo == "extra_forbidden":  # el nombre no se repite: podría ser lo que alguien quiso anotar
+            partes.append("hay un campo que esta ruta no acepta")
+        elif tipo == "value_error" and error.get("ctx", {}).get("error"):  # textos fijos de los modelos del alta
+            partes.append(str(error["ctx"]["error"]))
         elif tipo == "missing":
             partes.append(f"falta «{campo}»")
         elif tipo == "string_type":
@@ -131,7 +135,7 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
-    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro)):
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado)):
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})
@@ -187,8 +191,8 @@ class PedidoDeReserva(_Cuerpo):
     email: str | None = Field(None, description="Opcional.")
     codigo: str | None = Field(None, description="Opcional. " + _CODIGO + " Mandá el mismo en los reintentos del "
                                                  "mismo pedido: un pedido repetido no registra un código nuevo.")
-    via: str | None = Field(None, description="Opcional. De qué link llegó la persona: qr, instagram, whatsapp_link, "
-                                              "link u otro (lo que no es de la lista se guarda como «otro»; sin "
+    via: str | None = Field(None, description="Opcional. De qué link llegó la persona: qr, instagram, google, "
+                                              "whatsapp_link, link u otro (lo que no es de la lista se guarda como «otro»; sin "
                                               "via, «link»). La página lo saca del parámetro «via» de su dirección. "
                                               "Sirve solo para contar: no cambia nada de la reserva.")
 
@@ -453,6 +457,62 @@ def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
 
 admin_router = APIRouter(prefix="/api/reservas/admin", tags=["reservas"], route_class=_Ruta,
                          dependencies=[Depends(_limite_escritura), Depends(_solo_admin)])
+
+
+@admin_router.get("/negocios", response_model=alta.NegociosDelPanel)
+def ver_negocios_del_panel():
+    """Los negocios reales, activos o no, para la pantalla de alta (/admin/reservas/alta). Sin los demos."""
+    try:
+        return alta.listar()
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/id-de-negocio", response_model=alta.IdPropuesto)
+def proponer_id_de_negocio(nombre: str):
+    """El id legible que le tocaría a un negocio con ese nombre («consultorio-dra-perez»), con -2 si ya está."""
+    try:
+        return alta.proponer_id(nombre)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios", response_model=alta.Ficha, status_code=201)
+def dar_de_alta_un_negocio(datos: alta.NegocioNuevo):
+    """Da de alta un negocio real, con sus servicios, profesionales y horario (ver alta.py). Nace activo y sin Mercado
+    Pago: hasta que lo conecta, sus servicios con seña no se reservan. 409 si el id ya está."""
+    try:
+        return alta.crear(datos)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/negocios/{negocio_id}", response_model=alta.Ficha)
+def ver_ficha_de_un_negocio(negocio_id: str):
+    """Todo lo cargado de un negocio real, para editarlo."""
+    try:
+        return alta.ver(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.put("/negocios/{negocio_id}", response_model=alta.Ficha)
+def editar_un_negocio(negocio_id: str, datos: alta.NegocioEditado):
+    """Cambia los datos de un negocio real (el id, nunca). Lo que no viene en la lista queda inactivo, no se borra; las
+    reservas ya hechas conservan el servicio, el precio y la seña que tenían."""
+    try:
+        return alta.editar(negocio_id, datos)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios/{negocio_id}/estado", response_model=alta.Ficha)
+def activar_o_desactivar_un_negocio(negocio_id: str, datos: alta.EstadoDelNegocio):
+    """Inactivo, el negocio no se encuentra ni toma reservas. No borra nada: sus turnos siguen en su agenda."""
+    try:
+        return alta.cambiar_estado(negocio_id, datos.activo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
 
 
 @admin_router.post("/negocios/{negocio_id}/mercadopago/conexion", response_model=LinkDeConexion)

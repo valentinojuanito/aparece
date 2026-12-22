@@ -87,7 +87,9 @@ TEXTOS = {
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
                      "cliente_telefono", "cliente_email", "reprograma_de",
                      # Día 6: via es un código de una lista fija (metricas.VIAS), nunca lo que mandó la persona.
-                     "via"},
+                     "via",
+                     # El nombre del servicio como estaba al reservar: lo cargó el negocio, no la persona.
+                     "servicio_nombre"},
     "res_bloques": {"reserva_id", "recurso_id"},
     "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
     "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado"},
