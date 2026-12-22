@@ -567,7 +567,7 @@ def test_el_limite_por_ip_cuenta_solo_las_llamadas_a_tools(demo, monkeypatch):
     texto = resultados[3].content[0].text
     assert texto.startswith("Llegaron muchos pedidos seguidos desde esta conexión: esperá ")
     assert "No se hizo nada." in texto
-    assert len(tools) == 7
+    assert len(tools) == 8
     assert cancelar.content[0].text == NO_ENCONTRADA_CON_CODIGO  # entró: el balde de escribir es aparte del de leer
     assert rechazada.is_error and rechazada.content[0].text.startswith("Llegaron muchos pedidos seguidos")
     assert guardadas() == []  # lo rechazado no reserva

@@ -21,7 +21,7 @@ from sqlalchemy import delete, func, select
 from . import disponibilidad
 from .disponibilidad import DatoInvalido, NoExiste, _instante, es_id
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Bloqueo, Excepcion, Negocio, Recurso, Reserva, Servicio
-from .reservas import HorarioOcupado, _transaccion, _viva, ocupar_bloques
+from .reservas import HorarioOcupado, _transaccion, _viva, ocupar_bloques, se_libero
 from .textos import limpiar
 
 ROTULOS = ("whatsapp", "telefono", "mostrador")
@@ -165,8 +165,12 @@ def ocupar(negocio_id: object, *, dia: date, hora: str, duracion_minutos: int | 
 
 
 def _quien_esta(s, *, recurso_id: str, desde: datetime, hasta: datetime, momento: datetime) -> str:
-    estados = set(s.scalars(select(Reserva.estado).join(Bloque, Bloque.reserva_id == Reserva.id).where(
-        Bloque.recurso_id == recurso_id, Bloque.inicio >= desde, Bloque.inicio < hasta, _viva(momento))))
+    vivas = set(s.execute(select(Reserva.estado, Reserva.espera_id).join(Bloque, Bloque.reserva_id == Reserva.id).where(
+        Bloque.recurso_id == recurso_id, Bloque.inicio >= desde, Bloque.inicio < hasta, _viva(momento))).all())
+    estados = {estado for estado, _ in vivas}
+    if estados == {"retenida"} and all(espera_id for _, espera_id in vivas):
+        return ("Ese horario se le ofreció a alguien de la lista de espera y está guardado para esa persona por unos "
+                "minutos. Si no lo toma, se libera solo.")
     if estados == {"retenida"}:
         return ("Ya hay una reserva a esa hora: está esperando que paguen la seña. Si no la pagan, el horario se libera "
                 "solo en unos minutos.")
@@ -188,6 +192,7 @@ def liberar(bloqueo_id: object, *, negocio_id: str) -> Hecho:
         s.execute(delete(Bloque).where(Bloque.bloqueo_id == bloqueo.id))
         s.delete(bloqueo)
         s.commit()
+    se_libero(negocio_id)  # un horario que el dueño libera sí se ofrece a la lista de espera
     return Hecho()
 
 
@@ -246,12 +251,13 @@ def abrir(cierre_id: object, *, negocio_id: str) -> Hecho:
             raise NoExiste("Esos días ya estaban abiertos.")
         s.delete(cierre)
         s.commit()
+    se_libero(negocio_id)  # los días que vuelven a abrir, también
     return Hecho()
 
 
 def proximos(s, negocio: Negocio, desde: datetime, *, con_clave: bool, tope: int = 200):
     """(bloqueos, cierres) del negocio que no terminaron antes de «desde», en orden, para la agenda."""
-    nombres = dict(s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.negocio_id == negocio.id)).tuples().all())
+    nombres = dict(s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.negocio_id == negocio.id)).all())
     bloqueos = s.scalars(select(Bloqueo).where(Bloqueo.negocio_id == negocio.id, Bloqueo.fin > desde)
                          .order_by(Bloqueo.inicio, Bloqueo.id).limit(tope)).all()
     excepciones = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio.id, Excepcion.hasta > desde)

@@ -35,6 +35,7 @@
       }
     ],
     "avisa_por_mail": true,
+    "lista_de_espera": true,
     "politica": {
       "version": 2, "cargada": true, "desde": "2026-12-01", "horas_aviso": 24, "sena_descuenta": true,
       "tolerancia_minutos": 10,
@@ -71,6 +72,7 @@
       }
     ],
     "avisa_por_mail": false,
+    "lista_de_espera": true,
     "politica": {
       "version": 0, "cargada": false, "desde": null, "horas_aviso": null, "sena_descuenta": null,
       "tolerancia_minutos": null,
@@ -114,6 +116,7 @@
       }
     ],
     "avisa_por_mail": true,
+    "lista_de_espera": true,
     "politica": {
       "version": 2, "cargada": true, "desde": "2026-12-01", "horas_aviso": 24, "sena_descuenta": true,
       "tolerancia_minutos": 10,
@@ -465,6 +468,8 @@
     "falta_pagar_sena": true,
     "link_pago": "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=prueba-123",
     "pago_hasta": "2026-12-16T10:13:00-03:00",
+    "oferta": false,
+    "oferta_tomada_en": null,
     "sena_pagada": false,
     "pago_sin_turno": false,
     "sin_cobro": false,

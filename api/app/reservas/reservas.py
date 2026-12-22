@@ -10,6 +10,9 @@ Estados: retenida → confirmada | vencida | cancelada; confirmada → cancelada
 - registrar_pago: lo llama el aviso de Mercado Pago (pagos_mp) con un pago ya verificado. Confirma la reserva, o anota
   pago_sin_turno o pago_doble para que el negocio lo devuelva (la plata es suya: Aparecé no devuelve nada).
 
+- tomar_oferta: la persona de la lista de espera (espera.py) toma el turno que se le guardó. Con seña no confirma
+  nada (confirma el pago, como siempre); sin seña, la reserva se hace con retener y la oferta le deja el lugar.
+
 Todas reciben «ahora» (el reloj se puede inyectar) y abren su propia transacción.
 """
 
@@ -33,10 +36,12 @@ from .clientes import (
 )
 from .disponibilidad import (
     AVISO_DEMO, DIAS_SEMANA, DatoInvalido, ErrorDeConsulta, HorarioInvalido, NoExiste,
-    RecursoDelHorario, ServicioDeLaConsulta, es_id, horarios_libres, leer_horario_id,
+    RecursoDelHorario, ServicioDeLaConsulta, armar_horario_id, es_id, horarios_libres, leer_horario_id,
 )
 from .mensajes import pesos
-from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Bloqueo, Excepcion, Negocio, Pago, Recurso, Reserva, Servicio
+from .modelos import (
+    MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Bloqueo, Espera, Excepcion, Negocio, Pago, Recurso, Reserva, Servicio,
+)
 from .politica import PoliticaAceptada
 from .textos import limpiar
 
@@ -229,6 +234,11 @@ class ReservaPublica(BaseModel):
     vence: datetime | None = Field(description="Hasta cuándo se guarda el lugar si falta pagar la seña, en hora de "
                                                "Argentina. null si no está retenida.")
     falta_pagar_sena: bool
+    oferta: bool = Field(False, description="true si este turno se le ofreció a la persona porque estaba en la lista "
+                                            "de espera: está guardado para ella hasta «vence» y lo toma desde el link "
+                                            "del mail que recibió (proximo_paso lo explica). No se toma desde acá.")
+    oferta_tomada_en: str | None = Field(None, description="Si esa oferta ya se tomó sin seña, el número de la reserva "
+                                                           "que quedó confirmada (se ve con el mismo código).")
     link_pago: str | None = Field(description="Link de Mercado Pago para pagar la seña, en la cuenta del negocio. Solo "
                                               "mientras la reserva está retenida; null si no hay que pagar o si no "
                                               "hay link (por ejemplo, en un negocio de demostración, si el negocio "
@@ -290,8 +300,23 @@ def _como_seguir(estado: str, recibe_codigo: bool, codigo_web: bool = False, dem
 def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link: str | None,
                   pago_hasta: datetime | None, sena_pagada: bool, sin_turno: bool, demo: bool,
                   link_vivo: datetime | None = None, sin_cobro: bool = False, recibe_codigo: bool = False,
-                  codigo_web: bool = False, link_vencido: datetime | None = None) -> str:
+                  codigo_web: bool = False, link_vencido: datetime | None = None, oferta: bool = False,
+                  tomada_en: str | None = None) -> str:
     como_seguir = _como_seguir(estado, recibe_codigo, codigo_web, demo)
+    if oferta and tomada_en:
+        return f"Ese turno ya se tomó: quedó confirmado con el número de reserva {tomada_en}."
+    if oferta and estado == "vencida" and not sin_turno:
+        return ("Ese turno se te había guardado por la lista de espera y ya pasó el plazo para tomarlo: ya no está "
+                "guardado. Si sigue libre, se puede reservar como cualquier otro.")
+    if oferta and estado == "retenida" and vence is not None and not link and link_vencido is None and not sin_cobro \
+            and not (demo and reserva.sena > 0):
+        guardado = (f"Este turno se liberó y está guardado para vos, por la lista de espera, hasta las {vence:%H:%M} "
+                    f"(hora de Argentina) del {vence:%d/%m}.")
+        if reserva.sena > 0:
+            return (f"{guardado} Para quedártelo hay que pagar la seña de {pesos(reserva.sena)} antes de esa hora: el "
+                    "link de pago se pide desde el link del mail que recibiste. Si no, pasa a la siguiente persona.")
+        return (f"{guardado} Para quedártelo hay que tomarlo desde el link del mail que recibiste antes de esa hora; "
+                "si no, pasa a la siguiente persona. No hay que pagar nada.")
     if estado == "retenida" and vence is not None:
         minutos = max(1, round((reserva.vence - reserva.creado) / timedelta(minutes=1)))
         retenido = (f"El turno queda retenido {minutos} minutos, hasta las {vence:%H:%M} (hora de Argentina) del "
@@ -381,6 +406,13 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     recibe_codigo = avisos.recibe_codigo(reserva, negocio)
     codigo_web = s.scalar(select(Acceso.id).where(Acceso.reserva_id == reserva.id, Acceso.origen == "web")
                           .limit(1)) is not None
+    # De la lista de espera (espera.py): mientras no se confirma, es una oferta. Si se tomó sin seña, el turno quedó en
+    # otra reserva (la que hizo retener): quien tiene el código de la oferta tiene también el de esa.
+    es_oferta = reserva.espera_id is not None and reserva.confirmada_en is None
+    tomada_en = s.scalar(select(Reserva.id).where(
+        Reserva.espera_id == reserva.espera_id, Reserva.recurso_id == reserva.recurso_id,
+        Reserva.inicio == reserva.inicio, Reserva.confirmada_en.is_not(None), Reserva.id != reserva.id)
+        .order_by(Reserva.creado.desc()).limit(1)) if es_oferta else None
     return ReservaPublica(
         reserva_id=reserva.id, estado=estado, ya_existia=ya_existia,
         negocio=NegocioDeLaReserva(id=negocio.id, nombre=limpiar(negocio.nombre), zona=limpiar(negocio.zona),
@@ -393,12 +425,14 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
         inicio=inicio, fin=reserva.fin.astimezone(ZONA_HORARIA), dia_semana=DIAS_SEMANA[inicio.weekday()],
         cliente=ClienteDeLaReserva(nombre=limpiar(reserva.cliente_nombre), email=enmascarar_email(reserva.cliente_email),
                                    telefono=enmascarar_telefono(reserva.cliente_telefono)),
-        vence=vence, falta_pagar_sena=estado == "retenida", link_pago=link, pago_hasta=pago_hasta,
+        vence=vence, falta_pagar_sena=estado == "retenida" and reserva.sena > 0, link_pago=link,
+        pago_hasta=pago_hasta, oferta=es_oferta, oferta_tomada_en=tomada_en,
         sena_pagada=sena_pagada, pago_sin_turno=sin_turno, sin_cobro=sin_cobro, recibe_codigo=recibe_codigo,
         proximo_paso=(_PRUEBA if negocio.demo else "") + _proximo_paso(
             reserva, estado, vence, link=link, pago_hasta=pago_hasta, sena_pagada=sena_pagada, sin_turno=sin_turno,
             demo=negocio.demo, link_vivo=link_vivo, sin_cobro=sin_cobro, recibe_codigo=recibe_codigo,
-            codigo_web=codigo_web, link_vencido=hasta if link_vencido else None),
+            codigo_web=codigo_web, link_vencido=hasta if link_vencido else None, oferta=es_oferta,
+            tomada_en=tomada_en),
         politica=(PoliticaAceptada(version=reserva.politica_version, texto=reserva.politica_texto)
                   if reserva.politica_version is not None and reserva.politica_texto is not None else None),
         avisos=([AVISO_DEMO] if negocio.demo else []) + list(aclaraciones),
@@ -585,7 +619,8 @@ def _por_que_no_esta_libre(inicio: datetime, momento: datetime) -> ErrorDeConsul
 
 def retener(horario_id: object, nombre: object, telefono: object, email: object = None, *, canal: str,
             ahora: datetime | None = None, no_retener: Exception | None = None,
-            codigo: object = None, via: object = None, politica_version: object = None) -> ReservaPublica:
+            codigo: object = None, via: object = None, politica_version: object = None,
+            oferta: str | None = None) -> ReservaPublica:
     """Reserva un horario que devolvió ver_horarios. Con seña queda retenida; sin seña, confirmada.
 
     Si ese teléfono ya tiene una reserva viva en ese mismo horario, la devuelve (ya_existia = true) sin cambiar nada.
@@ -600,13 +635,21 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
     politica_version: la versión de la política de cancelación que la persona tuvo delante (la de ver_servicios o
     ver_negocio). Opcional: si viene y ya no es la vigente, PoliticaCambio y no se reserva. Venga o no, la reserva
     guarda la versión vigente y su texto exacto (lo aceptado), y eso no se edita más.
+    oferta: solo desde tomar_oferta. El número de la retenida que guarda ese horario para alguien de la lista de espera,
+    con su código (el del mail) en «codigo». Si el código es el de esa oferta, el servicio no pide seña y el horario es
+    el suyo, la oferta deja el lugar en esta misma transacción y la reserva sigue el camino de siempre (queda
+    confirmada, con sus avisos y su tope). Si algo falla, no cambió nada: la oferta sigue como estaba. La reserva guarda
+    la política que tenía la oferta: es la que la persona tuvo delante en el mail.
     Errores: DatoInvalido (datos del cliente, horario_id, código o politica_version), NoExiste, HorarioOcupado,
-    LimiteDeRetenidas, LimiteSinSena, PoliticaCambio, BaseOcupada.
+    LimiteDeRetenidas, LimiteSinSena, PoliticaCambio, TransicionInvalida (una oferta que no se puede tomar),
+    BaseOcupada.
     """
     validar_canal(canal)
     if politica_version is not None and (type(politica_version) is not int or not 0 <= politica_version <= 1_000_000):
         raise DatoInvalido("«politica_version» es el número de versión de la política que devuelve ver_servicios.")
-    if codigo is not None:
+    if oferta is not None:
+        codigo = accesos.validar_formato(codigo)  # lo generó el sistema: no hace falta mirar si es adivinable
+    elif codigo is not None:
         codigo = accesos.validar_para_registrar(codigo)
     try:
         servicio_id, recurso_id, inicio = leer_horario_id(horario_id)
@@ -642,6 +685,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             # (corte de datos) y, si no, la página olvidaría el único código de un turno que sí se hizo. No dice nada
             # que el código no diga ya, y no registra otro código.
             for viva in s.scalars(select(Reserva).where(*mismo_horario)).all():
+                if viva.id == oferta:
+                    continue  # la oferta que se está tomando no es «la misma reserva»: es la que deja el lugar
                 if accesos.verificar(s, viva, codigo, momento) == "ok":
                     otro_email = email is not None and email != viva.cliente_email
                     return _publicar(s, viva, momento, ya_existia=True,
@@ -649,6 +694,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         recientes = s.scalars(select(Reserva).where(*mismo_horario, Reserva.creado > momento - retencion)
                               .order_by(Reserva.creado)).all()
         for previa in recientes:
+            if previa.id == oferta:
+                continue
             if catalogo._normal(previa.cliente_nombre) != catalogo._normal(nombre):
                 # Otro nombre con otro teléfono es otra persona que eligió el mismo horario: no cuenta. Otro nombre con
                 # el teléfono de la reserva es alguien que prueba nombres: cuenta como un teléfono equivocado.
@@ -663,6 +710,9 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
                                  aclaraciones=(AVISO_EMAIL_SIN_CAMBIAR,) if email is not None else ())
         if no_retener is not None:
             raise no_retener
+        # La oferta de la lista de espera que guardaba este horario le deja el lugar a esta reserva (ver «oferta»).
+        de_la_oferta = _soltar_oferta(s, oferta, codigo, servicio, recurso, inicio, momento) if oferta is not None \
+            else None
 
         # Cerrar días (bloqueos.cerrar) toma la fila del negocio: así la reserva entra antes, y el dueño la ve, o
         # espera y ya encuentra el día cerrado. Editarlo y desactivarlo, igual: lo que se leyó arriba pudo cambiar en
@@ -675,6 +725,10 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         vigente = politica.de(s, negocio.id)
         if politica_version is not None and politica_version != vigente.version:
             raise PoliticaCambio(POLITICA_CAMBIO)
+        aceptada = (vigente.version, vigente.texto)
+        if de_la_oferta is not None and de_la_oferta.politica_version is not None \
+                and de_la_oferta.politica_texto is not None:
+            aceptada = (de_la_oferta.politica_version, de_la_oferta.politica_texto)
         # Reglas, excepciones, anticipación y días hacia adelante. Quién se queda con el horario lo decide después el
         # UNIQUE de res_bloques (regla 2), no esta lectura.
         dia = inicio.astimezone(ZONA_HORARIA).date()
@@ -731,15 +785,103 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             via=metricas.via_para(canal, via), confirmada_en=None if retiene else momento,
             cliente_nombre=nombre, cliente_telefono=telefono, cliente_email=email,
             servicio_nombre=servicio.nombre, precio=servicio.precio, sena=servicio.sena,
-            politica_version=vigente.version, politica_texto=vigente.texto)
+            politica_version=aceptada[0], politica_texto=aceptada[1],
+            espera_id=de_la_oferta.espera_id if de_la_oferta is not None else None)
         ocupar_bloques(s, reserva, ahora=momento)
         if codigo is not None:
-            accesos.guardar(s, reserva, codigo, "web")
+            # El de una oferta llegó por mail; el otro lo generó el navegador.
+            accesos.guardar(s, reserva, codigo, "mail" if de_la_oferta is not None else "web")
         if not retiene:
             avisos.anotar_reserva(s, reserva, "reserva_confirmada", ahora=momento)
+            _espera_cumplida(s, reserva)
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
     return publica
+
+
+# --- La lista de espera (espera.py arma las ofertas; acá, lo que les pasa como reservas) ---
+
+_OFERTA_CON_SENA = ("Ese turno pide seña: se confirma solo cuando se acredita el pago. Pedí el link de pago desde el link "
+                    "del mail.")
+_OFERTA_QUE_NO_ESTA = "Ese turno ya no está guardado para vos: la oferta se canceló."
+_FALTA_TELEFONO = ("Para tomar el turno hace falta un teléfono: es el que usa el negocio si tiene que avisarte algo del "
+                   "turno.")
+
+
+def _soltar_oferta(s, oferta_id: str, codigo: str, servicio: Servicio, recurso: Recurso, inicio: datetime,
+                   momento: datetime) -> Reserva:
+    """La retenida de una oferta sin seña le deja el lugar a la reserva que la toma: con su fila tomada, pasa a
+    «vencida» y suelta sus bloques, todo en la transacción de retener (si retener falla, se deshace y la oferta sigue).
+
+    Solo con el código de esa oferta y para su mismo servicio, profesional y horario. Con seña, nunca: una oferta con
+    seña la confirma solo el pago verificado. Una oferta ya vencida también vale, como un pago que llega tarde: si el
+    horario sigue libre, retener lo toma; si no, da HorarioOcupado."""
+    hold = _tomar(s, oferta_id)
+    if hold is None or hold.espera_id is None or accesos.verificar(s, hold, codigo, momento) != "ok" \
+            or (hold.servicio_id, hold.recurso_id, hold.inicio) != (servicio.id, recurso.id, inicio):
+        raise NoExiste(_NO_ENCONTRADA_CON_CODIGO)
+    if hold.sena > 0 or servicio.sena > 0:
+        raise TransicionInvalida(_OFERTA_CON_SENA)
+    if hold.estado not in ("retenida", "vencida"):
+        raise TransicionInvalida(_OFERTA_QUE_NO_ESTA)
+    hold.estado = "vencida"
+    s.flush()
+    s.execute(delete(Bloque).where(Bloque.reserva_id == hold.id))
+    return hold
+
+
+def _espera_cumplida(s, reserva: Reserva) -> None:
+    """Un turno que salió de la lista de espera quedó confirmado: esa espera ya tiene su turno. Se llama con la fila de
+    la reserva tomada, en la transacción que la confirma (primero la reserva y después la espera, siempre)."""
+    if reserva.espera_id:
+        s.execute(update(Espera).where(Espera.id == reserva.espera_id, Espera.estado.in_(("activa", "ofrecida")))
+                  .values(estado="reservo").execution_options(synchronize_session=False))
+
+
+def tomar_oferta(reserva_id: object, codigo: object, telefono: object = None, *,
+                 ahora: datetime | None = None) -> ReservaPublica:
+    """Lo que hace la persona de la lista de espera con el link del mail: tomar el turno que se le guardó. Solo con el
+    código de esa oferta (el mismo NoExiste si no es, o si esa reserva no es una oferta).
+
+    - Con seña no confirma nada: devuelve la oferta como está, para que pagos_mp le sume el link de pago. La confirma
+      solo el pago verificado (registrar_pago), como a cualquier reserva con seña.
+    - Sin seña, la reserva se hace con retener (el camino de cualquier reserva sin seña) y la oferta le deja el lugar.
+      Repetirlo devuelve esa misma reserva (ya_existia).
+    El teléfono hace falta si la persona no lo dejó al anotarse en la lista; si lo dejó, vale ese.
+    Errores: los de retener, DatoInvalido (código o teléfono), NoExiste, CodigoVencido.
+    """
+    codigo = accesos.validar_formato(codigo)
+    telefono = _o_nada(telefono)
+    if telefono is not None:
+        telefono = normalizar_telefono(telefono)
+    momento = ahora or _ahora()
+    with _transaccion(telefono) as s:
+        oferta = _con_el_codigo(s, reserva_id, _tomar(s, reserva_id), codigo, momento)
+        if oferta.espera_id is None:
+            raise NoExiste(_NO_ENCONTRADA_CON_CODIGO)
+        retenida = _estado_visible(oferta, momento) == "retenida"
+        if oferta.sena > 0 or oferta.confirmada_en is not None:
+            if retenida and not oferta.cliente_telefono:
+                if telefono is None:
+                    raise DatoInvalido(_FALTA_TELEFONO)
+                oferta.cliente_telefono = telefono
+            publica = _publicar(s, oferta, momento, ya_existia=True)
+            s.commit()
+            return publica
+        telefono = oferta.cliente_telefono or telefono
+        if not telefono:
+            raise DatoInvalido(_FALTA_TELEFONO)
+        horario_id = armar_horario_id(oferta.servicio_id, oferta.recurso_id, oferta.inicio)
+        oferta_id, nombre, email, canal = oferta.id, oferta.cliente_nombre, oferta.cliente_email, oferta.origen
+    return retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, codigo=codigo, oferta=oferta_id)
+
+
+def se_libero(negocio_id: str, *, ahora: datetime | None = None) -> None:
+    """Para llamar después del commit de quien dejó un horario libre (una cancelación, un horario que el dueño liberó):
+    se lo ofrece a la lista de espera, si hay alguien. Nunca levanta un error (ver espera.se_libero)."""
+    from . import espera  # acá adentro: espera.py importa este módulo
+
+    espera.se_libero(negocio_id, ahora=ahora)
 
 
 def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPublica:
@@ -770,6 +912,7 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
                 raise HorarioOcupado("El horario de esa reserva ya lo tomó otra persona: no se puede confirmar.") \
                     from None
             avisos.anotar_reserva(s, reserva, "reserva_confirmada", ahora=momento)
+            _espera_cumplida(s, reserva)
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
     return publica
@@ -825,6 +968,7 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime, *,
         s.execute(delete(Bloque).where(Bloque.reserva_id == reserva.id))
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
+    se_libero(publica.negocio.id, ahora=momento)  # después del commit: el horario que quedó libre, a la lista de espera
     return publica
 
 
@@ -1037,7 +1181,9 @@ def cancelar_sin_link(reserva_id: str, *, ahora: datetime | None = None) -> bool
         reserva.estado = "cancelada"
         s.flush()
         s.execute(delete(Bloque).where(Bloque.reserva_id == reserva.id))
+        negocio_id = reserva.negocio_id
         s.commit()
+    se_libero(negocio_id, ahora=momento)
     return True
 
 
@@ -1126,6 +1272,7 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             except HorarioOcupado:
                 return "sin_lugar"  # la transacción ya se deshizo entera; se anota aparte
             avisos.anotar_reserva(s, reserva, "reserva_confirmada", ahora=momento)
+            _espera_cumplida(s, reserva)
         pago = next((p for p in pagos if p.estado == "pendiente" and p.mp_payment_id is None), None)
         if pago is None:
             pago = Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id)

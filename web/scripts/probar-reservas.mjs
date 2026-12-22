@@ -823,6 +823,270 @@ prueba("con un código que no es de esa reserva (404), avisa y pasa a pedir el t
 
 // --- Día 6: via y la página para compartir ---
 
+// --- La lista de espera (mejora 3) ---
+
+const ESPERA = {
+  espera_id: "e5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3",
+  estado: "activa",
+  ya_estaba: false,
+  negocio: { id: EJEMPLO.servicios.negocio.id, nombre: EJEMPLO.servicios.negocio.nombre, demo: false },
+  servicio: { id: EJEMPLO.servicios.servicios[0].servicio_id, nombre: "Limpieza", duracion_minutos: 45, precio: 30000, sena: 5000 },
+  desde: "2026-12-16",
+  hasta: "2026-12-22",
+  minutos_para_tomarlo: 20,
+  email: "a***@ejemplo.com.ar",
+  telefono: null,
+  avisa: true,
+  link_baja: `https://aparece.com.ar/reservar/espera/?e=e5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3#k=${"Kq7-".repeat(8)}`,
+  proximo_paso: "Quedó en la lista de espera para esos días. No es una reserva: todavía no hay turno.",
+  avisos: [],
+};
+
+// Un turno que se le ofreció a alguien de la lista de espera: retenido, todavía sin link de pago.
+const ofertaEn = (cambios = {}) => reservaEn("retenida", {
+  oferta: true, oferta_tomada_en: null, link_pago: null, pago_hasta: null, recibe_codigo: true,
+  proximo_paso: "Este turno se liberó y está guardado para vos, por la lista de espera.", ...cambios,
+});
+
+prueba("lista de espera: sin horarios aparece «Avisame si se libera», se anota con el email y da el link para salir", async ({ contexto, base }) => {
+  const vacia = { ...copia(EJEMPLO.horarios), horarios: [] };
+  let respuesta = [201, ESPERA];
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, vacia];
+    if (p.ruta.endsWith("/espera")) return respuesta;
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByText(/^No quedan horarios libres hasta el/).waitFor();
+  await capturar(pagina, "60-espera-sin-horarios.png");
+  await pagina.getByRole("button", { name: "Avisame si se libera" }).click();
+  await pagina.getByRole("heading", { name: "Avisame si se libera" }).waitFor();
+  // Dice que no es una reserva y que la seña se paga al tomar el turno, antes de dejar ningún dato.
+  await pagina.getByText(/No es una\s+reserva y puede que no se libere ninguno\./).waitFor();
+  await pagina.getByText(/pagando la seña de \$5\.000 con Mercado Pago/).waitFor();
+  await pagina.getByText("No escribas el motivo de la consulta ni datos de salud.", { exact: false }).waitFor();
+  controlar((await pagina.locator("form textarea").count()) === 0, "la lista de espera tiene un campo de texto libre");
+  await capturar(pagina, "61-espera-formulario.png");
+
+  // El email es obligatorio: sin él, el navegador no manda nada.
+  await pagina.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await pagina.getByRole("button", { name: "Anotarme en la lista de espera" }).click();
+  controlar(!pedidos.some((p) => p.ruta.endsWith("/espera")), "se anotó sin email");
+  await pagina.getByLabel("Email").fill("ana@ejemplo.com.ar");
+
+  // Si la API dice que no (ya está en 3 listas), se muestra su texto y no dice que quedó.
+  respuesta = [409, { detail: "Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo." }];
+  await pagina.getByRole("button", { name: "Anotarme en la lista de espera" }).click();
+  await pagina.getByText("Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo.").waitFor();
+  controlar(!(await pagina.getByText("Listo: quedaste en la lista de espera").count()), "dice que quedó con un 409");
+
+  respuesta = [201, ESPERA];
+  await pagina.getByRole("button", { name: "Anotarme en la lista de espera" }).click();
+  await pagina.getByText("Listo: quedaste en la lista de espera").waitFor();
+  await pagina.getByText(/No es una reserva: todavía no tenés turno\./).waitFor();
+  await pagina.getByText(/te avisamos a a\*\*\*@ejemplo\.com\.ar y te lo guardamos 20 minutos/).waitFor();
+  const salir = pagina.getByRole("link", { name: "Salir de la lista de espera" });
+  controlar((await salir.getAttribute("href")) === ESPERA.link_baja, "el link para salir no es el de la API");
+  await capturar(pagina, "62-espera-anotada.png");
+
+  const post = pedidos.filter((p) => p.ruta.endsWith("/espera")).at(-1);
+  controlar(post.ruta === `/api/reservas/negocios/${EJEMPLO.servicios.negocio.id}/espera`, `anotó en ${post.ruta}`);
+  // Solo los días sin horarios que estaba mirando, y ni un campo de más. Sin teléfono, no lo manda.
+  controlar(JSON.stringify(post.cuerpo) === JSON.stringify({
+    servicio_id: EJEMPLO.servicios.servicios[0].servicio_id, desde: vacia.desde, hasta: vacia.hasta,
+    nombre: "Ana Pérez", email: "ana@ejemplo.com.ar" }), `pedido: ${JSON.stringify(post.cuerpo)}`);
+  controlar(await pagina.evaluate(() => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("ana@")),
+    "guardó el email en el navegador");
+});
+
+prueba("lista de espera: con horarios no se ofrece, y tampoco si el negocio no la tiene o es una prueba", async ({ contexto, base }) => {
+  const vacia = { ...copia(EJEMPLO.horarios), horarios: [] };
+  let servicios = EJEMPLO.servicios;
+  let horarios = EJEMPLO.horarios;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  const boton = pagina.getByRole("button", { name: "Avisame si se libera" });
+  // Con horarios libres se reserva: la lista de espera es para cuando no hay.
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await hora(pagina, "09:00").first().waitFor();
+  controlar(!(await boton.count()), "ofrece la lista de espera habiendo horarios");
+  // Sin horarios, en un negocio que no tiene lista de espera (o con una API de antes, que no manda el campo).
+  horarios = vacia;
+  for (const sin of [{ ...EJEMPLO.servicios, lista_de_espera: false }, (({ lista_de_espera, ...resto }) => resto)(EJEMPLO.servicios)]) {
+    servicios = sin;
+    await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+    await pagina.reload();
+    await pagina.getByRole("button", { name: /Limpieza/ }).click();
+    await pagina.getByText(/^No quedan horarios libres hasta el/).waitFor();
+    controlar(!(await boton.count()), "ofrece la lista de espera en un negocio que no la tiene");
+  }
+  // En el de demostración se puede probar, y dice que los avisos no le llegan a la persona.
+  servicios = EJEMPLO.servicios_demo;
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios_demo.negocio.id}`);
+  await pagina.getByRole("button", { name: new RegExp(EJEMPLO.servicios_demo.servicios[0].nombre) }).first().click();
+  await boton.click();
+  await pagina.getByText("En el negocio de demostración la lista de espera es de prueba: los avisos le llegan solo al equipo de Aparecé.").waitFor();
+});
+
+prueba("oferta de la lista de espera con seña: muestra el turno, la política y hasta cuándo; tomarla lleva a pagar y nunca dice confirmado", async ({ contexto, base }) => {
+  const oferta = ofertaEn();
+  let tomada = false;
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/oferta")) {
+      tomada = true;
+      return [200, reservaEn("retenida", { oferta: true, oferta_tomada_en: null })];
+    }
+    if (p.ruta.endsWith("/consulta")) return [200, tomada ? reservaEn("retenida", { oferta: true, oferta_tomada_en: null }) : oferta];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}#o=${oferta.reserva_id}&c=${CODIGO}`);
+  await pagina.getByRole("heading", { name: "Se liberó un turno" }).waitFor();
+  await pagina.getByText(new RegExp(`hasta las ${oferta.vence.slice(11, 16)}`)).first().waitFor();
+  await pagina.getByText("con Dra. Ana").waitFor();
+  await pagina.getByText("Seña para confirmarlo: $5.000").waitFor();
+  // La política de cancelación, igual que antes de pagar, adentro del formulario y arriba del botón.
+  const formulario = pagina.locator("section[aria-labelledby=titulo-oferta] form");
+  await formulario.getByText("Política de cancelación de este turno").waitFor();
+  await formulario.getByText(EJEMPLO.reserva.politica.texto, { exact: true }).waitFor();
+  await formulario.getByText(/Hasta que no se paga, el turno no está confirmado\./).waitFor();
+  controlar(!(await pagina.getByText(/Turno confirmado|turno confirmado|Reserva confirmada/).count()), "dice confirmado antes del pago");
+  // Dejó el teléfono al anotarse: no se lo pide de nuevo.
+  controlar(!(await pagina.getByLabel("Teléfono (con característica)").count()), "pide el teléfono que ya tenía");
+  await capturar(pagina, "63-oferta-con-sena.png");
+  const consulta = pedidos.find((p) => p.ruta.endsWith("/consulta"));
+  controlar(consulta.cuerpo.codigo === CODIGO && consulta.ruta.includes(oferta.reserva_id), "no consultó la oferta con el código del link");
+  // El código sale de la barra (queda solo en la pestaña) y al recargar la oferta sigue ahí.
+  controlar(pagina.url().endsWith(`#o=${oferta.reserva_id}`), `la barra quedó en ${pagina.url()}`);
+  await pagina.reload();
+  await pagina.getByRole("heading", { name: "Se liberó un turno" }).waitFor();
+
+  await pagina.getByRole("button", { name: "Tomar el turno y pagar la seña de $5.000" }).click();
+  await pagina.waitForURL(/\/turnos\/\?r=/);
+  // En /turnos/ el pago es la acción principal, con el Mercado Pago del negocio; sigue sin estar confirmado.
+  await pagina.getByRole("button", { name: "Pagar la seña de $5.000 con Mercado Pago" }).waitFor();
+  controlar(!(await pagina.getByText("Turno confirmado", { exact: true }).count()), "dice confirmado sin el pago");
+  const post = pedidos.find((p) => p.ruta.endsWith("/oferta"));
+  controlar(post.ruta === `/api/reservas/reservas/${oferta.reserva_id}/oferta`, `tomó en ${post.ruta}`);
+  controlar(JSON.stringify(post.cuerpo) === JSON.stringify({ codigo: CODIGO }), `pedido: ${JSON.stringify(post.cuerpo)}`);
+  controlar(!pagina.url().includes(CODIGO), "el código quedó en la dirección");
+});
+
+prueba("oferta sin seña y sin teléfono: lo pide, la toma y va al turno; rechazarla la pasa a otra persona", async ({ contexto, base }) => {
+  const sinSena = { servicio: { ...EJEMPLO.reserva.servicio, nombre: "Control", sena: 0 }, falta_pagar_sena: false,
+    cliente: { nombre: "Ana Pérez", telefono: "", email: "a***@ejemplo.com.ar" } };
+  const oferta = ofertaEn(sinSena);
+  const NUEVA = "c0nf1rmadac0nf1rmadac0nf1rmada00";
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    if (p.ruta.endsWith("/oferta")) {
+      return p.cuerpo.telefono === "221 555-1234"
+        ? [200, reservaEn("confirmada", { ...sinSena, reserva_id: NUEVA, sena_pagada: false, oferta: false,
+            cliente: { ...sinSena.cliente, telefono: "******1234" }, proximo_paso: "Turno confirmado." })]
+        : [422, { detail: "El teléfono no parece de Argentina." }];
+    }
+    if (p.ruta.endsWith("/cancelacion")) return [200, ofertaEn({ ...sinSena, estado: "vencida" })];
+    if (p.ruta.endsWith("/consulta")) {
+      return p.ruta.includes(NUEVA) ? [200, reservaEn("confirmada", { ...sinSena, reserva_id: NUEVA, sena_pagada: false,
+        proximo_paso: "Turno confirmado." })] : [200, oferta];
+    }
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  const link = `${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}#o=${oferta.reserva_id}&c=${CODIGO}`;
+  await pagina.goto(link);
+  await pagina.getByRole("heading", { name: "Se liberó un turno" }).waitFor();
+  controlar(!(await pagina.getByText(/Seña para confirmarlo/).count()), "habla de seña en un turno sin seña");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555");
+  await pagina.getByRole("button", { name: "Tomar el turno", exact: true }).click();
+  await pagina.getByText("El teléfono no parece de Argentina.").waitFor();
+  await capturar(pagina, "64-oferta-sin-sena.png");
+  await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
+  await pagina.getByRole("button", { name: "Tomar el turno", exact: true }).click();
+  await pagina.waitForURL(new RegExp(`/turnos/\\?r=${NUEVA}$`));
+  await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
+  // El código del mail quedó para ver y cancelar el turno que se hizo.
+  const consulta = pedidos.filter((p) => p.ruta.endsWith("/consulta")).at(-1);
+  controlar(consulta.ruta.includes(NUEVA) && consulta.cuerpo.codigo === CODIGO, "no consultó el turno nuevo con el código del mail");
+
+  // Rechazarla: el turno pasa a otra persona y dice que sigue en la lista.
+  await pagina.goto(`${base}/reservar/privacidad/`);
+  await pagina.goto(link);
+  await pagina.getByRole("button", { name: "No lo quiero: que pase a otra persona" }).click();
+  await pagina.getByText("Listo: el turno quedó para otra persona").waitFor();
+  controlar(pedidos.at(-1).ruta.endsWith(`/reservas/${oferta.reserva_id}/cancelacion`) && pedidos.at(-1).cuerpo.codigo === CODIGO,
+    "no soltó la oferta con su código");
+  // De ahí se vuelve a la página del negocio, sin el código en la barra.
+  await pagina.getByRole("button", { name: "Ver los horarios del negocio" }).click();
+  await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+  controlar(!pagina.url().includes("#") && !pagina.url().includes(CODIGO), `la barra quedó en ${pagina.url()}`);
+});
+
+prueba("oferta que ya venció, que ya se tomó o con un link que no es: lo dice y no ofrece tomarla", async ({ contexto, base }) => {
+  let respuesta = [200, ofertaEn({ estado: "vencida", vence: null })];
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/consulta")) return respuesta;
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  const link = `${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}#o=${EJEMPLO.reserva.reserva_id}&c=${CODIGO}`;
+  const tomar = pagina.getByRole("button", { name: /^Tomar el turno/ });
+  await pagina.goto(link);
+  await pagina.getByText("Este turno ya no está guardado para vos").waitFor();
+  controlar(!(await tomar.count()), "ofrece tomar una oferta vencida");
+  await capturar(pagina, "65-oferta-vencida.png");
+
+  respuesta = [200, ofertaEn({ estado: "vencida", vence: null, oferta_tomada_en: "c0nf1rmadac0nf1rmadac0nf1rmada00" })];
+  await pagina.reload();
+  await pagina.getByText("Ya tomaste este turno").waitFor();
+  await pagina.getByRole("button", { name: "Ver mi turno" }).waitFor();
+  controlar(!(await tomar.count()), "ofrece tomar una oferta que ya se tomó");
+
+  respuesta = [404, { detail: "No encontramos una reserva con ese número y ese código." }];
+  await pagina.reload();
+  await pagina.getByText("No encontramos ese turno").waitFor();
+  await pagina.getByText(/Este link ya no anda/).waitFor();
+  // Un fragmento con otra forma no es una oferta: se abre la página de siempre.
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}#o=${EJEMPLO.reserva.reserva_id}&c=corto`);
+  await pagina.reload();
+  await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+});
+
+prueba("lista de espera: salir pide un toque y no guarda la llave", async ({ contexto, base }) => {
+  const LLAVE = "Kq7-".repeat(8);
+  const pedidos = await conApi(contexto, async (p) =>
+    p.cuerpo?.llave === LLAVE ? [200, { en_la_lista: false }] : [404, { detail: "Ese link para salir de la lista de espera no anda." }]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA.espera_id}#k=${LLAVE}`);
+  await pagina.getByText("¿Querés salir de la lista de espera?").waitFor();
+  controlar(!pedidos.length, "salió de la lista con solo abrir el link");
+  await capturar(pagina, "66-espera-baja.png");
+  await pagina.getByRole("button", { name: "Salir de la lista de espera" }).click();
+  await pagina.getByText("Listo: saliste de la lista de espera").waitFor();
+  controlar(pedidos.length === 1 && pedidos[0].ruta === `/api/reservas/espera/${ESPERA.espera_id}/baja` &&
+    JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ llave: LLAVE }), `pedidos: ${JSON.stringify(pedidos)}`);
+  controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(k), LLAVE),
+    "guardó la llave");
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA.espera_id}#k=${"x".repeat(32)}`);
+  await pagina.reload();
+  await pagina.getByRole("button", { name: "Salir de la lista de espera" }).click();
+  await pagina.getByText("Ese link para salir de la lista de espera no anda.").waitFor();
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA.espera_id}`);
+  await pagina.reload();
+  await pagina.getByText("A este link le falta una parte").waitFor();
+});
+
 const JSQR = createRequire(import.meta.url).resolve("jsqr/dist/jsQR.js");
 
 // Lee el QR de una imagen de la página con jsQR, en el navegador (como lo leería la cámara de otro celular).
@@ -1429,6 +1693,38 @@ prueba("resumen semanal: la baja pide un toque, y desde ahí mismo se puede volv
   controlar(!(await pagina.getByText("Listo:").count()), "dice que quedó sin respuesta de la API");
   await pagina.goto(`${base}/reservar/resumen/?n=estetica-real`);
   await pagina.getByText("A este link le falta una parte").waitFor();
+});
+
+prueba("agenda del dueño: la cabecera cuenta los turnos recuperados por la lista de espera y marca cuál fue", async ({ contexto, base }) => {
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  const id = "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  let recuperados = { dias: 30, turnos: 2, senas_pesos: 10000, esperando: 1 };
+  await conAgenda(contexto, async (p) => {
+    if (p.llave !== LLAVE) return [401, { detail: "Ese link de la agenda no anda." }];
+    return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [
+      turnoDe({ reserva_id: id, de_la_lista_de_espera: true, sena: 5000, sena_pagada: true, canal: "claude", via: "" }),
+      turnoDe({ reserva_id: id.replace("f1", "f2"), hora: "10:00", hora_fin: "10:45", estado: "retenida",
+        de_la_lista_de_espera: true, canal: "claude", via: "" }),
+      turnoDe({ reserva_id: id.replace("f1", "f3"), hora: "11:00", hora_fin: "11:45" })] }),
+      anteriores: [], ayer_sin_marcar: 0, faltas: null, recuperados }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const cabecera = pagina.getByRole("group", { name: "Lista de espera" });
+  await cabecera.getByText("turnos recuperados por la lista de espera, en los últimos 30 días").waitFor();
+  controlar((await cabecera.locator("strong").innerText()) === "2", "no muestra los 2 turnos recuperados");
+  await cabecera.getByText("$10.000").waitFor();
+  await cabecera.getByText("1 persona", { exact: true }).waitFor();
+  // El recuperado lleva su marca; el que todavía nadie tomó no dice «Espera la seña».
+  controlar((await pagina.getByText("Lista de espera", { exact: true }).count()) === 1, "no marca el turno recuperado");
+  await pagina.getByText("Guardado para la lista de espera").waitFor();
+  controlar(!(await pagina.getByText("Espera la seña").count()), "un turno ofrecido a la lista figura como «Espera la seña»");
+  await capturar(pagina, "67-agenda-recuperados.png");
+  // Un negocio que nunca usó la lista de espera no tiene ese bloque.
+  recuperados = { dias: 30, turnos: 0, senas_pesos: 0, esperando: 0 };
+  await pagina.reload();
+  await pagina.getByRole("heading", { name: "Estética Real" }).waitFor();
+  controlar(!(await cabecera.count()), "muestra el bloque de la lista de espera vacío");
 });
 
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {

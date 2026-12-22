@@ -316,6 +316,8 @@ def test_metricas_por_canal_y_via(con_datos):
         "retenidas": 2, "confirmadas": 3, "vencidas_sin_pagar": 1, "canceladas": 0, "asistio": 1, "ausente": 1,
         "senas_cobradas": 1, "senas_pesos": 3000, "porcentaje_retenidas_confirmadas": 50.0,
         "minutos_promedio_retener_a_confirmar": 6.0, "fuera_de_horario": 1,
+        # La lista de espera (mejora 3): acá nadie se anotó. Sus números se prueban en test_espera.py.
+        "esperas": 0, "ofertas_mandadas": 0, "turnos_recuperados": 0, "senas_recuperadas_pesos": 0,
     }
     instagram = _fila(datos, "web", "instagram")
     assert (instagram["visitas"], instagram["reservas"], instagram["confirmadas"], instagram["canceladas"]) == (1, 1, 1, 1)

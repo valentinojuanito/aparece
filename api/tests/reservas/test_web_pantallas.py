@@ -98,7 +98,8 @@ def test_los_rubros_y_las_vias_de_la_web_son_los_de_la_api():
 
 
 # Día 6: /reservar también lee «via» (de qué link llegó, de una lista fija: viaDeLaDireccion), solo para contar.
-@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}), ("reservar", {"n", "via"})])
+# Mejora 3: /reservar/espera/ lee «e», el número de la espera de la que se sale (la llave va después de «#»).
+@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}), ("reservar", {"n", "via", "e"})])
 def test_de_la_direccion_solo_se_lee_el_numero(pantalla, permitidos):
     for archivo in sorted((PANTALLAS / pantalla).rglob("*.ts*")):
         codigo = _codigo(archivo)
@@ -137,6 +138,49 @@ def test_la_baja_del_resumen_no_guarda_la_llave_y_pide_un_toque():
     assert pagina.count("apiReservas.resumenPorMail(") == 1 and pagina.count("onClick={() => void cambiar(") == 1
     assert "cambiar(" not in pagina.split("useEffect(")[1].split(";")[0]
     layout = _codigo(PANTALLAS / "reservar" / "resumen" / "layout.tsx")
+    assert "index: false" in layout and 'referrer: "no-referrer"' in layout
+
+
+def test_el_link_de_la_oferta_se_lee_con_una_forma_fija_y_el_codigo_no_queda_en_la_barra():
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    assert "/^#o=([A-Za-z0-9_-]{1,32})&c=([A-Za-z0-9_-]{32})$/" in api
+    reservar = _codigo(PANTALLAS / "reservar" / "page.tsx")
+    assert reservar.count("window.location.hash") == 1 and "leerOferta(window.location.hash)" in reservar
+    # Después de leer, el código queda solo en la pestaña y la barra con el número de la oferta.
+    assert 'window.history.replaceState(window.history.state, "", `/reservar/?n=${negocioId}#o=${leida.reserva}`)' in reservar
+    oferta = _codigo(PANTALLAS / "reservar" / "oferta.tsx")
+    assert "window.location" not in oferta and "localStorage" not in oferta and "fetch(" not in oferta
+
+
+def test_la_oferta_muestra_la_politica_antes_de_tomarla_y_no_confirma_nada():
+    """Igual que antes de pagar: la política que quedó en la oferta va adentro del formulario, arriba del botón. La
+    pantalla solo llama a la API: tomar la oferta no es confirmar, y lo que dice el estado lo dice la API."""
+    oferta = _codigo(PANTALLAS / "reservar" / "oferta.tsx")
+    formulario = oferta.split("<form ")[1].split("</form>")[0]
+    assert formulario.index("d.politica.texto") < formulario.index('type="submit"')
+    assert "dangerouslySetInnerHTML" not in oferta and "<textarea" not in oferta
+    assert oferta.count("apiReservas.tomarOferta(") == 1
+    # Abrir el link del mail no toma el turno (los antivirus de correo los abren solos): solo el botón.
+    for efecto in oferta.split("useEffect(")[1:]:
+        assert "tomarOferta(" not in efecto.split("\n  }, [")[0] and "cancelar(" not in efecto.split("\n  }, [")[0]
+
+
+def test_anotarse_en_la_lista_de_espera_no_tiene_campos_libres_ni_guarda_los_datos():
+    avisame = _codigo(PANTALLAS / "reservar" / "avisame.tsx")
+    assert "<textarea" not in avisame and "dangerouslySetInnerHTML" not in avisame
+    assert not [p for p in ("Storage", "document.cookie", "fetch(", "window.location") if p in avisame]
+    assert avisame.count("apiReservas.anotarEspera(") == 1
+    # El link para salir se muestra solo si tiene la forma del que arma la API.
+    assert "LINK_DE_BAJA.test(" in avisame
+
+
+def test_salir_de_la_lista_de_espera_no_guarda_la_llave_y_pide_un_toque():
+    pagina = _codigo(PANTALLAS / "reservar" / "espera" / "page.tsx")
+    assert pagina.count("window.location.hash") == 1 and "/^#k=([A-Za-z0-9_-]{32})$/" in pagina
+    assert not [p for p in ("Storage", "document.cookie", "fetch(", "location.href") if p in pagina]
+    assert pagina.count("apiReservas.salirDeLaEspera(") == 1 and pagina.count("onClick={() => void salir()}") == 1
+    assert "salir(" not in pagina.split("useEffect(")[1].split(";")[0]
+    layout = _codigo(PANTALLAS / "reservar" / "espera" / "layout.tsx")
     assert "index: false" in layout and 'referrer: "no-referrer"' in layout
 
 

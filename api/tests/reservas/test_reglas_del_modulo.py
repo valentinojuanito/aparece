@@ -17,7 +17,7 @@ from app.reservas import modelos
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
-          "res_bloqueos", "res_politicas", "res_preguntas"}
+          "res_bloqueos", "res_politicas", "res_preguntas", "res_espera"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -100,7 +100,14 @@ TEXTOS = {
                      "servicio_nombre",
                      # Mejora 1: el texto de la política de cancelación que la persona tuvo delante. Lo arma el código
                      # con tres datos (politica.frases): no lo escribe el negocio ni la persona.
-                     "politica_texto"},
+                     "politica_texto",
+                     # Mejora 3: el id de la espera de la que salió el turno (lista de espera). Un id, no texto.
+                     "espera_id"},
+    # Mejora 3: la lista de espera. De la persona, lo mismo que en una reserva (nombre, email y teléfono) y nada más:
+    # casilla es el email normalizado (para el tope de 3), estado y origen son códigos de listas fijas y baja_llave la
+    # genera el código. No hay dónde escribir para qué quiere el turno.
+    "res_espera": {"id", "negocio_id", "servicio_id", "nombre", "email", "casilla", "telefono", "estado", "origen",
+                   "baja_llave"},
     "res_bloques": {"reserva_id", "bloqueo_id", "recurso_id"},
     # Lo que el negocio ocupa desde su agenda. El rótulo es un código de una lista fija (bloqueos.ROTULOS): no hay dónde
     # anotar el nombre ni el teléfono de quien reservó por fuera.

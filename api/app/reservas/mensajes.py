@@ -71,6 +71,19 @@ def link_de_reservas(negocio_id: str) -> str | None:
     return f"{base}/reservar/?n={negocio_id}" if base else None
 
 
+def link_de_la_oferta(negocio_id: str, reserva_id: str, codigo: str) -> str | None:
+    """La página de reservas del negocio, abierta en el turno que se le ofreció a alguien de la lista de espera. El
+    número y el código van después del «#», como en link_del_turno: no llegan a ningún servidor."""
+    base = web_url()
+    return f"{base}/reservar/?n={negocio_id}#o={reserva_id}&c={codigo}" if base else None
+
+
+def link_de_baja_de_espera(espera_id: str, llave: str) -> str | None:
+    """La página para salir de la lista de espera. La llave va después del «#» y solo sirve para eso."""
+    base = web_url()
+    return f"{base}/reservar/espera/?e={espera_id}#k={llave}" if base and llave else None
+
+
 @dataclass(frozen=True)
 class Turno:
     """Lo que dicen los avisos de un turno, ya limpio (ver _sin_links)."""
@@ -209,6 +222,40 @@ def a_la_persona_confirmada(t: Turno, *, codigo: str, responder_a: str | None) -
                   filas=filas, parrafos=parrafos, boton=("Ver o cancelar el turno", link) if link else None,
                   pie=[_contacto_del_negocio(t, responder_a), _NO_FUISTE, _ENVIA], demo=t.demo,
                   datos=_datos(t, link) | {"codigo": codigo}, responder_a=responder_a)
+
+
+_NO_TE_ANOTASTE = ("Si no te anotaste vos en esta lista de espera, ignorá este mail: el turno se libera solo y tu "
+                   "dirección quedó solo en esa lista.")
+
+
+def a_la_persona_oferta(t: Turno, *, codigo: str, hasta: datetime, politica: str | None, link_baja: str | None,
+                        responder_a: str | None) -> Mensaje | None:
+    """A quien estaba en la lista de espera: se liberó un turno y lo tiene guardado hasta «hasta». Lleva el link para
+    tomarlo (pagando la seña ahí, si tiene), la política de cancelación como la ve antes de pagar y cómo salir de la
+    lista. None si no hay web configurada: sin link no hay forma de tomarlo."""
+    link = link_de_la_oferta(t.negocio_id, t.reserva_id, codigo)
+    if link is None:
+        return None
+    limite = hasta.astimezone(ZONA_HORARIA)
+    filas = [*_donde(t)]
+    parrafos = [f"Hola, {t.cliente_nombre}. Estabas en la lista de espera de {t.negocio} y se liberó este turno. Te lo "
+                f"guardamos hasta las {limite.hour}:{limite:%M} (hora de Argentina) del {limite:%d/%m}."]
+    if t.sena:
+        filas.append(("Seña", pesos(t.sena)))
+        parrafos.append(f"Para quedártelo, entrá con el botón de abajo y pagá la seña de {pesos(t.sena)} con Mercado "
+                        "Pago, en la cuenta del negocio. El turno queda confirmado cuando se acredita el pago.")
+    else:
+        parrafos.append("Para quedártelo, entrá con el botón de abajo y confirmalo. No hay que pagar nada.")
+    parrafos.append("Si no lo tomás a tiempo, el turno pasa a la siguiente persona y vos seguís en la lista.")
+    if politica:
+        # El texto de la política lo arma el código con los datos del negocio (politica.py): no trae nada escrito a mano.
+        parrafos.append(f"Política de cancelación del negocio: {limpiar(politica, 600)}")
+    parrafos.append("No reenvíes este mail: con este link se toma el turno a tu nombre.")
+    return _armar(asunto=f"Se liberó un turno en {t.negocio}: {t.dia} a las {t.hora}", titulo="Se liberó un turno",
+                  filas=filas, parrafos=parrafos, boton=("Ver el turno y tomarlo", link),
+                  pie=[_contacto_del_negocio(t, responder_a), _NO_TE_ANOTASTE, _ENVIA], demo=t.demo,
+                  datos=_datos(t, link), responder_a=responder_a,
+                  link_del_pie=("Salir de la lista de espera", link_baja) if link_baja else None)
 
 
 def a_la_persona_cancelada(t: Turno, *, responder_a: str | None) -> Mensaje:

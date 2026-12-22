@@ -40,7 +40,7 @@ from . import accesos, avisos, cifrado, mensajes, mp_api, reservas
 from .ajustes import ajustes_mp, faltan_para_cobrar, nombrar_faltantes, solo_demo
 from .catalogo import (
     MARGEN_PARA_CONSULTAR, alcanza_para_una_sena, cobra_con_demo_cobra, cobra_de_verdad, corte_sin_renovacion, mp_conectado, permiso_legible,
-    permiso_vencido, toma_senas,
+    permiso_vencido, puede_consultar_pagos, toma_senas,
 )
 from .cifrado import ClaveDistinta, SinClave
 from .disponibilidad import ErrorDeConsulta, HorarioInvalido, NoExiste, es_id, leer_horario_id
@@ -475,7 +475,9 @@ def _senas_con_link(s, negocio_id: str, *, vencen_despues_de: datetime,
     en_curso = and_(con_link, Reserva.vence > vencen_despues_de)
     if creandose is not None:
         sin_pago = ~exists().where(Pago.reserva_id == Reserva.id)
-        en_curso = or_(en_curso, and_(Reserva.estado == "retenida", Reserva.vence > creandose, sin_pago))
+        # Con seña: una oferta sin seña de la lista de espera también es una retenida sin Pago, y nunca va a tener link.
+        en_curso = or_(en_curso, and_(Reserva.estado == "retenida", Reserva.vence > creandose, Reserva.sena > 0,
+                                      sin_pago))
     cuantas, ultima = s.execute(select(func.count(Reserva.id), func.max(Reserva.vence)).where(
         Reserva.negocio_id == negocio_id, en_curso)).one()
     return cuantas, ultima
@@ -763,6 +765,44 @@ def _reservar(horario_id: object, nombre: object, telefono: object, email: objec
     return _con_link(publica, token, momento)
 
 
+_YA_NO_DA_EL_TIEMPO = ("Ya no da el tiempo para pagar la seña de este turno: el plazo para tomarlo está por vencer. Si "
+                       "sigue libre después, se puede reservar como cualquier otro.")
+
+
+def tomar_oferta(reserva_id: object, codigo: object, telefono: object = None, *,
+                 ahora: datetime | None = None) -> ReservaPublica:
+    """Lo que hace POST /api/reservas/reservas/{id}/oferta: la persona de la lista de espera toma, con el código del
+    mail, el turno que se le guardó (espera.py).
+
+    Sin seña: queda confirmada por reservas.retener, el camino de cualquier reserva sin seña. Con seña: el horario ya
+    está retenido; acá se crea el link de pago en la cuenta del negocio (la misma preferencia que en reservar) y lo
+    único que confirma es el pago verificado. Pedirlo de nuevo devuelve el mismo link. El demo, si no cobra de verdad,
+    queda retenido sin link (seña simulada). Si Mercado Pago no puede crear el link, ErrorDePago y la oferta sigue
+    hasta que vence; si el negocio dejó de cobrar, SinCobro.
+    """
+    momento = ahora or _ahora()
+    with reservas.errores_de_la_base():
+        publica = reservas.tomar_oferta(reserva_id, codigo, telefono, ahora=momento)
+        if not (publica.oferta and publica.estado == "retenida" and publica.falta_pagar_sena) or publica.link_pago:
+            return publica
+        with sesion() as s:
+            negocio = s.get(Negocio, publica.negocio.id)
+        if not cobra_de_verdad(negocio, aunque_haya_vencido=True):
+            if negocio.demo:
+                return publica  # seña simulada: no hay link
+            raise SinCobro(SIN_COBRO)
+        if reservas.link_guardado(publica.reserva_id):  # ya lo tenía (y dejó de cobrar, o el negocio dejó de tomar señas)
+            return publica
+        if publica.vence - reservas.MARGEN_DEL_LINK - momento < timedelta(minutes=1):
+            raise reservas.TransicionInvalida(_YA_NO_DA_EL_TIEMPO)
+        token = token_para_cobrar(negocio.id, ahora=momento)
+        with sesion() as s:
+            al_dia = s.get(Negocio, negocio.id)
+        if not puede_consultar_pagos(al_dia, ahora=momento, hasta=publica.vence + MARGEN_PARA_CONSULTAR):
+            raise SinCobro(SIN_COBRO)  # el link cobraría y el pago no se podría comprobar
+        return _con_link(publica, token, momento)
+
+
 def _exigir_que_alcance_para_una_sena(negocio_id: str, momento: datetime) -> None:
     """SinCobro si el permiso (ya renovado, si hacía falta) vence antes de que se pueda comprobar el pago de una seña
     que se toma ahora y no hay con qué renovarlo: el link cobraría y el pago no se podría consultar."""
@@ -821,7 +861,8 @@ def _es_ip(host: str) -> bool:
 
 def _campos_de_vuelta(reserva: Reserva) -> dict:
     """back_urls y auto_return, solo para lo que se reservó desde la web (a un agente no lo devuelve nadie)."""
-    url = vuelta_de_la_web(reserva.id) if reserva.origen == "web" else None
+    # Una oferta de la lista de espera se paga siempre desde la web (el link del mail), venga de donde venga la espera.
+    url = vuelta_de_la_web(reserva.id) if reserva.origen == "web" or reserva.espera_id is not None else None
     if url is None:
         return {}
     # auto_return: Mercado Pago vuelve solo cuando el pago se aprueba (según su doc, con tarjeta de crédito; con otros
