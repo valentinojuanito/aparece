@@ -266,11 +266,11 @@ Las columnas y la tabla nuevas del día 6 se agregan solas al arrancar la API: n
 
 ## 11. La agenda del negocio (día 7)
 
-1. **La del demo:** `https://aparece-reservas-web.onrender.com/reservar/agenda/?n=consultorio-demo` (o `estetica-demo`). Se abre sin clave y muestra los turnos de hoy y mañana (hora de Argentina) con el servicio, el profesional, el estado, la seña, de dónde vino (Claude, Web · QR…) y solo la inicial del nombre. Arriba, los números del día. Se actualiza sola cada 15 segundos: dejala abierta y reservá desde el celular.
+1. **La del demo:** `https://aparece-reservas-web.onrender.com/reservar/agenda/?n=consultorio-demo` (o `estetica-demo`). Se abre sin clave y muestra los turnos de hoy y mañana (hora de Argentina) con el servicio, el profesional, el estado, la seña, de dónde vino (Claude, Web · QR…) y solo la inicial del nombre. Arriba, los números del día. Se actualiza sola cada 15 segundos: dejala abierta y reservá desde el celular. *Recordar por WhatsApp* abre un mensaje de ejemplo, sin número.
 2. **La de un negocio real: con el link privado del negocio.** Cada negocio tiene un link que es la llave de su agenda, y de ninguna otra. Se lo sacás vos y se lo pasás al dueño, que lo guarda en el celu y entra sin escribir nada:
    1. En `/docs`, **POST `/api/reservas/admin/negocios/{negocio_id}/agenda/link`** con el id del negocio y tu `ADMIN_CLAVE`. *Execute*.
    2. En la respuesta está `link` (`…/reservar/agenda/?n=el-negocio#k=…`). **Sale una sola vez:** no queda guardado en ningún lado, ni se puede volver a pedir el mismo. Copialo y pasáselo solo al dueño, por un canal privado. Viene entero si `RESERVAS_WEB_URL` está cargada (paso 8); si no, empieza en `/reservar/…` y hay que ponerle adelante la dirección de la web.
-   3. El dueño lo abre: ve los turnos de hoy y mañana de **su** negocio, marca quién vino o faltó (y lo deshace dentro de las 24 horas), ve su tasa de faltas, cancela y baja el CSV. No abre `/admin`, las métricas ni la agenda de otro negocio. La página le avisa que el link es la llave: que no lo comparta ni deje la agenda abierta en una pantalla que vean los clientes.
+   3. El dueño lo abre: ve los turnos de hoy y mañana de **su** negocio, marca quién vino o faltó (y lo deshace dentro de las 24 horas), ve su tasa de faltas, le recuerda el turno a cada persona desde su WhatsApp, cancela y baja el CSV. No abre `/admin`, las métricas ni la agenda de otro negocio. La página le avisa que el link es la llave: que no lo comparta ni deje la agenda abierta en una pantalla que vean los clientes.
    4. **Si el link se filtra o el dueño lo pierde:** el mismo POST saca uno nuevo y el anterior deja de andar en el próximo pedido. **DELETE** en la misma dirección lo borra sin sacar otro. **GET** dice si el negocio tiene link y desde cuándo (nunca el link).
 
    **`ADMIN_CLAVE` no se le da nunca a un negocio:** abre todo `/admin` (todos los negocios, los links de Mercado Pago, los cobros). La agenda de un negocio real también abre con esa clave, para que la mire alguien de Aparecé: la página la pide si se entra sin el link, la guarda solo en esa pestaña (al cerrarla, se borra) y *Salir* la borra antes.
@@ -372,7 +372,7 @@ Un monitor externo entra a `/api/reservas/salud` cada 5 minutos y te manda un ma
 
 ## 16. El resumen semanal del dueño
 
-Los lunes desde las 9 (hora de Argentina), un mail a cada dueño con la semana anterior, de lunes a domingo: reservas por origen (IA, su link, QR, Google), cuántas entraron fuera del horario del mostrador, señas cobradas y, si marcó al menos 10 turnos, su tasa de faltas. Sin nombres ni teléfonos. Si la semana no tuvo nada, no sale.
+Los lunes desde las 9 (hora de Argentina), un mail a cada dueño con la semana anterior, de lunes a domingo: reservas por origen (IA, su link, QR, Google), cuántas entraron fuera del horario del mostrador, señas cobradas, cuántos recordatorios abrió en WhatsApp y, si marcó al menos 10 turnos, su tasa de faltas. Sin nombres ni teléfonos. Si la semana no tuvo nada, no sale.
 
 **Está apagado.** Para prenderlo:
 

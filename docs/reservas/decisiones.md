@@ -795,7 +795,7 @@ Lo pidió Valentino para la beta del 14/1. Nada de esto confirma reservas ni cam
 
 Valentino dejó dicho que en ese caso gana este documento.
 
-- **El paciente en la agenda sigue siendo solo la inicial.** El pedido decía nombre completo y teléfono tapado con «Ver teléfono». El día 7 se decidió que ni el nombre entero ni el teléfono salen nunca de la agenda, tampoco con la clave (hay test). Queda así hasta que Valentino lo cambie. Por eso no hay «Ver teléfono».
+- **El paciente en la agenda sigue siendo solo la inicial.** El pedido decía nombre completo y teléfono tapado con «Ver teléfono». El día 7 se decidió que ni el nombre entero ni el teléfono salen nunca de la agenda, tampoco con la clave (hay test). Queda así hasta que Valentino lo cambie. Por eso no hay «Ver teléfono». (22/12/2026: la única excepción es el botón «Recordar»; ver «La agenda del dueño, para usar».)
 - **El link del dueño conserva lo que ya podía hacer.** El pedido decía que solo viera, ocupara y cambiara su link. El 19/12 se decidió que además marca quién vino o faltó, cancela y baja el CSV, en su negocio. Se le sumó ocupar, liberar, cerrar días y cambiar su link. No ve métricas de Aparecé ni cambia servicios, precios o señas.
 - **La llave de otro negocio da 401 y no 403.** Es la respuesta de siempre para una llave que no abre: con 403 se podría averiguar qué negocios existen. Un bloqueo o una reserva de otro negocio da 404.
 
@@ -845,18 +845,27 @@ Valentino dejó dicho que en ese caso gana este documento.
 
 ## La agenda del dueño, para usar (22/12/2026, rama `puente-agenda`)
 
-Lo pidió Valentino: tasa de faltas, recordatorio por WhatsApp y resumen semanal. Se hicieron el primero y el tercero. Nada de esto confirma reservas ni cambia cómo se cobra, y `RESERVAS_SOLO_DEMO` no se tocó.
+Lo pidió Valentino: tasa de faltas, recordatorio por WhatsApp y resumen semanal. El recordatorio se hizo después, en su propio PR. Nada de esto confirma reservas ni cambia cómo se cobra, y `RESERVAS_SOLO_DEMO` no se tocó.
 
-### «Recordar» por WhatsApp: no se hizo, espera una decisión
+### «Recordar» por WhatsApp (`recordar.py`, rama `puente-recordar`)
 
-El pedido decía que, si chocaba con este documento, no se hiciera. Choca en dos lugares:
+Quedó afuera del primer PR porque chocaba con dos reglas de este documento. **Valentino decidió el 22/12/2026: «Recordar» sin cancelar.** Las reglas quedan así:
 
-- **El teléfono sale de la agenda.** El día 7 se decidió, y el 22/12 se repitió, que ni el nombre entero ni el teléfono salen nunca de la agenda, tampoco con la clave. El botón tiene que abrir `wa.me/<teléfono>`: con el link del dueño alcanza para leer el teléfono de cada paciente, y ese link es una llave que se puede filtrar.
-- **El link para cancelar no se puede armar.** De cada código se guarda solo la huella, y un código no sale nunca en una respuesta de la API. Sin código, `/turnos` deja ver el turno con el teléfono pero no cancelar: «cancelá desde este link» sería falso. Dar un código nuevo en cada recordatorio rompe esa regla.
+- **El teléfono y el nombre de pila salen de la agenda en un solo caso:** al tocar «Recordar», en la redirección a WhatsApp de ese turno. La agenda, el CSV y las otras respuestas siguen sin traerlos, y tampoco van en un error ni en el log. El riesgo aceptado: quien tenga el link privado del dueño puede leer, de a uno, el teléfono de los turnos de hoy y mañana. Si el link se filtra, *Cambiar mi link* lo corta al instante.
+- **El código sigue sin salir nunca en una respuesta.** El link del mensaje deja ver el turno con el teléfono, no cancelarlo. Quien reservó desde ese mismo navegador ya tiene su código guardado ahí, y sí lo puede cancelar, como siempre.
+- **El mensaje termina con «Si no podés venir, respondé este mensaje y lo pasamos a otro día.»** Lo eligió Valentino. El cambio de día lo hace el dueño: cancela el turno en su agenda y la persona reserva otro. No hay reprogramación automática.
 
-Además, la frase pedida («el dueño ve el teléfono de su paciente solo al recordarle un turno») no es exacta: desde el día 4 el mail de cada reserva ya le lleva nombre, teléfono y email.
+Lo que se decidió al hacerlo:
 
-Opciones: **(a)** permitir el teléfono y el nombre de pila solo en la redirección a WhatsApp, con un link que deja ver el turno y un texto que para cancelar le pide que responda el mensaje; **(b)** lo mismo y además un código nuevo por recordatorio, como excepción escrita a la regla del código; **(c)** dejarlo como está: el dueño le escribe desde el mail de la reserva. Se recomienda (a). No se dejó nada a medio hacer, y por eso el resumen no cuenta turnos recordados.
+- **Aparecé no manda nada.** Abre WhatsApp con el texto escrito y el dueño lo manda, o lo cambia, desde su celular. Por eso no pide nada a Meta.
+- **Es un formulario que se abre en otra pestaña,** y no un pedido de la página: así la página no lee nunca el teléfono. La llave va en el cuerpo, porque una dirección queda en el registro de accesos.
+- **Solo con el link del dueño.** La clave del panel no alcanza, igual que para ocupar o cerrar días.
+- **Solo turnos confirmados de hoy o de mañana,** y si falta más de una hora.
+- **En el demo abre WhatsApp sin número, con un nombre inventado, y lo dice.** En el demo público puede haber reservado cualquiera con su teléfono de verdad, así que ese no sale ni con la llave.
+- **Con `RESERVAS_SOLO_DEMO` cerrado anda solo en los negocios marcados «de prueba».** En uno real el botón no aparece hasta que Valentino lo abra.
+- **Se guarda cuándo se tocó por última vez,** no el texto. No sabemos si el mensaje se mandó: por eso la agenda dice «Abriste el recordatorio» y el resumen semanal, «Recordatorios que abriste en WhatsApp». Sirve para comparar después si los recordados faltan menos.
+- **La página de privacidad lo cuenta:** el negocio puede escribirle a la persona para recordarle el turno.
+- **En `/turnos` cambió el texto que pide el teléfono:** hablaba solo de Mercado Pago, y ahora también se llega desde el recordatorio.
 
 ### Tasa de faltas (`faltas.py`)
 

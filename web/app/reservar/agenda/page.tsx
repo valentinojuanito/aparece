@@ -45,6 +45,10 @@ type Turno = {
   termino: boolean;
   // Falta en una API que todavía no publicó la versión nueva, igual que las tres de más abajo.
   se_puede_deshacer?: boolean;
+  se_puede_recordar?: boolean;
+  recordatorio_abierto?: string | null;
+  // Solo en un demo: WhatsApp sin número y con un texto de ejemplo.
+  ejemplo_de_recordatorio?: string | null;
 };
 
 type Vuelta = { texto: string; ruta: string; listo: string };
@@ -454,6 +458,7 @@ function Agenda() {
       nuevo={nuevos.has(claveDelTurno(t))}
       conClave={datos.con_clave}
       rutas={llave ? `${rutaAgenda}/reservas/` : `/admin/reservas/`}
+      llave={llave}
       ocupado={ocupado}
       actuar={actuar}
     />
@@ -790,6 +795,7 @@ function FilaDeTurno({
   nuevo,
   conClave,
   rutas,
+  llave,
   ocupado,
   actuar,
 }: {
@@ -797,6 +803,7 @@ function FilaDeTurno({
   nuevo: boolean;
   conClave: boolean;
   rutas: string;
+  llave: string;
   ocupado: string | null;
   actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) => Promise<void>;
 }) {
@@ -839,6 +846,18 @@ function FilaDeTurno({
           >
             Deshacer
           </button>
+        )}
+        {/* Recordar es del dueño: solo con su link, no con la clave del panel. */}
+        {llave && id && t.se_puede_recordar && <Recordar ruta={ruta} llave={llave} abierto={t.recordatorio_abierto} />}
+        {t.ejemplo_de_recordatorio && (
+          <a
+            href={t.ejemplo_de_recordatorio}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${BOTON_SECUNDARIO} mt-2.5`}
+          >
+            Recordar por WhatsApp
+          </a>
         )}
         {(puedeMarcar || puedeCancelar) && (
           // Las acciones, plegadas: la agenda queda limpia y se abren solo para el turno que hace falta.
@@ -883,6 +902,26 @@ function FilaDeTurno({
         )}
       </div>
     </li>
+  );
+}
+
+// Un formulario que se abre en otra pestaña, y no un pedido de la página: la API responde con la redirección a WhatsApp, y
+// el teléfono y el nombre van solo ahí. La página no los lee nunca. La llave va en el cuerpo, no en la dirección.
+function Recordar({ ruta, llave, abierto }: { ruta: string; llave: string; abierto?: string | null }) {
+  return (
+    <form
+      method="post"
+      action={`${API_RESERVAS}/api/reservas${ruta}/recordatorio`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mt-2.5"
+    >
+      <input type="hidden" name="llave" value={llave} />
+      <button type="submit" className={BOTON_SECUNDARIO}>
+        {abierto ? "Recordar de nuevo" : "Recordar por WhatsApp"}
+      </button>
+      {abierto && <p className="mt-1 text-[14px] text-(--r-texto-2)">Abriste el recordatorio el {abierto}.</p>}
+    </form>
   );
 }
 

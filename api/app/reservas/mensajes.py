@@ -59,6 +59,12 @@ def link_del_turno(reserva_id: str, codigo: str) -> str | None:
     return f"{base}/turnos/#r={reserva_id}&c={codigo}" if base else None
 
 
+def link_para_ver(reserva_id: str) -> str | None:
+    """La pantalla del turno sin el código: la persona pone su teléfono y lo ve, pero no lo cancela."""
+    base = web_url()
+    return f"{base}/turnos/?r={reserva_id}" if base else None
+
+
 def link_de_reservas(negocio_id: str) -> str | None:
     """La página pública de reservas del negocio."""
     base = web_url()
@@ -259,6 +265,7 @@ def al_negocio_resumen(r, *, negocio) -> Mensaje | None:
              ("Por el QR", str(r.por_qr)), ("Por Google", str(r.por_google)),
              ("Fuera del horario del mostrador", str(r.fuera_del_mostrador)),
              ("Señas cobradas", f"{r.senas} ({pesos(r.senas_pesos)})" if r.senas else "0")]
+    filas.append(("Recordatorios que abriste en WhatsApp", str(r.recordatorios)))
     if r.faltas is not None:
         tasa = f"{r.faltas:g}".replace(".", ",")
         filas.append(("Faltas", f"{tasa}% ({r.ausente} de {r.asistio + r.ausente} turnos marcados)"))

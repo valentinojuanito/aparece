@@ -163,6 +163,7 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_negocios", "resumen_baja", ""),
     ("res_reservas", "asistencia_marcada", ""),
     ("res_reservas", "asistencia_deshecha", ""),
+    ("res_reservas", "recordatorio_abierto", ""),
 )
 
 

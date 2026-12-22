@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.db import sesion
 from app.reservas import avisos, disponibilidad, semilla
-from app.reservas.modelos import Envio, Negocio, Pago
+from app.reservas.modelos import Envio, Negocio, Pago, Reserva
 
 from . import ayudas as A
 from .ayudas import LUNES, bsas
@@ -109,11 +109,16 @@ def test_el_resumen_dice_los_numeros_de_la_semana_y_nada_de_las_personas(c):
     reservar(negocio, bsas(LUNES - timedelta(days=1), "23:59"))                             # la semana de antes
     reservar(negocio, bsas(LUNES + timedelta(days=7), "0:00"))                              # la que viene
     marcar(negocio, martes, vino=8, falto=2)
+    with sesion() as s:  # uno el domingo a la noche y otro ya el lunes: cuenta el primero
+        for r, cuando in zip(s.scalars(select(Reserva).limit(2)), (bsas(LUNES + timedelta(days=6), "23:59"), AHORA)):
+            r.recordatorio_abierto = cuando
+        s.commit()
     correr()
     mail, = c.resend.entregados
     assert mail.para == DUENO and mail.asunto == "Tu semana en Consultorio Sonrisas: 6 reservas"
     for renglon in ("Tu semana del 14/12 al 20/12", "Reservas: 6", "Por IA: 2", "Por tu link: 2", "Por el QR: 1",
                     "Por Google: 1", "Fuera del horario del mostrador: 4", "Señas cobradas: 2 ($10.000)",
+                    "Recordatorios que abriste en WhatsApp: 1",
                     "Faltas: 20% (2 de 10 turnos marcados)"):
         assert renglon in mail.texto, renglon
     for cuerpo in (mail.texto, mail.html, mail.asunto):

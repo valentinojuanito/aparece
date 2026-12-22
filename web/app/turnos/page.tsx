@@ -287,8 +287,8 @@ function Turno() {
   );
 }
 
-// Sin código: abrió la vuelta de Mercado Pago en otro navegador, o en la app de Mercado Pago. Con el teléfono se ve el
-// turno (no se cancela). El teléfono queda solo en memoria.
+// Sin código: abrió la vuelta de Mercado Pago en otro navegador o en la app de Mercado Pago, o llegó por el recordatorio
+// que le mandó el negocio. Con el teléfono se ve el turno (no se cancela). El teléfono queda solo en memoria.
 function ConTelefono({
   reservaId,
   avisoPaso,
@@ -309,8 +309,8 @@ function ConTelefono({
         <p className="mt-1 text-[14px] break-all text-(--r-texto-2)">Reserva número {reservaId}</p>
         <p className="mt-3 text-[16px] leading-relaxed">
           {avisoPaso ??
-            "Abriste esta página en otro navegador o en la app de Mercado Pago: poné el teléfono con el que reservaste " +
-              "para ver el estado del turno."}
+            "Para ver tu turno, poné el teléfono con el que reservaste. Te lo pedimos porque este navegador no es el que " +
+              "usaste para reservar."}
         </p>
         <form
           method="post"

@@ -13,6 +13,9 @@ bloqueos del negocio (bloqueos.py) y los días cerrados se ven siempre; su rótu
 Con la clave o la llave sale también lo que sirve para medir las faltas (faltas.py): la tasa por semana, cuántos turnos de
 ayer quedaron sin marcar y los de los últimos días que se pueden marcar o deshacer. Sin nada de la persona, como el resto.
 
+El teléfono y el nombre de pila salen de otro lado, y solo al tocar «Recordar»: en la redirección a WhatsApp de ese turno
+(recordar.py), nunca en esta respuesta.
+
 Los números del día son los de /admin/metricas (metricas.calcular) para hoy y ese negocio, sin copiar la cuenta.
 
 Nada de esto confirma, retiene ni cancela: solo lee.
@@ -26,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import bloqueos, disponibilidad, metricas
+from . import bloqueos, disponibilidad, metricas, recordar
 from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
 from .faltas import Faltas
@@ -59,6 +62,12 @@ class TurnoDeLaAgenda(BaseModel):
     inicial: str = Field(description="La inicial del nombre, con punto (por ejemplo «J.»). Nada más de la persona.")
     termino: bool = Field(description="true si el turno ya terminó (se puede marcar la asistencia).")
     se_puede_deshacer: bool = Field(description="true si la asistencia se marcó en las últimas 24 horas. false sin clave.")
+    se_puede_recordar: bool = Field(description="true si se puede abrir el recordatorio por WhatsApp: confirmado, de hoy o "
+                                                "mañana y con más de una hora por delante. false sin clave y en un demo.")
+    recordatorio_abierto: str | None = Field(description="Cuándo se tocó «Recordar» por última vez (D/M a las HH:MM). No "
+                                                         "dice si el mensaje se mandó. null si nunca o sin clave.")
+    ejemplo_de_recordatorio: str | None = Field(description="Solo en un demo: un link a WhatsApp sin número y con un "
+                                                            "texto de ejemplo.")
 
 
 class DiaDeLaAgenda(BaseModel):
@@ -132,6 +141,13 @@ def _inicio_del_dia(dia: date) -> datetime:
     return datetime.combine(dia, time(0), ZONA_HORARIA)
 
 
+def _fecha_y_hora(momento: datetime | None) -> str | None:
+    if momento is None:
+        return None
+    local = momento.astimezone(ZONA_HORARIA)
+    return f"{local.day}/{local.month} a las {local:%H:%M}"
+
+
 def _inicial(nombre: str) -> str:
     limpio = limpiar(nombre or "", 120).strip()
     return f"{limpio[0].upper()}." if limpio else "—"
@@ -202,7 +218,10 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
                 hora_fin=fin.strftime("%H:%M"), servicio=limpiar(reserva.nombre_del(servicio)), profesional=limpiar(recurso),
                 estado=estado, sena=reserva.sena or 0, sena_pagada=reserva.id in pagadas, canal=reserva.origen or "",
                 via=reserva.via or "", inicial=_inicial(reserva.cliente_nombre), termino=reserva.fin <= momento,
-                se_puede_deshacer=deshacer))
+                se_puede_deshacer=deshacer,
+                se_puede_recordar=con_clave and recordar.se_puede(reserva, negocio, momento),
+                recordatorio_abierto=_fecha_y_hora(reserva.recordatorio_abierto) if con_clave else None,
+                ejemplo_de_recordatorio=recordar.ejemplo(reserva, reserva.nombre_del(servicio), negocio, momento)))
         ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
             ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]

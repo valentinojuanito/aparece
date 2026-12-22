@@ -55,6 +55,7 @@ class Resumen:
     senas_pesos: int
     asistio: int
     ausente: int
+    recordatorios: int
 
     @property
     def reservas(self) -> int:
@@ -67,7 +68,7 @@ class Resumen:
 
     @property
     def vacio(self) -> bool:
-        return not self.reservas and not self.senas and self.faltas is None
+        return not self.reservas and not self.senas and not self.recordatorios and self.faltas is None
 
 
 def _inicio(dia: date) -> datetime:
@@ -91,9 +92,12 @@ def de_la_semana(s, negocio: Negocio, lunes: date) -> Resumen:
     marcados = dict(s.execute(select(Reserva.estado, func.count()).where(
         Reserva.negocio_id == negocio.id, Reserva.inicio >= desde, Reserva.inicio < hasta,
         Reserva.estado.in_(("asistio", "ausente"))).group_by(Reserva.estado)).all())
+    recordatorios = s.scalar(select(func.count(Reserva.id)).where(
+        Reserva.negocio_id == negocio.id, Reserva.recordatorio_abierto >= desde, Reserva.recordatorio_abierto < hasta))
     return Resumen(desde=lunes, hasta=lunes + timedelta(days=6), por_ia=n["ia"], por_link=n["link"], por_qr=n["qr"],
                    por_google=n["google"], fuera_del_mostrador=n["fuera"], senas=senas, senas_pesos=int(senas_pesos),
-                   asistio=marcados.get("asistio", 0), ausente=marcados.get("ausente", 0))
+                   asistio=marcados.get("asistio", 0), ausente=marcados.get("ausente", 0),
+                   recordatorios=recordatorios)
 
 
 # --- La baja ---
