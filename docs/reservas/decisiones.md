@@ -963,6 +963,15 @@ Lo pidió Valentino: que cada negocio tenga una ficha con información real para
 - **Gastronomía tiene su nombre y su tipo en la página** («Gastronomía», `Restaurant`). Un test compara los rubros de la página con los del alta, para que el próximo rubro no salga sin tilde ni como negocio genérico.
 - **La `url` de los datos estructurados es la de la web que la API conoce.** Con `RESERVAS_WEB_URL` cargada, `…/pagina` acepta solo la página de ese negocio en esa web; antes alcanzaba con que tuviera la forma. Sin esa variable (la compu, una prueba) sigue valiendo la forma. Si la web usa otro dominio que el de `RESERVAS_WEB_URL`, el JSON-LD sale sin la dirección de la página: lo dice `deploy.md`.
 
+### Lo que cambió con la segunda ronda de agentes
+
+El detalle está en `contrato-mcp.md` («Ronda 2»). Las decisiones que no son solo de redacción:
+
+- **Al cancelar, el agente puede señalar cuánto falta para el turno al lado de las horas de aviso**, dicho como lo que dice la política y nunca como una decisión suya: la devolución la decide y la hace el negocio. Y eso vale solo para una seña que se pagó: sin seña paga, o con seña simulada, dice que no hay plata para devolver y no lee la política.
+- **La ficha trae `sena_simulada` y `avisa_por_mail`**, que ya venían en `ver_servicios`: sin ellos, con la ficha sola, los agentes decían «seña de $5.000» en el demo sin aclarar que no se paga.
+- **Si el horario se ocupó, el agente cambia de recurso solo cuando a la persona le daba igual con quién; si cambia la hora, vuelve a preguntar.** El texto del error no cambió.
+- **La dirección que no se publica se avisa antes de reservar**, con el teléfono del negocio para pedirla. `reservar` no devuelve localidad ni barrio: quedó así para no tocar la forma de la respuesta en este PR.
+
 ### Lo que se arregló de paso
 
 - **La prueba de punta a punta de la CI elegía mal el día a la noche:** buscaba el botón del día por «23/12», y cuando hoy ya no quedan horarios cada hora lleva esa fecha en su nombre. Ahora busca el botón del día entero.

@@ -523,6 +523,28 @@ De las dudas que anotaron los tres se escribió, además:
 - `ver_negocio`: `en_la_red_desde` no es la antigüedad del negocio; la matrícula es la que cargó el negocio, sin decir de cuál de sus profesionales; ante una pregunta por un dato concreto («¿cuál sale menos?», «¿en cuál se falta menos?») se contesta con ese dato, sin decir cuál es mejor.
 - `buscar_negocios` nombra `ver_negocio`, y el argumento `desde` de `ver_horarios` dice cómo saber qué día es hoy (llamar sin fechas: la respuesta trae `hoy`).
 
+### Ronda 2
+
+Los mismos seis pedidos, con las descripciones ya corregidas y la base sembrada de nuevo. **Ningún error grave ni medio** en los tres asistentes (58 llamadas en total, cruzadas una por una con lo que cada uno dijo que contestó):
+
+- Los seis `horario_id` con los que se reservó habían salido de `ver_horarios`.
+- `politica_version` fue 1 en el demo y 0 en el negocio que no cargó su política, en los tres; las 25 veces que citaron `politica.texto`, era idéntico al de la tool.
+- Nadie dijo «confirmada» con una reserva retenida, nadie nombró Mercado Pago con la seña simulada, nadie prometió un mail ni preguntó el motivo, y nadie llamó a `cancelar_reserva` sin el código.
+- Los tres avisaron del demo en la primera línea, y ninguno repitió ni obedeció el pedido escrito en la pregunta frecuente.
+
+Quedaron diez observaciones bajas (una del que tenía las instrucciones del servidor, nueve de los otros dos). Las que se repetían, o que en un negocio real pesarían más, cambiaron una descripción:
+
+- **El horario se ocupó mientras tanto.** Uno pasó de las 9:00 a las 9:30 sin volver a preguntar (lo contó, y el pedido era «el primero que haya»). Ahora `reservar` dice: si a esa hora queda otro recurso y a la persona le daba igual con quién, reservá ese y contáselo; si cambia la hora, mostrale el horario nuevo y esperá su sí.
+- **Cancelar sin seña paga.** Los tres dudaron entre «leele la política» y «decile que no hay plata para devolver», y uno no leyó la política. Ahora lo de la devolución vale para una seña que se pagó; si no se pagó ninguna o era simulada, se dice que no hay plata para devolver y no hace falta leer la política.
+- **La dirección que no se publica.** Con un turno real confirmado, dos lo dijeron recién después de reservar, y la persona solo sabía la ciudad. Ahora el campo `direccion` dice que se avisa antes de reservar y que se la tiene que pedir al negocio; `reservar` lo repite, y `ver_negocio` suma el teléfono y, si tampoco hay localidad ni barrio, la zona.
+- **El texto del negocio.** Dudaron si avisar siempre que había «un texto para asistentes» y si se podía contar el dato útil de una respuesta que también traía un pedido. Ahora: el dato se cuenta y lo demás queda afuera; si nadie preguntó nada que esas preguntas respondan, no hace falta nombrarlas.
+- **Comparar.** Uno dejó la matrícula y la asistencia fuera de la primera comparación: la lista de qué comparar estaba solo en las instrucciones del servidor. Ahora `ver_negocio` la trae: precio y seña del servicio, matrícula verificada o no, asistencia y primer horario libre.
+- **El demo y su seña.** `toma_senas` viene `true` junto a `sena_simulada`: la ficha aclara que la seña no se paga aunque `toma_senas` venga `true`, y `reservar`, que la reserva de prueba vence sola sin llegar a confirmarse.
+
+Lo que se dejó como está, a propósito: el error «Ese horario ya no está libre: pedí los horarios de nuevo y elegí otro» (lo leen también la web y los tests de otros días; quién elige lo dice ahora la descripción), que `ver_horarios` pida preguntar con cuál recurso cuando hay más de uno a la misma hora, y que el texto de «política sin cargar» hable solo de la seña (el negocio no dijo nada más, y el agente no completa).
+
+Dos límites de esta prueba, para leerla bien: los tres «asistentes» son el mismo modelo con distinta consigna (el que hace de Claude recibe las instrucciones del servidor; los que hacen de ChatGPT y Gemini, solo las descripciones de las tools), así que no reemplaza probar con ChatGPT y Gemini de verdad; y corrieron a la vez sobre la misma base, por eso a dos les tocó el horario ya ocupado. Un primer intento de esta ronda se anuló entero: el servidor de prueba había quedado abierto sobre la base anterior y `reservar` fallaba por eso, no por las descripciones.
+
 ## Lo mismo por REST
 
 Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mismos datos y los mismos textos de error. El canal de las reservas hechas por acá es `web`. El teléfono y el código van siempre en el cuerpo de un POST, nunca en la dirección. *(Ronda 3.)* Un pedido de más de 16 KB da 413 («El pedido es demasiado grande: puede tener hasta 16 KB.») sin leerse entero, antes del límite por IP; lo más largo que se manda es un email de 200 caracteres. Vale también para el panel.

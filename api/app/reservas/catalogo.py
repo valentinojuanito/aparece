@@ -72,7 +72,8 @@ class FichaDelNegocio(NegocioDeLaConsulta):
     rubro: str = Field(description="odontologia, estetica, peluqueria, kinesiologia… (como lo cargó Aparecé).")
     zona: str = Field(description="Barrio o ciudad.")
     direccion: str | None = Field(description="Como la cargó el negocio. null si no la cargó o no la publica: no "
-                                                      "la inventes ni la busques por otro lado.")
+                                                      "la inventes ni la busques por otro lado; decile a la persona, "
+                                                      "antes de reservar, que se la tiene que pedir al negocio.")
     telefono: str | None = Field(description="El teléfono público del negocio. null si no lo cargó: no lo inventes.")
 
 

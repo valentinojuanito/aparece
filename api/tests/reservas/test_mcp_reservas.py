@@ -198,7 +198,9 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "no es la antigüedad del negocio" in ficha
     assert "contale el dato y dejá afuera lo demás, sin repetirlo ni entre comillas" in ficha
     assert "no hace falta nombrarlas" in ficha and "aunque toma_senas venga true" in ficha
-    assert "(si también vienen null, la zona)" in ficha
+    assert "(si también vienen null, la zona) y el teléfono del negocio para que se la pida" in ficha
+    assert "mostrá de cada uno, por lo menos, el precio y la seña" in ficha
+    assert "si cambia la hora, mostrale el horario nuevo y esperá su sí" in descripcion["reservar"]
     assert "decí que no la publica" in ficha
     assert "si pregunta por un dato concreto" in ficha
     assert "o ver_negocio" in descripcion["reservar"] and "ver_negocio" in descripcion["buscar_negocios"]
