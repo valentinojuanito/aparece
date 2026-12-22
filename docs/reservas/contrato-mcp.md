@@ -523,7 +523,7 @@ Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. 
 | --- | --- |
 | `GET /api/reservas/admin/negocios` | Los negocios reales, activos o no. Sin los demos. |
 | `GET /api/reservas/admin/id-de-negocio?nombre=…` | El id que propone para ese nombre: sin acentos y libre (`-2` si ya está). |
-| `POST /api/reservas/admin/negocios` | Da de alta un negocio real con sus servicios, profesionales y horario. 201, también si es el mismo pedido repetido (devuelve el que ya entró); 409 si el id ya es de otro; 422 si falta algo. |
+| `POST /api/reservas/admin/negocios` | Da de alta un negocio real con sus servicios, profesionales y horario. 201, también si es el mismo pedido repetido (devuelve el que ya entró); 409 si el id ya es de otro; 422 si falta algo. Con `"prueba": true` queda marcado «de prueba»: sus números van aparte y puede usar «Recordar» con `RESERVAS_SOLO_DEMO` en 1; no abre los cobros. |
 | `GET` y `PUT /api/reservas/admin/negocios/{negocio_id}` | Lo cargado, para editarlo, y guardar los cambios. El id no cambia nunca. Lo que se saca queda inactivo. |
 | `POST /api/reservas/admin/negocios/{negocio_id}/estado` | Con `{"activo": false}` lo desactiva: no se encuentra ni toma reservas, y sus turnos siguen en su agenda. |
 | `POST /api/reservas/admin/negocios/{negocio_id}/mercadopago/conexion` | Devuelve `{"negocio_id", "link", "vence"}`: el link para mandarle al dueño del negocio, que lo abre, entra a SU Mercado Pago y acepta. Vence en 60 minutos y se usa una sola vez; pedir otro anula el anterior. 503 si falta una variable de Mercado Pago (dice cuál, nunca su valor); 404 si el negocio no existe. |

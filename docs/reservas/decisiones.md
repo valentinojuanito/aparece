@@ -863,6 +863,7 @@ Lo que se decidió al hacerlo:
 - **Solo turnos confirmados de hoy o de mañana,** y si falta más de una hora.
 - **En el demo abre WhatsApp sin número, con un nombre inventado, y lo dice.** En el demo público puede haber reservado cualquiera con su teléfono de verdad, así que ese no sale ni con la llave.
 - **Con `RESERVAS_SOLO_DEMO` cerrado anda solo en los negocios marcados «de prueba».** En uno real el botón no aparece hasta que Valentino lo abra.
+- **La marca «de prueba» se pone desde el alta,** con la casilla *Es un negocio de prueba*. La columna existía, pero ninguna pantalla la ponía, y sin eso no había cómo probar «Recordar» antes de abrir. Deja sus números aparte y habilita «Recordar»; no abre los cobros.
 - **Se guarda cuándo se tocó por última vez,** no el texto. No sabemos si el mensaje se mandó: por eso la agenda dice «Abriste el recordatorio» y el resumen semanal, «Recordatorios que abriste en WhatsApp». Sirve para comparar después si los recordados faltan menos.
 - **La página de privacidad lo cuenta:** el negocio puede escribirle a la persona para recordarle el turno.
 - **En `/turnos` cambió el texto que pide el teléfono:** hablaba solo de Mercado Pago, y ahora también se llega desde el recordatorio.

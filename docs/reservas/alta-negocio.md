@@ -58,7 +58,7 @@ Mientras los negocios reales no estén habilitados (`RESERVAS_SOLO_DEMO` en `1`)
    - *Ocupar horario* → elige el día, la hora y el servicio (o cuánto dura) → *Ocupar*.
    - Abrí su link de reservas y mostrale que esa hora ya no se ofrece.
    - Toca *Liberar* y la hora vuelve.
-4. Mostrale *Recordar por WhatsApp*, en los turnos de hoy y mañana: abre su WhatsApp con el mensaje escrito, lo lee y lo manda él. Si la persona contesta que no puede, cancela el turno en la agenda y la persona reserva otro día. (Mientras `RESERVAS_SOLO_DEMO` esté en 1, el botón aparece solo en los negocios marcados «de prueba».)
+4. Mostrale *Recordar por WhatsApp*, en los turnos de hoy y mañana: abre su WhatsApp con el mensaje escrito, lo lee y lo manda él. Si la persona contesta que no puede, cancela el turno en la agenda y la persona reserva otro día. (Mientras `RESERVAS_SOLO_DEMO` esté en 1, el botón aparece solo en los negocios marcados «de prueba»: para probarlo vos, tildá *Es un negocio de prueba* en el paso 1 del alta. En el de un cliente, dejalo sin tildar.)
 5. Mostrale *Cerrar días*, para un feriado o las vacaciones. Los turnos que ya estaban reservados **siguen en pie**: la pantalla dice cuántos son y tiene que avisarles él.
 
 5. Mostrale *Vino* y *Faltó*, que aparecen cuando termina el turno. Si se equivoca, tiene 24 horas para tocar *Deshacer*. Con 10 turnos marcados en una semana, arriba le sale su tasa de faltas; con menos dice «sin datos suficientes». Si se olvidó, los de los últimos 7 días están en *Días anteriores*.

@@ -309,8 +309,7 @@ function ConTelefono({
         <p className="mt-1 text-[14px] break-all text-(--r-texto-2)">Reserva número {reservaId}</p>
         <p className="mt-3 text-[16px] leading-relaxed">
           {avisoPaso ??
-            "Para ver tu turno, poné el teléfono con el que reservaste. Te lo pedimos porque este navegador no es el que " +
-              "usaste para reservar."}
+            "Para ver tu turno, poné el teléfono con el que reservaste. Te lo pedimos para que nadie más vea tus datos."}
         </p>
         <form
           method="post"

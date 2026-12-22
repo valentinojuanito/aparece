@@ -2,7 +2,7 @@
 
 - El id se arma legible con el nombre («Consultorio Dra. Pérez» → «consultorio-dra-perez») y se puede corregir antes de
   guardar. Después no cambia nunca: lo llevan los links y los QR impresos.
-- Un negocio nace activo, con demo = false y prueba = false, y sin Mercado Pago: hasta que lo conecta, los servicios con
+- Un negocio nace activo, con demo = false y prueba = false (salvo que se marque), y sin Mercado Pago: hasta que lo conecta, los servicios con
   seña salen con se_puede_reservar = false y los demás se reservan (lo resuelve catalogo.toma_senas, como siempre).
 - Editar nunca borra: un servicio o un profesional que se saca queda inactivo, porque sus reservas lo nombran. Una
   reserva ya hecha conserva el nombre del servicio, la duración, el precio y la seña que tenía (son copias).
@@ -194,6 +194,9 @@ class DatosDelNegocio(_Datos):
     mostrador: Mostrador | None = Field(None, description="Cuándo hay alguien para atender el teléfono: solo para el "
                                                           "resumen semanal. Sin mandarlo, queda como está (en un alta, "
                                                           "de lunes a viernes de 9 a 19).")
+    prueba: bool | None = Field(None, description="true: es de Aparecé, para probar. Sus números quedan aparte y puede usar "
+                                                  "«Recordar» con RESERVAS_SOLO_DEMO en 1; no abre los cobros. Sin "
+                                                  "mandarlo, queda como está (en un alta, false).")
     profesionales: list[Profesional] = Field(min_length=1, max_length=20)
     servicios: list[ServicioDelAlta] = Field(min_length=1, max_length=40)
     cierres: list[Dias] = Field(default_factory=list, max_length=40, description="Los que se suman.")
@@ -377,6 +380,8 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
     """Pone el negocio como dicen los datos. Lo que falta de la lista queda inactivo. Devuelve los avisos."""
     for campo in _CAMPOS:
         setattr(negocio, campo, getattr(datos, campo))
+    if datos.prueba is not None:
+        negocio.prueba = datos.prueba
     if datos.mostrador is not None:
         m = datos.mostrador
         negocio.mostrador_desde, negocio.mostrador_hasta = _minutos(m.desde), _minutos(m.hasta)
@@ -444,7 +449,7 @@ def _el_mismo(s, negocio_id: str, datos: NegocioNuevo, momento: datetime) -> Fic
 
     def lo_cargado(x) -> tuple:
         m = x.mostrador or ficha.mostrador
-        return (*(getattr(x, campo) for campo in _CAMPOS), (m.desde, m.hasta, sorted(m.dias)),
+        return (*(getattr(x, campo) for campo in _CAMPOS), bool(x.prueba), (m.desde, m.hasta, sorted(m.dias)),
                 [(p.nombre, sorted((t.dia, *t.minutos) for t in p.horario)) for p in x.profesionales],
                 [(v.nombre, v.duracion_minutos, v.precio, v.sena) for v in x.servicios],
                 {(c.desde, c.hasta) for c in x.cierres if c.hasta >= hoy})

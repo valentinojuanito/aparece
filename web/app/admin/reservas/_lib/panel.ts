@@ -131,6 +131,8 @@ export type Formulario = {
   email: string;
   // Cuántos faltan de cada 10, según el dueño: "0" a "10", o "" si no lo dijo.
   faltas: string;
+  // De Aparecé, para probar: sus números quedan aparte.
+  prueba: boolean;
   mostrador: Mostrador;
   servicios: { id: string | null; nombre: string; duracion: string; precio: string; sena: string }[];
   profesionales: { id: string | null; nombre: string; semana: Semana }[];
@@ -155,6 +157,7 @@ export const formularioVacio = (): Formulario => ({
   telefono: "",
   email: "",
   faltas: "",
+  prueba: false,
   mostrador: { desde: "09:00", hasta: "19:00", dias: [0, 1, 2, 3, 4] },
   servicios: [servicioVacio()],
   profesionales: [{ id: null, nombre: "", semana: semanaVacia() }],
@@ -190,6 +193,7 @@ export function deLaFicha(f: Ficha): Formulario {
     telefono: f.telefono ?? "",
     email: f.email ?? "",
     faltas: f.faltas_de_cada_10 == null ? "" : String(f.faltas_de_cada_10),
+    prueba: f.prueba,
     mostrador: f.mostrador
       ? { ...f.mostrador, hasta: aCampo(f.mostrador.hasta) }
       : formularioVacio().mostrador,
@@ -268,6 +272,7 @@ export function paraLaApi(f: Formulario) {
     telefono: f.telefono.trim() || null,
     email: f.email.trim(),
     faltas_de_cada_10: f.faltas === "" ? null : Number(f.faltas),
+    prueba: f.prueba,
     mostrador: { ...f.mostrador, hasta: deCampo(f.mostrador.hasta) },
     servicios: f.servicios.map((s) => ({
       id: s.id,

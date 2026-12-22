@@ -211,7 +211,7 @@ prueba("sin código, pide el teléfono y no ofrece cancelar", async ({ contexto,
   );
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/turnos/?r=${id}&status=approved`);
-  await pagina.getByText("este navegador no es el que usaste para reservar").waitFor();
+  await pagina.getByText("poné el teléfono con el que reservaste").waitFor();
   controlar(pedidos.length === 0, "consultó sin código ni teléfono");
   // Arreglos del 18/12: dice qué reserva se está buscando, por si hay dos abiertas.
   controlar(await pagina.getByText(`Reserva número ${id}`).isVisible(), "no dice qué número de reserva consulta");
@@ -1326,7 +1326,7 @@ prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a ped
 });
 
 prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los montos con centavos no pasan", async ({ contexto, base }) => {
-  const ficha = (cuerpo) => ({ negocio_id: cuerpo.id, ...cuerpo, activo: true, prueba: false, mp_conectado: false, tiene_link: false,
+  const ficha = (cuerpo) => ({ negocio_id: cuerpo.id, ...cuerpo, activo: true, mp_conectado: false, tiene_link: false,
     servicios: cuerpo.servicios.map((s) => ({ ...s, id: "s1" })), profesionales: cuerpo.profesionales.map((p) => ({ ...p, id: "p1" })),
     cierres: [], avisos: [] });
   let guardado = null;
@@ -1354,6 +1354,9 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   await pagina.getByLabel("Rubro").selectOption("odontologia");
   await pagina.getByLabel("Zona").fill("La Plata");
   await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  const dePrueba = pagina.getByLabel("Es un negocio de prueba");
+  controlar(!(await dePrueba.isChecked()), "el alta nace marcada de prueba");
+  await dePrueba.check();
   await boton("Seguir").click();
   await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("Limpieza");
   for (const mal of ["5000.00", "5.00", "5000,50"]) {
@@ -1376,16 +1379,18 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   await pagina.getByText("Todavía no toma turnos: todos sus servicios llevan seña.", { exact: false }).waitFor();
   const altas = pedidos.filter((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).map((p) => p.cuerpo);
   controlar(altas.length === 2 && JSON.stringify(altas[0]) === JSON.stringify(altas[1]), "el reintento no mandó lo mismo");
-  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000, `mandó ${JSON.stringify(altas[0])}`);
+  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000 && altas[0].prueba === true, `mandó ${JSON.stringify(altas[0])}`);
   // Quien atiende solo se llama como el negocio: al corregir el nombre, se corrige también.
   await boton("Volver a los negocios").click();
   await boton("Editar").click();
   await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Pérez");
+  await pagina.getByLabel("Es un negocio de prueba").uncheck();
   for (let i = 0; i < 2; i++) await boton("Seguir").click();
   await boton("Guardar los cambios").click();
   await pagina.getByRole("heading", { name: "Consultorio Pérez" }).waitFor();
   const put = pedidos.find((p) => p.metodo === "PUT").cuerpo;
   controlar(put.profesionales[0].nombre === "Consultorio Pérez", `el profesional quedó como ${put.profesionales[0].nombre}`);
+  controlar(put.prueba === false, "no sacó la marca de prueba");
 });
 
 const API_LOCAL = (process.env.API_LOCAL ?? "").replace(/\/+$/, "");

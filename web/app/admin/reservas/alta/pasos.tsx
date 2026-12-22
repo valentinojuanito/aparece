@@ -158,6 +158,20 @@ export function PasoNegocio({ f, cambiar, clave }: Paso & { clave: string }) {
             Lo que te dijo el dueño, a ojo. En su agenda sale al lado de la tasa medida, como «antes, según el negocio».
           </span>
         </label>
+        <div>
+          <label className="flex min-h-11 items-center gap-3 text-[16px]">
+            <input
+              type="checkbox"
+              className="size-6 accent-(--r-marca)"
+              checked={f.prueba}
+              onChange={(e) => cambiar({ prueba: e.target.checked })}
+            />
+            Es un negocio de prueba
+          </label>
+          <p className="text-[14px] leading-snug text-(--r-texto-2)">
+            Solo para probar vos. Sus números quedan aparte. En el negocio de un cliente, dejalo sin marcar.
+          </p>
+        </div>
       </div>
     </section>
   );
