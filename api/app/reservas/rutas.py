@@ -17,6 +17,7 @@ Además, en routers aparte:
 import hmac
 import html
 import math
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
@@ -26,7 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import agenda, avisos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, salud
+from . import agenda, alta, avisos, bloqueos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -52,6 +53,10 @@ def _explicar(errores: list[dict]) -> str:
             partes.append("el cuerpo no es un JSON válido")
         elif not campo:
             partes.append("el cuerpo tiene que ser un objeto JSON con los campos del pedido")
+        elif tipo == "extra_forbidden":  # el nombre no se repite: podría ser lo que alguien quiso anotar
+            partes.append("hay un campo que esta ruta no acepta")
+        elif tipo == "value_error" and error.get("ctx", {}).get("error"):  # textos fijos de los modelos del alta
+            partes.append(str(error["ctx"]["error"]))
         elif tipo == "missing":
             partes.append(f"falta «{campo}»")
         elif tipo == "string_type":
@@ -131,7 +136,7 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
-    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro)):
+    if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado)):
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})
@@ -187,8 +192,8 @@ class PedidoDeReserva(_Cuerpo):
     email: str | None = Field(None, description="Opcional.")
     codigo: str | None = Field(None, description="Opcional. " + _CODIGO + " Mandá el mismo en los reintentos del "
                                                  "mismo pedido: un pedido repetido no registra un código nuevo.")
-    via: str | None = Field(None, description="Opcional. De qué link llegó la persona: qr, instagram, whatsapp_link, "
-                                              "link u otro (lo que no es de la lista se guarda como «otro»; sin "
+    via: str | None = Field(None, description="Opcional. De qué link llegó la persona: qr, instagram, google, "
+                                              "whatsapp_link, link u otro (lo que no es de la lista se guarda como «otro»; sin "
                                               "via, «link»). La página lo saca del parámetro «via» de su dirección. "
                                               "Sirve solo para contar: no cambia nada de la reserva.")
 
@@ -299,13 +304,16 @@ class Asistencia(_Cuerpo):
     estado: Literal["asistio", "ausente"] = Field(description="asistio (vino) o ausente (faltó). Nada más: sin notas.")
 
 
+_LINK_VIEJO = "Ese link de la agenda no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé."
+
+
 def _solo_el_dueno(negocio_id: str, x_agenda: str | None) -> None:
     """La llave del link privado de la agenda de ESTE negocio (ver llave_agenda.py). Si no es, 401: no dice si el
     negocio existe ni si tiene link."""
     with reservas.errores_de_la_base():
         if llave_agenda.vale(negocio_id, x_agenda):
             return
-    raise HTTPException(401, "Ese link de la agenda no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé.")
+    raise HTTPException(401, _LINK_VIEJO)
 
 
 @router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica,
@@ -332,6 +340,90 @@ def marcar_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str, cuerpo: 
         return reservas.marcar_asistencia(reserva_id, cuerpo.estado, negocio_id=negocio_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
+
+
+class HorarioParaOcupar(_Cuerpo):
+    dia: date = Field(description="AAAA-MM-DD, Argentina.")
+    hora: str = Field(description="HH:MM de inicio, Argentina, en múltiplos de 5 minutos.")
+    duracion_minutos: int | None = Field(None, description="Cuánto dura. O esto, o servicio_id.")
+    servicio_id: str | None = Field(None, description="Dura lo que dura ese servicio.")
+    recurso_id: str | None = Field(None, description="De quién es la agenda. Hace falta si atiende más de uno.")
+    rotulo: Literal["whatsapp", "telefono", "mostrador"] | None = Field(None, description="Por dónde lo dio. Nada de "
+                                                                                         "la persona: no hay notas.")
+
+
+class DiasParaCerrar(_Cuerpo):
+    desde: date = Field(description="El primer día cerrado, AAAA-MM-DD.")
+    hasta: date | None = Field(None, description="El último día cerrado. Sin esto, uno solo.")
+    recurso_id: str | None = Field(None, description="Solo la agenda de ese profesional. Sin esto, todo el negocio.")
+
+
+@router.post("/negocios/{negocio_id}/agenda/bloqueos", response_model=bloqueos.BloqueoDeLaAgenda, status_code=201,
+             dependencies=[Depends(_limite_escritura)])
+def ocupar_desde_la_agenda(negocio_id: str, cuerpo: HorarioParaOcupar,
+                           x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño ocupa un horario que dio por fuera (WhatsApp, teléfono, mostrador): deja de ofrecerse. No es una reserva
+    y no lleva datos de la persona. Si ya hay una reserva o alguien está pagando la seña, 409 y no cambia nada."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return bloqueos.ocupar(negocio_id=negocio_id, dia=cuerpo.dia, hora=cuerpo.hora, servicio_id=cuerpo.servicio_id,
+                               duracion_minutos=cuerpo.duracion_minutos, recurso_id=cuerpo.recurso_id,
+                               rotulo=cuerpo.rotulo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/bloqueos/{bloqueo_id}/liberacion", response_model=bloqueos.Hecho,
+             dependencies=[Depends(_limite_escritura)])
+def liberar_desde_la_agenda(negocio_id: str, bloqueo_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño libera un horario que había ocupado. Una reserva no se libera por acá: se cancela."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return bloqueos.liberar(bloqueo_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/cierres", response_model=bloqueos.CierreHecho, status_code=201,
+             dependencies=[Depends(_limite_escritura)])
+def cerrar_dias_desde_la_agenda(negocio_id: str, cuerpo: DiasParaCerrar,
+                                x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño cierra un día o un rango (vacaciones). Los turnos que ya estaban siguen en pie: dice cuántos son."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return bloqueos.cerrar(negocio_id=negocio_id, desde=cuerpo.desde, hasta=cuerpo.hasta,
+                               recurso_id=cuerpo.recurso_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/cierres/{cierre_id}/apertura", response_model=bloqueos.Hecho,
+             dependencies=[Depends(_limite_escritura)])
+def abrir_dias_desde_la_agenda(negocio_id: str, cierre_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño vuelve a abrir días que estaban cerrados."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return bloqueos.abrir(cierre_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/link", response_model=llave_agenda.LinkDeLaAgenda,
+             dependencies=[Depends(_limite_escritura)])
+def cambiar_mi_link(negocio_id: str, response: Response, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño cambia su link: el nuevo sale una sola vez, en esta respuesta, y el viejo deja de andar al instante."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        with reservas.errores_de_la_base():
+            link = llave_agenda.generar(negocio_id=negocio_id, con_la_llave=x_agenda)
+    except llave_agenda.LlaveVencida:
+        raise HTTPException(401, _LINK_VIEJO) from None
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+    response.headers["Cache-Control"] = "no-store"
+    return link
 
 
 @router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201,
@@ -453,6 +545,62 @@ def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
 
 admin_router = APIRouter(prefix="/api/reservas/admin", tags=["reservas"], route_class=_Ruta,
                          dependencies=[Depends(_limite_escritura), Depends(_solo_admin)])
+
+
+@admin_router.get("/negocios", response_model=alta.NegociosDelPanel)
+def ver_negocios_del_panel():
+    """Los negocios reales, activos o no, para la pantalla de alta (/admin/reservas/alta). Sin los demos."""
+    try:
+        return alta.listar()
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/id-de-negocio", response_model=alta.IdPropuesto)
+def proponer_id_de_negocio(nombre: str):
+    """El id legible que le tocaría a un negocio con ese nombre («consultorio-dra-perez»), con -2 si ya está."""
+    try:
+        return alta.proponer_id(nombre)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios", response_model=alta.Ficha, status_code=201)
+def dar_de_alta_un_negocio(datos: alta.NegocioNuevo):
+    """Da de alta un negocio real, con sus servicios, profesionales y horario (ver alta.py). Nace activo y sin Mercado
+    Pago: hasta que lo conecta, sus servicios con seña no se reservan. 409 si el id ya está."""
+    try:
+        return alta.crear(datos)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/negocios/{negocio_id}", response_model=alta.Ficha)
+def ver_ficha_de_un_negocio(negocio_id: str):
+    """Todo lo cargado de un negocio real, para editarlo."""
+    try:
+        return alta.ver(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.put("/negocios/{negocio_id}", response_model=alta.Ficha)
+def editar_un_negocio(negocio_id: str, datos: alta.NegocioEditado):
+    """Cambia los datos de un negocio real (el id, nunca). Lo que no viene en la lista queda inactivo, no se borra; las
+    reservas ya hechas conservan el servicio, el precio y la seña que tenían."""
+    try:
+        return alta.editar(negocio_id, datos)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios/{negocio_id}/estado", response_model=alta.Ficha)
+def activar_o_desactivar_un_negocio(negocio_id: str, datos: alta.EstadoDelNegocio):
+    """Inactivo, el negocio no se encuentra ni toma reservas. No borra nada: sus turnos siguen en su agenda."""
+    try:
+        return alta.cambiar_estado(negocio_id, datos.activo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
 
 
 @admin_router.post("/negocios/{negocio_id}/mercadopago/conexion", response_model=LinkDeConexion)

@@ -93,8 +93,8 @@ def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
     return Turno(
         reserva_id=reserva.id, negocio_id=negocio.id, negocio=_sin_links(negocio.nombre),
         negocio_telefono=limpiar(negocio.telefono, 40) or None,
-        negocio_direccion=_sin_links(negocio.direccion, 200) or None, negocio_zona=_sin_links(negocio.zona),
-        servicio=_sin_links(servicio.nombre), recurso=_sin_links(recurso.nombre),
+        negocio_direccion=_sin_links(negocio.direccion_visible, 200) or None, negocio_zona=_sin_links(negocio.zona),
+        servicio=_sin_links(reserva.nombre_del(servicio)), recurso=_sin_links(recurso.nombre),
         dia=f"{DIAS_SEMANA[inicio.weekday()]} {inicio:%d/%m}", hora=f"{inicio.hour}:{inicio:%M}",
         sena=reserva.sena, sena_pagada=sena_pagada, cliente_nombre=_sin_links(reserva.cliente_nombre, 80),
         # Un negocio inventado no tiene por qué ver el teléfono entero de quien prueba.

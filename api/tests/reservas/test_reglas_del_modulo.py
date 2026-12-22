@@ -15,7 +15,8 @@ from app.reservas import modelos
 
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
-          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores"}
+          "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
+          "res_bloqueos"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -87,8 +88,13 @@ TEXTOS = {
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
                      "cliente_telefono", "cliente_email", "reprograma_de",
                      # Día 6: via es un código de una lista fija (metricas.VIAS), nunca lo que mandó la persona.
-                     "via"},
-    "res_bloques": {"reserva_id", "recurso_id"},
+                     "via",
+                     # El nombre del servicio como estaba al reservar: lo cargó el negocio, no la persona.
+                     "servicio_nombre"},
+    "res_bloques": {"reserva_id", "bloqueo_id", "recurso_id"},
+    # Lo que el negocio ocupa desde su agenda. El rótulo es un código de una lista fija (bloqueos.ROTULOS): no hay dónde
+    # anotar el nombre ni el teléfono de quien reservó por fuera.
+    "res_bloqueos": {"id", "negocio_id", "recurso_id", "rotulo"},
     "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
     "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado"},
     # Día 3: el id es el nonce del link de conexión; resultado y tipo son códigos fijos. Ningún texto libre.
@@ -207,6 +213,22 @@ def _solo_panel_o_dueno(funciones, llamada: str) -> None:
         assert dueno[0].lineno < accion[0].lineno, funcion.name
         negocio = next((k.value for k in accion[0].keywords if k.arg == "negocio_id"), None)
         assert isinstance(negocio, ast.Name) and negocio.id == "negocio_id", funcion.name
+
+
+def test_ocupar_cerrar_y_cambiar_el_link_solo_con_la_llave_del_dueno():
+    """Lo de la agenda (día 8): cada ruta pide la llave antes de actuar y actúa solo sobre su negocio. Ninguna tool."""
+    acciones = {"ocupar", "liberar", "cerrar", "abrir", "generar"}
+    assert not [ll for ll in _llamadas("mcp_server.py") if _nombre(ll) in acciones]
+    arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
+    vistas = set()
+    for funcion in (f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)):
+        for llamada in [_nombre(n) for n in ast.walk(funcion) if isinstance(n, ast.Call)]:
+            if llamada in acciones:
+                _solo_panel_o_dueno([funcion], llamada)
+                vistas.add((funcion.name, llamada))
+    assert vistas == {("ocupar_desde_la_agenda", "ocupar"), ("liberar_desde_la_agenda", "liberar"),
+                      ("cerrar_dias_desde_la_agenda", "cerrar"), ("abrir_dias_desde_la_agenda", "abrir"),
+                      ("cambiar_mi_link", "generar"), ("sacar_link_de_la_agenda", "generar")}
 
 
 def test_via_y_los_contadores_no_cambian_ninguna_reserva():

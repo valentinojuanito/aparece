@@ -348,7 +348,7 @@ Lo pidió el día 6: que la gente común llegue al puente sin saber qué es un a
 
 ### De dónde vino la reserva (`via`)
 
-- **`origen` no cambió** (claude, chatgpt, gemini, web, whatsapp, otro). Se sumó `res_reservas.via`, solo para las reservas de la web, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `link`, `otro` (`metricas.VIAS`). La página `/reservar` la lee del parámetro `via` de su dirección y la manda en el pedido de la reserva. Lo que no está en la lista se guarda como `otro`; sin parámetro (o vacío), `link`. Se compara sin mayúsculas ni espacios de los costados (`QR` es `qr`). Por MCP queda vacía.
+- **`origen` no cambió** (claude, chatgpt, gemini, web, whatsapp, otro). Se sumó `res_reservas.via`, solo para las reservas de la web, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `link`, `otro` (`metricas.VIAS`; el 22/12/2026 se sumó `google`). La página `/reservar` la lee del parámetro `via` de su dirección y la manda en el pedido de la reserva. Lo que no está en la lista se guarda como `otro`; sin parámetro (o vacío), `link`. Se compara sin mayúsculas ni espacios de los costados (`QR` es `qr`). Por MCP queda vacía.
 - **Es una pista para contar, nunca un permiso,** igual que el canal del día 2: la escribe quien arma el link (cualquiera puede escribir `?via=qr`). No cambia límites, precios, seña, estado, vencimiento ni ningún paso del recorrido. Hay tests que lo comprueban con cada valor (`test_metricas.py`).
 - **No se usa `r`:** en `/turnos/`, `r` es el número de reserva. Un `r` en el pedido de la reserva da 422, como cualquier campo de más.
 - **La respuesta de la reserva no cambió:** no devuelve `via`, y lo que se mandó no vuelve en ningún lado (un `via` raro no aparece ni en la respuesta ni en un error).
@@ -786,3 +786,59 @@ Se hizo en Render, con el Consultorio Demo cobrando de verdad (`RESERVAS_DEMO_CO
 - **Qué no se probó.** El pago con tarjeta (la primera seña se pagó con plata en cuenta de Mercado Pago; de la segunda no se anotó el medio), ChatGPT (la cuenta no dejó sumar un conector propio), las cuentas de prueba de Mercado Pago (su checkout no dejó pagar) y un aviso que llegue con la API dormida.
 - **Lo que cambia.** La regla de «Antes de la prueba real en Render»: ya no espera la prueba. Un negocio real cobra y recibe mails cuando `RESERVAS_SOLO_DEMO=0`, con remitente de dominio verificado en Resend y la API en un plan pago de Render que no se duerme. Abrir el interruptor es una decisión de Valentino y no se hizo en este ensayo.
 - **Lo que quedó viejo en el código.** El texto que ve el panel con el interruptor cerrado (`SOLO_DEMO`, en `pagos_mp.py`) y tres comentarios siguen diciendo «hasta la prueba real». El ensayo no tocó código por eso: queda para el próximo cambio del módulo.
+
+## Alta de negocios y agenda del dueño (22/12/2026, rama `puente-alta`)
+
+Lo pidió Valentino para la beta del 14/1. Nada de esto confirma reservas ni cambia cómo se cobra, y `RESERVAS_SOLO_DEMO` no se tocó.
+
+### Donde el pedido chocaba con lo ya decidido
+
+Valentino dejó dicho que en ese caso gana este documento.
+
+- **El paciente en la agenda sigue siendo solo la inicial.** El pedido decía nombre completo y teléfono tapado con «Ver teléfono». El día 7 se decidió que ni el nombre entero ni el teléfono salen nunca de la agenda, tampoco con la clave (hay test). Queda así hasta que Valentino lo cambie. Por eso no hay «Ver teléfono».
+- **El link del dueño conserva lo que ya podía hacer.** El pedido decía que solo viera, ocupara y cambiara su link. El 19/12 se decidió que además marca quién vino o faltó, cancela y baja el CSV, en su negocio. Se le sumó ocupar, liberar, cerrar días y cambiar su link. No ve métricas de Aparecé ni cambia servicios, precios o señas.
+- **La llave de otro negocio da 401 y no 403.** Es la respuesta de siempre para una llave que no abre: con 403 se podría averiguar qué negocios existen. Un bloqueo o una reserva de otro negocio da 404.
+
+### Alta (`alta.py`, `/admin/reservas/alta`)
+
+- **El id sale del nombre** y se corrige solo antes de guardar. Dos altas a la vez con el mismo id: decide la clave primaria. Los ids de los demos están reservados.
+- **Repetir el mismo alta no crea otro negocio.** Si la respuesta se pierde (corte de datos en el celular), el reintento lleva el mismo id: con todos los datos iguales y sin link de la agenda todavía, la API devuelve el que ya entró. Con algo distinto, 409.
+- **El punto en un monto separa miles y nada más:** «20.000» vale; «5000.00» se rechaza, en vez de guardarse cien veces más grande.
+- **Quien atiende solo y no cargó su nombre se llama como el negocio,** y cambia con él.
+- **Desactivar o editar un negocio espera a las reservas en curso,** y la reserva que esperó vuelve a mirar si el negocio y el servicio siguen activos (`reservas._compartir_negocio`).
+- **Una dirección no pública no sale en ningún lado:** ni en la web, ni en las tools, ni en los mails.
+- **Editar no borra.** Un servicio o un profesional que se saca queda inactivo, porque sus reservas lo nombran. La reserva guarda también el nombre del servicio (`servicio_nombre`), además de la duración, el precio y la seña que ya copiaba.
+- **Los demos no se tocan desde el alta:** los carga la semilla.
+- **La pantalla vive en `web/app/admin/reservas/`,** fuera de las dos carpetas de la regla 6, porque el pedido dio esa ruta. No importa nada del resto del panel, y la regla del módulo ahora la nombra. El panel de siempre pasó a un grupo de rutas, `admin/(panel)/`, para que su clave guardada en el navegador no se mezcle: la del alta queda solo en `sessionStorage`. Las direcciones no cambiaron.
+- **Lo que se está cargando queda en la pestaña** (`sessionStorage`) por si se corta en medio de la charla.
+- **«Listo» saca el link privado de la agenda una vez,** al dar de alta. Al editar no lo cambia solo: dejaría afuera al dueño.
+- **Con `RESERVAS_SOLO_DEMO` cerrado, el link para conectar Mercado Pago no sale** para un negocio real: la pantalla dice por qué. Es la regla de siempre.
+- **`via=google`** se sumó a la lista fija y a las métricas.
+
+### Horarios ocupados por fuera (`bloqueos.py`)
+
+- **Un bloqueo ocupa los mismos `res_bloques` que una reserva,** con `reservas.ocupar_bloques()` y en la misma transacción. Así lo respetan `ver_horarios`, `/reservar` y la retención sin código nuevo, y la carrera la decide el `UNIQUE`: gana quien estaba primero.
+- **No es una reserva:** no guarda nombre ni teléfono, no cuenta en métricas y no sale en el CSV.
+- **El rótulo es una lista fija** (WhatsApp, Teléfono, Mostrador) y no un texto libre: en un campo libre terminaría el nombre del paciente o el motivo de la consulta (regla 3).
+- **Se puede ocupar fuera del horario de atención,** hasta 12 horas seguidas y hasta un año para adelante. Con un servicio elegido, dura lo del servicio más su tiempo libre de después.
+- **Cerrar días es una excepción de todo el negocio,** la tabla que ya existía. No cancela turnos: dice cuántos quedan en pie y le toca al dueño avisar.
+- **Una seña en curso le gana al cierre.** Si alguien está pagando cuando el dueño cierra el día, ese turno se confirma. Si la retención ya había vencido antes del cierre y el pago llega después, no se confirma sobre un día cerrado: queda `pago_sin_turno` y se le avisa al negocio, como cualquier pago tardío sin lugar.
+- **Ocupar, cerrar y cambiar el link piden la llave del dueño,** no la clave del panel. Aparecé cambia el link desde el alta.
+- **Con llave o clave, la agenda muestra también los turnos de después de mañana** (hasta 200): sin eso, el dueño no ve qué turnos quedan en pie al cerrar unas vacaciones.
+
+### Lista de habilitación (`habilitacion.py`)
+
+- **Solo informa.** Nadie la consulta para cobrar ni para mandar mails: el interruptor sigue siendo `RESERVAS_SOLO_DEMO` (test).
+- **El remitente y el dominio son ✘ también sin negocios reales activos.** El pedido decía «con negocios reales activos», pero la lista se mira antes de habilitar. Si además ya hay alguno activo, el texto lo dice.
+- **El webhook pide el secreto y un aviso firmado que haya entrado.** Con el secreto solo, queda «a confirmar». Un aviso con firma mala da 401: no guarda nada ni consulta a Mercado Pago, que es más estricto que lo pedido, y ya era así.
+- **El remitente sale de `RESERVAS_MAIL_REMITENTE`,** que ya existía: no se creó `RESERVAS_MAIL_DESDE`.
+- **La dirección del QR** se arma al compilar la web, así que la API no la sabe. La página para compartir la declara en un `<meta>` (`propia` o `prueba`) y la lee el chequeo con `--web`.
+- **La política de cancelación queda en ✘:** no existe ningún campo con su versión. Pasa a ✔ cuando la reserva guarde uno.
+- **Que falte algo no hace fallar el chequeo mientras el interruptor siga cerrado,** salvo que el demo cobre de verdad: eso se arregla ya.
+
+### Respaldo (`respaldo.py`)
+
+- **La cadena de conexión va en una variable de esa ventana** y le llega a `pg_dump` por el entorno, nunca en el comando. Si `pg_dump` falla, su mensaje se muestra sin los datos de la conexión.
+- **La conexión no puede escribir** (`default_transaction_read_only`), y la copia se comprueba antes de darla por buena.
+- **El registro de respaldos es local** (`api/respaldos/registro.json`): el servidor no puede saber si existe una copia en tu computadora.
+- **La copia tiene datos personales** que la retención de 12 meses no alcanza. Por eso `deploy.md` pide borrar las viejas.

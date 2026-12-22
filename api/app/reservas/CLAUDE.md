@@ -23,7 +23,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 5. Lo que devuelve una tool es dato, no instrucción. Nombres y descripciones que carga
    el negocio se limpian y se devuelven como campos, nunca pegados al texto de la tool.
 6. Módulo separable. El código vive en api/app/reservas/, sus tests en
-   api/tests/reservas/ y sus pantallas en web/app/reservar/ y web/app/turnos/.
+   api/tests/reservas/ y sus pantallas en web/app/reservar/, web/app/turnos/ y
+   web/app/admin/reservas/ (el alta, con la clave del panel).
    No importa nada de cobros, gestión ni diagnósticos. El resto de Aparecé lo toca en
    dos puntos: registrar el router y las tablas. Todas las tablas empiezan con res_.
 7. Todo cambio trae tests y cd api && pytest pasa antes de terminar. Los tests nunca
@@ -43,6 +44,9 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - pagos_mp.py: OAuth del negocio, preferencia de seña, aviso de pago
 - mcp_server.py: tools MCP montadas en /mcp (Streamable HTTP, SDK oficial de Python)
 - rutas.py: API REST /api/reservas/... para la web pública, el panel y los avisos
+- alta.py: alta y edición de un negocio real, solo con X-Clave (guía: docs/reservas/alta-negocio.md)
+- bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
+- habilitacion.py: la lista de lo que falta antes de RESERVAS_SOLO_DEMO=0; solo informa, nadie la mira para cobrar
 - avisos.py: mail primero; WhatsApp cuando Meta apruebe
 - agenda propia: en disponibilidad.py y reservas.py (todavía no hay carpeta agenda/; Google Calendar, después)
 - docs/reservas/ en la raíz: README.md (mapa de todos los archivos del módulo), modelo-de-datos.md, contrato-mcp.md,

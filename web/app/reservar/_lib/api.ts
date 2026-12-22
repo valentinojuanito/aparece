@@ -174,7 +174,7 @@ export async function conDemora<T>(pedido: Promise<T>, avisar: (lento: boolean) 
 // /reservar: lo que no es de la lista cuenta como «otro» y, sin parámetro, «link». Es una pista para contar: no cambia
 // nada de la reserva. No se usa «r», que en /turnos/ es el número de reserva.
 
-export const VIAS = ["qr", "instagram", "whatsapp_link", "link", "otro"] as const;
+export const VIAS = ["qr", "instagram", "google", "whatsapp_link", "link", "otro"] as const;
 export type Via = (typeof VIAS)[number];
 
 export function viaDeLaDireccion(valor: string | null): Via {
@@ -424,4 +424,5 @@ export const RUBROS: Record<string, string> = {
   estetica: "Estética",
   peluqueria: "Peluquería",
   kinesiologia: "Kinesiología",
+  gastronomia: "Gastronomía",
 };

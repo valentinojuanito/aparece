@@ -10,6 +10,9 @@
 // solo por lo que contesta la API.
 //
 // Con SOLO=texto, solo las pruebas cuyo nombre lo incluye.
+// Con API_LOCAL=http://localhost:8000 y CLAVE_PANEL=(la ADMIN_CLAVE de esa API), corre además la prueba de punta a punta
+// del alta contra la API local de verdad (nada interceptado): da de alta un negocio de prueba, ocupa un horario desde su
+// agenda y mira que no salga en /reservar. Sin esas dos variables, la saltea y lo dice. Nunca contra Render.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -37,7 +40,7 @@ const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
   ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".txt": "text/plain",
   ".woff2": "font/woff2" };
 
-function servir() {
+function servir(puerto = 0, donde = "127.0.0.1") {
   const servidor = http.createServer(async (pedido, respuesta) => {
     const ruta = decodeURIComponent(new URL(pedido.url, "http://x").pathname);
     let archivo = path.join(OUT, ruta);
@@ -53,7 +56,10 @@ function servir() {
       respuesta.writeHead(404, { "content-type": "text/html" }).end(noEsta);
     }
   });
-  return new Promise((listo) => servidor.listen(0, "127.0.0.1", () => listo(servidor)));
+  return new Promise((listo, falla) => {
+    servidor.once("error", falla);
+    servidor.listen(puerto, donde, () => listo(servidor));
+  });
 }
 
 // --- API falsa ---
@@ -69,7 +75,7 @@ const MINUTO = 60 * 1000;
 const CODIGO = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
 
 async function capturar(pagina, nombre) {
-  if (process.env.CAPTURAS) await pagina.screenshot({ path: path.join(process.env.CAPTURAS, nombre), fullPage: true });
+  if (process.env.CAPTURAS) await pagina.screenshot({ path: path.join(process.env.CAPTURAS, nombre), fullPage: true, animations: "disabled" });
 }
 
 function reservaEn(estado, cambios = {}) {
@@ -778,7 +784,7 @@ prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no ca
 prueba("la página para reservar manda la via de su dirección, de la lista fija", async ({ contexto, base }) => {
   const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
   const id = EJEMPLO.servicios.negocio.id;
-  for (const [enLaDireccion, mandada] of [["QR", "qr"], ["whatsapp_link", "whatsapp_link"], ["tiktok", "otro"], ["", "link"]]) {
+  for (const [enLaDireccion, mandada] of [["QR", "qr"], ["whatsapp_link", "whatsapp_link"], ["google", "google"], ["tiktok", "otro"], ["", "link"]]) {
     const pagina = await contexto.newPage();
     await pagina.goto(`${base}/reservar/?n=${id}&via=${encodeURIComponent(enLaDireccion)}`);
     await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
@@ -937,7 +943,7 @@ const CLAVE_PANEL = "clave-larga-del-panel-de-reservas-0001";
 const hoyAr = iso(ahora).slice(0, 10);
 const mananaAr = iso(ahora + 24 * 60 * MINUTO).slice(0, 10);
 
-function agendaDe({ demo = true, conClave = false, turnos = [] } = {}) {
+function agendaDe({ demo = true, conClave = false, turnos = [], bloqueos = [], cierres = [] } = {}) {
   return {
     negocio_id: demo ? "consultorio-demo" : "estetica-real",
     negocio: demo ? "Consultorio Demo" : "Estética Real",
@@ -948,6 +954,15 @@ function agendaDe({ demo = true, conClave = false, turnos = [] } = {}) {
       { fecha: hoyAr, nombre: "Hoy, martes 15/12", turnos: turnos.filter((t) => t.dia === hoyAr) },
       { fecha: mananaAr, nombre: "Mañana, miércoles 16/12", turnos: turnos.filter((t) => t.dia === mananaAr) },
     ],
+    despues: turnos.filter((t) => t.dia > mananaAr),
+    bloqueos,
+    cierres,
+    para_ocupar: conClave ? {
+      grilla_minutos: 30,
+      profesionales: [{ id: "ana", nombre: "Dra. Ana Demo",
+        atencion: [0, 1, 2, 3, 4, 5, 6].map((dia) => ({ dia, desde: 540, hasta: 780 })) }],
+      servicios: [{ id: "limpieza", nombre: "Limpieza", duracion_minutos: 30 }],
+    } : null,
     hoy: { visitas: 3, busquedas: 2, reservas: turnos.length, confirmadas: turnos.length, canceladas: 0,
       senas_cobradas: 0, senas_pesos: 0 },
     avisos: demo ? ["Negocio de demostración: los datos y los horarios son inventados, para probar."] : [],
@@ -1068,7 +1083,7 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   await pagina.locator("li", { hasText: "08:00" }).getByText("Acciones").click();
   await pagina.getByRole("button", { name: "Vino" }).click();
   await pagina.getByText("Listo: quedó que vino.").waitFor();
-  await pagina.getByText("Bajar la agenda o salir").click();
+  await pagina.getByText("Bajar la agenda o cambiar mi link").click();
   controlar(await pagina.getByText(/Este link es la llave de tu agenda/).isVisible(), "no avisa que el link es la llave");
   controlar(!(await pagina.getByRole("button", { name: "Salir" }).count()), "con el link ofrece Salir");
   controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
@@ -1084,6 +1099,270 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   await pagina.getByText(/Este link de la agenda ya no anda/).waitFor();
   controlar(await pagina.getByText(/abrí el link privado que te pasó Aparecé/).isVisible(), "no explica cómo entrar");
 });
+
+prueba("agenda del dueño: ocupar sobre una reserva lo dice y no hace nada; cerrar días avisa los turnos en pie", async ({ contexto, base }) => {
+  const LLAVE = "Zz9-_".repeat(8) + "abc";
+  const cierre = { id: "c1", desde: mananaAr, hasta: mananaAr, recurso_id: null, profesional: null };
+  let cerrado = false;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/bloqueos")) return [409, { detail: "Ya hay una reserva a esa hora." }];
+    if (p.ruta.endsWith("/cierres")) {
+      cerrado = true;
+      return [201, { cierre, turnos_en_pie: 1 }];
+    }
+    if (p.ruta.endsWith("/apertura")) {
+      cerrado = false;
+      return [200, { ok: true }];
+    }
+    return [200, agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: "a".repeat(32), hora_fin: "09:30" })],
+      cierres: cerrado ? [cierre] : [],
+      bloqueos: [{ id: "b1", dia: mananaAr, hora: "10:00", hora_fin: "10:30", recurso_id: "ana", profesional: "Dra. Ana Demo", rotulo: "telefono" }] })];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  await pagina.getByText("Ocupado · Teléfono").waitFor();
+  await pagina.getByRole("button", { name: "Ocupar horario" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  // El turno de las 9 y el bloqueo de las 10 no se ofrecen; lo que quedó en el medio, sí.
+  const horas = await pagina.getByRole("button", { name: /^Ocupar a las / }).allInnerTexts();
+  controlar(horas.join() === "09:30,10:30,11:00,11:30,12:00,12:30", `horas ofrecidas: ${horas}`);
+  await pagina.getByRole("button", { name: "Ocupar a las 11:00" }).click();
+  await pagina.getByRole("alert").getByText("Ya hay una reserva a esa hora.").waitFor();
+  const post = pedidos.find((p) => p.metodo === "POST");
+  controlar(JSON.stringify(post.cuerpo) === JSON.stringify({ dia: mananaAr, hora: "11:00", recurso_id: "ana", servicio_id: "limpieza" }),
+    `cuerpo: ${JSON.stringify(post.cuerpo)}`);
+  await pagina.getByRole("button", { name: "Cerrar días" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  await pagina.getByRole("button", { name: "Cerrar el día" }).click();
+  await pagina.getByText(/Queda 1 turno en pie/).waitFor();
+  await pagina.getByText("Cerrado", { exact: true }).waitFor();
+  await pagina.getByRole("region", { name: "Días cerrados" }).getByRole("button", { name: "Volver a abrir" }).click();
+  await pagina.getByText("Listo: esos días vuelven a ofrecerse.").waitFor();
+  controlar(!(await pagina.getByRole("region", { name: "Días cerrados" }).count()), "sigue cerrado");
+  controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
+});
+
+prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada para ocupar", async ({ contexto, base }) => {
+  await conAgenda(contexto, async () => [200, agendaDe({
+    bloqueos: [{ id: null, dia: mananaAr, hora: "10:00", hora_fin: "10:30", recurso_id: null, profesional: "Dra. Ana Demo", rotulo: null }] })]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
+  await pagina.getByText("Ocupado", { exact: true }).waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /Ocupar|Liberar|Cerrar/ }).count()), "el demo ofrece acciones");
+});
+
+// --- Alta de un negocio (día 8) ---
+
+prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
+  let buena = false;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (!buena) return [401, { detail: "Clave incorrecta." }];
+    if (p.ruta.endsWith("/id-de-negocio")) return [200, { negocio_id: "consultorio-dra-perez" }];
+    return [200, { negocios: [] }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  controlar(await pagina.locator('meta[name="robots"][content*="noindex"]').count(), "la página se puede indexar");
+  controlar(await pagina.locator('meta[name="referrer"][content="no-referrer"]').count(), "falta no-referrer");
+  controlar(!pedidos.length, "pidió algo sin la clave");
+  await pagina.getByLabel("Clave del panel").fill("mala");
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByText("La clave no es correcta.").waitFor();
+  buena = true;
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByRole("button", { name: "Dar de alta un negocio" }).click();
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  await pagina.getByText("Falta el nombre del negocio.").waitFor();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Dra. Pérez");
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "consultorio-dra-perez"));
+  await pagina.reload();
+  await pagina.getByRole("button", { name: /Seguir con lo que quedó a medias: Consultorio Dra. Pérez/ }).waitFor();
+  const guardado = await pagina.evaluate(() => [JSON.stringify(sessionStorage), JSON.stringify(localStorage), document.cookie]);
+  controlar(guardado[0].includes(CLAVE_PANEL) && !(guardado[1] + guardado[2]).includes(CLAVE_PANEL), "la clave salió de la pestaña");
+  controlar(pedidos.every((p) => p.ruta.startsWith("/api/reservas/admin/") && p.clave && !p.query.includes(p.clave)), "la clave fue a otro lado");
+  await pagina.getByRole("button", { name: "Salir" }).click();
+  controlar(await pagina.evaluate(() => sessionStorage.length) === 0, "Salir dejó algo guardado");
+});
+
+prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los montos con centavos no pasan", async ({ contexto, base }) => {
+  const ficha = (cuerpo) => ({ negocio_id: cuerpo.id, ...cuerpo, activo: true, prueba: false, mp_conectado: false, tiene_link: false,
+    servicios: cuerpo.servicios.map((s) => ({ ...s, id: "s1" })), profesionales: cuerpo.profesionales.map((p) => ({ ...p, id: "p1" })),
+    cierres: [], avisos: [] });
+  let guardado = null;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/id-de-negocio")) return [200, { negocio_id: guardado ? "consultorio-peres-2" : "consultorio-peres" }];
+    if (p.ruta.endsWith("/agenda/link")) return [200, { link: `/reservar/agenda/?n=x#k=${"a".repeat(43)}` }];
+    if (p.ruta.endsWith("/mercadopago/conexion")) return [409, { detail: "Todavía no." }];
+    if (p.metodo === "POST" && p.ruta.endsWith("/negocios")) {
+      const primera = !guardado;
+      guardado = ficha(p.cuerpo);
+      return primera ? [502, "<html>se cortó</html>", "text/html"] : [201, guardado];
+    }
+    if (p.metodo === "PUT") return [200, ficha({ ...p.cuerpo, id: guardado.negocio_id })];
+    if (p.ruta.endsWith("/negocios")) return [200, { negocios: guardado ? [guardado] : [] }];
+    return [200, guardado];
+  });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await boton("Entrar").click();
+  await boton("Dar de alta un negocio").click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Peres");
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "consultorio-peres"));
+  await pagina.getByLabel("Rubro").selectOption("odontologia");
+  await pagina.getByLabel("Zona").fill("La Plata");
+  await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await boton("Seguir").click();
+  await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("Limpieza");
+  for (const mal of ["5000.00", "5.00", "5000,50"]) {
+    await pagina.getByLabel("Seña", { exact: true }).fill(mal);
+    await boton("Seguir").click();
+    await pagina.getByText(/van en pesos, sin centavos/).waitFor();
+    await pagina.getByLabel("Seña", { exact: true }).fill("");
+  }
+  await pagina.getByLabel("Seña", { exact: true }).fill("$ 5.000");
+  await boton("Seguir").click();
+  await boton("Arrancar con lunes a viernes, 9 a 13 y 15 a 19").click();
+  await boton("Dar de alta").click();
+  await pagina.getByText("No pudimos completar el pedido.", { exact: false }).waitFor();
+  // Va y vuelve hasta el paso 1: el id no se propone de nuevo.
+  await boton("Volver").click();
+  await boton("Volver").click();
+  await pagina.waitForTimeout(700);
+  for (let i = 0; i < 2; i++) await boton("Seguir").click();
+  await boton("Dar de alta").click();
+  await pagina.getByText("Todavía no toma turnos: todos sus servicios llevan seña.", { exact: false }).waitFor();
+  const altas = pedidos.filter((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).map((p) => p.cuerpo);
+  controlar(altas.length === 2 && JSON.stringify(altas[0]) === JSON.stringify(altas[1]), "el reintento no mandó lo mismo");
+  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000, `mandó ${JSON.stringify(altas[0])}`);
+  // Quien atiende solo se llama como el negocio: al corregir el nombre, se corrige también.
+  await boton("Volver a los negocios").click();
+  await boton("Editar").click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Pérez");
+  for (let i = 0; i < 2; i++) await boton("Seguir").click();
+  await boton("Guardar los cambios").click();
+  await pagina.getByRole("heading", { name: "Consultorio Pérez" }).waitFor();
+  const put = pedidos.find((p) => p.metodo === "PUT").cuerpo;
+  controlar(put.profesionales[0].nombre === "Consultorio Pérez", `el profesional quedó como ${put.profesionales[0].nombre}`);
+});
+
+const API_LOCAL = (process.env.API_LOCAL ?? "").replace(/\/+$/, "");
+const DE_PUNTA_A_PUNTA = "de punta a punta con la API local: alta de un negocio, ocupar un horario y cambiar el link";
+if (API_LOCAL && process.env.CLAVE_PANEL) {
+  // La build apunta a http://localhost:8000 si no se define otra: la prueba tiene que hablar con esa misma.
+  if (API_LOCAL !== "http://localhost:8000") throw new Error("API_LOCAL tiene que ser http://localhost:8000");
+  prueba(DE_PUNTA_A_PUNTA, async ({ contexto }) => {
+    // En localhost:3000: el origen que la API acepta por defecto (CORS_ORIGINS).
+    const web = await servir(3000, "localhost");
+    try {
+      await deAltaAAgenda(contexto, "http://localhost:3000");
+    } finally {
+      web.closeAllConnections?.();
+      await new Promise((listo) => web.close(listo));
+    }
+  });
+} else console.log(`— Sin API_LOCAL y CLAVE_PANEL no corre: ${DE_PUNTA_A_PUNTA}`);
+
+async function deAltaAAgenda(contexto, base) {
+  const nombre = `Consultorio de Prueba Pérez ${Date.now() % 100000}`;
+  const pagina = await contexto.newPage();
+  // Paso 1: el negocio.
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(process.env.CLAVE_PANEL);
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByRole("button", { name: "Dar de alta un negocio" }).click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill(nombre);
+  const id = nombre.toLowerCase().replace("é", "e").replaceAll(" ", "-").slice(0, 32);
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value.startsWith("consultorio-de-prueba-perez")));
+  const elId = await pagina.getByLabel("Nombre para el link").inputValue();
+  controlar(/^[a-z0-9-]{3,32}$/.test(elId) && id.startsWith("consultorio"), `el id no es legible: ${elId}`);
+  await pagina.getByLabel("Rubro").selectOption("odontologia");
+  await pagina.getByLabel("Zona").fill("La Plata");
+  await pagina.getByLabel("Dirección (opcional)").fill("Calle 50 N.º 123");
+  await pagina.getByLabel("Mostrarla a la gente").uncheck();
+  await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await capturar(pagina, "40-alta-1-negocio.png");
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  // Paso 2: dos servicios, uno con seña.
+  const servicio = (n) => pagina.getByRole("group", { name: `Servicio ${n}` });
+  await servicio(1).getByLabel("Nombre").fill("Consulta");
+  await servicio(1).getByLabel("Precio").fill("20.000");
+  await pagina.getByRole("button", { name: "Agregar otro servicio" }).click();
+  await servicio(2).getByLabel("Nombre").fill("Limpieza");
+  await servicio(2).getByLabel("Duración").selectOption("45");
+  await servicio(2).getByLabel("Seña").fill("5000");
+  await capturar(pagina, "41-alta-2-servicios.png");
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  // Paso 3: todos los días de 9 a 18, así mañana siempre hay horarios.
+  await pagina.getByRole("button", { name: "Dar de alta" }).click();
+  await pagina.getByText("Marcá al menos un día de atención.").waitFor();
+  for (const dia of ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]) {
+    await pagina.getByRole("checkbox", { name: dia }).check();
+  }
+  await pagina.getByRole("button", { name: "Agregar un corte al mediodía el domingo" }).click();
+  await capturar(pagina, "42-alta-3-horario.png");
+  await pagina.getByRole("button", { name: "Dar de alta" }).click();
+  // «Listo»: los links, cada uno con su Copiar.
+  await pagina.getByText("Su link de reservas").waitFor();
+  const linkAgenda = await pagina.getByText(/\/reservar\/agenda\/\?n=/).innerText();
+  controlar(new RegExp(`/reservar/agenda/\\?n=${elId}#k=[A-Za-z0-9_-]{43}$`).test(linkAgenda), "el link de la agenda no tiene la forma esperada");
+  controlar(await pagina.getByText(`?n=${elId}&via=google`, { exact: false }).isVisible(), "falta el link para Google");
+  controlar(await pagina.getByRole("button", { name: /^Copiar / }).count() >= 4, "faltan botones de copiar");
+  await capturar(pagina, "43-alta-listo.png");
+  // Volver a la lista y editar: el formulario viene cargado y el id no se toca.
+  await pagina.getByRole("button", { name: "Volver a los negocios" }).click();
+  const fila = pagina.locator("li", { hasText: nombre });
+  await fila.getByRole("button", { name: "Editar" }).click();
+  controlar(await pagina.getByLabel("Nombre", { exact: true }).inputValue() === nombre, "la edición no vino cargada");
+  controlar(!(await pagina.getByLabel("Nombre para el link").count()), "deja cambiar el id");
+
+  // La agenda, con el link privado: ocupa las 10 de mañana «por WhatsApp».
+  const agenda = await contexto.newPage();
+  agenda.on("dialog", (d) => void d.accept());
+  await agenda.goto(base + new URL(linkAgenda, base).pathname + new URL(linkAgenda, base).search + new URL(linkAgenda, base).hash);
+  await agenda.getByRole("button", { name: "Ocupar horario" }).click();
+  await agenda.getByRole("button", { name: "Mañana" }).click();
+  await agenda.getByRole("button", { name: "WhatsApp" }).click();
+  await capturar(agenda, "44-agenda-ocupar.png");
+  await agenda.getByRole("button", { name: "Ocupar a las 10:00" }).click();
+  await agenda.getByText(/Listo: ocupaste el .* de 10:00 a 10:30/).waitFor();
+  await agenda.getByText("Ocupado · WhatsApp").waitFor();
+  await capturar(agenda, "45-agenda-con-bloqueo.png");
+
+  // En /reservar esa hora ya no está; al liberarla, vuelve.
+  const horasDeManana = async () => {
+    const reservar = await contexto.newPage();
+    await reservar.goto(`${base}/reservar/?n=${elId}`);
+    await reservar.getByRole("button", { name: /Consulta/ }).click();
+    const boton = reservar.getByRole("button", { name: /^\d\d:\d\d/ });
+    await boton.first().waitFor();
+    await reservar.getByRole("button", { name: `${Number(mananaAr.slice(8))}/${Number(mananaAr.slice(5, 7))}` }).click();
+    const horas = (await boton.allInnerTexts()).map((h) => h.slice(0, 5));
+    await reservar.close();
+    return horas;
+  };
+  const conBloqueo = await horasDeManana();
+  controlar(conBloqueo.includes("09:30") && conBloqueo.includes("10:30"), `faltan horas libres: ${conBloqueo}`);
+  controlar(!conBloqueo.includes("10:00"), "las 10:00 ocupadas se siguen ofreciendo");
+  await agenda.locator("li", { hasText: "Ocupado · WhatsApp" }).getByRole("button", { name: "Liberar" }).click();
+  await agenda.getByText("Listo: ese horario vuelve a ofrecerse.").waitFor();
+  controlar((await horasDeManana()).includes("10:00"), "al liberarlas, las 10:00 no volvieron");
+
+  // Cambia su link: la página sigue andando con el nuevo y el viejo ya no abre.
+  await agenda.getByText("Bajar la agenda o cambiar mi link").click();
+  await agenda.getByRole("button", { name: "Cambiar mi link" }).click();
+  await agenda.getByText("Este es tu link nuevo").waitFor();
+  await capturar(agenda, "46-agenda-link-nuevo.png");
+  const linkNuevo = await agenda.getByText(/\/reservar\/agenda\/\?n=/).innerText();
+  controlar(linkNuevo !== linkAgenda && agenda.url().endsWith(new URL(linkNuevo, base).hash), "la página no quedó con el link nuevo");
+  await agenda.reload();
+  await agenda.getByRole("button", { name: "Ocupar horario" }).waitFor();
+  const vieja = await contexto.newPage();
+  await vieja.goto(base + new URL(linkAgenda, base).pathname + new URL(linkAgenda, base).search + new URL(linkAgenda, base).hash);
+  await vieja.getByText(/Este link de la agenda ya no anda/).waitFor();
+}
 
 // --- Correr ---
 

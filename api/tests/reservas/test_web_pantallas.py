@@ -27,6 +27,8 @@ from .ayudas import AHORA, LUNES, VIERNES
 WEB = Path(__file__).resolve().parents[3] / "web"
 PANTALLAS = WEB / "app"
 AGENDA = PANTALLAS / "reservar" / "agenda" / "page.tsx"
+# El alta (día 8) vive en /admin/reservas/alta, afuera de las dos carpetas del módulo: la pidió ahí Valentino.
+ALTA = sorted((PANTALLAS / "admin" / "reservas").rglob("*.ts*"))
 MODULO = [*sorted((PANTALLAS / "reservar").rglob("*.ts*")), *sorted((PANTALLAS / "turnos").rglob("*.ts*"))]
 
 pytestmark = pytest.mark.skipif(not (PANTALLAS / "turnos" / "page.tsx").exists(), reason="sin la carpeta web")
@@ -58,8 +60,39 @@ def test_la_agenda_manda_la_clave_solo_a_la_agenda_y_al_panel():
     rutas = set(re.findall(r"`(/[a-z/]+)", codigo))
     assert rutas == {"/negocios/", "/admin/reservas/"}, rutas
     assert codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
+    # Los paneles de ocupar y cerrar no hablan con la API ni ven la llave: los manda la página.
+    paneles = _codigo(AGENDA.parent / "ocupar.tsx")
+    assert not [p for p in ("fetch(", "X-Agenda", "llave", "Storage", "location.") if p in paneles]
     # La clave queda solo en la pestaña: nunca en localStorage ni en una cookie.
     assert "sessionStorage" in codigo and "localStorage" not in codigo and "document.cookie" not in codigo
+
+
+def test_el_alta_guarda_la_clave_solo_en_la_pestana_y_la_manda_solo_al_panel_de_reservas():
+    assert (PANTALLAS / "admin" / "reservas" / "alta" / "page.tsx") in ALTA
+    for archivo in ALTA:
+        codigo = _codigo(archivo)
+        for prohibido in ("localStorage", "document.cookie", "@/lib/", "ADMIN_CLAVE", "location.search",
+                          "location.href", "location.hash", "useSearchParams"):
+            assert prohibido not in codigo, (archivo.name, prohibido)
+        # Un solo lugar manda la clave, y siempre a /api/reservas/admin.
+        cliente = archivo.name == "panel.ts"
+        assert codigo.count("X-Clave") == codigo.count("fetch(") == (1 if cliente else 0), archivo
+        if cliente:
+            assert "`${API_RESERVAS}/api/reservas/admin${ruta}`" in codigo and "sessionStorage" in codigo
+    # Afuera del layout del panel de diagnósticos, que guarda su clave en localStorage.
+    assert not (PANTALLAS / "admin" / "layout.tsx").exists()
+    layout = _codigo(PANTALLAS / "admin" / "reservas" / "layout.tsx")
+    assert "index: false" in layout and 'referrer: "no-referrer"' in layout
+
+
+def test_los_rubros_y_las_vias_de_la_web_son_los_de_la_api():
+    from app.reservas import metricas
+
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    rubros = re.search(r"RUBROS[^=]*=\s*\{(.*?)\}", api, flags=re.S).group(1)
+    assert set(re.findall(r"(\w+):", rubros)) == set(catalogo.RUBROS)
+    vias = re.search(r"VIAS\s*=\s*\[(.*?)\]", api, flags=re.S).group(1)
+    assert tuple(re.findall(r'"(\w+)"', vias)) == metricas.VIAS
 
 
 # Día 6: /reservar también lee «via» (de qué link llegó, de una lista fija: viaDeLaDireccion), solo para contar.

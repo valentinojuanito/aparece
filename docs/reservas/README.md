@@ -9,10 +9,14 @@
 3. La reserva queda retenida 15 minutos y se confirma sola cuando el pago se comprueba. Lo comprueba el aviso de Mercado Pago (con la firma verificada y el pago consultado con el permiso del negocio) o una búsqueda de pagos cada 2 minutos.
 4. Nunca hay dos reservas en el mismo horario: cada reserva ocupa bloques de 5 minutos con `UNIQUE(recurso_id, inicio)` en la base, en la misma transacción.
 5. A quien reservó le llega por mail un código para ver y cancelar el turno, y al negocio un mail por cada turno y por cada cosa que tiene que resolver. Del cliente se guarda solo nombre, teléfono y email: nunca datos de salud.
-6. Cada negocio tiene su página para compartir (`/reservar/compartir/?n=negocio`): links para Instagram, WhatsApp y el mostrador, su QR, un cartel para imprimir y una imagen para historia. Cada link lleva `via` (qr, instagram, whatsapp_link, link), que solo sirve para contar de dónde llegó la reserva: no cambia precios, límites ni nada del recorrido.
+6. Cada negocio tiene su página para compartir (`/reservar/compartir/?n=negocio`): links para Instagram, WhatsApp y el mostrador, su QR, un cartel para imprimir y una imagen para historia. Cada link lleva `via` (qr, instagram, whatsapp_link, google, link), que solo sirve para contar de dónde llegó la reserva: no cambia precios, límites ni nada del recorrido.
 7. Se cuenta, sin datos personales, cuántas veces se abrió la página de un negocio y cuántas veces un agente pidió horarios (`res_contadores`), y el panel muestra por canal y `via` cuántas reservas se hicieron, se pagaron, vencieron, se cancelaron, vinieron o faltaron (esto último lo marca el panel cuando terminó el turno, con `POST /api/reservas/admin/reservas/{id}/asistencia`) (`GET /api/reservas/admin/metricas`, en JSON o en planilla CSV; `formato=csv_ar` para abrirla en un Excel en castellano). El demo y los negocios marcados como `prueba` quedan afuera salvo que se pidan.
 8. Cada negocio tiene su agenda (`/reservar/agenda/?n=negocio`, día 7): los turnos de hoy y mañana con hora, servicio, profesional, estado, seña, canal y `via`, y solo la inicial del nombre. Se actualiza sola cada 15 segundos. La de un negocio real se abre con su link privado (`/reservar/agenda/?n=negocio#k=LLAVE`, que el dueño guarda en el celu) o con la clave del panel; la de los demos, sin nada. Con el link o la clave se marca quién vino o faltó, se cancela y se baja en CSV. El link abre solo la agenda de ese negocio: lo saca el panel con `POST /api/reservas/admin/negocios/{id}/agenda/link` (sacar uno nuevo invalida el anterior; `DELETE` lo borra).
 9. Nombre, teléfono y email de cada persona se borran 12 meses después del turno (`retencion.py`, una vez por día, o a mano con `python -m app.reservas.retencion`). La reserva queda sin datos personales para las métricas, y el registro de la seña se conserva.
+
+10. Un negocio real se da de alta desde una pantalla (`/admin/reservas/alta/`, con `ADMIN_CLAVE`), en tres pasos: negocio, servicios y horario. Al guardar muestra todo lo que se lleva el dueño: link de reservas, QR, link privado de su agenda, link para conectar su Mercado Pago y link para Google. Desde ahí también se edita y se desactiva. La guía para hacerlo con el dueño al lado: [`alta-negocio.md`](alta-negocio.md).
+11. Desde su agenda, con su link privado, el dueño ocupa un horario que dio por WhatsApp, por teléfono o en el mostrador, cierra días y cambia su link. Un horario ocupado usa los mismos bloques que una reserva, así que nadie más lo puede reservar.
+12. La lista de lo que falta antes de cobrarle la seña a un negocio real está en `GET /api/reservas/salud` (`habilitacion`) y en el chequeo, que termina con «Se puede habilitar: sí» o «no, faltan: …». Es para mirar: no habilita nada.
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -70,7 +74,7 @@ $env:NEXT_PUBLIC_RESERVAS_API_URL = "http://localhost:8000"
 npm run dev
 ```
 
-Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. La página para compartir del demo está en `http://localhost:3000/reservar/compartir/?n=consultorio-demo`; para que el QR apunte a la dirección pública de verdad, al armar la web va `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (ver [`deploy.md`](deploy.md), paso 8). Sin esa variable la página avisa que el QR es de prueba.
+Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. Con `ADMIN_CLAVE` en `api/.env`, el alta de un negocio está en `http://localhost:3000/admin/reservas/alta/`. La página para compartir del demo está en `http://localhost:3000/reservar/compartir/?n=consultorio-demo`; para que el QR apunte a la dirección pública de verdad, al armar la web va `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (ver [`deploy.md`](deploy.md), paso 8). Sin esa variable la página avisa que el QR es de prueba.
 
 ## Pruebas
 
@@ -113,6 +117,8 @@ npm i --no-save playwright
 node scripts/probar-reservas.mjs
 ```
 
+Con la API local corriendo y su `ADMIN_CLAVE`, suma la prueba de punta a punta del alta: da de alta un negocio de prueba, ocupa un horario desde su agenda y mira que no salga en `/reservar`. Las dos variables van en la misma terminal: `API_LOCAL=http://localhost:8000` y `CLAVE_PANEL` con la clave de esa API.
+
 **El video del demo, en tu compu** (día 7). Con la API corriendo en `http://localhost:8000` (la semilla y uvicorn de arriba) y la web armada con `npm run build`, desde `web`:
 
 ```bash
@@ -150,6 +156,9 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `salud.py` | `GET /api/reservas/salud`: si la base responde y qué está configurado, solo con sí o no (público, día 6). |
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
+| `bloqueos.py` | Los horarios que el dueño ocupa por fuera y los días que cierra, desde su agenda. |
+| `alta.py` | El alta y la edición de un negocio real, y el id legible. |
+| `habilitacion.py` | La lista de lo que tiene que estar antes de `RESERVAS_SOLO_DEMO=0`. |
 | `llave_agenda.py` | El link privado de la agenda del dueño: una llave por negocio (en la base, solo su huella) que abre su agenda y sus acciones, y nada más. |
 | `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
@@ -163,6 +172,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
 | `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
+| `api/scripts/respaldo.py` | Baja una copia de la base a esta computadora, solo lectura, sin mostrar la cadena de conexión. Va a `api/respaldos/`, que no va a git. |
+| `web/app/admin/reservas/alta/` | El alta y la edición de un negocio real, y la pantalla «Listo». La clave del panel, solo en la pestaña. |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), con su JSON-LD. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña) o la llave del link del dueño (en `X-Agenda`, leída del `#k=` del link). |
@@ -176,7 +187,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-dia6/` | Capturas de la página para compartir, el cartel, la imagen para historia y las métricas. |
 | `docs/reservas/capturas-arreglos/` | Capturas de los arreglos de la prueba en Windows: `/turnos` (seña simulada, «Con este link…», con el teléfono, 404) y `/reservar/compartir` con la dirección de prueba. |
 | `docs/reservas/capturas-dia7/` | Capturas de la agenda (con y sin clave) y de los dos demos en 390×844. |
+| `docs/reservas/capturas-alta/` | Capturas del alta (tres pasos y «Listo») y de la agenda del dueño con un horario ocupado, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
-| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `deploy.md` (cómo publicarlo en Render) y `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio). |
+| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado) y `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.

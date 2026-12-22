@@ -24,7 +24,8 @@ import {
   textoDelCartel,
   type Destino,
 } from "../_lib/compartir";
-import { IconoCheck, IconoCopiar, IconoDescargar, IconoImprimir } from "../_lib/iconos";
+import { AvisoDePrueba, Bloque, Copiar, Texto } from "../_lib/copiar";
+import { IconoDescargar, IconoImprimir } from "../_lib/iconos";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cargando, Esqueleto, Falla, Marco, Mensaje } from "../_lib/ui";
 
 // Página para compartir el link de reservas de un negocio: /reservar/compartir/?n=ID. Se exporta estática y lee el
@@ -126,18 +127,7 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
       `}</style>
       <div className="pantalla">
         <Marco>
-          {avisoDePrueba && (
-            <div role="alert" className="mb-5 rounded-2xl border-4 border-(--r-error) bg-(--r-error-fondo) px-5 py-5 text-(--r-error)">
-              <p className="titular text-[24px] leading-tight font-bold">
-                Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.
-              </p>
-              <p className="mt-2 text-[16px] leading-snug">
-                Apunta a {linkParaLeer(destino.base)}, que puede no abrir en el celular de tus clientes. Pedile a
-                Aparecé el link definitivo antes de imprimir o publicar. El cartel y la imagen para historia también lo
-                dicen.
-              </p>
-            </div>
-          )}
+          {avisoDePrueba && <AvisoDePrueba base={destino.base} />}
           <Avisos demo={negocio.demo} avisos={ficha.avisos} />
           {destino.deprueba && negocio.demo && (
             // Lo de la dirección de prueba, en el demo: una línea, del mismo tamaño que el resto (no más chica).
@@ -284,68 +274,6 @@ function Listo({ ficha, destino }: { ficha: ServiciosDelNegocio; destino: Destin
         </div>
       )}
     </>
-  );
-}
-
-function Bloque({
-  titulo,
-  ayuda,
-  destacado = false,
-  children,
-}: {
-  titulo: string;
-  ayuda: string;
-  destacado?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className={`r-tarjeta mt-4 px-5 py-5 ${destacado ? "border-(--r-marca) border-2" : ""}`}>
-      <h2 className="text-[19px] font-bold">{titulo}</h2>
-      <p className="mt-1 text-[14px] text-(--r-texto-2)">{ayuda}</p>
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
-
-function Texto({ children }: { children: string }) {
-  return (
-    <p className="mb-3 rounded-xl border border-(--r-borde) bg-(--r-fondo) px-4 py-3 text-[15px] leading-snug break-all select-all">
-      {children}
-    </p>
-  );
-}
-
-function Copiar({ texto, que }: { texto: string; que: string }) {
-  const [estado, setEstado] = useState<"" | "ok" | "falla">("");
-  useEffect(() => {
-    if (!estado) return;
-    const t = setTimeout(() => setEstado(""), 2500);
-    return () => clearTimeout(t);
-  }, [estado]);
-  return (
-    <div className="flex flex-col">
-      <button
-        type="button"
-        className={BOTON_PRINCIPAL}
-        aria-label={`Copiar ${que}`}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(texto);
-            setEstado("ok");
-          } catch {
-            setEstado("falla");
-          }
-        }}
-      >
-        {estado === "ok" ? <IconoCheck className="size-5" /> : <IconoCopiar className="size-5" />}
-        {estado === "ok" ? "¡Copiado!" : "Copiar"}
-      </button>
-      {estado === "falla" && (
-        <p role="status" className="mt-2 text-[14px] text-(--r-texto-2)">
-          No se pudo copiar: mantené apretado el texto de arriba para copiarlo.
-        </p>
-      )}
-    </div>
   );
 }
 

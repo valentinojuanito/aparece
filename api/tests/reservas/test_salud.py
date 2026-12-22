@@ -18,7 +18,7 @@ from .mp_falso import CONFIG as CONFIG_MP
 from .mp_falso import conectar
 
 CAMPOS = {"commit", "base_responde", "solo_demo", "mails_configurados", "remitente_de_prueba", "mp_configurado",
-          "demo_cobra", "demo_conectado", "minutos_desde_la_ultima_busqueda_de_pagos"}
+          "demo_cobra", "demo_conectado", "minutos_desde_la_ultima_busqueda_de_pagos", "habilitacion"}
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -26,7 +26,9 @@ def test_sin_nada_configurado_dice_que_no_a_todo_y_que_esta_cerrado(cliente):
     respuesta = cliente.get("/api/reservas/salud")
     assert respuesta.status_code == 200
     assert respuesta.headers["cache-control"] == "no-store"
-    assert respuesta.json() == {
+    datos = respuesta.json()
+    datos.pop("habilitacion")  # test_habilitacion.py
+    assert datos == {
         "commit": None, "base_responde": True, "solo_demo": True, "mails_configurados": False,
         "remitente_de_prueba": None, "mp_configurado": False, "demo_cobra": False, "demo_conectado": False,
         "minutos_desde_la_ultima_busqueda_de_pagos": None}
@@ -46,7 +48,7 @@ def test_con_todo_configurado_dice_que_si_sin_mostrar_ningun_valor(cliente, mp, 
     datos = salud.salud(ahora=AHORA + timedelta(minutes=7, seconds=40))
     respuesta = cliente.get("/api/reservas/salud")
 
-    assert datos.model_dump() == {
+    assert datos.model_dump(exclude={"habilitacion"}) == {
         "commit": "0123456", "base_responde": True, "solo_demo": True, "mails_configurados": True,
         "remitente_de_prueba": False, "mp_configurado": True, "demo_cobra": True, "demo_conectado": True,
         "minutos_desde_la_ultima_busqueda_de_pagos": 7}

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CSS = path.join(WEB, "app/reservar/_lib/diseno.css");
-const CARPETAS = ["app/reservar", "app/turnos"].map((c) => path.join(WEB, c));
+const CARPETAS = ["app/reservar", "app/turnos", "app/admin/reservas"].map((c) => path.join(WEB, c));
 
 const css = await readFile(CSS, "utf8");
 const colores = Object.fromEntries([...css.matchAll(/--r-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));
@@ -19,7 +19,7 @@ colores.blanco = "#ffffff";
 
 // [texto, fondo, mínimo]
 const PARES = [
-  ...["fondo", "tarjeta", "marca-suave", "neutro-fondo"].flatMap((f) => [["texto", f, 4.5], ["texto-2", f, 4.5]]),
+  ...["fondo", "tarjeta", "marca-suave", "neutro-fondo", "ocupado-fondo"].flatMap((f) => [["texto", f, 4.5], ["texto-2", f, 4.5]]),
   ["marca", "tarjeta", 4.5],
   ["marca", "fondo", 4.5],
   ["marca", "marca-suave", 4.5],
@@ -35,6 +35,9 @@ const PARES = [
   ["neutro", "neutro-fondo", 4.5],
   ["neutro", "tarjeta", 4.5],
   ["marca", "sena-fondo", 4.5],
+  ["ocupado", "ocupado-fondo", 4.5],
+  ["ocupado", "tarjeta", 4.5],
+  ["marca", "ocupado-fondo", 4.5],
   // Lo que no es texto pero hay que ver (WCAG 1.4.11): el borde de campos y píldoras.
   ["borde-campo", "tarjeta", 3],
   ["borde-campo", "fondo", 3],
