@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CSS = path.join(WEB, "app/reservar/_lib/diseno.css");
-const CARPETAS = ["app/reservar", "app/turnos"].map((c) => path.join(WEB, c));
+const CARPETAS = ["app/reservar", "app/turnos", "app/admin/reservas"].map((c) => path.join(WEB, c));
 
 const css = await readFile(CSS, "utf8");
 const colores = Object.fromEntries([...css.matchAll(/--r-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));

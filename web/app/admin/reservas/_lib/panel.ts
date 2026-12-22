@@ -1,0 +1,266 @@
+import { API_RESERVAS } from "../../../reservar/_lib/api";
+
+// El cliente del panel de reservas: manda la clave (X-Clave) solo a /api/reservas/admin y la guarda solo en
+// sessionStorage (se borra al cerrar la pestaña). Nunca va en la dirección ni en localStorage.
+
+const GUARDADA = "aparece-panel-reservas-clave";
+const BORRADOR = "aparece-panel-reservas-borrador";
+
+export class FallaDelPanel extends Error {
+  constructor(
+    public estado: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+  }
+}
+
+export async function pedir<T>(
+  clave: string,
+  ruta: string,
+  metodo: "GET" | "POST" | "PUT" = "GET",
+  cuerpo?: unknown,
+): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${API_RESERVAS}/api/reservas/admin${ruta}`, {
+      method: metodo,
+      headers: { "X-Clave": clave, ...(cuerpo === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+  } catch {
+    throw new FallaDelPanel(0, "No pudimos conectarnos. Revisá la conexión y probá de nuevo: lo que cargaste sigue acá.");
+  }
+  if (!r.ok) {
+    let mensaje = "No pudimos completar el pedido. Probá de nuevo en un minuto.";
+    try {
+      const datos = await r.json();
+      if (typeof datos?.detail === "string") mensaje = datos.detail;
+    } catch {
+      // sin cuerpo legible
+    }
+    throw new FallaDelPanel(r.status, mensaje);
+  }
+  return (await r.json()) as T;
+}
+
+function leer(nombre: string): string {
+  try {
+    return window.sessionStorage.getItem(nombre) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function guardar(nombre: string, valor: string) {
+  try {
+    if (valor) window.sessionStorage.setItem(nombre, valor);
+    else window.sessionStorage.removeItem(nombre);
+  } catch {
+    // queda en memoria mientras dure la página
+  }
+}
+
+export const claveGuardada = () => leer(GUARDADA);
+export const guardarClave = (clave: string) => guardar(GUARDADA, clave);
+
+// El alta a medio cargar: si el celular recarga la página en el medio de la charla, no se pierde.
+export function borradorGuardado(): Formulario | null {
+  try {
+    return JSON.parse(leer(BORRADOR) || "null") as Formulario | null;
+  } catch {
+    return null;
+  }
+}
+export const guardarBorrador = (f: Formulario | null) => guardar(BORRADOR, f ? JSON.stringify(f) : "");
+
+// --- Lo que devuelve y recibe la API (api/app/reservas/alta.py) ---
+
+export type Tramo = { dia: number; desde: string; hasta: string };
+export type Ficha = {
+  negocio_id: string;
+  nombre: string;
+  rubro: string;
+  zona: string;
+  direccion: string | null;
+  direccion_publica: boolean;
+  telefono: string | null;
+  email: string | null;
+  activo: boolean;
+  prueba: boolean;
+  mp_conectado: boolean;
+  tiene_link: boolean;
+  profesionales: { id: string | null; nombre: string; horario: Tramo[] }[];
+  servicios: { id: string | null; nombre: string; duracion_minutos: number; precio: number | null; sena: number }[];
+  cierres: { id: string; desde: string; hasta: string }[];
+  avisos: string[];
+};
+export type NegocioDelPanel = {
+  negocio_id: string;
+  nombre: string;
+  zona: string;
+  activo: boolean;
+  prueba: boolean;
+  mp_conectado: boolean;
+};
+
+// --- El formulario: todo texto, como se escribe ---
+
+export type Rato = { desde: string; hasta: string };
+export type Semana = Rato[][]; // de lunes (0) a domingo (6); un día sin ratos está cerrado
+export type Formulario = {
+  // En la edición, el id del negocio: no se cambia. En un alta, null.
+  editando: string | null;
+  id: string;
+  idAMano: boolean;
+  nombre: string;
+  rubro: string;
+  zona: string;
+  direccion: string;
+  direccionPublica: boolean;
+  telefono: string;
+  email: string;
+  servicios: { id: string | null; nombre: string; duracion: string; precio: string; sena: string }[];
+  profesionales: { id: string | null; nombre: string; semana: Semana }[];
+  mismoHorario: boolean;
+  cierres: { id: string | null; desde: string; hasta: string }[];
+  quitarCierres: string[];
+};
+
+const semanaVacia = (): Semana => Array.from({ length: 7 }, () => []);
+
+export const servicioVacio = () => ({ id: null, nombre: "", duracion: "30", precio: "", sena: "" });
+
+export const formularioVacio = (): Formulario => ({
+  editando: null,
+  id: "",
+  idAMano: false,
+  nombre: "",
+  rubro: "",
+  zona: "",
+  direccion: "",
+  direccionPublica: true,
+  telefono: "",
+  email: "",
+  servicios: [servicioVacio()],
+  profesionales: [{ id: null, nombre: "", semana: semanaVacia() }],
+  mismoHorario: true,
+  cierres: [],
+  quitarCierres: [],
+});
+
+// La medianoche del final del día es «24:00» en la API y «00:00» en un campo de hora.
+const aCampo = (hora: string) => (hora === "24:00" ? "00:00" : hora);
+const deCampo = (hora: string) => (hora === "00:00" ? "24:00" : hora);
+
+export function deLaFicha(f: Ficha): Formulario {
+  const profesionales = f.profesionales.map((p) => {
+    const semana = semanaVacia();
+    for (const t of p.horario) semana[t.dia].push({ desde: t.desde, hasta: aCampo(t.hasta) });
+    return { id: p.id, nombre: p.nombre, semana };
+  });
+  const primera = JSON.stringify(profesionales[0]?.semana);
+  return {
+    ...formularioVacio(),
+    editando: f.negocio_id,
+    id: f.negocio_id,
+    idAMano: true,
+    nombre: f.nombre,
+    rubro: f.rubro,
+    zona: f.zona,
+    direccion: f.direccion ?? "",
+    direccionPublica: f.direccion_publica,
+    telefono: f.telefono ?? "",
+    email: f.email ?? "",
+    servicios: f.servicios.map((s) => ({
+      id: s.id,
+      nombre: s.nombre,
+      duracion: String(s.duracion_minutos),
+      precio: s.precio === null ? "" : String(s.precio),
+      sena: s.sena ? String(s.sena) : "",
+    })),
+    profesionales: profesionales.length ? profesionales : formularioVacio().profesionales,
+    mismoHorario: profesionales.every((p) => JSON.stringify(p.semana) === primera),
+    cierres: f.cierres,
+  };
+}
+
+// «20.000» o «$ 20000» → 20000. Vacío, null. Lo que no es un número entero, NaN.
+export function plata(texto: string): number | null {
+  const limpio = texto.replace(/[$\s.]/g, "");
+  if (!limpio) return null;
+  return /^\d{1,9}$/.test(limpio) ? Number(limpio) : NaN;
+}
+
+export const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
+// Qué falta en cada paso, en palabras. La API vuelve a mirar todo: esto es para no llegar al final con algo vacío.
+export function loQueFalta(f: Formulario, paso: number): string | null {
+  if (paso === 1) {
+    if (!f.nombre.trim()) return "Falta el nombre del negocio.";
+    if (!f.rubro) return "Elegí el rubro.";
+    if (!f.zona.trim()) return "Falta la zona (barrio o ciudad).";
+    if (!f.email.trim()) return "Falta el mail del dueño: ahí le llegan los avisos.";
+    if (!f.editando && f.id && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.id))
+      return "El nombre del link lleva solo minúsculas sin acento, números y guiones.";
+    return null;
+  }
+  if (paso === 2) {
+    if (!f.servicios.length) return "Cargá al menos un servicio.";
+    for (const s of f.servicios) {
+      if (!s.nombre.trim()) return "A un servicio le falta el nombre.";
+      const precio = plata(s.precio);
+      const sena = plata(s.sena);
+      if (Number.isNaN(precio) || Number.isNaN(sena))
+        return `En «${s.nombre}», el precio y la seña van en pesos, solo con números.`;
+      if (precio !== null && (sena ?? 0) > precio) return `En «${s.nombre}», la seña es más que el precio.`;
+    }
+    if (f.profesionales.length > 1 && f.profesionales.some((p) => !p.nombre.trim()))
+      return "A un profesional le falta el nombre.";
+    return null;
+  }
+  for (const p of f.mismoHorario ? f.profesionales.slice(0, 1) : f.profesionales) {
+    const de = f.mismoHorario || f.profesionales.length === 1 ? "" : ` de ${p.nombre}`;
+    if (p.semana.every((ratos) => !ratos.length)) return `Marcá al menos un día de atención${de}.`;
+    for (const [dia, ratos] of p.semana.entries()) {
+      for (const r of ratos) {
+        if (!r.desde || !r.hasta) return `Falta una hora en el ${DIAS[dia].toLowerCase()}${de}.`;
+        if (r.desde >= deCampo(r.hasta)) return `En el ${DIAS[dia].toLowerCase()}${de}, el horario termina antes de empezar.`;
+      }
+    }
+  }
+  if (f.cierres.some((c) => !c.desde)) return "A un cierre le falta la fecha.";
+  return null;
+}
+
+export function paraLaApi(f: Formulario) {
+  const datos = {
+    nombre: f.nombre.trim(),
+    rubro: f.rubro,
+    zona: f.zona.trim(),
+    direccion: f.direccion.trim() || null,
+    direccion_publica: f.direccionPublica,
+    telefono: f.telefono.trim() || null,
+    email: f.email.trim(),
+    servicios: f.servicios.map((s) => ({
+      id: s.id,
+      nombre: s.nombre.trim(),
+      duracion_minutos: Number(s.duracion),
+      precio: plata(s.precio),
+      sena: plata(s.sena) ?? 0,
+    })),
+    profesionales: f.profesionales.map((p) => ({
+      id: p.id,
+      // Si atiende una sola persona y no se cargó quién, el turno es «con» el negocio.
+      nombre: p.nombre.trim() || f.nombre.trim(),
+      horario: (f.mismoHorario ? f.profesionales[0] : p).semana.flatMap((ratos, dia) =>
+        ratos.map((r) => ({ dia, desde: r.desde, hasta: deCampo(r.hasta) })),
+      ),
+    })),
+    cierres: f.cierres.filter((c) => !c.id).map((c) => ({ desde: c.desde, hasta: c.hasta || c.desde })),
+  };
+  return f.editando ? { ...datos, quitar_cierres: f.quitarCierres } : { ...datos, id: f.id || null };
+}

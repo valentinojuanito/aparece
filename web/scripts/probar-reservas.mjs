@@ -10,6 +10,9 @@
 // solo por lo que contesta la API.
 //
 // Con SOLO=texto, solo las pruebas cuyo nombre lo incluye.
+// Con API_LOCAL=http://localhost:8000 y CLAVE_PANEL=(la ADMIN_CLAVE de esa API), corre además la prueba de punta a punta
+// del alta contra la API local de verdad (nada interceptado): da de alta un negocio de prueba, ocupa un horario desde su
+// agenda y mira que no salga en /reservar. Sin esas dos variables, la saltea y lo dice. Nunca contra Render.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -37,7 +40,7 @@ const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
   ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".txt": "text/plain",
   ".woff2": "font/woff2" };
 
-function servir() {
+function servir(puerto = 0, donde = "127.0.0.1") {
   const servidor = http.createServer(async (pedido, respuesta) => {
     const ruta = decodeURIComponent(new URL(pedido.url, "http://x").pathname);
     let archivo = path.join(OUT, ruta);
@@ -53,7 +56,10 @@ function servir() {
       respuesta.writeHead(404, { "content-type": "text/html" }).end(noEsta);
     }
   });
-  return new Promise((listo) => servidor.listen(0, "127.0.0.1", () => listo(servidor)));
+  return new Promise((listo, falla) => {
+    servidor.once("error", falla);
+    servidor.listen(puerto, donde, () => listo(servidor));
+  });
 }
 
 // --- API falsa ---
@@ -778,7 +784,7 @@ prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no ca
 prueba("la página para reservar manda la via de su dirección, de la lista fija", async ({ contexto, base }) => {
   const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
   const id = EJEMPLO.servicios.negocio.id;
-  for (const [enLaDireccion, mandada] of [["QR", "qr"], ["whatsapp_link", "whatsapp_link"], ["tiktok", "otro"], ["", "link"]]) {
+  for (const [enLaDireccion, mandada] of [["QR", "qr"], ["whatsapp_link", "whatsapp_link"], ["google", "google"], ["tiktok", "otro"], ["", "link"]]) {
     const pagina = await contexto.newPage();
     await pagina.goto(`${base}/reservar/?n=${id}&via=${encodeURIComponent(enLaDireccion)}`);
     await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
@@ -1084,6 +1090,111 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   await pagina.getByText(/Este link de la agenda ya no anda/).waitFor();
   controlar(await pagina.getByText(/abrí el link privado que te pasó Aparecé/).isVisible(), "no explica cómo entrar");
 });
+
+// --- Alta de un negocio (día 8) ---
+
+prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
+  let buena = false;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (!buena) return [401, { detail: "Clave incorrecta." }];
+    if (p.ruta.endsWith("/id-de-negocio")) return [200, { negocio_id: "consultorio-dra-perez" }];
+    return [200, { negocios: [] }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  controlar(await pagina.locator('meta[name="robots"][content*="noindex"]').count(), "la página se puede indexar");
+  controlar(await pagina.locator('meta[name="referrer"][content="no-referrer"]').count(), "falta no-referrer");
+  controlar(!pedidos.length, "pidió algo sin la clave");
+  await pagina.getByLabel("Clave del panel").fill("mala");
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByText("La clave no es correcta.").waitFor();
+  buena = true;
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByRole("button", { name: "Dar de alta un negocio" }).click();
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  await pagina.getByText("Falta el nombre del negocio.").waitFor();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Dra. Pérez");
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "consultorio-dra-perez"));
+  await pagina.reload();
+  await pagina.getByRole("button", { name: /Seguir con lo que quedó a medias: Consultorio Dra. Pérez/ }).waitFor();
+  const guardado = await pagina.evaluate(() => [JSON.stringify(sessionStorage), JSON.stringify(localStorage), document.cookie]);
+  controlar(guardado[0].includes(CLAVE_PANEL) && !(guardado[1] + guardado[2]).includes(CLAVE_PANEL), "la clave salió de la pestaña");
+  controlar(pedidos.every((p) => p.ruta.startsWith("/api/reservas/admin/") && p.clave && !p.query.includes(p.clave)), "la clave fue a otro lado");
+  await pagina.getByRole("button", { name: "Salir" }).click();
+  controlar(await pagina.evaluate(() => sessionStorage.length) === 0, "Salir dejó algo guardado");
+});
+
+const API_LOCAL = (process.env.API_LOCAL ?? "").replace(/\/+$/, "");
+const DE_PUNTA_A_PUNTA = "de punta a punta con la API local: alta de un negocio, ocupar un horario y cambiar el link";
+if (API_LOCAL && process.env.CLAVE_PANEL) {
+  // La build apunta a http://localhost:8000 si no se define otra: la prueba tiene que hablar con esa misma.
+  if (API_LOCAL !== "http://localhost:8000") throw new Error("API_LOCAL tiene que ser http://localhost:8000");
+  prueba(DE_PUNTA_A_PUNTA, async ({ contexto }) => {
+    // En localhost:3000: el origen que la API acepta por defecto (CORS_ORIGINS).
+    const web = await servir(3000, "localhost");
+    try {
+      await deAltaAAgenda(contexto, "http://localhost:3000");
+    } finally {
+      web.closeAllConnections?.();
+      await new Promise((listo) => web.close(listo));
+    }
+  });
+} else console.log(`— Sin API_LOCAL y CLAVE_PANEL no corre: ${DE_PUNTA_A_PUNTA}`);
+
+async function deAltaAAgenda(contexto, base) {
+  const nombre = `Consultorio de Prueba Pérez ${Date.now() % 100000}`;
+  const pagina = await contexto.newPage();
+  // Paso 1: el negocio.
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(process.env.CLAVE_PANEL);
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  await pagina.getByRole("button", { name: "Dar de alta un negocio" }).click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill(nombre);
+  const id = nombre.toLowerCase().replace("é", "e").replaceAll(" ", "-").slice(0, 32);
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value.startsWith("consultorio-de-prueba-perez")));
+  const elId = await pagina.getByLabel("Nombre para el link").inputValue();
+  controlar(/^[a-z0-9-]{3,32}$/.test(elId) && id.startsWith("consultorio"), `el id no es legible: ${elId}`);
+  await pagina.getByLabel("Rubro").selectOption("odontologia");
+  await pagina.getByLabel("Zona").fill("La Plata");
+  await pagina.getByLabel("Dirección (opcional)").fill("Calle 50 N.º 123");
+  await pagina.getByLabel("Mostrarla a la gente").uncheck();
+  await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await capturar(pagina, "40-alta-1-negocio.png");
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  // Paso 2: dos servicios, uno con seña.
+  const servicio = (n) => pagina.getByRole("group", { name: `Servicio ${n}` });
+  await servicio(1).getByLabel("Nombre").fill("Consulta");
+  await servicio(1).getByLabel("Precio").fill("20.000");
+  await pagina.getByRole("button", { name: "Agregar otro servicio" }).click();
+  await servicio(2).getByLabel("Nombre").fill("Limpieza");
+  await servicio(2).getByLabel("Duración").selectOption("45");
+  await servicio(2).getByLabel("Seña").fill("5000");
+  await capturar(pagina, "41-alta-2-servicios.png");
+  await pagina.getByRole("button", { name: "Seguir" }).click();
+  // Paso 3: todos los días de 9 a 18, así mañana siempre hay horarios.
+  await pagina.getByRole("button", { name: "Dar de alta" }).click();
+  await pagina.getByText("Marcá al menos un día de atención.").waitFor();
+  for (const dia of ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]) {
+    await pagina.getByRole("checkbox", { name: dia }).check();
+  }
+  await pagina.getByRole("button", { name: "Agregar un corte al mediodía el domingo" }).click();
+  await capturar(pagina, "42-alta-3-horario.png");
+  await pagina.getByRole("button", { name: "Dar de alta" }).click();
+  // «Listo»: los links, cada uno con su Copiar.
+  await pagina.getByText("Su link de reservas").waitFor();
+  const linkAgenda = await pagina.getByText(/\/reservar\/agenda\/\?n=/).innerText();
+  controlar(new RegExp(`/reservar/agenda/\\?n=${elId}#k=[A-Za-z0-9_-]{43}$`).test(linkAgenda), "el link de la agenda no tiene la forma esperada");
+  controlar(await pagina.getByText(`?n=${elId}&via=google`, { exact: false }).isVisible(), "falta el link para Google");
+  controlar(await pagina.getByRole("button", { name: /^Copiar / }).count() >= 4, "faltan botones de copiar");
+  await capturar(pagina, "43-alta-listo.png");
+  // Volver a la lista y editar: el formulario viene cargado y el id no se toca.
+  await pagina.getByRole("button", { name: "Volver a los negocios" }).click();
+  const fila = pagina.locator("li", { hasText: nombre });
+  await fila.getByRole("button", { name: "Editar" }).click();
+  controlar(await pagina.getByLabel("Nombre", { exact: true }).inputValue() === nombre, "la edición no vino cargada");
+  controlar(!(await pagina.getByLabel("Nombre para el link").count()), "deja cambiar el id");
+}
 
 // --- Correr ---
 

@@ -58,7 +58,7 @@ def contadores():
 
 
 @pytest.mark.parametrize("enviado, guardado", [
-    ("qr", "qr"), ("instagram", "instagram"), ("whatsapp_link", "whatsapp_link"), ("link", "link"), ("otro", "otro"),
+    ("qr", "qr"), ("instagram", "instagram"), ("google", "google"), ("whatsapp_link", "whatsapp_link"), ("link", "link"), ("otro", "otro"),
     ("QR", "qr"), (" instagram ", "instagram"),
     ("tiktok", "otro"), ("<script>", "otro"), ("x" * 500, "otro"), ("dolor de muela", "otro"),
     (None, "link"), ("", "link"),

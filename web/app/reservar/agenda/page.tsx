@@ -141,6 +141,7 @@ const CANALES: Record<string, string> = {
 const VIAS: Record<string, string> = {
   qr: "QR",
   instagram: "Instagram",
+  google: "Google",
   whatsapp_link: "link de WhatsApp",
   link: "link",
   otro: "otro link",
