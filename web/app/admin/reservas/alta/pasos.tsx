@@ -344,6 +344,51 @@ export function PasoHorario({ f, cambiar }: Paso) {
           ))}
         </div>
       </section>
+      <section className={`${TARJETA} mt-4`} aria-labelledby="mostrador">
+        <h2 id="mostrador" className="text-[19px] font-bold">
+          Horario del mostrador
+        </h2>
+        <p className="mt-1 text-[14px] leading-snug text-(--r-texto-2)">
+          Cuándo hay alguien para atender el teléfono. Es solo para contarle al dueño, en el resumen de los lunes, cuántas
+          reservas entraron fuera de ese horario: no cambia cuándo hay turnos.
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {(["desde", "hasta"] as const).map((cual) => (
+            <label key={cual} className={ETIQUETA}>
+              {cual === "desde" ? "Abre" : "Cierra"}
+              <input
+                type="time"
+                step={300}
+                className={CAMPO}
+                value={f.mostrador[cual]}
+                onChange={(e) => cambiar({ mostrador: { ...f.mostrador, [cual]: e.target.value } })}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-x-3" role="group" aria-label="Días del mostrador">
+          {DIAS.map((dia, n) => (
+            <label key={dia} className="flex min-h-12 items-center gap-3 text-[16px]">
+              <input
+                type="checkbox"
+                className="size-6 accent-(--r-marca)"
+                checked={f.mostrador.dias.includes(n)}
+                onChange={(e) =>
+                  cambiar({
+                    mostrador: {
+                      ...f.mostrador,
+                      dias: e.target.checked
+                        ? [...f.mostrador.dias, n].sort((a, b) => a - b)
+                        : f.mostrador.dias.filter((d) => d !== n),
+                    },
+                  })
+                }
+              />
+              {dia}
+            </label>
+          ))}
+        </div>
+      </section>
       <section className={`${TARJETA} mt-4`} aria-labelledby="cerrados">
         <h2 id="cerrados" className="text-[19px] font-bold">
           Días cerrados

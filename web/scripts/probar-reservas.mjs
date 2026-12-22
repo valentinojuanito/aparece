@@ -1204,6 +1204,32 @@ prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada
 
 // --- Alta de un negocio (día 8) ---
 
+prueba("resumen semanal: la baja pide un toque, y desde ahí mismo se puede volver", async ({ contexto, base }) => {
+  const LLAVE = "Rs9-".repeat(8);
+  const pedidos = await conAgenda(contexto, async (p) =>
+    p.cuerpo?.llave === LLAVE ? [200, { recibir: p.cuerpo.recibir }] : [404, { detail: "Ese link no anda." }]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/resumen/?n=estetica-real#k=${LLAVE}`);
+  await pagina.getByText("¿No querés recibir más el resumen semanal?").waitFor();
+  controlar(!pedidos.length, "se dio de baja con solo abrir el link");
+  await capturar(pagina, "38-resumen-baja.png");
+  await pagina.getByRole("button", { name: "No recibirlo más" }).click();
+  await pagina.getByText("Listo: no te llega más").waitFor();
+  await pagina.getByRole("button", { name: "Volver a recibirlo" }).click();
+  await pagina.getByText("Listo: te vuelve a llegar los lunes").waitFor();
+  controlar(JSON.stringify(pedidos.map((p) => [p.ruta, p.cuerpo.recibir])) === JSON.stringify([
+    ["/api/reservas/negocios/estetica-real/resumen", false], ["/api/reservas/negocios/estetica-real/resumen", true]]),
+    `pedidos: ${JSON.stringify(pedidos)}`);
+  controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(k), LLAVE),
+    "guardó la llave");
+  await pagina.goto(`${base}/reservar/resumen/?n=estetica-real#k=${"x".repeat(32)}`);
+  await pagina.reload();
+  await pagina.getByRole("button", { name: "No recibirlo más" }).click();
+  await pagina.getByText("Ese link no anda.").waitFor();
+  await pagina.goto(`${base}/reservar/resumen/?n=estetica-real`);
+  await pagina.getByText("A este link le falta una parte").waitFor();
+});
+
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
   let buena = false;
   const pedidos = await conAgenda(contexto, async (p) => {

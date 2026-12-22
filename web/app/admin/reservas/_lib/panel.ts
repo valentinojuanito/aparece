@@ -70,7 +70,9 @@ export const guardarClave = (clave: string) => guardar(GUARDADA, clave);
 // El alta a medio cargar: si el celular recarga la página en el medio de la charla, no se pierde.
 export function borradorGuardado(): Formulario | null {
   try {
-    return JSON.parse(leer(BORRADOR) || "null") as Formulario | null;
+    const borrador = JSON.parse(leer(BORRADOR) || "null") as Formulario | null;
+    // Uno de una versión anterior puede no tener los campos nuevos.
+    return borrador && { ...formularioVacio(), ...borrador };
   } catch {
     return null;
   }
@@ -80,6 +82,8 @@ export const guardarBorrador = (f: Formulario | null) => guardar(BORRADOR, f ? J
 // --- Lo que devuelve y recibe la API (api/app/reservas/alta.py) ---
 
 export type Tramo = { dia: number; desde: string; hasta: string };
+// A qué hora hay alguien para atender el teléfono: solo para el resumen semanal.
+export type Mostrador = { desde: string; hasta: string; dias: number[] };
 export type Ficha = {
   negocio_id: string;
   nombre: string;
@@ -90,6 +94,7 @@ export type Ficha = {
   telefono: string | null;
   email: string | null;
   faltas_de_cada_10?: number | null;
+  mostrador?: Mostrador;
   activo: boolean;
   prueba: boolean;
   mp_conectado: boolean;
@@ -126,6 +131,7 @@ export type Formulario = {
   email: string;
   // Cuántos faltan de cada 10, según el dueño: "0" a "10", o "" si no lo dijo.
   faltas: string;
+  mostrador: Mostrador;
   servicios: { id: string | null; nombre: string; duracion: string; precio: string; sena: string }[];
   profesionales: { id: string | null; nombre: string; semana: Semana }[];
   mismoHorario: boolean;
@@ -149,6 +155,7 @@ export const formularioVacio = (): Formulario => ({
   telefono: "",
   email: "",
   faltas: "",
+  mostrador: { desde: "09:00", hasta: "19:00", dias: [0, 1, 2, 3, 4] },
   servicios: [servicioVacio()],
   profesionales: [{ id: null, nombre: "", semana: semanaVacia() }],
   mismoHorario: true,
@@ -183,6 +190,9 @@ export function deLaFicha(f: Ficha): Formulario {
     telefono: f.telefono ?? "",
     email: f.email ?? "",
     faltas: f.faltas_de_cada_10 == null ? "" : String(f.faltas_de_cada_10),
+    mostrador: f.mostrador
+      ? { ...f.mostrador, hasta: aCampo(f.mostrador.hasta) }
+      : formularioVacio().mostrador,
     servicios: f.servicios.map((s) => ({
       id: s.id,
       nombre: s.nombre,
@@ -241,6 +251,9 @@ export function loQueFalta(f: Formulario, paso: number): string | null {
       }
     }
   }
+  const m = f.mostrador;
+  if (!m.dias.length) return "Marcá al menos un día en el horario del mostrador.";
+  if (!m.desde || !m.hasta || m.desde >= deCampo(m.hasta)) return "Revisá las horas del mostrador.";
   if (f.cierres.some((c) => !c.desde)) return "A un cierre le falta la fecha.";
   return null;
 }
@@ -255,6 +268,7 @@ export function paraLaApi(f: Formulario) {
     telefono: f.telefono.trim() || null,
     email: f.email.trim(),
     faltas_de_cada_10: f.faltas === "" ? null : Number(f.faltas),
+    mostrador: { ...f.mostrador, hasta: deCampo(f.mostrador.hasta) },
     servicios: f.servicios.map((s) => ({
       id: s.id,
       nombre: s.nombre.trim(),

@@ -563,7 +563,7 @@ def test_la_migracion_agrega_las_columnas_nuevas_sin_tocar_lo_que_habia(tmp_path
     revisor = inspect(db._engine)
     assert {"via", "confirmada_en", "asistencia_marcada", "asistencia_deshecha"} <= {
         c["name"] for c in revisor.get_columns("res_reservas")}
-    assert {"prueba", "faltas_de_cada_10"} <= {c["name"] for c in revisor.get_columns("res_negocios")}
+    assert {"prueba", "faltas_de_cada_10", "mostrador_desde", "resumen_llave", "resumen_baja"} <= {c["name"] for c in revisor.get_columns("res_negocios")}
     with db._engine.connect() as con:
         assert con.execute(text("SELECT origen, via, confirmada_en FROM res_reservas")).one() == ("claude", "", None)
         assert con.execute(text("SELECT prueba FROM res_negocios")).scalar() in (0, False)

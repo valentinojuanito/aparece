@@ -109,9 +109,15 @@ def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
 _PRUEBA = "Es una prueba con un negocio inventado: no hay ningún turno real."
 
 
+def link_de_baja(negocio_id: str, llave: str) -> str | None:
+    """La página para dejar de recibir el resumen semanal. La llave va después del «#»: no llega a ningún servidor."""
+    web = web_url()
+    return f"{web}/reservar/resumen/?n={negocio_id}#k={llave}" if web else None
+
+
 def _armar(*, asunto: str, titulo: str, filas: list[tuple[str, str]], parrafos: list[str],
            boton: tuple[str, str] | None = None, pie: list[str], demo: bool, datos: dict[str, str],
-           responder_a: str | None = None) -> Mensaje:
+           responder_a: str | None = None, link_del_pie: tuple[str, str] | None = None) -> Mensaje:
     """El mail en HTML (escapado) y en texto. Todo lo que entra ya viene limpio; acá se escapa para el HTML."""
     if demo:
         asunto = "[Prueba] " + asunto
@@ -128,6 +134,10 @@ def _armar(*, asunto: str, titulo: str, filas: list[tuple[str, str]], parrafos: 
                   f'padding:12px 18px;border-radius:999px;text-decoration:none;display:inline-block">'
                   f'{e(texto_boton)}</a></p>')
     abajo = "".join(f'<p style="margin:0 0 6px">{e(p)}</p>' for p in pie)
+    if link_del_pie:
+        texto_link, url = link_del_pie
+        abajo += (f'<p style="margin:0 0 6px"><a href="{e(url, quote=True)}" style="color:#6b6b6b">{e(texto_link)}</a>'
+                  '</p>')
     html_final = (
         '<!doctype html><html lang="es"><body style="margin:0;background:#f6f4ef">'
         '<div style="max-width:520px;margin:0 auto;padding:24px 20px;font-family:-apple-system,Segoe UI,Roboto,'
@@ -140,6 +150,8 @@ def _armar(*, asunto: str, titulo: str, filas: list[tuple[str, str]], parrafos: 
     if boton:
         lineas += ["", f"{boton[0]}: {boton[1]}"]
     lineas += ["", "--", *pie]
+    if link_del_pie:
+        lineas.append(f"{link_del_pie[0]}: {link_del_pie[1]}")
     return Mensaje(asunto=asunto, html=html_final, texto="\n".join(lineas) + "\n", datos=datos,
                    responder_a=responder_a)
 
@@ -234,6 +246,29 @@ def al_negocio_reserva(t: Turno, tipo: str) -> Mensaje:
     return _armar(asunto=asunto, titulo=titulo, filas=filas, parrafos=parrafos,
                   boton=("Tu página de reservas", link) if link else None, pie=[_AL_NEGOCIO], demo=t.demo,
                   datos=_datos(t, link))
+
+
+def al_negocio_resumen(r, *, negocio) -> Mensaje | None:
+    """El resumen semanal (resumen.Resumen), solo con números. None si no hay cómo darse de baja: sin eso no se manda."""
+    baja = link_de_baja(negocio.id, negocio.resumen_llave)
+    if baja is None:
+        return None
+    fechas = f"del {r.desde.day}/{r.desde.month} al {r.hasta.day}/{r.hasta.month}"
+    cuantas = f"{r.reservas} {'reserva' if r.reservas == 1 else 'reservas'}"
+    filas = [("Reservas", str(r.reservas)), ("Por IA", str(r.por_ia)), ("Por tu link", str(r.por_link)),
+             ("Por el QR", str(r.por_qr)), ("Por Google", str(r.por_google)),
+             ("Fuera del horario del mostrador", str(r.fuera_del_mostrador)),
+             ("Señas cobradas", f"{r.senas} ({pesos(r.senas_pesos)})" if r.senas else "0")]
+    if r.faltas is not None:
+        tasa = f"{r.faltas:g}".replace(".", ",")
+        filas.append(("Faltas", f"{tasa}% ({r.ausente} de {r.asistio + r.ausente} turnos marcados)"))
+    return _armar(
+        asunto=f"Tu semana en {_sin_links(negocio.nombre)}: {cuantas}", titulo=f"Tu semana {fechas}", filas=filas,
+        parrafos=["Cuenta las reservas que se hicieron esa semana, aunque el turno sea más adelante."],
+        pie=["Te lo manda Aparecé, el sistema de reservas de tu negocio, los lunes. Las señas van directo a tu Mercado "
+             "Pago."],
+        link_del_pie=("No quiero recibir más este resumen", baja), demo=bool(negocio.demo),
+        datos={"semana": fechas, "reservas": str(r.reservas)})
 
 
 _ASUNTOS = {

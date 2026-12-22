@@ -81,7 +81,10 @@ TEXTOS = {
     "res_negocios": {"id", "nombre", "rubro", "zona", "direccion", "telefono", "email", "mp_user_id",
                      "mp_access_token_cifrado", "mp_refresh_token_cifrado",
                      # La huella (sha256) de la llave del link privado de la agenda, nunca la llave.
-                     "agenda_huella"},
+                     "agenda_huella",
+                     # Los días que atiende el mostrador («01234») y la llave del link para dejar de recibir el resumen
+                     # semanal, que solo sirve para eso (resumen.py).
+                     "mostrador_dias", "resumen_llave"},
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion"},
     "res_reglas": {"id", "recurso_id"},

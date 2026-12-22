@@ -127,6 +127,17 @@ def test_el_fragmento_solo_se_lee_con_una_forma_fija():
     assert 'window.history.replaceState(window.history.state, "", `/turnos/?r=${id}`)' in turnos
 
 
+def test_la_baja_del_resumen_no_guarda_la_llave_y_pide_un_toque():
+    pagina = _codigo(PANTALLAS / "reservar" / "resumen" / "page.tsx")
+    assert pagina.count("window.location.hash") == 1 and "/^#k=([A-Za-z0-9_-]{32})$/" in pagina
+    assert not [p for p in ("Storage", "document.cookie", "fetch(", "location.href") if p in pagina]
+    # Abrir el link no da de baja a nadie (los antivirus de correo los abren solos): solo el botón.
+    assert pagina.count("apiReservas.resumenPorMail(") == 1 and pagina.count("onClick={() => void cambiar(") == 1
+    assert "cambiar(" not in pagina.split("useEffect(")[1].split(";")[0]
+    layout = _codigo(PANTALLAS / "reservar" / "resumen" / "layout.tsx")
+    assert "index: false" in layout and 'referrer: "no-referrer"' in layout
+
+
 def test_las_respuestas_de_ejemplo_son_las_de_la_api():
     ejemplo = json.loads((WEB / "scripts" / "reservas-ejemplo.json").read_text(encoding="utf-8"))
     for clave, modelo in [("servicios", ServiciosDelNegocio), ("servicios_demo", ServiciosDelNegocio),

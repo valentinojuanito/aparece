@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import agenda, alta, avisos, bloqueos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, salud
+from . import agenda, alta, avisos, bloqueos, catalogo, limites, llave_agenda, metricas, pagos_mp, reservas, resumen, salud
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
@@ -350,6 +350,24 @@ def deshacer_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str,
     try:
         _solo_el_dueno(negocio_id, x_agenda)
         return reservas.deshacer_asistencia(reserva_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+class ResumenPorMail(_Cuerpo):
+    llave: str = Field(max_length=200, description="La que lleva el link del mail.")
+    recibir: bool = Field(description="false: no recibirlo más. true: volver a recibirlo.")
+
+
+@router.post("/negocios/{negocio_id}/resumen", response_model=resumen.Suscripcion,
+             dependencies=[Depends(_limite_escritura)])
+def cambiar_el_resumen(negocio_id: str, cuerpo: ResumenPorMail):
+    """El dueño deja de recibir el resumen semanal, o lo vuelve a recibir, con el link que lleva cada mail. Es un POST y
+    no alcanza con abrir el link: los antivirus de correo los abren solos."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        with reservas.errores_de_la_base():
+            return resumen.cambiar(negocio_id, cuerpo.llave, cuerpo.recibir, ahora=reservas._ahora())
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

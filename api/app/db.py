@@ -156,6 +156,11 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_negocios", "direccion_publica", "NOT NULL DEFAULT TRUE"),
     ("res_reservas", "servicio_nombre", "NOT NULL DEFAULT ''"),
     ("res_negocios", "faltas_de_cada_10", ""),
+    ("res_negocios", "mostrador_desde", "NOT NULL DEFAULT 540"),
+    ("res_negocios", "mostrador_hasta", "NOT NULL DEFAULT 1140"),
+    ("res_negocios", "mostrador_dias", "NOT NULL DEFAULT '01234'"),
+    ("res_negocios", "resumen_llave", ""),
+    ("res_negocios", "resumen_baja", ""),
     ("res_reservas", "asistencia_marcada", ""),
     ("res_reservas", "asistencia_deshecha", ""),
 )

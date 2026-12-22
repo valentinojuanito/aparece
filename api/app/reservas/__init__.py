@@ -75,6 +75,11 @@ async def _periodica() -> None:
         except Exception as error:  # noqa: BLE001  la tarea sigue la vuelta que viene; al log, solo el tipo
             logging.getLogger(__name__).warning("Reservas: falló la tarea periódica de Mercado Pago (%s)",
                                                 type(error).__name__)
+        # Los lunes a las 9, el resumen de la semana de cada negocio (resumen.py). Apagado salvo que se prenda.
+        try:
+            await asyncio.to_thread(avisos.anotar_resumenes)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: falló el resumen semanal (%s)", type(error).__name__)
         # Los avisos que no salieron enseguida (el proveedor caído, la cuota del día, un reintento que tocaba).
         try:
             await asyncio.to_thread(avisos.despachar)
