@@ -1531,6 +1531,26 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   controlar(put.prueba === false, "no sacó la marca de prueba");
 });
 
+prueba("si la API todavía no manda la política, no deja reservar sin mostrarla: pide probar de nuevo", async ({ contexto, base }) => {
+  // La web y la API se publican por separado: por unos minutos puede responder la API de antes.
+  const { politica: _, ...deAntes } = EJEMPLO.servicios;
+  let nueva = false;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, nueva ? EJEMPLO.servicios : deAntes];
+    return [404, { detail: "no" }];
+  }, { sinPagina: true });
+  const pagina = await contexto.newPage();
+  const errores = [];
+  pagina.on("pageerror", (e) => errores.push(e.message));
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByText("Estamos actualizando la página. Probá de nuevo en un par de minutos.").waitFor();
+  controlar(!errores.length, `la página se rompió: ${errores[0]}`);
+  controlar(!(await pagina.getByRole("heading", { name: "Elegí el servicio" }).count()), "ofreció reservar sin la política");
+  nueva = true;
+  await pagina.getByRole("button", { name: /Probar de nuevo|Reintentar/ }).click();
+  await pagina.getByText(EJEMPLO.servicios.politica.frases[0], { exact: true }).waitFor();
+});
+
 prueba("alta: la ficha y la política se cargan en la misma pantalla, también la del demo; la matrícula la marca Aparecé", async ({ contexto, base }) => {
   const listas = {
     localidades: [
@@ -1611,8 +1631,13 @@ prueba("alta: la ficha y la política se cargan en la misma pantalla, también l
   await capturar(pagina, "52-alta-ficha-y-politica.png");
   controlar(await pagina.getByLabel("Latitud (opcional)").inputValue() === "-34.921", "no muestra la ubicación redondeada");
   await pagina.getByText("Sin verificar", { exact: true }).waitFor();
+  // Marcar la matrícula no pisa lo que se está cargando sin guardar.
+  await boton("Agregar una pregunta").click();
+  await pagina.getByLabel("Pregunta 2").fill("¿Hay estacionamiento?");
   await boton("La comprobamos: marcarla como verificada").click();
   await pagina.getByText("Verificada por Aparecé", { exact: true }).waitFor();
+  controlar(await pagina.getByLabel("Pregunta 2").inputValue() === "¿Hay estacionamiento?", "marcar la matrícula borró lo que se estaba cargando");
+  await boton("Quitar esta pregunta").last().click();
   const marca = pedidos.find((p) => p.ruta.endsWith("/matricula-verificada"));
   controlar(marca.metodo === "POST" && JSON.stringify(marca.cuerpo) === JSON.stringify({ verificada: true }), "no marcó la matrícula con su pedido");
   // Guardar lo mismo no crea otra versión de la política.

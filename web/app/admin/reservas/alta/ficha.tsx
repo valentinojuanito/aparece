@@ -75,7 +75,13 @@ export function FichaYPolitica({
     setF((antes) => antes && { ...antes, ...cambio });
   }
 
-  async function mandar(pedido: () => Promise<FichaDeConfianza>, listo: (ficha: FichaDeConfianza) => string) {
+  // conElFormulario: después de guardar, el formulario queda como lo dejó la API. Al marcar la matrícula no: lo que se
+  // estaba cargando sin guardar sigue ahí.
+  async function mandar(
+    pedido: () => Promise<FichaDeConfianza>,
+    listo: (ficha: FichaDeConfianza) => string,
+    conElFormulario = true,
+  ) {
     if (ocupado) return;
     setOcupado(true);
     setFalla(null);
@@ -83,7 +89,7 @@ export function FichaYPolitica({
     try {
       const ficha = await conDemora(pedido(), setLento);
       setGuardada(ficha);
-      setF(deLaFichaDeConfianza(ficha));
+      if (conElFormulario) setF(deLaFichaDeConfianza(ficha));
       setAviso(listo(ficha));
     } catch (e) {
       setFalla(alFallar(e));
@@ -110,6 +116,7 @@ export function FichaYPolitica({
     void mandar(
       () => pedir<FichaDeConfianza>(clave, `${ruta}/matricula-verificada`, "POST", { verificada }),
       () => (verificada ? "La matrícula quedó marcada como verificada." : "Se sacó la marca de verificada."),
+      false,
     );
   }
 

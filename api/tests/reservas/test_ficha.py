@@ -588,6 +588,51 @@ def test_la_direccion_de_la_pagina_la_manda_la_web_y_solo_vale_la_de_ese_negocio
         assert rechazada.status_code == 422, mala
 
 
+def test_si_la_api_sabe_cual_es_la_web_la_pagina_es_la_de_esa_web(panel, monkeypatch):
+    """Con RESERVAS_WEB_URL configurada, los datos estructurados no pueden apuntar a otro sitio, aunque la dirección
+    tenga la forma de una página de reservas."""
+    negocio_id, *_ = _negocio()
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://aparece.com.ar/")
+    propia = panel.get(f"/api/reservas/negocios/{negocio_id}/pagina",
+                       params={"url": f"https://aparece.com.ar/reservar/?n={negocio_id}"})
+    assert propia.status_code == 200, propia.text
+    assert propia.json()["json_ld"]["@graph"][0]["url"] == f"https://aparece.com.ar/reservar/?n={negocio_id}"
+    for ajena in (f"https://otro-sitio.com/reservar/?n={negocio_id}", f"https://aparece.com.ar/copia/reservar/?n={negocio_id}",
+                  f"http://localhost:3000/reservar/?n={negocio_id}"):
+        rechazada = panel.get(f"/api/reservas/negocios/{negocio_id}/pagina", params={"url": ajena})
+        assert rechazada.status_code == 422, ajena
+    sin_url = panel.get(f"/api/reservas/negocios/{negocio_id}/pagina")
+    assert sin_url.status_code == 200 and "url" not in sin_url.json()["json_ld"]["@graph"][0]
+
+
+def test_cada_rubro_del_alta_tiene_su_nombre_y_su_tipo_en_la_pagina():
+    """Un rubro que el alta acepta y la página no conoce saldría en el título sin tilde y como un negocio genérico."""
+    assert set(pagina._RUBROS) == set(catalogo.RUBROS)
+    negocio_id, *_ = _negocio(rubro="gastronomia")
+    de_la_pagina = pagina.de(negocio_id)
+    assert "Gastronomía en " in de_la_pagina.titulo and "gastronomía en " in de_la_pagina.descripcion
+    assert de_la_pagina.json_ld["@graph"][0]["@type"] == "Restaurant"
+
+
+def test_el_panel_recibe_el_motivo_cuando_la_ficha_no_pasa(panel):
+    """Lo que valida el modelo entero (no un campo) también llega con su motivo, en castellano y sin repetir lo que se
+    mandó."""
+    negocio_id, *_ = _negocio()
+    casos = (
+        ({"preguntas": [{"pregunta": "¿Tienen web?", "respuesta": "Sí: www.ejemplo-secreto.com"}]}, "no puede llevar links"),
+        ({"localidad": "la-plata", "barrio": "palermo"}, "Ese barrio no está en la lista de esa localidad"),
+        ({"lat": -34.9}, "latitud y longitud"),
+        ({"coberturas": ["osde", "osde"]}, "cobertura repetida"),
+        ({"matricula": "MP <b>1"}, "La matrícula lleva solo letras"),
+    )
+    for cuerpo, motivo in casos:
+        respuesta = panel.put(f"{ADMIN}/{negocio_id}/ficha", json=cuerpo, headers=PANEL)
+        assert respuesta.status_code == 422, cuerpo
+        detalle = respuesta.json()["detail"]
+        assert motivo in detalle and "objeto JSON" not in detalle and ".." not in detalle, detalle
+        assert "ejemplo-secreto" not in detalle
+
+
 def test_sin_datos_no_se_inventa_nada_en_los_datos_estructurados(reloj):
     with sesion() as s:
         neg = A.negocio(s, "Espacio Sur", rubro="yoga", zona="City Bell")  # sin dirección, teléfono, política ni horario

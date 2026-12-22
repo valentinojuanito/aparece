@@ -117,7 +117,13 @@ function Reservar() {
     let vivo = true;
     setFallaFicha(null);
     conDemora(apiReservas.servicios(negocioId, via), (l) => vivo && setLento(l))
-      .then((f) => vivo && setFicha(f))
+      .then((f) => {
+        if (!vivo) return;
+        // La web y la API se publican por separado: si la API todavía es la de antes y no manda la política, no se
+        // ofrece reservar sin mostrarla. Se pide probar de nuevo, que es cuestión de minutos.
+        if (!f.politica) return setFallaFicha("Estamos actualizando la página. Probá de nuevo en un par de minutos.");
+        setFicha(f);
+      })
       .catch((e) => {
         if (!vivo) return;
         setFallaFicha(
@@ -257,7 +263,7 @@ function Reservar() {
   async function laPoliticaCambio(vista: number): Promise<boolean> {
     try {
       const nueva = await apiReservas.servicios(negocioId);
-      if (nueva.politica.version === vista) return false;
+      if (!nueva.politica || nueva.politica.version === vista) return false;
       setFicha(nueva);
       setFallaReserva(
         "El negocio cambió su política de cancelación y todavía no reservamos nada. Leela de nuevo, arriba del botón, y " +

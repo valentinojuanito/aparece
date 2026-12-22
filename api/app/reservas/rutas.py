@@ -55,12 +55,14 @@ def _explicar(errores: list[dict]) -> str:
         campo = limpiar(ubicacion[-1], 40) if ubicacion and not ubicacion[-1].isdigit() else ""
         if tipo == "json_invalid":
             partes.append("el cuerpo no es un JSON válido")
+        elif tipo == "value_error" and error.get("ctx", {}).get("error"):
+            # Textos fijos de los modelos del alta y de la ficha. Va antes de mirar el campo: el error de un validador
+            # del modelo entero (un barrio de otra localidad, una respuesta con un link) no trae el nombre de un campo.
+            partes.append(str(error["ctx"]["error"]).rstrip("."))
         elif not campo:
             partes.append("el cuerpo tiene que ser un objeto JSON con los campos del pedido")
         elif tipo == "extra_forbidden":  # el nombre no se repite: podría ser lo que alguien quiso anotar
             partes.append("hay un campo que esta ruta no acepta")
-        elif tipo == "value_error" and error.get("ctx", {}).get("error"):  # textos fijos de los modelos del alta
-            partes.append(str(error["ctx"]["error"]))
         elif tipo == "missing":
             partes.append(f"falta «{campo}»")
         elif tipo == "string_type":

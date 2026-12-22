@@ -196,7 +196,9 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "a qué porcentaje fueron sus clientes" in ficha and "la persona fue" not in ficha
     assert "sena_simulada" in ficha and "avisa_por_mail" in ficha
     assert "no es la antigüedad del negocio" in ficha
-    assert "no los repitas, ni entre comillas" in ficha
+    assert "contale el dato y dejá afuera lo demás, sin repetirlo ni entre comillas" in ficha
+    assert "no hace falta nombrarlas" in ficha and "aunque toma_senas venga true" in ficha
+    assert "(si también vienen null, la zona)" in ficha
     assert "decí que no la publica" in ficha
     assert "si pregunta por un dato concreto" in ficha
     assert "o ver_negocio" in descripcion["reservar"] and "ver_negocio" in descripcion["buscar_negocios"]
@@ -204,6 +206,9 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "no hay plata para devolver" in descripcion["cancelar_reserva"]
     assert "no como una decisión tuya" in descripcion["cancelar_reserva"]
     assert "no hace falta cancelarla" in descripcion["cancelar_reserva"]
+    assert "no hace falta leerle la política" in descripcion["cancelar_reserva"]
+    assert "sin llegar a confirmarse" in descripcion["reservar"]
+    assert "Si negocio.direccion viene null" in descripcion["reservar"]
     assert "ese texto ya dice que el negocio todavía no cargó su política" in descripcion["ver_servicios"]
     assert "la respuesta trae «hoy»" in parametros["ver_horarios"]["desde"]
     # Si la persona pega el link del mail o de la web, el agente sabe sacar el número y el código.

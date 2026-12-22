@@ -7,8 +7,9 @@ página y sus datos estructurados (JSON-LD de schema.org).
   negocios reales («lo simulado se dice»).
 - Las preguntas frecuentes las escribió el negocio: acá van como texto de un FAQPage (la página las escapa al
   escribirlas). No pasan por ninguna tool de esta forma: hacia un agente van en ficha.texto_del_negocio.
-- La dirección de la página la sabe la web (es fija al compilar): la manda en «url» y acá solo se acepta si es
-  exactamente la de la página de ese negocio.
+- La dirección de la página la manda la web en «url» y acá solo se acepta si es exactamente la de la página de ese
+  negocio: en la web que la API conoce (RESERVAS_WEB_URL) si está configurada; si no (la compu, una prueba), cualquiera
+  con esa forma.
 """
 
 import re
@@ -19,6 +20,7 @@ from sqlalchemy import select
 
 from ..db import sesion
 from . import ficha as fichas
+from . import mensajes
 from .disponibilidad import DatoInvalido
 from .ficha import FichaPublica
 from .modelos import Negocio
@@ -29,6 +31,7 @@ _RUBROS = {
     "estetica": ("BeautySalon", "Estética"),
     "peluqueria": ("HairSalon", "Peluquería"),
     "kinesiologia": ("Physiotherapy", "Kinesiología"),
+    "gastronomia": ("Restaurant", "Gastronomía"),
 }
 _DIAS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _HOST = r"[a-z0-9]([a-z0-9.-]{0,98}[a-z0-9])?(:\d{1,5})?"
@@ -112,13 +115,21 @@ def datos_estructurados(f: FichaPublica, url: str | None = None) -> dict | None:
     return {"@context": "https://schema.org", "@graph": grafo}
 
 
+_URL_AJENA = "«url» tiene que ser la dirección pública de la página de reservas de ese negocio."
+
+
 def validar_url(url: object, negocio_id: str) -> str | None:
     """La dirección pública de la página de ese negocio, como la arma la web. Cualquier otra cosa, DatoInvalido."""
     if url is None:
         return None
     coincide = _URL.match(url) if isinstance(url, str) and len(url) <= 300 else None
     if coincide is None or url[coincide.end():] != negocio_id:
-        raise DatoInvalido("«url» tiene que ser la dirección pública de la página de reservas de ese negocio.")
+        raise DatoInvalido(_URL_AJENA)
+    # Si la API sabe cuál es la web, la página es la de esa web y ninguna otra: los datos estructurados no apuntan a
+    # un sitio ajeno aunque alguien lo pida.
+    web = mensajes.web_url()
+    if web and url != f"{web}/reservar/?n={negocio_id}":
+        raise DatoInvalido(_URL_AJENA)
     return url
 
 

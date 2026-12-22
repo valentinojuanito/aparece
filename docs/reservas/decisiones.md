@@ -955,6 +955,14 @@ Lo pidió Valentino: que cada negocio tenga una ficha con información real para
 - **Los negocios de prueba no cuentan,** igual que los demos.
 - **No se agregó ningún freno al cobro.** La lista informa, como siempre: un negocio real sin política cargada no se bloquea solo. Antes de abrir, la lista tiene que estar en ✔.
 
+### Lo que cambió con la revisión (`/code-review` alto)
+
+- **El panel recibe el motivo cuando la ficha no pasa.** Un link en una respuesta, un barrio de otra localidad o una latitud sin longitud volvían como «el cuerpo tiene que ser un objeto JSON»: el error de un validador del modelo entero no trae el nombre de un campo y `_explicar` lo daba por un cuerpo mal formado. Ahora atiende primero el texto fijo del validador, que nunca repite lo que se mandó.
+- **Marcar la matrícula no pisa lo que se está cargando.** El botón de verificar rearmaba el formulario con lo guardado y se perdían, por ejemplo, las preguntas escritas sin guardar. Ahora cambia solo la marca.
+- **La web y la API se publican por separado, y la web puede salir primero.** Por unos minutos la API de antes responde sin la política. En vez de romperse, `/reservar` dice «Estamos actualizando la página. Probá de nuevo en un par de minutos.» y no ofrece reservar: sin la política a la vista no se reserva.
+- **Gastronomía tiene su nombre y su tipo en la página** («Gastronomía», `Restaurant`). Un test compara los rubros de la página con los del alta, para que el próximo rubro no salga sin tilde ni como negocio genérico.
+- **La `url` de los datos estructurados es la de la web que la API conoce.** Con `RESERVAS_WEB_URL` cargada, `…/pagina` acepta solo la página de ese negocio en esa web; antes alcanzaba con que tuviera la forma. Sin esa variable (la compu, una prueba) sigue valiendo la forma. Si la web usa otro dominio que el de `RESERVAS_WEB_URL`, el JSON-LD sale sin la dirección de la página: lo dice `deploy.md`.
+
 ### Lo que se arregló de paso
 
 - **La prueba de punta a punta de la CI elegía mal el día a la noche:** buscaba el botón del día por «23/12», y cuando hoy ya no quedan horarios cada hora lleva esa fecha en su nombre. Ahora busca el botón del día entero.
