@@ -2,8 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { apiReservas, FORMA_ID } from "../_lib/api";
-import { BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cargando, Falla, Mensaje } from "../_lib/ui";
+import { apiReservas, conDemora, ErrorApi, FORMA_ID } from "../_lib/api";
+import { AvisoLento, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cargando, Falla, Mensaje } from "../_lib/ui";
 
 // Dejar de recibir el resumen semanal: se llega desde el mail del dueño (/reservar/resumen/?n=ID#k=LLAVE). La llave va
 // después de «#», que no viaja en la dirección, y solo sirve para esto. No alcanza con abrir la página: hay que tocar el
@@ -27,6 +27,7 @@ function Resumen() {
   const [recibe, setRecibe] = useState(true);
   const [tocado, setTocado] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const [lento, setLento] = useState(false);
   const [falla, setFalla] = useState<string | null>(null);
 
   useEffect(() => setLlave(llaveDelLink()), []);
@@ -35,10 +36,11 @@ function Resumen() {
     setEnviando(true);
     setFalla(null);
     try {
-      setRecibe((await apiReservas.resumenPorMail(negocio, llave ?? "", recibir)).recibir);
+      const r = await conDemora(apiReservas.resumenPorMail(negocio, llave ?? "", recibir), setLento);
+      setRecibe(r.recibir);
       setTocado(true);
     } catch (e) {
-      setFalla((e as Error).message);
+      setFalla(e instanceof ErrorApi ? e.message : "No sabemos si quedó guardado: tocá el botón de nuevo.");
     } finally {
       setEnviando(false);
     }
@@ -61,6 +63,7 @@ function Resumen() {
   return (
     <Mensaje titulo={titulo} texto={texto}>
       <Falla texto={falla} />
+      <AvisoLento lento={lento} />
       <button
         type="button"
         className={`${recibe ? BOTON_PRINCIPAL : BOTON_SECUNDARIO} mt-4`}

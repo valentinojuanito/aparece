@@ -1226,6 +1226,15 @@ prueba("resumen semanal: la baja pide un toque, y desde ahí mismo se puede volv
   await pagina.reload();
   await pagina.getByRole("button", { name: "No recibirlo más" }).click();
   await pagina.getByText("Ese link no anda.").waitFor();
+  // Sin respuesta (la API dormida): dice qué hacer, y no que quedó.
+  await contexto.route("**/api/reservas/negocios/*/resumen", async (ruta) => {
+    await new Promise((listo) => setTimeout(listo, 3500));
+    await ruta.abort();
+  });
+  await pagina.getByRole("button", { name: "No recibirlo más" }).click();
+  await pagina.getByText(/Está tardando más de lo normal/).waitFor();
+  await pagina.getByText("No sabemos si quedó guardado: tocá el botón de nuevo.").waitFor();
+  controlar(!(await pagina.getByText("Listo:").count()), "dice que quedó sin respuesta de la API");
   await pagina.goto(`${base}/reservar/resumen/?n=estetica-real`);
   await pagina.getByText("A este link le falta una parte").waitFor();
 });

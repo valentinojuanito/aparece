@@ -215,8 +215,10 @@ def _a_utc(dia: date) -> datetime:
 
 
 def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str | None = None,
-             incluir_demo: bool = False, *, ahora: datetime | None = None) -> Metricas:
-    """Las métricas por canal y via entre dos días de Argentina. Errores: DatoInvalido (fechas), NoExiste (negocio)."""
+             incluir_demo: bool = False, *, ahora: datetime | None = None, con_faltas: bool = True) -> Metricas:
+    """Las métricas por canal y via entre dos días de Argentina. Errores: DatoInvalido (fechas), NoExiste (negocio).
+
+    Sin «con_faltas», esa lista va vacía: la agenda sin clave no la muestra y se pide cada 15 segundos."""
     momento = ahora or disponibilidad._ahora()
     primero, ultimo = rango(desde, hasta, ahora=momento)
     if negocio_id is not None and not es_id(negocio_id):
@@ -244,7 +246,7 @@ def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str
         if ids:
             _contadores(s, filas, ids, de_prueba, primero, ultimo)
             _reservas(s, filas, ids, de_prueba, primero, ultimo, momento)
-        por_negocio = faltas.calcular(s, incluidos, momento)
+        por_negocio = faltas.calcular(s, incluidos, momento) if con_faltas else {}
 
     ordenadas = sorted(filas.items(), key=lambda item: (item[0][0], item[0][1], item[0][2]))
     grupos = [False, True] if incluir_demo else [False]
@@ -261,7 +263,7 @@ def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str
         filas=[suma.fila(canal, via, prueba) for (prueba, canal, via), suma in ordenadas],
         totales=totales, avisos=avisos,
         faltas=[FaltasDelNegocio(negocio_id=n.id, nombre=n.nombre, de_prueba=de_prueba[n.id], **dict(por_negocio[n.id]))
-                for n in incluidos])
+                for n in incluidos if n.id in por_negocio])
 
 
 def _contadores(s, filas, ids, de_prueba, primero: date, ultimo: date) -> None:

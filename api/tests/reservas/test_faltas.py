@@ -180,6 +180,20 @@ def test_lo_que_se_agrego_a_la_agenda_no_trae_datos_de_la_persona(panel):
             assert dato not in texto, dato
 
 
+def test_la_agenda_hace_la_cuenta_una_sola_vez_y_sin_llave_ninguna(panel, monkeypatch):
+    """Se pide cada 15 segundos y lee todo lo marcado desde el alta."""
+    from app.reservas import faltas, semilla
+
+    with sesion() as s:
+        semilla.sembrar(s)
+        armar(s)
+        s.commit()
+    de_verdad, veces = faltas.calcular, []
+    monkeypatch.setattr(faltas, "calcular", lambda *a, **k: veces.append(1) or de_verdad(*a, **k))
+    assert agenda(panel, llave_del_dueno(panel, "consultorio-real"))["faltas"] is not None and len(veces) == 1
+    assert agenda(panel, {}, "consultorio-demo")["faltas"] is None and len(veces) == 1
+
+
 # --- Deshacer ---
 
 

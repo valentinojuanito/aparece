@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import bloqueos, disponibilidad, faltas, metricas
+from . import bloqueos, disponibilidad, metricas
 from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
 from .faltas import Faltas
@@ -207,10 +207,10 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
             ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]
         para_ocupar = _para_ocupar(s, negocio) if con_clave else None
-        cuenta = faltas.calcular(s, [negocio], momento)[negocio.id] if con_clave else None
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)
 
-    datos = metricas.calcular(hoy.isoformat(), hoy.isoformat(), negocio_id, incluir_demo=True, ahora=momento)
+    datos = metricas.calcular(hoy.isoformat(), hoy.isoformat(), negocio_id, incluir_demo=True, ahora=momento,
+                             con_faltas=con_clave)
     total = next(fila for fila in datos.totales if fila.de_prueba == de_prueba)
     avisos = [AVISO_DEMO] if demo else []
     ayer = (hoy - timedelta(days=1)).isoformat()
@@ -219,7 +219,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
         ahora=momento.astimezone(ZONA_HORARIA).strftime("%H:%M"),
         dias=[DiaDeLaAgenda(fecha=dia.isoformat(), nombre=f"{titulo}, {DIAS_SEMANA[dia.weekday()]} {dia.day}/{dia.month}",
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],
-        despues=despues, anteriores=anteriores, faltas=cuenta,
+        despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None),
         ayer_sin_marcar=sum(t.dia == ayer and t.estado == "confirmada" for t in anteriores) if con_clave else None,
         bloqueos=ocupados, cierres=cierres, para_ocupar=para_ocupar,
         hoy=NumerosDelDia(visitas=total.visitas, busquedas=total.busquedas, reservas=total.reservas,
