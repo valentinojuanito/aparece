@@ -41,7 +41,7 @@ def _origen_permitido() -> str:
 
 
 def _web(estado: int = 200) -> httpx.Client:
-    paginas = {"/reservar/", "/turnos/", "/reservar/compartir/", "/reservar/agenda/"}
+    paginas = {"/reservar/", "/turnos/", "/reservar/compartir/", "/reservar/agenda/", "/reservar/buscar/"}
 
     def atender(pedido: httpx.Request) -> httpx.Response:
         if pedido.method == "GET" and pedido.url.path in paginas:
@@ -104,7 +104,7 @@ def test_con_todo_bien_no_hay_ninguna_cruz_y_no_cambia_nada(publicada, mp, resen
                      "encuentra la Estética Demo", "La agenda del demo se ve sin clave, sin datos de las personas",
                      "La web carga /reservar/agenda/?n=consultorio-demo",
                      "ver_servicios del demo: 3 servicios", "El panel de reservas no abre sin clave (401)",
-                     "La web carga /turnos/", "La API deja llamar a la web"):
+                     "La web carga /turnos/", "La web carga /reservar/buscar/", "La API deja llamar a la web"):
         assert esperado in bien, esperado
     assert "RESERVAS_SOLO_DEMO cerrado" in "\n".join(textos(resultados, "·"))
     # Solo leyó: ninguna fila nueva (tampoco una visita), ningún link de pago, ningún mail.

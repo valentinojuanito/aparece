@@ -369,6 +369,18 @@ def test_con_una_agenda_externa_solo_sale_lo_que_esta_libre_alla_y_usa_la_cache_
     assert externa.sim.cuantas("horarios_libres") == 1  # la segunda búsqueda no volvió a preguntarle a la agenda
 
 
+def test_con_una_agenda_que_no_aparta_avisa_que_los_horarios_estan_sujetos_a_confirmacion(externa):
+    """Lo mismo que avisa ver_horarios de ese negocio: quien reserva desde el buscador no pasa por ahí."""
+    assert buscador.SUJETO_A_CONFIRMACION not in cerca().avisos  # la simulada aparta: nada que avisar
+    externa.sim.provisionales = False
+    r = cerca()
+    assert ids(r) == [externa.afuera.id, externa.propio.id] and buscador.SUJETO_A_CONFIRMACION in r.avisos
+    assert "la seña la devuelve el negocio" in buscador.SUJETO_A_CONFIRMACION
+    # Si de ese negocio no sale ninguna opción, no hay nada que avisar.
+    solo_el_propio = buscar(lat=round(PALERMO[0] + 3 * KM, 3), lng=PALERMO[1], radio_km=1)
+    assert ids(solo_el_propio) == [externa.propio.id] and buscador.SUJETO_A_CONFIRMACION not in solo_el_propio.avisos
+
+
 def test_si_una_agenda_externa_no_contesta_ese_negocio_se_omite_con_aviso(externa):
     externa.sim.caida.add("horarios_libres")
     r = cerca()

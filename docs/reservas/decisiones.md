@@ -1169,6 +1169,7 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **La tabla de sinónimos está en el código (`categorias.py`) y el negocio no la puede tocar.** Cada fila dice qué servicio es, de qué categoría y qué palabras tiene que tener el nombre del servicio para contar. Así «limpieza» en un consultorio no trae una limpieza facial.
 - **Un renglón de la tabla puede valer en más de una categoría** (`tambien`): «corte de pelo» busca en peluquerías y en barberías; «barba», en barberías y peluquerías; «masajes», en estéticas y kinesiología; «depilación», «cejas» y «manos», en estéticas y peluquerías. Salió de la revisión del PR: con una sola categoría por renglón, «corte de pelo» nunca encontraba una barbería. `entendido.categoria` sigue diciendo la principal. Con `categoria` pasada a mano se busca solo en esa.
 - **«uñas», con eñe, no es el artículo «unas».** Sin tildes quedan iguales, y «unas» está entre las palabras que no dicen nada: «uñas» sola daba error. Si el texto la trae con eñe se busca en el nombre del servicio; sin eñe sigue siendo el artículo («unas mechas»).
+- **«nutri…» ya no nombra la categoría Nutrición:** hace falta «nutrición», «nutricionista» o «nutriólogo». «Nutrición capilar», «tratamiento capilar» y «baño de crema» son un renglón de peluquería.
 - **Editar un negocio sin mandar la categoría de un servicio no la cambia.** El panel todavía no la muestra y manda cada servicio sin ese campo: la que estaba cargada queda. Se vacía solo con `"categoria": null` a propósito (vuelve a valer el rubro).
 - **Lo que no está en la tabla se busca por palabras en el nombre del servicio,** todas, sin tildes ni mayúsculas. No se busca en la descripción.
 - **Con la palabra «demo» en «qué» se busca solo entre los demos,** igual que en `buscar_negocios`. Los de prueba y los desactivados no salen nunca.
@@ -1205,6 +1206,8 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 ### Agenda externa caída
 
 - **El negocio se omite entero y se avisa.** Va en `omitidos` (id y nombre) y en `negocios_omitidos`, con el aviso «no quiere decir que no haya horarios». No se ofrece nada de él, tampoco la lista de espera.
+
+- **Con una agenda que no aparta el horario, el buscador avisa lo mismo que `ver_horarios`:** que los horarios de ese negocio están sujetos a confirmación y que, si se paga la seña y el horario ya no está, la devuelve el negocio. Va en `avisos`, sin nombrar al negocio (los textos del sistema no repiten lo que cargó un negocio): `ver_negocio`, que el asistente mira antes de reservar, dice cuál es.
 
 ### Contador y datos
 

@@ -368,10 +368,9 @@ function Buscar() {
             name="precio"
             inputMode="numeric"
             pattern="[0-9]*"
-            maxLength={9}
             value={f.precio}
             placeholder="40000"
-            onChange={(e) => cambiar({ precio: e.target.value.replace(/\D/g, "") })}
+            onChange={(e) => cambiar({ precio: e.target.value.replace(/\D/g, "").slice(0, 9) })}
           />
           <span className={AYUDA}>En pesos. Es el precio del servicio que publica cada negocio.</span>
         </label>
