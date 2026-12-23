@@ -41,7 +41,9 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - modelos.py: tablas res_*
 - disponibilidad.py: horarios libres = reglas - excepciones - bloques ocupados
 - reservas.py: máquina de estados (retener, confirmar, cancelar, vencer)
-- pagos_mp.py: OAuth del negocio, preferencia de seña, aviso de pago
+- pagos/: la puerta de pagos (docs/reservas/pagos.md): base.py (la interfaz), mercadopago.py (OAuth del negocio,
+  preferencia de seña, firma del aviso), flujo.py (reservar con seña, avisos, búsqueda de pagos; lo único que
+  confirma con un pago) y proveedores.py (RESERVAS_PAGOS_PROVEEDOR). pagos_mp.py es el nombre de antes: reenvía ahí
 - mcp_server.py: tools MCP montadas en /mcp (Streamable HTTP, SDK oficial de Python)
 - rutas.py: API REST /api/reservas/... para la web pública, el panel y los avisos
 - alta.py: alta y edición de un negocio real, solo con X-Clave (guía: docs/reservas/alta-negocio.md)
@@ -59,7 +61,7 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - resumen.py: el resumen semanal por mail al dueño y su baja; apagado salvo RESERVAS_RESUMEN_SEMANAL=1
 - agenda propia: en disponibilidad.py y reservas.py (todavía no hay carpeta agenda/; Google Calendar, después)
 - docs/reservas/ en la raíz: README.md (mapa de todos los archivos del módulo), modelo-de-datos.md, contrato-mcp.md,
-  decisiones.md, deploy.md
+  pagos.md, decisiones.md, deploy.md
 
 ## Modelo
 

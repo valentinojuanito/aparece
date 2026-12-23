@@ -151,7 +151,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `catalogo.py` | Buscar negocios y ver sus servicios. |
 | `clientes.py` | Nombre, teléfono y email del cliente, y el canal por el que llegó la reserva. |
 | `accesos.py` | El código para ver y cancelar: solo se guarda su huella. |
-| `pagos_mp.py` | La seña: conexión OAuth del negocio, link de pago, avisos de Mercado Pago y búsqueda de pagos. |
+| `pagos/` | La puerta de pagos (ver [`pagos.md`](pagos.md)): `base.py` (la interfaz), `mercadopago.py` (conexión OAuth del negocio, link de pago y firma de los avisos), `flujo.py` (reservar con seña, procesar avisos y buscar pagos) y `proveedores.py` (con cuál se cobra). |
+| `pagos_mp.py` | El nombre de antes de `pagos/`: reenvía ahí. |
 | `mp_api.py` | Cliente HTTP de Mercado Pago. Solo acepta el token del negocio. |
 | `cifrado.py` | Cifra los tokens de Mercado Pago de cada negocio y firma el `state` de OAuth. |
 | `avisos.py` | La bandeja de salida (`res_envios`): qué mail sale, a quién y cuándo. |
@@ -184,7 +185,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 
 | Dónde | Qué hay |
 | --- | --- |
-| `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend: los tests nunca llaman a la red. |
+| `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend, y `pagos_simulado.py` es un proveedor de pagos que existe solo ahí: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
 | `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
 | `api/scripts/respaldo.py` | Baja una copia de la base a esta computadora, solo lectura, sin mostrar la cadena de conexión. Va a `api/respaldos/`, que no va a git. |
@@ -211,6 +212,6 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-ficha/` | Capturas de la página del negocio (presentación, política y preguntas frecuentes), de la política antes de pagar y de «Ficha y política» en el alta, con datos inventados. |
 | `docs/reservas/capturas-espera/` | Capturas de la lista de espera: «Avisame si se libera», el formulario, la pantalla del turno que se liberó, la baja y la agenda con los turnos recuperados, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
-| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |
+| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `pagos.md` (la puerta de pagos y cómo se suma un proveedor), `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.

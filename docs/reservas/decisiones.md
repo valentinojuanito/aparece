@@ -1049,3 +1049,29 @@ Lo pidió Valentino: si no hay turno, la persona se anota; cuando un turno se li
 - **Una oferta que nadie tomó no cuenta** en «reservas» ni en «vencidas sin pagar» de las métricas: no es una reserva que alguien hizo.
 - **El aviso es solo por mail.** WhatsApp, cuando Meta apruebe.
 - **Esto no devuelve plata.** Si alguien paga una oferta vencida y el horario ya es de otro, devuelve el negocio, como siempre.
+
+## La puerta de pagos (23/12/2026, rama `puente-pagos`)
+
+El cobro de la seña quedó detrás de una interfaz común, con Mercado Pago como primer y único proveedor. El comportamiento es el de antes: mismos pedidos, mismos textos, mismos logs, mismas tools y misma API (el OpenAPI y la lista de tools dan idénticos antes y después). El mapa, la interfaz y los candidatos están en [`pagos.md`](pagos.md). Lo que decidí solo:
+
+### Dónde la interfaz no es letra por letra la del pedido
+
+- **`leer_aviso` recibe también la dirección (`query`) y la hora.** Mercado Pago firma el `data.id` que viene en la dirección, no el del cuerpo. Con encabezados y cuerpo solos no se puede validar.
+- **`completar_conexion` recibe también el `state` y el error.** El `state` ata la vuelta a un negocio y a un solo uso; sin él, el código solo no dice de quién es.
+- **`crear_cobro` y `consultar` reciben el permiso del negocio.** Se cobra y se consulta con el token del negocio dueño de la reserva (regla 1), y la búsqueda de cada 2 minutos lo reusa para no renovarlo por cada reserva.
+- **Dos métodos más: `buscar`,** para los pagos cuyo aviso no llegó, y los que dicen si un negocio está conectado, puede cobrar o es quien cobró.
+- **`consultar` recibe el id del pago, no el del cobro.** En Mercado Pago el cobro es la preferencia y el pago tiene otro id, que llega en el aviso o en la búsqueda. La reserva guarda el de la preferencia en `id_externo`; el del pago sigue en `res_pagos`.
+- **`cancelar` y `devolver` no están hechos en Mercado Pago.** `capacidades()` dice que no y llamarlos da `NoSoportado`. Hacerlos sin que nadie los use era sumar un camino que mueve plata sin probarlo; la devolución es otro prompt.
+
+### Lo demás
+
+- **La clave de idempotencia es `sena-<id de la reserva>`:** una seña por reserva. Preferencias no tiene clave propia, así que la misma clave devuelve el cobro que quedó guardado. Dos pedidos exactamente a la vez pueden crear dos preferencias, como antes: vale la primera que se guarda y la otra no se entrega a nadie.
+- **Una comisión distinta de 0 se rechaza antes de hablar con el proveedor.** El parámetro existe porque lo pide la interfaz; la regla 1 no deja usarlo.
+- **`res_eventos_mp` también guarda el proveedor.** No estaba en el pedido, pero el aviso se procesa después de recibirlo y hay que saber con quién consultarlo.
+- **Las reservas de antes quedan con `proveedor_pago` vacío, no con `mercadopago`.** Muchas no tienen ningún cobro (sin seña o seña simulada) y decir que sí sería falso. Vacío con link quiere decir Mercado Pago.
+- **Los tokens siguen en `res_negocios.mp_*` y los ids de pago en `res_pagos.mp_*`.** Moverlos era cambiar datos de producción sin necesidad. Otro proveedor trae sus columnas.
+- **Cada reserva se consulta con el proveedor que creó su cobro,** aunque la variable cambie después.
+- **`pagos_mp.py` queda como el nombre de antes,** porque los tests de cobro no se tocaron y cambian cosas ahí (`monkeypatch`): reenvía cada nombre al módulo que lo tiene. Se puede sacar el día que se migren esos tests.
+- **El proveedor «simulado» vive en la carpeta de los tests.** Así no hay forma de prenderlo en Render: `RESERVAS_PAGOS_PROVEEDOR=simulado` corta el arranque.
+- **Orders queda para otro PR,** como ya estaba decidido (Preferencias hasta el 31/1/2027).
+- **Un solo test de antes cambió:** el que lista las columnas de texto del módulo, que pide justamente eso cuando se suma una. Se le sumaron las cinco nuevas; son códigos e ids que arma el código, no texto de la persona.
