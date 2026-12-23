@@ -83,7 +83,7 @@ def test_las_tools_nuevas_con_sus_anotaciones(demo):
 
     instrucciones, tools = con_cliente(accion)
 
-    lectura = {"buscar_negocios", "ver_servicios", "ver_negocio", "ver_reserva", "ver_horarios"}
+    lectura = {"buscar_negocios", "buscar_turnos", "ver_servicios", "ver_negocio", "ver_reserva", "ver_horarios"}
     for nombre, tool in tools.items():
         assert tool.annotations.open_world_hint is False, nombre
         assert tool.annotations.read_only_hint is (nombre in lectura), nombre
@@ -281,8 +281,11 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
 def test_ninguna_tool_tiene_campos_de_salud(demo):
     tools = con_cliente(lambda cliente: cliente.list_tools()).tools
     campos = {campo for tool in tools for campo in tool.input_schema["properties"]}
+    # buscar_turnos (mejora 2) suma sus filtros: qué servicio, dónde, cuándo y hasta cuánto. «que» es el nombre del
+    # servicio, no el motivo de la consulta, y de lo que se escribe ahí no se guarda nada (test_buscador.py).
     assert campos == {"negocio_id", "servicio_id", "desde", "hasta", "rubro", "zona", "texto", "horario_id", "nombre",
-                      "telefono", "email", "reserva_id", "codigo", "politica_version"}
+                      "telefono", "email", "reserva_id", "codigo", "politica_version",
+                      "que", "categoria", "barrio", "lat", "lng", "radio_km", "franja", "precio_maximo", "limite"}
 
 
 # --- El recorrido entero, como lo va a probar Valentino en el inspector ---
@@ -628,7 +631,7 @@ def test_el_limite_por_ip_cuenta_solo_las_llamadas_a_tools(demo, monkeypatch):
     texto = resultados[3].content[0].text
     assert texto.startswith("Llegaron muchos pedidos seguidos desde esta conexión: esperá ")
     assert "No se hizo nada." in texto
-    assert len(tools) == 8
+    assert len(tools) == 9
     assert cancelar.content[0].text == NO_ENCONTRADA_CON_CODIGO  # entró: el balde de escribir es aparte del de leer
     assert rechazada.is_error and rechazada.content[0].text.startswith("Llegaron muchos pedidos seguidos")
     assert guardadas() == []  # lo rechazado no reserva

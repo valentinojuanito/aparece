@@ -37,7 +37,7 @@ from .modelos import ZONA_HORARIA, Contador, Envio, Espera, Negocio, Pago, Recur
 VIAS = ("qr", "instagram", "google", "whatsapp_link", "link", "otro")
 # Sin parámetro «via», la persona llegó por el link común (el que el negocio pasó a mano, sin marcar).
 VIA_SIN_PARAMETRO = "link"
-PASOS = ("visita", "busqueda")
+PASOS = ("visita", "busqueda", "busqueda_red")
 # El rango más largo que se puede pedir de una vez, en días (un año, contando el 29 de febrero).
 DIAS_MAXIMOS = 366
 # Sin fechas: los últimos 30 días, hoy incluido.
@@ -72,20 +72,37 @@ def contar(paso: str, negocio_id: str, canal: str, via: str = "", *, ahora: date
     Valores fuera de las listas fijas: ValueError (es un error de programación, no de quien pide). Si la base falla,
     lo anota en el log, sin datos de nadie, y sigue: contar nunca frena una página ni una búsqueda.
     """
+    contar_varios(paso, (negocio_id,), canal, via, ahora=ahora)
+
+
+def contar_varios(paso: str, negocio_ids, canal: str, via: str = "", *, ahora: datetime | None = None) -> None:
+    """contar(), para varios negocios de una vez: el buscador entre negocios suma 1 a «busqueda_red» por cada negocio
+    que salió como opción (una búsqueda sin opciones no tiene a qué negocio anotarse y no suma nada). Solo números: de
+    lo que escribió la persona no se guarda nada."""
     if paso not in PASOS:
         raise ValueError(f"paso desconocido: {paso!r}")
     if canal not in CANALES:
         raise ValueError(f"canal desconocido: {canal!r}")
     if via not in (VIAS if canal == "web" else ("",)):
         raise ValueError(f"via desconocida para el canal {canal}: {via!r}")
+    ids = sorted(set(negocio_ids))  # siempre en el mismo orden: dos búsquedas juntas no se traban entre ellas
+    if not ids:
+        return
     fecha = (ahora or disponibilidad._ahora()).astimezone(ZONA_HORARIA).date()
     try:
-        _sumar(fecha, negocio_id, canal, via, paso)
+        if len(ids) == 1:
+            _sumar(fecha, ids[0], canal, via, paso)
+        else:
+            _sumar_varios(fecha, ids, canal, via, paso)
     except Exception as error:  # noqa: BLE001  (contar es lo de menos: la página sigue)
         registro.warning("Reservas: no se pudo contar una %s (%s)", paso, type(error).__name__)
 
 
 def _sumar(fecha: date, negocio_id: str, canal: str, via: str, paso: str) -> None:
+    _sumar_varios(fecha, [negocio_id], canal, via, paso)
+
+
+def _sumar_varios(fecha: date, negocio_ids: list[str], canal: str, via: str, paso: str) -> None:
     """INSERT … ON CONFLICT DO UPDATE SET cantidad = cantidad + 1: atómico en SQLite y en Postgres, sin leer antes."""
     tabla = Contador.__table__
     with sesion() as s:
@@ -98,7 +115,8 @@ def _sumar(fecha: date, negocio_id: str, canal: str, via: str, paso: str) -> Non
             from sqlalchemy.dialects.sqlite import insert
         else:
             raise RuntimeError(f"base sin upsert conocido: {dialecto}")
-        pedido = insert(tabla).values(fecha=fecha, negocio_id=negocio_id, canal=canal, via=via, paso=paso, cantidad=1)
+        pedido = insert(tabla).values([dict(fecha=fecha, negocio_id=negocio_id, canal=canal, via=via, paso=paso,
+                                            cantidad=1) for negocio_id in negocio_ids])
         pedido = pedido.on_conflict_do_update(
             index_elements=[tabla.c.fecha, tabla.c.negocio_id, tabla.c.canal, tabla.c.via, tabla.c.paso],
             set_={"cantidad": tabla.c.cantidad + pedido.excluded.cantidad})

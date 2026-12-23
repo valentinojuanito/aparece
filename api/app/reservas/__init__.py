@@ -11,11 +11,14 @@ from contextlib import asynccontextmanager, suppress
 
 
 _VUELTA = "/api/reservas/mp/oauth/vuelta"
+# El buscador entre negocios por GET lleva en la query lo que escribió la persona y, a veces, su ubicación.
+_SIN_QUERY_EN_EL_LOG = (_VUELTA, "/api/reservas/buscar")
 
 
 class SinCodigoEnElLog(logging.Filter):
     """El log de accesos de uvicorn escribe cada dirección con su query: en la vuelta del OAuth trae el code de Mercado
-    Pago y el state. Se tapan (regla 8). Solo cambia esa línea: el resto del log queda igual."""
+    Pago y el state (regla 8), y en el buscador entre negocios, lo que buscó la persona. Se tapan. Solo cambian esas
+    líneas: el resto del log queda igual."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         datos = record.args
@@ -23,7 +26,7 @@ class SinCodigoEnElLog(logging.Filter):
             # También con barras al final («…/vuelta/?code=…»): la app responde 307 a la dirección sin barra y las
             # dos líneas llegan al log.
             camino = datos[2].partition("?")[0]
-            if camino.rstrip("/") == _VUELTA:
+            if camino.rstrip("/") in _SIN_QUERY_EN_EL_LOG:
                 record.args = (*datos[:2], camino + "?(oculto)", *datos[3:])
         return True
 

@@ -47,8 +47,34 @@ def test_sembrar_dos_veces_no_duplica():
         s.commit()
         cuenta = {m.__tablename__: s.scalar(select(func.count()).select_from(m))
                   for m in (Negocio, Recurso, Servicio, Regla)}
-    # El Consultorio Demo (2 profesionales, 3 servicios, 12 reglas) y la Estética Demo (2, 3 y 10).
-    assert cuenta == {"res_negocios": 2, "res_recursos": 4, "res_servicios": 6, "res_reglas": 22}
+    # El Consultorio Demo (2 profesionales, 3 servicios, 12 reglas), la Estética Demo (2, 3 y 10) y, desde el buscador
+    # entre negocios, Dental Palermo Demo (1, 3 y 5) y Sonrisas Belgrano Demo (1, 2 y 6).
+    assert cuenta == {"res_negocios": 4, "res_recursos": 6, "res_servicios": 11, "res_reglas": 33}
+
+
+def test_los_demos_tienen_donde_quedan_y_a_uno_de_antes_solo_se_le_completa_si_le_falta():
+    """El buscador entre negocios filtra por zona: los demos creados antes no tenían localidad ni barrio."""
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        assert {n.id: (n.localidad, n.barrio) for n in s.scalars(select(Negocio))} == {
+            "consultorio-demo": ("caba", "palermo"), "estetica-demo": ("la-plata", "centro"),
+            "dental-demo": ("caba", "palermo"), "sonrisas-demo": ("caba", "belgrano")}
+        assert all(n.demo and n.lat is not None and round(n.lat, 3) == n.lat for n in s.scalars(select(Negocio)))
+        # Uno de antes, sin lugar: se completa. Y otro al que se lo cambiaron desde el panel: queda como está.
+        viejo, cambiado = s.get(Negocio, "consultorio-demo"), s.get(Negocio, "estetica-demo")
+        viejo.localidad = viejo.barrio = viejo.lat = viejo.lng = None
+        cambiado.barrio, cambiado.lat = "tolosa", -34.9
+        precios = {sv.id: sv.precio for sv in s.scalars(select(Servicio))}
+        s.commit()
+        semilla.sembrar(s)
+        s.commit()
+        assert (viejo.localidad, viejo.barrio, viejo.lat, viejo.lng) == ("caba", "palermo", -34.58, -58.425)
+        assert (cambiado.barrio, cambiado.lat) == ("tolosa", -34.9)
+        assert {sv.id: sv.precio for sv in s.scalars(select(Servicio))} == precios  # nada más se toca
+    # Los de siempre siguen sin precio; los nuevos tienen uno inventado, y su seña es siempre simulada.
+    assert precios["demo-limpieza"] is None and precios["dental-limpieza"] == 35000
+    assert set(semilla.SIEMPRE_SIMULADA) == {"estetica-demo", "dental-demo", "sonrisas-demo"}
 
 
 def test_horarios_del_consultorio_demo():

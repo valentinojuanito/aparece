@@ -346,7 +346,8 @@ def test_metricas_con_el_demo_lo_separan_y_lo_dicen(con_datos):
     datos = _metricas(con_datos, incluir_demo=1).json()
     assert datos["incluye_demo_y_prueba"] is True
     assert {(n["id"], n["de_prueba"]) for n in datos["negocios"]} == {
-        ("estetica-real", False), ("amigo-prueba", True), ("consultorio-demo", True), ("estetica-demo", True)}
+        ("estetica-real", False), ("amigo-prueba", True), ("consultorio-demo", True), ("estetica-demo", True),
+        ("dental-demo", True), ("sonrisas-demo", True)}
     de_prueba = _fila(datos, "web", "qr", de_prueba=True)
     assert (de_prueba["visitas"], de_prueba["reservas"]) == (2, 2)
     # Lo real no cambia por mostrar lo de prueba: van en filas y totales aparte.

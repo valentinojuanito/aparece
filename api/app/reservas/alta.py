@@ -24,13 +24,13 @@ from .clientes import _sin_tildes
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
 from .reservas import _transaccion, _viva
-from .semilla import ESTETICA_ID, NEGOCIO_ID
+from .semilla import DEMOS
 from .textos import limpiar
 
 LARGO_ID = 32
 _ID_LEGIBLE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # Son de la semilla: aunque todavía no se haya corrido, un negocio real no puede quedarse con su id.
-_IDS_DEL_DEMO = (NEGOCIO_ID, ESTETICA_ID)
+_IDS_DEL_DEMO = tuple(demo.id for demo in DEMOS)
 _SUELTAS = ("y", "e", "de", "del", "la", "las", "el", "los", "en")
 _HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d|24:00")
 _TELEFONO = re.compile(r"[0-9 +()/.-]{6,40}")
