@@ -67,11 +67,11 @@ El Start Command carga primero los negocios inventados, para probar: el **Consul
 | `PYTHON_VERSION` | `3.13.5` | La misma versión que `aparece-api`. |
 | `DATABASE_URL` | La de Neon del paso 1 | Sin ella, la API usa una base local y la pierde en cada deploy. |
 | `ADMIN_CLAVE` | La que inventaste (32 caracteres o más) | Protege el panel de reservas (conectar Mercado Pago, ver avisos). Sin ella, o si es más corta, el panel queda cerrado. |
-| `RESERVAS_MCP_HOSTS` | `aparece-reservas-api.onrender.com` | El dominio solo, sin `https://` y sin barra. Si no coincide, `/mcp` responde 421 y Claude no se conecta. |
+| `RESERVAS_MCP_HOSTS` | `aparece-reservas-api.onrender.com` | El dominio solo, sin `https://` y sin barra. Si no coincide, `/mcp` responde 421 y Claude no se conecta. El dominio propio (paso 17) se suma solo. |
 | `RESERVAS_CLAVE_CIFRADO` | La que inventaste (32 caracteres o más) | Cifra los permisos de Mercado Pago de los negocios, y con qué se entra a su agenda si usa otro sistema. Guardala en un lugar seguro y no la cambies: con otra clave, los negocios conectados dejan de tomar señas hasta que vuelvas a poner esta o se vuelvan a conectar. |
 | `MP_RESERVAS_CLIENT_ID` | El *Client ID* de la aplicación de Mercado Pago (paso 4) | |
 | `MP_RESERVAS_CLIENT_SECRET` | El *Client Secret* de esa aplicación (paso 4) | |
-| `MP_RESERVAS_REDIRECT_URI` | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` | Tiene que ser **idéntica** a la que cargues en Mercado Pago. De su dominio sale también la dirección de los avisos. |
+| `MP_RESERVAS_REDIRECT_URI` | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` | Tiene que ser **idéntica** a la que cargues en Mercado Pago. De su dominio sale también la dirección de los avisos. Cuando `RESERVAS_WEB_URL` pase a `reservas.aparece.com.ar`, esta queda como está y la API usa la del dominio propio (paso 17). |
 | `MP_RESERVAS_WEBHOOK_SECRET` | La *clave secreta* de Webhooks (paso 4) | Para comprobar que un aviso viene de Mercado Pago. |
 | `RESERVAS_SOLO_DEMO` | `1`, escrita a propósito, hasta que se habiliten los negocios reales. Ese día: `0`, con el remitente ya en un dominio verificado en Resend (paso 7) y la API en un plan pago de Render (ver «El plan gratis») | El interruptor de la plata y los mails. Con `1` (igual que sin la variable, o con cualquier valor que no sea `0`) está cerrado: **solo los demos** cobran seña y mandan mails. Un negocio real se puede cargar y reservar en sus servicios sin seña, pero no puede conectar su Mercado Pago, no cobra señas y no recibe ni manda mails. Con `0` se abre para todos. Los demos andan igual con el interruptor cerrado (también el cobro del Consultorio Demo con `RESERVAS_DEMO_COBRA=1`). `/api/reservas/salud` y `chequeo_render.py` dicen cómo está. |
 | `MP_RESERVAS_CUENTAS_DE_APARECE` | El *User ID* de la cuenta de Mercado Pago dueña de la aplicación (paso 4). Si Aparecé cobra sus planes con otra cuenta, los dos, separados por coma: `123456789,987654321` | Las cuentas de Mercado Pago de Aparecé, donde nunca se cobra una seña: si alguien abre el link de conexión con una de esas cuentas, no se conecta, y ninguna seña se cobra ahí. Solo números. **El *User ID* no figura en los datos de la aplicación:** se saca del *Access Token* de producción (paso 4, *Credenciales de producción*): son los números que van después del último guion (`APP_USR-1234567890123456-121812-abc…-`**`987654321`**). Nunca pegues el token. **Ojo: el número que muestra la tarjeta de la aplicación es el *Client ID*, no el User ID:** si cargás ese, la guardia que impide cobrar señas en la cuenta de Aparecé no la reconoce. Como en esta copia no va `MP_ACCESS_TOKEN`, es la única forma de que la API sepa cuáles son; donde sí está, la cuenta de ese token se reconoce sola. |
@@ -88,9 +88,9 @@ Las variables de Mercado Pago las vas a tener después del paso 4. Mientras falt
 | `RESERVAS_MAIL_CLAVE` | La *API key* de Resend (paso 7) | Secreta, como las de Mercado Pago. |
 | `RESERVAS_MAIL_REMITENTE` | `Aparecé Reservas <reservas@avisos.aparece.com.ar>` (con tu dominio del paso 7), o `Aparecé Reservas <onboarding@resend.dev>` para probar sin dominio | Quién manda los mails. Con el de prueba (`@resend.dev`), Resend entrega solo al mail con el que creaste la cuenta: Aparecé manda entonces solo a `RESERVAS_DEMO_EMAIL`. |
 | `RESERVAS_DEMO_EMAIL` | Tu mail (el de la cuenta de Resend, si usás el remitente de prueba) | Adónde van los mails del Consultorio Demo. **Una reserva del demo manda mails solo si se hizo con ese mismo mail:** entonces llegan los dos, el de la persona y el del negocio. Si se reservó con otro mail o sin mail, no sale ninguno (tampoco el del negocio). Ojo: en el demo Claude dice siempre que no llega ningún código por mail, también cuando reservás con este mail y los mails sí llegan; el demo no promete mails para que la respuesta no sirva para adivinar esta dirección. El demo lo puede usar cualquiera: así no sirve para mandarle mails a otro. Sin esta variable, el demo no manda mails. |
-| `RESERVAS_WEB_URL` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | La web del paso 8: de acá salen el link «ver o cancelar el turno» de los mails y la vuelta de Mercado Pago después de pagar. Tiene que ser `https://`: si no, los mails van sin link (con el número y el código escritos) y Mercado Pago no vuelve solo a la web. También es la única dirección que la API acepta para los datos estructurados de la página de un negocio: si la web usa otro dominio (`NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`), poné acá el mismo, o el JSON-LD sale sin la dirección de la página. |
+| `RESERVAS_WEB_URL` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | La web del paso 8: de acá salen el link «ver o cancelar el turno» de los mails y la vuelta de Mercado Pago después de pagar. Tiene que ser `https://`: si no, los mails van sin link (con el número y el código escritos) y Mercado Pago no vuelve solo a la web. También es la única dirección que la API acepta para los datos estructurados de la página de un negocio. **Es la única variable de la dirección pública:** para pasar a `reservas.aparece.com.ar`, el paso 17. |
 | `RESERVAS_RESUMEN_SEMANAL` | Nada por ahora. `1` cuando quieras prender el resumen de los lunes (paso 16) | Manda a cada dueño los números de su semana. Sin la variable, o con otro valor, no sale ninguno. |
-| `CORS_ORIGINS` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | Le dice al navegador que la web del paso 8 puede llamar a esta API. Si no coincide letra por letra, la página dice «No pudimos cargar los turnos». |
+| `CORS_ORIGINS` | `https://aparece-reservas-web.onrender.com` (sin barra al final) | Le dice al navegador que la web del paso 8 puede llamar a esta API. Si no coincide letra por letra, la página dice «No pudimos cargar los turnos». La de `RESERVAS_WEB_URL` se suma sola. |
 
 **Para probar con cuentas de prueba** (paso 9) sumá además:
 
@@ -194,7 +194,7 @@ Es una copia de la web armada desde la rama `puente`, para usar `/reservar` y `/
 
 3. En *Environment*: `NEXT_PUBLIC_RESERVAS_API_URL` = `https://aparece-reservas-api.onrender.com` (la dirección de la API del paso 2, sin barra al final). Se lee al armar la web: si la cambiás, Render la tiene que volver a armar (*Save, rebuild and deploy*). No hace falta `NEXT_PUBLIC_API_URL`: de esta copia solo se usan `/reservar` y `/turnos`.
 
-   **`NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`: todavía no.** Es la dirección que va adentro de los QR y de los links de la página para compartir (`/reservar/compartir/?n=…`). Un QR impreso no se puede cambiar, así que tiene que ser la definitiva, con el dominio propio (por ejemplo `https://aparece.com.ar`, sin barra al final), **y esa dirección ya tiene que abrir `/reservar`**. Se carga recién cuando el puente esté publicado en ese dominio (cuando llegue a `main`, o con un dominio propio para esta web), y después de cargarla hay que volver a armar la web (*Save, rebuild and deploy*). Mientras no esté, o si es una dirección de `onrender.com`, la página para compartir usa su propia dirección y dice arriba, bien grande, «Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.» (en el demo, una línea chica). Para el video y las charlas alcanza así.
+   **`RESERVAS_WEB_URL`: todavía no.** En la web es la dirección que va adentro de los QR y de los links de la página para compartir (`/reservar/compartir/?n=…`), y la misma que en la API. Un QR impreso no se puede cambiar, así que se carga recién con el dominio propio (paso 17). Mientras no esté, o si es una dirección de `onrender.com`, la página para compartir usa su propia dirección y dice arriba, bien grande, «Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.» (en el demo, una línea chica). Para el video y las charlas alcanza así.
 4. Crealo (el primer deploy tarda cerca de un minuto). Después:
    - *Headers* (en el menú de la izquierda, bajo *Manage*; no está en *Settings*): agregá *Request Path* `/*`, *Header Name* `X-Robots-Tag`, *Header Value* `noindex` (lo que se ve en gris en los campos, `/static/*` y `Cache-Control`, es solo un ejemplo). Esta copia tiene también la portada y el resto de la web: así los buscadores no la muestran ni compite con `aparece.com.ar`. (Además, `/reservar` y `/turnos` ya dicen `noindex` adentro.)
    - *Settings > Auto-Deploy*: *On Commit*, como la API.
@@ -258,7 +258,7 @@ Reserva el primer horario libre del primer servicio con seña del demo (`--negoc
 ## 10. Compartir el link y ver de dónde vienen las reservas (día 6)
 
 1. **La página para compartir:** `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo` (para otro negocio, su id). Tiene el link para la bio de Instagram, el mensaje para WhatsApp, el link común, el QR (PNG y SVG), el cartel para imprimir (A5 o A6) y la imagen para historia. Cada link lleva su `via` (`instagram`, `whatsapp_link`, `link`, `qr`), que sirve solo para contar de dónde llega la gente.
-2. **Antes de imprimir un QR para un negocio real:** cargá `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (paso 8). Si la página dice arriba «Este QR apunta a una dirección de prueba», no lo imprimas.
+2. **Antes de imprimir un QR para un negocio real:** pasá a `reservas.aparece.com.ar` (paso 17). Si la página dice arriba «Este QR apunta a una dirección de prueba», no lo imprimas.
 3. **Los números:** en `/docs`, **GET `/api/reservas/admin/metricas`** con tu `ADMIN_CLAVE` (botón *Authorize* o el campo `X-Clave`). Sin nada más, los últimos 30 días de los negocios reales. Para ver el demo: `incluir_demo` = `1` (sale aparte, con `de_prueba: true`). Para una planilla: `formato` = `csv`. Qué es cada número: contrato-mcp.md, «Métricas».
 4. **Marcar si la persona vino o faltó** (cuando ya terminó el turno): **POST `/api/reservas/admin/reservas/{reserva_id}/asistencia`** con `{"estado": "asistio"}` o `{"estado": "ausente"}`.
 5. **Un negocio real que prueba antes de pagar** (el de un amigo): para que sus números no se mezclen con los reales, en Neon, *SQL Editor*, sobre la base `neondb`: `UPDATE res_negocios SET prueba = true WHERE id = 'el-id-del-negocio';`.
@@ -286,7 +286,7 @@ Un script que **solo lee** (nunca reserva, cobra ni manda mails) y no necesita n
 python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com --web https://aparece-reservas-web.onrender.com
 ```
 
-Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato). Mira `/api/reservas/salud` (la base, el commit publicado, `RESERVAS_SOLO_DEMO`, los mails, Mercado Pago, si el demo cobra y si la búsqueda de pagos corre), que `/mcp` responda con las tools de este código, que los dos demos aparezcan buscando «demo», que el buscador (`/api/reservas/buscar`) compare al menos dos consultorios de demostración con su `por_que`, la agenda del demo sin clave y sin datos de las personas, que `ver_servicios` y `ver_negocio` del demo traigan la política de cancelación, que el panel no abra sin clave y, con `--web`, que carguen `/reservar`, `/turnos`, `/reservar/compartir` y `/reservar/agenda`, y que la API le deje llamar a la web (CORS). Si la API dormía, el primer pedido tarda un minuto. Si dice que la búsqueda de pagos no corrió, probalo de nuevo en 3 minutos.
+Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar) o · (dato). Mira `/api/reservas/salud` (la base, el commit publicado, `RESERVAS_SOLO_DEMO`, los mails, Mercado Pago, si el demo cobra y si la búsqueda de pagos corre), que `/mcp` responda con las tools de este código, que los dos demos aparezcan buscando «demo», que el buscador (`/api/reservas/buscar`) compare al menos dos consultorios de demostración con su `por_que`, la agenda del demo sin clave y sin datos de las personas, que `ver_servicios` y `ver_negocio` del demo traigan la política de cancelación, que el panel no abra sin clave y, con `--web`, que carguen `/reservar`, `/turnos`, `/reservar/compartir` y `/reservar/agenda`, que la API le deje llamar a la web (CORS), que las dos tengan la misma dirección pública y, con el dominio propio, que la dirección nueva de la API responda. Si la API dormía, el primer pedido tarda un minuto. Si dice que la búsqueda de pagos no corrió, probalo de nuevo en 3 minutos.
 
 Al final muestra la **lista de habilitación**: lo que tiene que estar en ✔ antes de poner `RESERVAS_SOLO_DEMO=0`. La última línea es «Se puede habilitar: sí» o «no, faltan: …». Dos cosas no se pueden leer desde el código y salen con `?`, «a confirmar». Cuando las hayas mirado vos, sumalas al comando:
 
@@ -299,7 +299,7 @@ python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com
 
 El punto «política de cancelación antes de pagar» se mira de dos lados. La API dice si la base está lista (las columnas de lo aceptado en `res_reservas`, la tabla `res_politicas`) y si algún negocio real activo que pide seña no cargó la suya (se carga en el alta, «Ficha y política»; los de demostración y los de prueba no cuentan). El script mira desde afuera que la política salga por REST, que las tools la declaren (`politica` en `ver_servicios` y `politica_version` en `reservar`) y que `/reservar` publicada sea la que la muestra antes del botón de pagar: por eso, sin `--web` ese punto queda con `?`, «a confirmar».
 
-Corrélo en la computadora donde hacés los respaldos: el último lo lee de ahí. Mientras `RESERVAS_SOLO_DEMO` siga en `1`, lo que falta de la lista no hace fallar el chequeo, salvo una cosa: que el demo cobre señas de verdad. **Si sale «EL DEMO COBRA SEÑAS DE VERDAD»**, sacá `RESERVAS_DEMO_COBRA` en Render o desconectá el Mercado Pago del demo (paso 5): cualquiera que llegue desde un video paga plata real.
+Corrélo en la computadora donde hacés los respaldos: el último lo lee de ahí. Mientras `RESERVAS_SOLO_DEMO` siga en `1`, lo que falta de la lista no hace fallar el chequeo, salvo dos cosas: que haya un negocio real activo y la dirección pública no sea de `aparece.com.ar` (paso 17), y que el demo cobre señas de verdad. **Si sale «EL DEMO COBRA SEÑAS DE VERDAD»**, sacá `RESERVAS_DEMO_COBRA` en Render o desconectá el Mercado Pago del demo (paso 5): cualquiera que llegue desde un video paga plata real.
 
 La lista también está en `/api/reservas/salud`, sin ningún valor secreto. Es para mirar: no habilita ni bloquea nada.
 
@@ -397,6 +397,123 @@ No sale dos veces la misma semana, aunque la API se reinicie o corran dos copias
 
 **El límite:** la API tiene que estar despierta en algún momento del lunes entre las 9 y las 24. En el plan gratis se duerme; si nadie la usa en todo ese rato, esa semana no hay resumen. En el plan pago no pasa.
 
+## 17. Pasar a aparece.com.ar
+
+Para que el dueño vea `reservas.aparece.com.ar` y no una dirección de `onrender.com`: en su link, en el QR, en la agenda, en los mails y al volver de pagar. Se hace una vez, **antes de imprimir el primer QR**. Mientras no lo hagas, todo sigue como hoy.
+
+| | Hoy | Después |
+| --- | --- | --- |
+| La web | `aparece-reservas-web.onrender.com` | `reservas.aparece.com.ar` |
+| La API | `aparece-reservas-api.onrender.com` | `api.reservas.aparece.com.ar` |
+
+**Es una sola variable, `RESERVAS_WEB_URL`, con el mismo valor en los dos servicios.** De ahí salen los links, los QR, la vuelta de un pago, los avisos de Mercado Pago y lo que la API deja entrar. La dirección de la API es siempre la de la web con `api.` adelante: no la elijas distinta.
+
+**Los links viejos no se rompen.** Las direcciones de `onrender.com` siguen andando, y lo que se abra ahí pasa solo a la misma página de la nueva. Por eso los servicios de Render **no se renombran ni se borran**, y sus variables viejas se quedan como están.
+
+Respetá el orden: si cambiás la variable (paso F) antes de que la API tenga su dominio (paso C), los avisos de pago van a una dirección que no existe. En ningún paso hace falta copiar una clave.
+
+### A. Agregar los dos dominios en Render
+
+1. En `aparece-reservas-web`: *Settings > Custom Domains > Add Custom Domain*, `reservas.aparece.com.ar`, *Save*.
+2. En `aparece-reservas-api`: lo mismo, con `api.reservas.aparece.com.ar`.
+
+**Qué tenés que ver:** cada dominio en la lista, avisando que falta el DNS. Al lado, Render dice qué registro crear.
+
+**El costo:** el plan gratis de Render (*Hobby*) incluye 2 dominios propios en total, y cada uno de más sale USD 0,25 por mes ([Render](https://render.com/docs/custom-domains), 23/12/2026). Si `aparece.com.ar` ya usa los dos, estos se suman.
+
+### B. Crear los dos registros DNS
+
+En el panel donde están hoy los registros de `aparece.com.ar` (el mismo donde cargaste los de los mails de Resend). Son dos registros nuevos: **no toques ninguno de los que ya están**.
+
+| Tipo | Nombre | Valor |
+| --- | --- | --- |
+| `CNAME` | `reservas` | `aparece-reservas-web.onrender.com` |
+| `CNAME` | `api.reservas` | `aparece-reservas-api.onrender.com` |
+
+- Si lo que te muestra Render en el paso A es distinto, vale lo de Render.
+- Hay paneles que piden el nombre entero: `reservas.aparece.com.ar`. El valor va sin `https://`.
+- Si el DNS está en Cloudflare, la nube tiene que quedar **gris** (*DNS only*): con la naranja, Render no puede verificar el dominio.
+
+**Qué tenés que ver:** los dos registros nuevos en la lista, y los de antes iguales.
+
+### C. Esperar el certificado
+
+En Render, en *Custom Domains* de cada servicio, tocá *Verify*. Suele tardar minutos; el DNS a veces tarda unas horas.
+
+**Qué tenés que ver:** los dos dominios verificados y con el certificado emitido (*Certificate Issued*). **No sigas hasta que estén los dos.**
+
+### D. Probar las direcciones nuevas, sin haber cambiado nada
+
+1. `https://api.reservas.aparece.com.ar/api/reservas/salud`: tiene que aparecer un texto con `"base_responde":true`. Si la API dormía, tarda un minuto.
+2. `https://reservas.aparece.com.ar/reservar/privacidad/`: tiene que abrir «Privacidad de las reservas», con el candado del navegador.
+
+`https://reservas.aparece.com.ar/reservar/?n=consultorio-demo` todavía dice que no pudo cargar los turnos. Está bien: la API la deja entrar recién en el paso F.
+
+### E. Sumar las direcciones nuevas en Mercado Pago
+
+En [Integraciones](https://www.mercadopago.com.ar/developers/panel/app), la aplicación del paso 4:
+
+1. *Editar aplicación > Configuración avanzada > URLs de redireccionamiento*: **sumá** `https://api.reservas.aparece.com.ar/api/reservas/mp/oauth/vuelta` y dejá la vieja. Si el panel deja cargar una sola, no la cambies todavía: hacelo justo después del paso F.
+2. *Webhooks > Configurar notificaciones > Modo productivo*: cambiá la URL por `https://api.reservas.aparece.com.ar/api/reservas/mp/avisos`. Los eventos quedan igual. **No toques *Restablecer*:** la clave secreta tiene que seguir siendo la misma. Si después de guardar ves otra, copiala a `MP_RESERVAS_WEBHOOK_SECRET` en Render y pasá la vieja a `MP_RESERVAS_WEBHOOK_SECRET_ANTERIOR`.
+
+**Qué tenés que ver:** las direcciones guardadas y, en *Simular* (evento *Pagos*), la misma respuesta que daba antes. Las señas en curso no se cortan: la dirección vieja sigue recibiendo avisos.
+
+### F. Cambiar la variable: primero la API, después la web
+
+1. En `aparece-reservas-api`, *Environment*: `RESERVAS_WEB_URL` = `https://reservas.aparece.com.ar` (con `https://` y sin barra al final). *Save and deploy*, y esperá a que diga *Live*. No toques `CORS_ORIGINS`, `RESERVAS_MCP_HOSTS` ni `MP_RESERVAS_REDIRECT_URI`: quedan con las direcciones viejas, que siguen valiendo, y las nuevas se suman solas.
+2. En `aparece-reservas-web`, *Environment*: agregá `RESERVAS_WEB_URL` con **el mismo valor**. *Save, rebuild and deploy*, y esperá a que termine.
+
+**Qué tenés que ver:**
+
+- `https://reservas.aparece.com.ar/reservar/?n=consultorio-demo` carga los turnos.
+- `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` pasa sola a la nueva.
+- `https://reservas.aparece.com.ar/reservar/compartir/?n=estetica-demo` ya no dice que la dirección es de prueba.
+- El chequeo (paso 12), ahora con las direcciones nuevas:
+
+```bash
+python scripts/chequeo_render.py --url https://api.reservas.aparece.com.ar --web https://reservas.aparece.com.ar
+```
+
+Tiene que decir «La API acepta la dirección pública de la web» y, en la lista, ✔ en los dos puntos del dominio.
+
+Los paneles abiertos en la dirección vieja (el alta, la agenda con la clave) van a pedir la clave otra vez: el navegador la guarda por dirección. El link privado de un dueño entra igual, sin pedirle nada.
+
+### G. Google Cloud
+
+**Hoy el puente no usa ninguna cuenta de Google**, y el código todavía no tiene una dirección de vuelta para Google. Este paso es solo si ya creaste un proyecto para Google Calendar; si no, salteálo y usá estos datos el día que lo crees.
+
+En [Google Cloud](https://console.cloud.google.com), *Google Auth Platform*:
+
+1. *Branding*: en *Dominios autorizados*, `aparece.com.ar` (va primero: sin eso no acepta lo que sigue). Página principal: `https://aparece.com.ar`. Política de privacidad: `https://reservas.aparece.com.ar/reservar/privacidad/`. Google pide que la página principal también tenga ese link: lo suma el PR de la portada.
+2. *Clientes*, el cliente de tipo web: en *URI de redireccionamiento autorizados*, **sumá** la misma dirección que tengas cargada, cambiando solo `aparece-reservas-api.onrender.com` por `api.reservas.aparece.com.ar`, y dejá la vieja.
+
+**Qué tenés que ver:** los cambios guardados. Si la aplicación ya estaba verificada, los de *Branding* quedan como borrador hasta que los publiques.
+
+### H. Lo que queda por actualizar, sin apuro
+
+- **Claude:** el conector cargado con la dirección vieja sigue andando. Para uno nuevo: `https://api.reservas.aparece.com.ar/mcp`.
+- **El monitor** (paso 15): cambiá la URL por la de `api.reservas.aparece.com.ar`, así también avisa si se cae el dominio.
+- **Los QR y carteles ya impresos** con la dirección vieja sirven mientras existan los servicios de Render. Los nuevos, sacalos de la página para compartir.
+
+### Volver atrás
+
+Si algo del paso F no anda, se vuelve en unos minutos. **Al revés: primero la web, después la API.**
+
+1. En `aparece-reservas-web`: borrá `RESERVAS_WEB_URL`. *Save, rebuild and deploy*, y esperá a que termine. La dirección vieja deja de redirigir.
+2. En `aparece-reservas-api`: `RESERVAS_WEB_URL` = `https://aparece-reservas-web.onrender.com`, y en `CORS_ORIGINS` sumá la nueva después de una coma: `https://aparece-reservas-web.onrender.com,https://reservas.aparece.com.ar`. Así los links que ya se mandaron con la dirección nueva siguen abriendo. *Save and deploy*.
+3. En Mercado Pago, la URL de Webhooks vuelve a `https://aparece-reservas-api.onrender.com/api/reservas/mp/avisos` y, si habías cambiado la de redireccionamiento, esa también.
+4. **No borres los dominios en Render ni los registros DNS:** hay links y avisos de pago que ya salieron con ellos.
+
+**Qué tenés que ver:** `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` carga los turnos sin redirigir.
+
+| Si ves | Qué es |
+| --- | --- |
+| La página nueva dice «No pudimos cargar los turnos» | La API duerme (esperá un minuto), o su `RESERVAS_WEB_URL` no es exactamente `https://reservas.aparece.com.ar`. |
+| El navegador dice que el sitio no es seguro o no existe | Falta el certificado o el DNS (pasos B y C). |
+| El chequeo dice «RESERVAS_WEB_URL no es la misma en la API y en la web» | Falta cargarla en uno de los dos, o la web no se volvió a armar. |
+| El chequeo dice «La API no responde en https://api.reservas…» | Falta el dominio de la API. Los pagos se confirman igual por la búsqueda de cada 2 minutos, pero arreglalo o volvé atrás. |
+| Mercado Pago dice que la URL de redirección no coincide | Falta la nueva en *Configuración avanzada* (paso E). |
+
 ## El plan gratis
 
 - Se duerme a los 15 minutos sin pedidos y tarda cerca de un minuto en despertar. El primer pedido de Claude puede tardar; los siguientes no.
@@ -424,7 +541,7 @@ No sale dos veces la misma semana, aunque la API se reinicie o corran dos copias
 - **La API no arranca y el log dice algo de la base:** revisá `DATABASE_URL` (la de Neon, entera).
 - **`chequeo_render.py` dice «no encuentra la Estética Demo»:** el servicio todavía tiene un código anterior al día 7, o la semilla no corrió. Revisá que el Start Command empiece con `python -m app.reservas.semilla &&` y volvé a publicar (*Manual Deploy*).
 - **Un negocio real no puede conectar su Mercado Pago («SOLO_DEMO») o no le llegan mails:** `RESERVAS_SOLO_DEMO` está cerrado (así está, a propósito, con `1` o sin la variable). Se abre con `RESERVAS_SOLO_DEMO=0` (paso 3), el día que se habiliten los negocios reales; antes van el dominio verificado en Resend y el plan pago de Render ([`ensayo-render.md`](ensayo-render.md), «Qué queda para habilitar negocios reales»).
-- **La página `/reservar` dice «No pudimos cargar los turnos»:** la API puede estar dormida (esperá un minuto y recargá). Si sigue: `CORS_ORIGINS` en la API tiene que ser la dirección de la web, letra por letra, con `https://` y sin barra al final; y `NEXT_PUBLIC_RESERVAS_API_URL` en la web, la de la API (si la cambiaste, la web se tiene que volver a armar).
+- **La página `/reservar` dice «No pudimos cargar los turnos»:** la API puede estar dormida (esperá un minuto y recargá). Si sigue: `CORS_ORIGINS` en la API (o `RESERVAS_WEB_URL`) tiene que ser la dirección de la web, letra por letra, con `https://` y sin barra al final; y `NEXT_PUBLIC_RESERVAS_API_URL` en la web, la de la API (si la cambiaste, la web se tiene que volver a armar).
 - **No llega ningún mail:** **GET `/api/reservas/admin/envios`**. El `aviso` dice si falta una variable. En cada envío, `estado` dice qué pasó: `sin_destino` (no hay dirección: el negocio no tiene email, la persona no dejó el suyo, o es el demo o el remitente de prueba y la dirección no es `RESERVAS_DEMO_EMAIL`), `pendiente` con `error` (`http_401`/`http_403`: revisá `RESERVAS_MAIL_CLAVE` y que el dominio del remitente esté verificado en Resend; `remitente`: `RESERVAS_MAIL_REMITENTE` mal escrito; `cuota_diaria`: se pasó de los 100 del día, sale más tarde; `tope_direccion` o `tope_del_dia`: pasó el tope de mails a personas, sale cuando haya lugar) o `enviado` (Resend lo aceptó: buscalo en su panel, *Emails*, con el `proveedor_id`, y mirá en spam).
 - **Los mails llegan sin el botón «Ver o cancelar el turno»:** falta `RESERVAS_WEB_URL`, o no empieza con `https://`. Van con el número y el código escritos.
 - **Después de pagar, Mercado Pago no vuelve a la página:** vuelve solo con tarjeta de crédito; con otros medios hay que tocar «Volver al sitio». Si tampoco aparece ese botón, revisá `RESERVAS_WEB_URL` (y el log de Render: «Mercado Pago rechazó la vuelta a la web»). El turno se confirma igual: abrí el link del mail o volvé a la página.

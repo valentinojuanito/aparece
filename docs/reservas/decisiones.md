@@ -357,7 +357,7 @@ Lo pidió el día 6: que la gente común llegue al puente sin saber qué es un a
 
 - **Para el dueño del negocio, sin clave:** muestra lo mismo que ya es público en `/reservar` (el nombre del negocio) y arma los links: para la bio de Instagram (`via=instagram`), un mensaje listo para WhatsApp (`via=whatsapp_link`, con botón para abrir WhatsApp) y el link común (`via=link`), cada uno con «Copiar»; el QR del link con `via=qr`, en PNG de 2048 px y en SVG; un cartel para imprimir en A5 o A6; y una imagen de 1080 × 1920 para historia de Instagram. Todo se arma en el navegador. Mirar esta página no cuenta como visita (pide los servicios sin `via`).
 - **Librería del QR: [`qrcode`](https://www.npmjs.com/package/qrcode) 1.5.4, versión fija.** Es la más usada para JavaScript (genera QR en el navegador, en canvas, PNG y SVG, sin dependencias de servidor), tiene licencia MIT y tipos en `@types/qrcode`. Corrección de errores **Q** (se lee con hasta ~25 % del código dañado: un cartel de mostrador se raya, se dobla o se mancha) y margen blanco de 4 módulos, el que pide el estándar. Con un link corto, Q no lo vuelve difícil de leer. Para la prueba se usa [`jsqr`](https://www.npmjs.com/package/jsqr) 1.4.0 (solo en desarrollo): lee el QR en el navegador y comprueba que lleva exactamente al link con `via=qr`.
-- **El QR apunta a `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`**, una variable de la build de la web (deploy.md). Un QR impreso no se puede cambiar: si la variable falta, no es `https` o es de `onrender.com`, la página dice arriba, bien grande: «Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.», y el cartel impreso lleva una línea roja que lo repite. En el negocio demo alcanza con una línea chica (el demo nunca se imprime para un negocio real, y la página va a salir en el video y en las charlas). Sin la variable, los links usan la dirección de la página misma.
+- **El QR apunta a `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`** *(desde el 23/12, `RESERVAS_WEB_URL`, la misma que en la API)*, una variable de la build de la web (deploy.md). Un QR impreso no se puede cambiar: si la variable falta, no es `https` o es de `onrender.com`, la página dice arriba, bien grande: «Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real.», y el cartel impreso lleva una línea roja que lo repite. En el negocio demo alcanza con una línea chica (el demo nunca se imprime para un negocio real, y la página va a salir en el video y en las charlas). Sin la variable, los links usan la dirección de la página misma.
 - **El cartel y la historia llevan solo el nombre del negocio, el QR, el texto y el link escrito** (por si la cámara no lee el QR). Sin logos ni datos que el negocio no cargó. El texto es «Reservá tu turno y dejá la seña desde el celu»; si ningún servicio del negocio pide seña, «Reservá tu turno desde el celu» (no se habla de una seña que el negocio no cobra). En el demo, los dos agregan «Negocio de demostración: los datos son inventados.».
 - **Si el negocio no existe o no está activo, la página no arma ningún link:** la API responde 404 y la página lo dice.
 - **El id del negocio va adentro del QR, así que no puede cambiar nunca.** Un cartel impreso con un id viejo lleva a «No encontramos este negocio». Hoy los negocios se cargan a mano con SQL (no hay alta), y el id por defecto es al azar (`uuid4().hex[:12]`, como `3f9a1c0e7b24`). No se cambió hoy; la propuesta para el alta está en el PR del día 6.
@@ -1313,3 +1313,42 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **`capturas-demo.mjs` no corre en la CI.** Necesita la API y la web andando y tarda casi un minuto. Los textos y los toques que controla ya los cubre en parte `probar-reservas.mjs`.
 - **`probar-reservas.mjs` acepta `PARTE=1/3`,** para correrla en tres terminales a la vez. En la CI corre entera, como siempre.
 - **La demo reserva *Limpieza* para mostrar un turno entrando,** porque la seña simulada de la *Consulta* vence a los 15 minutos y el turno desaparece de la agenda.
+
+## Pulido 3: el dominio propio (23/12/2026, rama `puente-dominio`)
+
+Lo pidió Valentino: que el dueño vea todo en `aparece.com.ar` y no en una dirección de `onrender.com`. El código queda listo; el cambio lo hace él en Render, el DNS, Mercado Pago y Google con `deploy.md`, paso 17. Hasta entonces nada cambia.
+
+### Qué dirección
+
+- **`reservas.aparece.com.ar`, y no `aparece.com.ar/reservar`.** `aparece.com.ar` es otro sitio de Render (`aparece-web`), que sale de `main` y no tiene `/reservar`. Para usar esa ruta habría que llevar el puente a `main` antes de vender, o mandar parte de `aparece.com.ar` a otro servicio, y un error ahí tira la portada. Un subdominio se agrega y se saca sin tocar lo que ya anda. Un QR impreso no cambia: si algún día el puente pasa a `main`, `reservas.aparece.com.ar` tiene que seguir andando.
+- **La API va en `api.reservas.aparece.com.ar`:** la dirección de la web con `api.` adelante. Es una regla fija, así no hace falta una segunda variable.
+
+### Una sola variable: `RESERVAS_WEB_URL`
+
+- **Está en los dos servicios de Render, con el mismo nombre y el mismo valor.** La web es estática y la fija al compilar: no la puede leer de la API sin que cada QR dependa de que la API esté despierta. El chequeo compara que sean iguales. Se fue `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA`, que nunca se había cargado.
+- **Se lee en un solo lugar de cada lado:** `direccion.py` y `web/app/reservar/_lib/direccion.ts`. Un test no deja escribir una dirección en el código ni leer la variable en otro archivo.
+- **Con un dominio propio mueve también la dirección de la API en Mercado Pago:** la vuelta de la conexión y los avisos de pago, aunque `MP_RESERVAS_REDIRECT_URI` siga con la de `onrender.com`. Así se cambia, y se vuelve atrás, una sola variable. Si `MP_RESERVAS_REDIRECT_URI` tiene otro dominio, alguien lo eligió y manda esa.
+- **El riesgo:** si se cambia antes de que la API tenga su dominio, los avisos de pago van a una dirección que no existe. La guía pone ese paso antes, el chequeo mira que la dirección nueva responda y los pagos igual se encuentran con la búsqueda de cada 2 minutos.
+- **`CORS_ORIGINS` y `RESERVAS_MCP_HOSTS` se suman, no se reemplazan.** La web vieja y el conector ya cargado en Claude siguen andando.
+- **`main.py` le pide al módulo los orígenes de CORS.** Es una línea más en el archivo que ya registra el puente (regla 6): CORS se arma una sola vez para toda la API.
+- **La web sigue llamando a la API por `NEXT_PUBLIC_RESERVAS_API_URL`** (la de `onrender.com`). No es una dirección pública: nadie la ve. Así, un problema con el dominio de la API no deja la web sin turnos.
+
+### Los links viejos
+
+- **Los redirige el navegador, no Render.** Es el mismo sitio en las dos direcciones, y Render no aplica una redirección a una página que existe. Lo hace un script corto al principio de cada página del puente, antes de que arranque.
+- **Pasa todo: la ruta, la query y lo que va después de `#`** (el código de un turno, la llave de una agenda), que no llega a ningún servidor.
+- **Solo desde `onrender.com` y solo hacia un dominio propio,** así no puede dar vueltas ni afecta a la compu.
+- **Al volver de pagar en la dirección vieja, el código guardado en ese navegador viaja también,** después de `#`, como en el link del mail. Si no, quien pagó justo durante el cambio tendría que poner el teléfono.
+- **Mientras pasa, la página vieja no le pide nada a la API:** una visita no se cuenta dos veces.
+- **La portada de la copia no redirige.** `reservas.aparece.com.ar/` a secas muestra la copia vieja de la portada, sin indexar. Ningún link va ahí.
+
+### Habilitación y chequeo
+
+- **Un punto más, `dominio_aparece`:** ✘ si la dirección pública no es `aparece.com.ar` o un subdominio. El punto `dominio` sigue igual (que no sea de prueba).
+- **Con un negocio real activo, ese ✘ hace fallar el chequeo aunque `RESERVAS_SOLO_DEMO` siga cerrado:** ese dueño ya ve la otra dirección. Los negocios de prueba de Aparecé no cuentan. `/salud` lo marca con `apura`.
+
+### Lo que no cambió
+
+- **`/reservar` sigue sin indexar y no está en el sitemap.** Indexarlo lo decide Valentino (ya estaba decidido más arriba). El sitemap sigue teniendo solo la portada.
+- **El aviso «QR de prueba» se apaga solo** con un dominio propio, como ya hacía. Ahora la CI compila la web también con `RESERVAS_WEB_URL` en `reservas.aparece.com.ar` y lo mira de verdad, junto con un link viejo que redirige.
+- **No hay nada de Google en el código:** ni cliente ni dirección de vuelta. La guía dice qué cargar en Google Cloud si el proyecto ya existe.

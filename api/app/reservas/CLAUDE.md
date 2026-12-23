@@ -53,6 +53,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - ficha.py: la ficha de confianza (ver_negocio), la asistencia propia de 90 días y lo que carga el panel
 - espera.py: la lista de espera; anotarse, confirmar el email, salir, y a quién se le ofrece un horario que quedó libre (con
   reservas.ocupar_bloques(), en orden de llegada); la oferta es una reserva retenida con espera_id
+- direccion.py: la dirección pública. RESERVAS_WEB_URL es la única variable, en la API y en la web: nadie arma una dirección
+  por su cuenta (test_direccion.py). La API está en «api.» más ese dominio
 - politica.py: la política de cancelación en datos, por versiones; el texto lo arma el código y cada reserva guarda el que aceptó
 - listas.py: listas fijas de barrios, localidades y obras sociales
 - buscador.py: el buscador entre negocios (buscar_turnos y /reservar/buscar); filtra en la base, pide horarios por la
