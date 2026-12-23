@@ -585,12 +585,16 @@ class PedidoDeEspera(_Cuerpo):
     desde: str = Field(description="Primer día que le sirve a la persona, AAAA-MM-DD (Argentina).")
     hasta: str = Field(description="Último día que le sirve, AAAA-MM-DD, incluido.")
     nombre: str = Field(description="Nombre y apellido de la persona que iría al turno.")
-    email: str = Field(description="Obligatorio: ahí llega el aviso cuando se libera un turno.")
+    email: str = Field(description="Obligatorio: ahí llega el mail para confirmar y el aviso cuando se libera un turno.")
     telefono: str | None = Field(None, description="Opcional. Teléfono de Argentina, con característica.")
 
 
 class BajaDeEspera(_Cuerpo):
     llave: str = Field(max_length=200, description="La que lleva el link para salir de la lista (lo que sigue a «k=»).")
+
+
+class ConfirmacionDeEspera(_Cuerpo):
+    codigo: str = Field(max_length=200, description="El código del link del mail de confirmación (lo que sigue a «c=»).")
 
 
 class OfertaDeEspera(_Cuerpo):
@@ -601,26 +605,38 @@ class OfertaDeEspera(_Cuerpo):
 
 @router.post("/negocios/{negocio_id}/espera", response_model=espera.EsperaPublica, status_code=201,
              dependencies=[Depends(_limite_escritura)])
-def anotar_en_la_espera(negocio_id: str, pedido: PedidoDeEspera, response: Response):
+def anotar_en_la_espera(negocio_id: str, pedido: PedidoDeEspera):
     """Anota a la persona en la lista de espera de un servicio, como la tool anotar_espera: solo si en esos días no hay
-    horarios libres. 201 si la anotó; 200 si ya estaba. No es una reserva.
+    horarios libres. Queda pendiente hasta que confirme con el link del mail. No es una reserva.
+
+    Siempre 201 y la misma respuesta, también si ya estaba: lo que haya que decirle va por mail a su dirección.
 
     Errores: 404, 409 (el negocio no tiene lista de espera, hay horarios libres o esa persona ya está en 3 listas), 422
     (datos), 429 (muchos pedidos), 503 (probá de nuevo)."""
     _sin_campos_de_mas(pedido)
     try:
-        publica = espera.anotar(negocio_id, pedido.servicio_id, pedido.desde, pedido.hasta, pedido.nombre, pedido.email,
-                                pedido.telefono, canal="web")
+        return espera.anotar(negocio_id, pedido.servicio_id, pedido.desde, pedido.hasta, pedido.nombre, pedido.email,
+                             pedido.telefono, canal="web")
     except ErrorDeConsulta as error:
         raise _http(error) from None
-    if publica.ya_estaba:
-        response.status_code = 200
-    return publica
+
+
+@router.post("/espera/{espera_id}/confirmacion", response_model=espera.Confirmada,
+             dependencies=[Depends(_limite_escritura)])
+def confirmar_la_espera(espera_id: str, cuerpo: ConfirmacionDeEspera):
+    """La persona confirma que su email es suyo, con el link del mail, y entra en la lista de espera. Es un POST y no
+    alcanza con abrir el link: los antivirus de correo los abren solos. 404, siempre igual, si el código no es el de esa
+    espera; 410 si ya venció. Repetirlo no es un error."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        return espera.confirmar_email(espera_id, cuerpo.codigo)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
 
 
 @router.post("/espera/{espera_id}/baja", response_model=espera.Baja, dependencies=[Depends(_limite_escritura)])
 def salir_de_la_espera(espera_id: str, cuerpo: BajaDeEspera):
-    """La persona sale de la lista de espera con el link que recibió al anotarse (y que va en cada aviso). Es un POST y no
+    """La persona sale de la lista de espera con el link que lleva cada mail de la lista (no lo da ninguna respuesta). Es un POST y no
     alcanza con abrir el link: los antivirus de correo los abren solos. 404, siempre igual, si la llave no es la de
     esa espera. Repetirlo no es un error."""
     _sin_campos_de_mas(cuerpo)

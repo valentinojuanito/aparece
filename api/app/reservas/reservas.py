@@ -792,11 +792,14 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
         if codigo is not None:
             # El de una oferta llegó por mail; el otro lo generó el navegador.
             accesos.guardar(s, reserva, codigo, "mail" if de_la_oferta is not None else "web")
+        solto_otra = False
         if not retiene:
             avisos.anotar_reserva(s, reserva, "reserva_confirmada", ahora=momento)
-            _espera_cumplida(s, reserva)
+            solto_otra = _espera_cumplida(s, reserva, momento)
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
+    if solto_otra:
+        se_libero(publica.negocio.id, ahora=momento)
     return publica
 
 
@@ -831,12 +834,27 @@ def _soltar_oferta(s, oferta_id: str, codigo: str, servicio: Servicio, recurso: 
     return hold
 
 
-def _espera_cumplida(s, reserva: Reserva) -> None:
+def _espera_cumplida(s, reserva: Reserva, momento: datetime) -> bool:
     """Un turno que salió de la lista de espera quedó confirmado: esa espera ya tiene su turno. Se llama con la fila de
-    la reserva tomada, en la transacción que la confirma (primero la reserva y después la espera, siempre)."""
-    if reserva.espera_id:
-        s.execute(update(Espera).where(Espera.id == reserva.espera_id, Espera.estado.in_(("activa", "ofrecida")))
-                  .values(estado="reservo").execution_options(synchronize_session=False))
+    la reserva tomada, en la transacción que la confirma (primero las reservas y después la espera, siempre).
+
+    Si lo que se confirmó es una oferta vieja (un pago que entró tarde, o se tomó tarde y el horario seguía libre), la
+    persona puede tener guardado además el turno que se le ofreció después: se suelta acá mismo, así no se queda con
+    dos. Devuelve si soltó alguno: quien llama lo ofrece a la siguiente con se_libero, después de su commit."""
+    if not reserva.espera_id:
+        return False
+    otras = s.scalars(select(Reserva).where(
+        Reserva.espera_id == reserva.espera_id, Reserva.id != reserva.id, Reserva.estado == "retenida",
+        Reserva.vence > momento).order_by(Reserva.id).with_for_update(key_share=True)
+        .execution_options(populate_existing=True)).all()
+    for otra in otras:
+        otra.estado = "vencida"
+    if otras:
+        s.flush()
+        s.execute(delete(Bloque).where(Bloque.reserva_id.in_([otra.id for otra in otras])))
+    s.execute(update(Espera).where(Espera.id == reserva.espera_id, Espera.estado.in_(("activa", "ofrecida")))
+              .values(estado="reservo").execution_options(synchronize_session=False))
+    return bool(otras)
 
 
 def tomar_oferta(reserva_id: object, codigo: object, telefono: object = None, *,
@@ -895,6 +913,7 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
     soltar y retomar los propios): así, aunque la reserva se haya leído vieja, nunca queda confirmada sin horario.
     """
     momento = ahora or _ahora()
+    solto_otra = False
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None:
@@ -913,9 +932,11 @@ def confirmar(reserva_id: object, *, ahora: datetime | None = None) -> ReservaPu
                 raise HorarioOcupado("El horario de esa reserva ya lo tomó otra persona: no se puede confirmar.") \
                     from None
             avisos.anotar_reserva(s, reserva, "reserva_confirmada", ahora=momento)
-            _espera_cumplida(s, reserva)
+            solto_otra = _espera_cumplida(s, reserva, momento)
         publica = _publicar(s, reserva, momento, ya_existia=False)
         s.commit()
+    if solto_otra:
+        se_libero(publica.negocio.id, ahora=momento)
     return publica
 
 
@@ -1248,19 +1269,27 @@ def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: d
     - «pago_doble»: la reserva ya tenía un pago aprobado. Vale el primero; este se anota para que el negocio lo devuelva.
     - «ya_registrado»: ese pago ya estaba anotado (el mismo aviso dos veces). No cambia nada.
 
-    Aparecé nunca devuelve plata: solo anota y avisa. Todo en una transacción, con la fila de la reserva tomada.
+    Aparecé nunca devuelve plata: solo anota y avisa. Todo en una transacción, con la fila de la reserva tomada. Si la
+    persona tenía guardado además otro turno de la lista de espera, se suelta en esa misma transacción
+    (_espera_cumplida) y después del commit se le ofrece a la siguiente.
     """
     momento = ahora or _ahora()
+    con_turno_libre: list[str] = []
     try:
-        resultado = _registrar(reserva_id, mp_payment_id, monto, pagado, momento)
+        resultado = _registrar(reserva_id, mp_payment_id, monto, pagado, momento, con_turno_libre)
         if resultado == "sin_lugar":
             resultado = _anotar_sin_turno(reserva_id, mp_payment_id, monto, pagado)
     except _PagoRepetido:
         return "ya_registrado"
+    for negocio_id in con_turno_libre:
+        se_libero(negocio_id, ahora=ahora)
     return resultado
 
 
-def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime, momento: datetime) -> str:
+def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime, momento: datetime,
+               con_turno_libre: list[str]) -> str:
+    """con_turno_libre: acá se anota el negocio si al confirmar se soltó otra oferta de la misma persona."""
+    solto_otra = False
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None:
@@ -1291,13 +1320,16 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             except HorarioOcupado:
                 return "sin_lugar"  # la transacción ya se deshizo entera; se anota aparte
             avisos.anotar_reserva(s, reserva, "reserva_confirmada", ahora=momento)
-            _espera_cumplida(s, reserva)
+            solto_otra = _espera_cumplida(s, reserva, momento)
+        negocio_id = reserva.negocio_id
         pago = next((p for p in pagos if p.estado == "pendiente" and p.mp_payment_id is None), None)
         if pago is None:
             pago = Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id)
             s.add(pago)
         pago.estado, pago.mp_payment_id, pago.monto, pago.pagado = "aprobado", mp_payment_id, monto, pagado
         _guardar_pago(s)
+    if solto_otra:
+        con_turno_libre.append(negocio_id)
     return "confirmada"
 
 

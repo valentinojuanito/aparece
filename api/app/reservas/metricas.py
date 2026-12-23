@@ -134,8 +134,8 @@ class FilaDeMetricas(BaseModel):
                     "hubo ninguna.")
     fuera_de_horario: int = Field(description="Reservas hechas en un momento en que el negocio no atiende (según sus "
                                               "horarios semanales de hoy).")
-    esperas: int = Field(0, description="Personas que se anotaron en la lista de espera en el rango (por el canal en "
-                                        "que se anotaron; sin via).")
+    esperas: int = Field(0, description="Personas que se anotaron en la lista de espera en el rango y confirmaron su "
+                                        "email (por el canal en que se anotaron; sin via).")
     ofertas_mandadas: int = Field(0, description="Avisos de «se liberó un turno» que salieron a alguien de la lista de "
                                                  "espera.")
     turnos_recuperados: int = Field(0, description="Turnos que se liberaron, se le ofrecieron a alguien de la lista de "
@@ -346,7 +346,9 @@ def _lista_de_espera(s, filas, ids, de_prueba, primero: date, ultimo: date) -> N
     desde, hasta = _a_utc(primero), _a_utc(ultimo + timedelta(days=1))
     for negocio, canal, cantidad in s.execute(
             select(Espera.negocio_id, Espera.origen, func.count(Espera.id))
-            .where(Espera.negocio_id.in_(ids), Espera.creado >= desde, Espera.creado < hasta)
+            .where(Espera.negocio_id.in_(ids), Espera.creado >= desde, Espera.creado < hasta,
+                   # Las que confirmaron su email (y las de antes de que hubiera que confirmar).
+                   or_(Espera.confirmada.is_not(None), Espera.pendiente_hasta.is_(None)))
             .group_by(Espera.negocio_id, Espera.origen)):
         filas[(de_prueba[negocio], canal or "", "")].n["esperas"] += int(cantidad)
     for negocio, canal, cantidad in s.execute(

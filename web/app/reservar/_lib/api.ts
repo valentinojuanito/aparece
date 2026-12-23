@@ -159,23 +159,32 @@ export type ReservaPublica = {
   avisos: string[];
 };
 
-// La lista de espera (POST /negocios/{id}/espera): no es una reserva.
+// La lista de espera (POST /negocios/{id}/espera): no es una reserva, y falta confirmar el email. La respuesta es la misma
+// si la persona ya estaba: el link para salir y todo lo demás le llega solo por mail.
 export type EsperaPublica = {
-  espera_id: string;
-  estado: "activa" | "ofrecida" | "reservo" | "vencida" | "baja";
-  ya_estaba: boolean;
+  estado: "pendiente";
   negocio: { id: string; nombre: string; demo: boolean };
   servicio: { id: string; nombre: string; duracion_minutos: number; precio: number | null; sena: number };
   desde: string;
   hasta: string;
   minutos_para_tomarlo: number;
+  horas_para_confirmar: number;
   email: string;
   telefono: string | null;
   // false en el negocio de demostración: no se le promete el mail.
   avisa: boolean;
-  link_baja: string | null;
   proximo_paso: string;
   avisos: string[];
+};
+
+// El link del mail de confirmación (POST /espera/{id}/confirmacion). en_la_lista: false si ese lugar ya no está.
+export type EsperaConfirmada = {
+  en_la_lista: boolean;
+  negocio: { id: string; nombre: string; demo: boolean };
+  servicio: string;
+  desde: string;
+  hasta: string;
+  minutos_para_tomarlo: number;
 };
 
 export type ReservaDeLaWeb = ReservaPublica & { codigo_vale: boolean | null };
@@ -256,12 +265,14 @@ export const apiReservas = {
   // El mail de los lunes al dueño: dejar de recibirlo, o volver. La llave es la del link del mail y solo sirve para eso.
   resumenPorMail: (negocio: string, llave: string, recibir: boolean) =>
     pedir<{ recibir: boolean }>(`/negocios/${enc(negocio)}/resumen`, { llave, recibir }),
-  // La lista de espera: anotarse cuando no hay horarios (el email es obligatorio: es el único aviso), salir con la
-  // llave del link y tomar el turno que se ofreció, con el número y el código del link del mail.
+  // La lista de espera: anotarse cuando no hay horarios (el email es obligatorio: es el único aviso), confirmar el email
+  // con el código del link del mail, salir con la llave del link y tomar el turno que se ofreció, con el número y el código del link del mail.
   anotarEspera: (
     negocio: string,
     pedido: { servicio_id: string; desde: string; hasta: string; nombre: string; email: string; telefono?: string },
   ) => pedir<EsperaPublica>(`/negocios/${enc(negocio)}/espera`, pedido),
+  confirmarEspera: (espera: string, codigo: string) =>
+    pedir<EsperaConfirmada>(`/espera/${enc(espera)}/confirmacion`, { codigo }),
   salirDeLaEspera: (espera: string, llave: string) =>
     pedir<{ en_la_lista: boolean }>(`/espera/${enc(espera)}/baja`, { llave }),
   tomarOferta: (reserva: string, codigo: string, telefono?: string) =>

@@ -17,7 +17,7 @@ from app.reservas import modelos
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
-          "res_bloqueos", "res_politicas", "res_preguntas", "res_espera"}
+          "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -126,8 +126,10 @@ TEXTOS = {
     # Día 4: la bandeja de salida. Tipo, destinatario, canal, estado y error son códigos fijos; la clave se arma con
     # ellos y un id; proveedor_id es el id que da Resend (un uuid). La dirección no se guarda acá (se lee al mandar)
     # y el texto del mail tampoco.
-    "res_envios": {"id", "clave", "tipo", "destinatario", "canal", "negocio_id", "reserva_id", "aviso_id", "estado",
-                   "error", "proveedor_id"},
+    "res_envios": {"id", "clave", "tipo", "destinatario", "canal", "negocio_id", "reserva_id", "aviso_id", "espera_id",
+                   "estado", "error", "proveedor_id"},  # espera_id: un id, para los mails de la lista de espera
+    # Seguridad de la lista de espera: la huella (sha256) del código del link de confirmación, nunca el código.
+    "res_espera_codigos": {"id", "espera_id", "huella"},
     # Día 6: los contadores. Canal, via y paso son códigos de listas fijas: solo números, nada de la persona.
     "res_contadores": {"negocio_id", "canal", "via", "paso"},
     # Mejora 1: la política son números y un sí/no, sin texto.

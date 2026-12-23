@@ -151,7 +151,8 @@ def chequear_mcp(cliente: httpx.Client, api: str, esperadas: list[str]) -> list[
     lista = _rpc(cliente, api, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     if isinstance(lista, str) or "result" not in lista:
         return salida + [_mal(f"tools/list {lista if isinstance(lista, str) else 'devolvió un error'}")]
-    publicadas = sorted(tool["name"] for tool in lista["result"].get("tools", []))
+    tools = lista["result"].get("tools", [])
+    publicadas = sorted(tool["name"] for tool in tools)
     if publicadas == esperadas:
         salida.append(_bien(f"Las {len(esperadas)} tools son las de este código: {', '.join(esperadas)}"))
     else:
@@ -160,6 +161,13 @@ def chequear_mcp(cliente: httpx.Client, api: str, esperadas: list[str]) -> list[
         salida.append(_mal("Las tools no son las de este código (¿el deploy es de otra rama o de otro commit?)"
                            + (f"; faltan: {', '.join(faltan)}" if faltan else "")
                            + (f"; sobran: {', '.join(sobran)}" if sobran else "")))
+    # Quien se anota no prueba quién es: la respuesta no puede traer nada de una espera que ya estaba.
+    de_mas = {"espera_id", "ya_estaba", "link_baja"} & {
+        campo for tool in tools if tool["name"] == "anotar_espera"
+        for campo in tool.get("outputSchema", {}).get("properties", {})}
+    if "anotar_espera" in publicadas:
+        salida.append(_bien("anotar_espera no devuelve el link de baja ni si la persona ya estaba") if not de_mas
+                      else _mal(f"anotar_espera devuelve {', '.join(sorted(de_mas))}: ¿el deploy es de este código?"))
     return salida
 
 
@@ -186,6 +194,12 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
         salida.append(_bien("ver_servicios del demo tiene lista de espera (anotar_espera)")
                       if servicios.json().get("lista_de_espera") is True
                       else _mal("ver_servicios del demo no tiene lista de espera: ¿el deploy es de este código?"))
+    # El link del mail que confirma el email de la lista de espera. Con GET no confirma nada: si la ruta existe responde
+    # 405 (pide POST), y así este chequeo sigue sin escribir.
+    confirmar = _pedir(cliente, "GET", f"{api}/api/reservas/espera/{'0' * 32}/confirmacion")
+    salida.append(_bien("La lista de espera pide confirmar el email (y no se confirma con solo abrir el link)")
+                  if not isinstance(confirmar, str) and confirmar.status_code == 405
+                  else _mal("La lista de espera no pide confirmar el email: ¿el deploy es de este código?"))
     ficha = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/ficha")
     if isinstance(ficha, str) or ficha.status_code != 200 or not _trae_politica(ficha.json()) \
             or "asistencia" not in ficha.json():

@@ -183,9 +183,14 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_reservas", "clave_idempotencia", ""),
     ("res_conexiones_mp", "proveedor", "NOT NULL DEFAULT 'mercadopago'"),
     ("res_eventos_mp", "proveedor", "NOT NULL DEFAULT 'mercadopago'"),
+    # La lista de espera con el email verificado. Las que ya estaban no tienen que confirmar (quedan en NULL).
+    ("res_espera", "pendiente_hasta", ""),
+    ("res_espera", "confirmada", ""),
+    ("res_envios", "espera_id", ""),
 )
 # Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
-_INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),)
+_INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),
+                            ("ix_res_envios_espera_id", "res_envios", "espera_id"))
 
 
 def _migrar_reservas(motor) -> None:
@@ -230,11 +235,39 @@ def _bloques_de_un_bloqueo(motor) -> None:
         con.execute(text("CREATE INDEX ix_res_bloques_bloqueo_id ON res_bloques (bloqueo_id)"))
 
 
+def _espera_pendiente(motor) -> None:
+    """Deja que una espera esté «pendiente» (sin confirmar el email): el CHECK de los estados de las bases que ya
+    existían no lo tenía. En Postgres se cambia el CHECK; SQLite no puede, así que la tabla se arma de nuevo con sus
+    mismas filas. Todo en una transacción; correrla de nuevo no cambia nada."""
+    revisor = inspect(motor)
+    if "res_espera" not in revisor.get_table_names():
+        return
+    estados = next((c["sqltext"] for c in revisor.get_check_constraints("res_espera")
+                    if c["name"] == "ck_res_espera_estado"), "")
+    if "pendiente" in estados:
+        return
+    tabla = Base.metadata.tables["res_espera"]
+    with motor.begin() as con:
+        if motor.dialect.name == "sqlite":
+            columnas = ", ".join(c["name"] for c in revisor.get_columns("res_espera"))
+            for indice in revisor.get_indexes("res_espera"):
+                con.execute(text(f'DROP INDEX "{indice["name"]}"'))
+            con.execute(text("ALTER TABLE res_espera RENAME TO res_espera_vieja"))
+            tabla.create(con)
+            con.execute(text(f"INSERT INTO res_espera ({columnas}) SELECT {columnas} FROM res_espera_vieja"))
+            con.execute(text("DROP TABLE res_espera_vieja"))
+            return
+        nuevo = next(c for c in tabla.constraints if c.name == "ck_res_espera_estado")
+        con.execute(text("ALTER TABLE res_espera DROP CONSTRAINT IF EXISTS ck_res_espera_estado"))
+        con.execute(text(f"ALTER TABLE res_espera ADD CONSTRAINT ck_res_espera_estado CHECK ({nuevo.sqltext})"))
+
+
 def _migrar(motor) -> None:
     """Agrega la columna local_id a bases creadas antes del historial y agrupa los diagnósticos viejos por local, y las
     columnas nuevas del puente de reservas."""
     _migrar_reservas(motor)
     _bloques_de_un_bloqueo(motor)
+    _espera_pendiente(motor)
     columnas = {c["name"] for c in inspect(motor).get_columns("diagnosticos")}
     if "local_id" not in columnas:
         with motor.begin() as con:

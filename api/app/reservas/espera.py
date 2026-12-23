@@ -1,10 +1,15 @@
 """La lista de espera que rellena cancelaciones (mejora 3).
 
-Si no hay turno, la persona se anota para un servicio y unos días (anotar). Cuando un turno queda libre se le ofrece a
-la primera de la lista a la que le sirve: el turno queda retenido para ella MINUTOS_OFERTA minutos y le llega un mail
-con el link para tomarlo. Si no lo toma, pasa a la siguiente.
+Si no hay turno, la persona se anota para un servicio y unos días (anotar) y confirma que ese email es suyo con el link
+que le llega (confirmar_email). Cuando un turno queda libre se le ofrece a la primera de la lista a la que le sirve: el turno
+queda retenido para ella MINUTOS_OFERTA minutos y le llega un mail con el link para tomarlo. Si no lo toma, pasa a la
+siguiente.
 
 Cómo está hecho:
+- Una espera nueva está «pendiente» hasta que se confirma: el casador no la ve, no cuenta como alguien que espera y, si
+  nadie la confirma en 24 horas, vence y se borran sus datos. Sí cuenta para el tope por persona.
+- Quien se anota no prueba quién es, así que la respuesta es siempre la misma, haya o no una espera igual: no trae el
+  link de baja, ni el número, ni si ya estaba. Lo que haya que decir va por mail a la dirección de la espera.
 - La oferta es una reserva común en estado «retenida», con su `espera_id` y sus bloques tomados con
   reservas.ocupar_bloques en la misma transacción (regla 2): mientras dura, nadie más ve ni reserva ese horario, y decide
   el UNIQUE de res_bloques, no una lectura. Vence sola como cualquier retenida.
@@ -32,17 +37,17 @@ import uuid
 from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 
 from ..db import sesion
-from . import avisos, catalogo, disponibilidad, mensajes, politica
+from . import accesos, avisos, catalogo, disponibilidad, politica
 from .ajustes import ajustes
 from .clientes import (enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_canal, validar_email,
                        validar_nombre)
 from .disponibilidad import (AVISO_DEMO, DatoInvalido, ErrorDeConsulta, NegocioDeLaConsulta, NoExiste,
                              ServicioDeLaConsulta, _dia, _instante, es_id, horarios_libres)
-from .modelos import ZONA_HORARIA, Bloque, Espera, Negocio, Pago, Reserva, Servicio
-from .reservas import HorarioOcupado, _compartir_negocio, _tomar, _transaccion, ocupar_bloques
+from .modelos import ZONA_HORARIA, Bloque, CodigoDeEspera, Espera, Negocio, Pago, Reserva, Servicio
+from .reservas import CodigoVencido, HorarioOcupado, _compartir_negocio, _tomar, _transaccion, ocupar_bloques
 from .textos import limpiar
 
 registro = logging.getLogger(__name__)
@@ -51,9 +56,11 @@ registro = logging.getLogger(__name__)
 # saliendo de RESERVAS_MINUTOS_RETENCION.
 MINUTOS_OFERTA = 20
 PLAZO = timedelta(minutes=MINUTOS_OFERTA)
+HORAS_PARA_CONFIRMAR = avisos.PLAZO_PARA_CONFIRMAR // timedelta(hours=1)
 # Cuántas esperas vivas puede tener una persona (la misma casilla o el mismo teléfono), contando todos los negocios.
 TOPE_ACTIVAS = 3
-VIVAS = ("activa", "ofrecida")
+# Las que están en la lista: a las que se les ofrece un turno. Una pendiente todavía no.
+EN_LA_LISTA = ("activa", "ofrecida")
 # Cuántas ofertas, como mucho, arma una pasada del casador para un negocio (la próxima pasada sigue).
 OFERTAS_POR_PASADA = 20
 # De a cuántas esperas se lee la lista de un negocio. Se lee entera, en orden de llegada, hasta dar con una a la que le
@@ -69,6 +76,20 @@ HAY_HORARIOS = ("En esos días hay horarios libres para ese servicio: la lista d
 _LINK_QUE_NO_ES = "Ese link para salir de la lista de espera no anda. Si querés salir, avisale al negocio."
 _SIN_EMAIL = ("Para la lista de espera hace falta un email: es el único aviso que hay cuando se libera un turno. No se "
               "anotó nada.")
+_NO_ES_DE_CONFIRMAR = ("Ese link para confirmar la lista de espera no anda. Fijate que sea el del último mail, entero, o "
+                       "volvé a anotarte.")
+_CONFIRMACION_VENCIDA = ("Ese link para confirmar ya venció: valía 24 horas o hasta que terminaran los días que pediste. "
+                         "No quedaste en la lista de espera. Si todavía te sirve, volvé a anotarte.")
+# El mismo texto esté o no la espera que se pide: si no, llegando al tope con el email de otra persona se sabría en
+# cuáles listas está.
+_TOPE = (f"Ese email o ese teléfono ya está en {TOPE_ACTIVAS} listas de espera, que es el máximo (cuentan también las que "
+         "falta confirmar). No se anotó nada nuevo. Para anotarse en otra tiene que salir de alguna, con el link que "
+         "lleva cada mail de la lista de espera, o esperar a que venzan. Si ya estaba en esta misma, le mandamos de "
+         "nuevo el mail a la dirección con la que se anotó.")
+
+
+# Lo que se borra de la persona (al vencer sin confirmar, o a los 12 meses).
+_SIN_DATOS = {"nombre": "", "email": "", "casilla": "", "telefono": "", "baja_llave": ""}
 
 
 class SinListaDeEspera(ErrorDeConsulta):
@@ -84,25 +105,33 @@ class LimiteDeEsperas(ErrorDeConsulta):
 
 
 class EsperaPublica(BaseModel):
-    espera_id: str = Field(description="Número de la espera. No es una reserva.")
-    estado: str = Field(description="activa (esperando), ofrecida (se liberó un turno y lo tiene guardado), reservo, "
-                                    "vencida (pasaron los días que pidió) o baja.")
-    ya_estaba: bool = Field(description="true si esa persona ya estaba anotada para ese servicio y esos días: no se "
-                                        "anotó de nuevo.")
+    """El pedido, como se recibió. Es igual si la persona ya estaba en la lista: no dice nada de lo que había."""
+    estado: str = Field(description="Siempre pendiente: falta que la persona toque el link del mail de confirmación. "
+                                    "Hasta entonces no está en la lista ni se le guarda ningún turno.")
     negocio: NegocioDeLaConsulta
     servicio: ServicioDeLaConsulta
     desde: date = Field(description="Primer día que le sirve (Argentina).")
     hasta: date = Field(description="Último día que le sirve, incluido. Al terminar ese día la espera vence sola.")
     minutos_para_tomarlo: int = Field(description="Cuando se libera un turno, cuántos minutos lo tiene guardado antes de "
                                                   "que pase a la siguiente persona.")
-    email: str = Field(description="Enmascarado. Ahí llega el aviso.")
+    horas_para_confirmar: int = Field(description="Cuántas horas vale el link del mail de confirmación.")
+    email: str = Field(description="Enmascarado. Ahí llega el mail para confirmar.")
     telefono: str | None = Field(description="Enmascarado. null si no lo dejó.")
-    avisa: bool = Field(description="true si cuando se libere un turno le llega un mail a esa dirección. false en un "
-                                    "negocio de demostración: no le prometas el mail.")
-    link_baja: str | None = Field(description="Link para salir de la lista de espera. Pasáselo a la persona tal cual: "
-                                              "solo sirve para eso. null si no hay.")
+    avisa: bool = Field(description="true si le llega el mail para confirmar y, después, el de cada turno que se libere. "
+                                    "false en un negocio de demostración: no le prometas ningún mail.")
     proximo_paso: str = Field(description="Qué sigue, para decírselo a la persona.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
+
+
+class Confirmada(BaseModel):
+    """Para la página del link de confirmación. Nada de la persona: solo qué está esperando."""
+    en_la_lista: bool = Field(description="true: el email quedó confirmado y está en la lista de espera. false: ese lugar "
+                                          "ya no está (salió de la lista, terminaron los días o ya tomó un turno).")
+    negocio: NegocioDeLaConsulta
+    servicio: str
+    desde: date
+    hasta: date
+    minutos_para_tomarlo: int
 
 
 class Baja(BaseModel):
@@ -127,6 +156,12 @@ def habilitada(negocio: Negocio) -> bool:
     return catalogo.lista_de_espera(negocio)
 
 
+def _viva(momento: datetime):
+    """Las que cuentan para el tope de una persona: las de la lista y las que todavía se pueden confirmar."""
+    return and_(Espera.hasta > momento, or_(Espera.estado.in_(EN_LA_LISTA), and_(
+        Espera.estado == "pendiente", Espera.pendiente_hasta > momento)))
+
+
 def _clave(texto: str) -> int:
     return int.from_bytes(hashlib.sha256(f"res_espera:{texto}".encode()).digest()[:8], "big", signed=True)
 
@@ -144,26 +179,37 @@ def _candados(s, *textos: str) -> None:
 # --- Anotarse ---
 
 
-def _publicar(e: Espera, negocio: Negocio, servicio: Servicio, *, ya_estaba: bool) -> EsperaPublica:
-    desde = e.desde.astimezone(ZONA_HORARIA).date()
-    hasta = (e.hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()
-    avisa = avisos.avisa_por_mail(negocio)
+def _dias(desde: datetime, hasta: datetime) -> tuple[date, date]:
+    """El primer y el último día (de Argentina, los dos incluidos) de una ventana [desde, hasta)."""
+    return desde.astimezone(ZONA_HORARIA).date(), (hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()
+
+
+def _el_negocio(negocio: Negocio) -> NegocioDeLaConsulta:
+    return NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo)
+
+
+def _publicar(negocio: Negocio, servicio: Servicio, ventana: tuple[datetime, datetime], email: str,
+              telefono: str) -> EsperaPublica:
+    """La respuesta a quien se anota: sale solo del pedido y del negocio, nunca de una espera guardada."""
+    desde, hasta = _dias(*ventana)
     if negocio.demo:
         paso = ("Lista de espera de prueba en un negocio de demostración: no hay turnos reales y no se manda ningún "
-                "aviso de verdad (solo le llega a quien administra la prueba). No es una reserva.")
+                "mail de verdad (solo le llega a quien administra la prueba). En un negocio real, acá llega un mail para "
+                "confirmar. No es una reserva.")
     else:
-        paso = (f"Quedó en la lista de espera para esos días. No es una reserva: todavía no hay turno. Si se libera uno, "
-                f"le llega un mail a la dirección que dejó y lo tiene guardado {MINUTOS_OFERTA} minutos: lo toma desde el "
-                "link del mail (si el turno pide seña, pagándola ahí); si no lo toma a tiempo, pasa a la siguiente "
-                "persona. Puede que no se libere ninguno. Para salir de la lista, el link de link_baja.")
+        paso = (f"Te mandamos un mail para confirmar: hasta que toques el link de ese mail (vale {HORAS_PARA_CONFIRMAR} "
+                "horas) no estás en la lista de espera. No es una reserva: todavía no hay turno. Una vez que confirmes, "
+                f"si se libera uno te llega otro mail y lo tenés guardado {MINUTOS_OFERTA} minutos: se toma desde el link "
+                "de ese mail (si el turno pide seña, pagándola ahí); si no, pasa a la siguiente persona. Puede que no se "
+                "libere ninguno. Cada mail trae el link para salir de la lista. Si ya te habías anotado para esto mismo, "
+                "el mail va a la dirección con la que te anotaste.")
     return EsperaPublica(
-        espera_id=e.id, estado=e.estado, ya_estaba=ya_estaba,
-        negocio=NegocioDeLaConsulta(id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo),
+        estado="pendiente", negocio=_el_negocio(negocio), horas_para_confirmar=HORAS_PARA_CONFIRMAR,
         servicio=ServicioDeLaConsulta(id=servicio.id, nombre=limpiar(servicio.nombre), precio=servicio.precio,
                                       duracion_minutos=servicio.duracion_minutos, sena=servicio.sena),
-        desde=desde, hasta=hasta, minutos_para_tomarlo=MINUTOS_OFERTA, email=enmascarar_email(e.email),
-        telefono=enmascarar_telefono(e.telefono) if e.telefono else None, avisa=avisa,
-        link_baja=mensajes.link_de_baja_de_espera(e.id, e.baja_llave), proximo_paso=paso,
+        desde=desde, hasta=hasta, minutos_para_tomarlo=MINUTOS_OFERTA, email=enmascarar_email(email),
+        telefono=enmascarar_telefono(telefono) if telefono else None, avisa=avisos.avisa_por_mail(negocio),
+        proximo_paso=paso,
         avisos=[AVISO_DEMO] if negocio.demo else [])
 
 
@@ -172,8 +218,11 @@ def anotar(negocio_id: object, servicio_id: object, desde: object, hasta: object
     """Anota a una persona en la lista de espera de un servicio, para los días de «desde» a «hasta» (Argentina, los dos
     incluidos). Solo si en esos días no hay ningún horario libre para ese servicio.
 
-    El mismo pedido repetido (misma casilla, mismo nombre, mismo servicio y mismos días) devuelve la espera que ya
-    estaba. Errores: DatoInvalido, NoExiste, SinListaDeEspera, HayHorarios, LimiteDeEsperas.
+    La espera nueva queda pendiente y sale el mail para confirmarla. El mismo pedido repetido (mismo nombre, servicio y
+    días, y el mismo email o el mismo teléfono) responde exactamente lo mismo, y el mail (el de confirmar o, si ya está
+    en la lista, el del link de baja) le llega a la dirección de la espera que estaba. Con el mismo teléfono y otro
+    email, además, se anota aparte: el teléfono no se verifica, así que no alcanza para decir que es la misma persona
+    (si no, anotando a alguien con un email ajeno se la dejaría afuera de la lista). Errores: DatoInvalido, NoExiste, SinListaDeEspera, HayHorarios, LimiteDeEsperas.
     """
     validar_canal(canal)
     nombre = validar_nombre(nombre)
@@ -209,32 +258,67 @@ def anotar(negocio_id: object, servicio_id: object, desde: object, hasta: object
             raise SinListaDeEspera(SIN_LISTA)
         if servicio.sena > 0 and not catalogo.toma_senas(negocio):
             raise SinListaDeEspera(SIN_LISTA_CON_SENA)
-        de_la_persona = s.scalars(select(Espera).where(
-            Espera.casilla == casilla, Espera.servicio_id == servicio.id, Espera.estado.in_(VIVAS),
-            Espera.hasta > momento).order_by(Espera.orden)).all()
-        for previa in de_la_persona:
-            if (previa.desde, previa.hasta) == ventana and catalogo._normal(previa.nombre) == catalogo._normal(nombre):
-                return _publicar(previa, negocio, servicio, ya_estaba=True)
+        # Antes de mirar si ya estaba: con horarios libres se responde lo mismo a cualquiera.
         if horarios_libres(s, servicio, primero, ultimo, ahora=momento):
             raise HayHorarios(HAY_HORARIOS)
+        de_quien = [Espera.casilla == casilla] + ([Espera.telefono == telefono] if telefono else [])
+        iguales = [previa for previa in s.scalars(select(Espera).where(
+            or_(*de_quien), Espera.servicio_id == servicio.id, Espera.desde == ventana[0], Espera.hasta == ventana[1],
+            _viva(momento)).order_by(Espera.orden)) if catalogo._normal(previa.nombre) == catalogo._normal(nombre)]
+        for previa in iguales:
+            avisos.anotar_de_la_lista(s, previa, ahora=momento)
+        ya_estaba = any(previa.casilla == casilla for previa in iguales)
         # Las del negocio de demostración se cuentan aparte, como las retenidas: ahí cualquiera prueba con el email o
         # el teléfono de otro, y eso no le puede gastar el cupo en los negocios de verdad.
-        de_quien = [Espera.casilla == casilla] + ([Espera.telefono == telefono] if telefono else [])
         vivas = s.scalar(select(func.count()).select_from(Espera).join(Negocio, Negocio.id == Espera.negocio_id).where(
-            or_(*de_quien), Espera.estado.in_(VIVAS), Espera.hasta > momento, Negocio.demo == negocio.demo))
-        if vivas >= TOPE_ACTIVAS:
-            raise LimiteDeEsperas(
-                f"Ese email o ese teléfono ya está en {TOPE_ACTIVAS} listas de espera, que es el máximo. Para anotarse "
-                "en otra tiene que salir de alguna (con el link que recibió al anotarse) o esperar a que venzan. No se "
-                "anotó nada.")
-        orden = (s.scalar(select(func.max(Espera.orden)).where(Espera.negocio_id == negocio.id)) or 0) + 1
-        e = Espera(id=uuid.uuid4().hex, creado=momento, negocio_id=negocio.id, servicio_id=servicio.id,
-                   desde=ventana[0], hasta=ventana[1], nombre=nombre, email=email, casilla=casilla, telefono=telefono,
-                   estado="activa", orden=orden, origen=canal, baja_llave=secrets.token_urlsafe(24))
-        s.add(e)
-        s.flush()
-        publica = _publicar(e, negocio, servicio, ya_estaba=False)
+            or_(*de_quien), _viva(momento), Negocio.demo == negocio.demo))
+        lleno = vivas >= TOPE_ACTIVAS
+        if not lleno and not ya_estaba:
+            orden = (s.scalar(select(func.max(Espera.orden)).where(Espera.negocio_id == negocio.id)) or 0) + 1
+            e = Espera(id=uuid.uuid4().hex, creado=momento, negocio_id=negocio.id, servicio_id=servicio.id,
+                       desde=ventana[0], hasta=ventana[1], nombre=nombre, email=email, casilla=casilla,
+                       telefono=telefono, estado="pendiente", pendiente_hasta=momento + avisos.PLAZO_PARA_CONFIRMAR,
+                       orden=orden, origen=canal, baja_llave=secrets.token_urlsafe(24))
+            s.add(e)
+            s.flush()
+            avisos.anotar_de_la_lista(s, e, ahora=momento)
+        publica = _publicar(negocio, servicio, ventana, email, telefono)
+        s.commit()  # también en el tope: el mail de la que ya estaba sale igual
+    if lleno:
+        raise LimiteDeEsperas(_TOPE)
+    return publica
+
+
+# --- Confirmar el email ---
+
+
+def confirmar_email(espera_id: object, codigo: object, *, ahora: datetime | None = None) -> Confirmada:
+    """La persona toca el link del mail: su email queda verificado, la espera pasa a la lista (con el lugar de cuando se
+    anotó) y, si hay un turno libre que le sirve, se le ofrece enseguida.
+
+    NoExiste, siempre con el mismo texto, si el código no es de esa espera (exista o no). CodigoVencido si no confirmó
+    a tiempo. Repetirlo no cambia nada, y a quien ya salió de la lista no la vuelve a anotar."""
+    momento = ahora or disponibilidad._ahora()
+    if not es_id(espera_id) or not accesos.tiene_forma(codigo):
+        raise NoExiste(_NO_ES_DE_CONFIRMAR)
+    recien = False
+    with _transaccion() as s:
+        e = s.scalars(select(Espera).where(Espera.id == espera_id).with_for_update()).first()
+        codigo_es = accesos.verificar_de_espera(s, espera_id, codigo, momento) if e is not None else "no"
+        if codigo_es == "no":
+            raise NoExiste(_NO_ES_DE_CONFIRMAR)
+        if e.confirmada is None and e.estado in ("pendiente", "vencida"):
+            if e.estado == "vencida" or codigo_es == "vencido" or e.pendiente_hasta <= momento or e.hasta <= momento:
+                raise CodigoVencido(_CONFIRMACION_VENCIDA)
+            e.estado, e.confirmada, recien = "activa", momento, True
+        negocio, servicio = s.get(Negocio, e.negocio_id), s.get(Servicio, e.servicio_id)
+        desde, hasta = _dias(e.desde, e.hasta)
+        publica = Confirmada(en_la_lista=e.estado in EN_LA_LISTA and e.hasta > momento, negocio=_el_negocio(negocio),
+                             servicio=limpiar(servicio.nombre), desde=desde, hasta=hasta,
+                             minutos_para_tomarlo=MINUTOS_OFERTA)
         s.commit()
+    if recien:
+        se_libero(publica.negocio.id, ahora=ahora)
     return publica
 
 
@@ -250,7 +334,12 @@ def dar_de_baja(espera_id: object, llave: object, *, ahora: datetime | None = No
         if e is None or not e.baja_llave or not isinstance(llave, str) or not secrets.compare_digest(
                 e.baja_llave.encode(), llave.encode("utf-8", "surrogatepass")):
             raise NoExiste(_LINK_QUE_NO_ES)
-        s.execute(update(Espera).where(Espera.id == e.id, Espera.estado.in_(VIVAS)).values(estado="baja")
+        s.execute(update(Espera).where(Espera.id == e.id, Espera.estado.in_(EN_LA_LISTA)).values(estado="baja")
+                  .execution_options(synchronize_session=False))
+        # Sin confirmar, el email puede ser de alguien que nunca se anotó: no se guarda. La llave queda, para que
+        # repetir la baja siga sin ser un error.
+        s.execute(update(Espera).where(Espera.id == e.id, Espera.estado == "pendiente")
+                  .values(estado="baja", **{campo: "" for campo in _SIN_DATOS if campo != "baja_llave"})
                   .execution_options(synchronize_session=False))
         s.commit()
     return Baja(en_la_lista=False)
@@ -392,8 +481,8 @@ def ofrecer(negocio_id: str, *, ahora: datetime | None = None) -> int:
     reloj = (lambda: ahora) if ahora is not None else disponibilidad._ahora
     with sesion() as s:
         if not s.scalar(select(func.count()).select_from(Espera).where(Espera.negocio_id == negocio_id,
-                                                                       Espera.estado.in_(VIVAS))):
-            return 0  # lo de siempre: nadie espera
+                                                                       Espera.estado.in_(EN_LA_LISTA))):
+            return 0  # lo de siempre: nadie espera (las pendientes no cuentan)
     _soltar_las_que_no_siguen(negocio_id, reloj())
     hechas = 0
     for _ in range(OFERTAS_POR_PASADA):
@@ -419,16 +508,23 @@ def se_libero(negocio_id: str, *, ahora: datetime | None = None) -> None:
 
 
 def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
-    """Cada tanto (la llama el ciclo de la app): vence las esperas cuya ventana terminó, suelta las ofertas que nadie
+    """Cada tanto (la llama el ciclo de la app): vence las esperas cuya ventana terminó y las que nadie confirmó, suelta las ofertas que nadie
     tomó y ofrece lo que esté libre. Es la que encuentra lo que no avisa nadie: una retención que venció sin pagar, una
     oferta que venció, un horario que se agregó desde el alta."""
     momento = ahora or disponibilidad._ahora()
     with _transaccion() as s:
         vencidas = s.execute(update(Espera).where(Espera.estado == "activa", Espera.hasta <= momento)
                              .values(estado="vencida").execution_options(synchronize_session=False)).rowcount
+        # Una que nadie confirmó puede tener el email de otra persona: sus datos se borran acá, no a los 12 meses. La
+        # huella del código queda, para poder decirle «venció» a quien toque el link tarde.
+        vencidas += s.execute(
+            update(Espera).where(Espera.estado == "pendiente",
+                                 or_(Espera.pendiente_hasta <= momento, Espera.hasta <= momento))
+            .values(estado="vencida", datos_borrados=momento, **_SIN_DATOS)
+            .execution_options(synchronize_session=False)).rowcount
         s.commit()
     with sesion() as s:
-        negocios = s.scalars(select(Espera.negocio_id).where(Espera.estado.in_(VIVAS)).distinct()
+        negocios = s.scalars(select(Espera.negocio_id).where(Espera.estado.in_(EN_LA_LISTA)).distinct()
                              .order_by(Espera.negocio_id)).all()
         # Y los que tienen una oferta vencida de alguien que ya no espera (se dio de baja con la oferta en curso).
         con_vencidas = s.scalars(select(Reserva.negocio_id).where(
@@ -462,14 +558,17 @@ def recuperados(s, negocio_id: str, momento: datetime) -> Recuperados:
     pesos = s.scalar(select(func.coalesce(func.sum(Pago.monto), 0)).join(Reserva, Reserva.id == Pago.reserva_id)
                      .where(*de_la_lista, Pago.estado == "aprobado"))
     esperando = s.scalar(select(func.count()).select_from(Espera).where(
-        Espera.negocio_id == negocio_id, Espera.estado.in_(VIVAS), Espera.hasta > momento))
+        Espera.negocio_id == negocio_id, Espera.estado.in_(EN_LA_LISTA), Espera.hasta > momento))
     return Recuperados(dias=DIAS_DE_LA_CUENTA, turnos=turnos, senas_pesos=int(pesos), esperando=esperando)
 
 
 def borrar_datos_viejos(s, limite: datetime, momento: datetime) -> int:
     """Para retencion.py: nombre, email, teléfono y la llave de baja de las esperas cuya ventana terminó antes de
-    «limite». La fila queda, sin datos de la persona, para las métricas. Quien llama hace el commit."""
+    «limite», y las huellas de sus códigos. La fila queda, sin datos de la persona, para las métricas. Quien llama hace
+    el commit."""
+    s.execute(delete(CodigoDeEspera).where(CodigoDeEspera.espera_id.in_(
+        select(Espera.id).where(Espera.hasta < limite))).execution_options(synchronize_session=False))
     return s.execute(update(Espera).where(Espera.hasta < limite, Espera.datos_borrados.is_(None))
-                     .values(nombre="", email="", casilla="", telefono="", baja_llave="", datos_borrados=momento)
+                     .values(datos_borrados=momento, **_SIN_DATOS)
                      .execution_options(synchronize_session=False)).rowcount
 

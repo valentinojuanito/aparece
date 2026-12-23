@@ -825,20 +825,19 @@ prueba("con un código que no es de esa reserva (404), avisa y pasa a pedir el t
 
 // --- La lista de espera (mejora 3) ---
 
+const ESPERA_ID = "e5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3";
 const ESPERA = {
-  espera_id: "e5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3",
-  estado: "activa",
-  ya_estaba: false,
+  estado: "pendiente",
   negocio: { id: EJEMPLO.servicios.negocio.id, nombre: EJEMPLO.servicios.negocio.nombre, demo: false },
   servicio: { id: EJEMPLO.servicios.servicios[0].servicio_id, nombre: "Limpieza", duracion_minutos: 45, precio: 30000, sena: 5000 },
   desde: "2026-12-16",
   hasta: "2026-12-22",
   minutos_para_tomarlo: 20,
+  horas_para_confirmar: 24,
   email: "a***@ejemplo.com.ar",
   telefono: null,
   avisa: true,
-  link_baja: `https://aparece.com.ar/reservar/espera/?e=e5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3#k=${"Kq7-".repeat(8)}`,
-  proximo_paso: "Quedó en la lista de espera para esos días. No es una reserva: todavía no hay turno.",
+  proximo_paso: "Te mandamos un mail para confirmar. No es una reserva: todavía no hay turno.",
   avisos: [],
 };
 
@@ -848,7 +847,7 @@ const ofertaEn = (cambios = {}) => reservaEn("retenida", {
   proximo_paso: "Este turno se liberó y está guardado para vos, por la lista de espera.", ...cambios,
 });
 
-prueba("lista de espera: sin horarios aparece «Avisame si se libera», se anota con el email y da el link para salir", async ({ contexto, base }) => {
+prueba("lista de espera: sin horarios aparece «Avisame si se libera», se anota con el email y dice que falta confirmar", async ({ contexto, base }) => {
   const vacia = { ...copia(EJEMPLO.horarios), horarios: [] };
   let respuesta = [201, ESPERA];
   const pedidos = await conApi(contexto, async (p) => {
@@ -881,15 +880,15 @@ prueba("lista de espera: sin horarios aparece «Avisame si se libera», se anota
   respuesta = [409, { detail: "Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo." }];
   await pagina.getByRole("button", { name: "Anotarme en la lista de espera" }).click();
   await pagina.getByText("Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo.").waitFor();
-  controlar(!(await pagina.getByText("Listo: quedaste en la lista de espera").count()), "dice que quedó con un 409");
+  controlar(!(await pagina.getByText("Te mandamos un mail para confirmar", { exact: true }).count()), "dice que mandó el mail con un 409");
 
   respuesta = [201, ESPERA];
   await pagina.getByRole("button", { name: "Anotarme en la lista de espera" }).click();
-  await pagina.getByText("Listo: quedaste en la lista de espera").waitFor();
+  await pagina.getByText("Te mandamos un mail para confirmar", { exact: true }).waitFor();
   await pagina.getByText(/No es una reserva: todavía no tenés turno\./).waitFor();
-  await pagina.getByText(/te avisamos a a\*\*\*@ejemplo\.com\.ar y te lo guardamos 20 minutos/).waitFor();
-  const salir = pagina.getByRole("link", { name: "Salir de la lista de espera" });
-  controlar((await salir.getAttribute("href")) === ESPERA.link_baja, "el link para salir no es el de la API");
+  await pagina.getByText(/Fue a a\*\*\*@ejemplo\.com\.ar: tocá el botón de ese mail \(vale 24 horas\)\. Hasta que no confirmes, no estás en la lista\./).waitFor();
+  // El link para salir va solo por mail: en la pantalla lo vería cualquiera que se anote con el email de otra persona.
+  controlar(!(await pagina.getByRole("link", { name: "Salir de la lista de espera" }).count()), "muestra el link para salir");
   await capturar(pagina, "62-espera-anotada.png");
 
   const post = pedidos.filter((p) => p.ruta.endsWith("/espera")).at(-1);
@@ -1063,26 +1062,68 @@ prueba("oferta que ya venció, que ya se tomó o con un link que no es: lo dice 
   await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
 });
 
+prueba("lista de espera: confirmar el email pide un toque, no guarda el código y dice si quedó en la lista", async ({ contexto, base }) => {
+  const CODIGO = "Cd5_".repeat(8);
+  const confirmada = {
+    en_la_lista: true, negocio: ESPERA.negocio, servicio: "Limpieza", desde: ESPERA.desde, hasta: ESPERA.hasta,
+    minutos_para_tomarlo: 20,
+  };
+  const VENCIDO = "Ese link para confirmar ya venció: valía 24 horas o hasta que terminaran los días que pediste.";
+  let respuesta = [200, confirmada];
+  const pedidos = await conApi(contexto, async () => respuesta);
+  const pagina = await contexto.newPage();
+  const abrir = async (codigo = CODIGO) => {
+    await pagina.goto(`${base}/reservar/espera/?e=${ESPERA_ID}#c=${codigo}`);
+    await pagina.reload();
+    await pagina.getByText("Confirmá tu lugar en la lista de espera").waitFor();
+  };
+  const boton = pagina.getByRole("button", { name: "Confirmar y quedar en la lista" });
+  await abrir();
+  controlar(!pedidos.length, "confirmó con solo abrir el link");
+  await capturar(pagina, "67-espera-confirmar.png");
+  await boton.click();
+  await pagina.getByText("Listo: estás en la lista de espera").waitFor();
+  await pagina.getByText(/No es una reserva: todavía no tenés turno\./).waitFor();
+  await capturar(pagina, "68-espera-confirmada.png");
+  controlar(pedidos.length === 1 && pedidos[0].ruta === `/api/reservas/espera/${ESPERA_ID}/confirmacion` &&
+    JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ codigo: CODIGO }), `pedidos: ${JSON.stringify(pedidos)}`);
+  controlar(await pagina.evaluate((c) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(c), CODIGO),
+    "guardó el código");
+  // Ya no está (salió, tomó un turno o pasaron los días): no dice que está en la lista.
+  respuesta = [200, { ...confirmada, en_la_lista: false }];
+  await abrir();
+  await boton.click();
+  await pagina.getByText("Ese lugar en la lista ya no está").waitFor();
+  respuesta = [410, { detail: VENCIDO }];
+  await abrir();
+  await boton.click();
+  await pagina.getByText(VENCIDO).waitFor();
+  controlar(!(await pagina.getByText("Listo: estás en la lista de espera").count()), "dice que quedó con un 410");
+  // Con la página abierta, el otro link del mail (el de salir) muestra lo suyo sin recargar.
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA_ID}#k=${"Kq7-".repeat(8)}`);
+  await pagina.getByText("¿Querés salir de la lista de espera?").waitFor();
+});
+
 prueba("lista de espera: salir pide un toque y no guarda la llave", async ({ contexto, base }) => {
   const LLAVE = "Kq7-".repeat(8);
   const pedidos = await conApi(contexto, async (p) =>
     p.cuerpo?.llave === LLAVE ? [200, { en_la_lista: false }] : [404, { detail: "Ese link para salir de la lista de espera no anda." }]);
   const pagina = await contexto.newPage();
-  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA.espera_id}#k=${LLAVE}`);
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA_ID}#k=${LLAVE}`);
   await pagina.getByText("¿Querés salir de la lista de espera?").waitFor();
   controlar(!pedidos.length, "salió de la lista con solo abrir el link");
   await capturar(pagina, "66-espera-baja.png");
   await pagina.getByRole("button", { name: "Salir de la lista de espera" }).click();
   await pagina.getByText("Listo: saliste de la lista de espera").waitFor();
-  controlar(pedidos.length === 1 && pedidos[0].ruta === `/api/reservas/espera/${ESPERA.espera_id}/baja` &&
+  controlar(pedidos.length === 1 && pedidos[0].ruta === `/api/reservas/espera/${ESPERA_ID}/baja` &&
     JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ llave: LLAVE }), `pedidos: ${JSON.stringify(pedidos)}`);
   controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(k), LLAVE),
     "guardó la llave");
-  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA.espera_id}#k=${"x".repeat(32)}`);
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA_ID}#k=${"x".repeat(32)}`);
   await pagina.reload();
   await pagina.getByRole("button", { name: "Salir de la lista de espera" }).click();
   await pagina.getByText("Ese link para salir de la lista de espera no anda.").waitFor();
-  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA.espera_id}`);
+  await pagina.goto(`${base}/reservar/espera/?e=${ESPERA_ID}`);
   await pagina.reload();
   await pagina.getByText("A este link le falta una parte").waitFor();
 });

@@ -97,6 +97,8 @@ def test_con_todo_bien_no_hay_ninguna_cruz_y_no_cambia_nada(publicada, mp, resen
                      "/mcp responde", "Las 8 tools son las de este código", "encuentra el Consultorio Demo",
                      "ver_servicios del demo trae la política de cancelación",
                      "ver_servicios del demo tiene lista de espera (anotar_espera)", "anotar_espera, buscar_negocios",
+                     "anotar_espera no devuelve el link de baja ni si la persona ya estaba",
+                     "La lista de espera pide confirmar el email (y no se confirma con solo abrir el link)",
                      "ver_negocio del demo: la ficha, con su política y su asistencia",
                      "encuentra la Estética Demo", "La agenda del demo se ve sin clave, sin datos de las personas",
                      "La web carga /reservar/agenda/?n=consultorio-demo",
@@ -126,6 +128,21 @@ def test_si_las_tools_no_son_las_del_codigo_dice_cuales(publicada):
     resultados = chequeo.chequear(API, cliente_api=publicada, esperadas=esperadas)
     [mal] = textos(resultados, "✘")
     assert "Las tools no son las de este código" in mal and "faltan: reprogramar_reserva" in mal
+
+
+def test_si_anotar_espera_devuelve_el_link_de_baja_lo_marca(publicada, monkeypatch):
+    """Lo que hacía antes: con el email de otra persona se la podía sacar de la lista."""
+    de_verdad = chequeo._rpc
+
+    def con_link(cliente, api, cuerpo):
+        respuesta = de_verdad(cliente, api, cuerpo)
+        for tool in respuesta.get("result", {}).get("tools", []):
+            tool.get("outputSchema", {}).setdefault("properties", {})["link_baja"] = {"type": "string"}
+        return respuesta
+
+    monkeypatch.setattr(chequeo, "_rpc", con_link)
+    [mal] = textos(chequeo.chequear(API, cliente_api=publicada), "✘")
+    assert mal.startswith("anotar_espera devuelve link_baja")
 
 
 def test_la_web_caida_y_un_origen_sin_cors_se_marcan(publicada):
