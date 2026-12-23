@@ -29,8 +29,8 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    agenda, alta, avisos, bloqueos, catalogo, espera, ficha, limites, listas, llave_agenda, metricas, pagina, recordar,
-    reservas, resumen, salud,
+    agenda, alta, avisos, bloqueos, buscador, catalogo, espera, ficha, limites, listas, llave_agenda, metricas, pagina,
+    recordar, reservas, resumen, salud,
 )
 from .agendas import flujo as agendas, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
@@ -242,6 +242,70 @@ def negocios(rubro: str | None = None, zona: str | None = None, texto: str | Non
             return catalogo.buscar_negocios(rubro, zona, texto)
     except ErrorDeConsulta as error:
         raise _http(error) from None
+
+
+class Busqueda(_Cuerpo):
+    """Los filtros de buscar_turnos, para mandarlos en el cuerpo: lo que escribe la persona y su ubicación no van en la
+    dirección, que queda en el registro de accesos (decisiones.md, día 2). Es lo que usa /reservar/buscar."""
+    que: str | None = Field(None, description="Qué servicio busca: «limpieza dental». Con «demo», solo los de demostración.")
+    categoria: str | None = Field(None, description="odontologia, estetica, kinesiologia, nutricion, peluqueria, "
+                                                    "barberia, veterinaria u otro.")
+    barrio: str | None = Field(None, description="Un barrio o una localidad de las listas fijas. No va con lat y lng.")
+    lat: float | None = None
+    lng: float | None = None
+    radio_km: float | None = Field(None, description="Solo con lat y lng. 5 si no viene; máximo 15.")
+    desde: str | None = Field(None, description="AAAA-MM-DD (Argentina). Sin fechas, los próximos 7 días.")
+    hasta: str | None = Field(None, description="AAAA-MM-DD, incluido. Como mucho 14 días por búsqueda.")
+    franja: str | None = Field(None, description="manana, tarde o noche.")
+    precio_maximo: int | None = Field(None, strict=True, description="En pesos.")
+    limite: int | None = Field(None, strict=True, description="De 1 a 10. 5 si no viene.")
+    via: str | None = Field(None, description="De qué link llegó la persona a la página. Solo para contar.")
+
+
+def _buscar(via: object, **filtros) -> buscador.TurnosEncontrados:
+    try:
+        with reservas.errores_de_la_base():
+            encontrados = buscador.buscar_turnos(filtros.pop("que"), **filtros)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
+    # Solo números: una «busqueda_red» por cada negocio que salió como opción. Nada de lo que se escribió. Como en
+    # los servicios, cuenta solo con via (la manda la página): sin via no cuenta nada (chequeo_render.py, un curl).
+    if via is not None:
+        metricas.contar_varios("busqueda_red", [opcion.negocio_id for opcion in encontrados.opciones], "web",
+                               metricas.via_para("web", via))
+    return encontrados
+
+
+@router.get("/buscar", response_model=buscador.TurnosEncontrados, dependencies=[Depends(_limite_lectura)])
+def buscar(que: str | None = None, categoria: str | None = None, barrio: str | None = None, lat: float | None = None,
+           lng: float | None = None, radio_km: float | None = None, desde: str | None = None, hasta: str | None = None,
+           franja: str | None = None, precio_maximo: int | None = None, limite: int | None = None,
+           via: str | None = None):
+    """Turnos libres en varios negocios, como la tool buscar_turnos (devuelve exactamente lo mismo). No retiene ni
+    reserva nada. Con «via» (la de la página: qr, instagram, google…) cuenta una «busqueda_red» por cada negocio que
+    salió como opción: solo números, nada de lo que se escribió. Sin via no cuenta nada. No cambia el resultado.
+
+    Ojo: los filtros van en la dirección. El log de accesos de la API los tapa (SinCodigoEnElLog), pero la página usa el
+    POST de abajo, que no los pone ahí.
+    Errores: 422 si un filtro no se entiende y 503 si la base no contesta.
+    """
+    return _buscar(via, que=que, categoria=categoria, barrio=barrio, lat=lat, lng=lng, radio_km=radio_km, desde=desde,
+                   hasta=hasta, franja=franja, precio_maximo=precio_maximo, limite=limite)
+
+
+@router.post("/buscar", response_model=buscador.TurnosEncontrados, dependencies=[Depends(_limite_lectura)])
+def buscar_desde_la_pagina(cuerpo: Busqueda):
+    """Lo mismo que el GET, con los filtros en el cuerpo. Tampoco escribe nada más que el contador: es una lectura, y
+    va con el límite de las lecturas."""
+    _sin_campos_de_mas(cuerpo)
+    return _buscar(**cuerpo.model_dump())
+
+
+@router.get("/buscar/filtros", response_model=buscador.FiltrosDelBuscador, dependencies=[Depends(_limite_lectura)])
+def filtros_del_buscador():
+    """Las listas fijas para armar la página /reservar/buscar sin copiarlas en la web: categorías, localidades con sus
+    barrios, franjas y los máximos. No lee la base."""
+    return buscador.filtros()
 
 
 @router.get("/negocios/{negocio_id}/servicios", response_model=ServiciosDelNegocio,

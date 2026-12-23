@@ -87,14 +87,19 @@ export default function Privacidad() {
           </li>
           <li>Si abrís el link de un mail, el código queda solo en esa pestaña.</li>
           <li>El teléfono que escribís para ver un turno no se guarda: se olvida al cerrar la página.</li>
+          <li>
+            En el buscador de turnos, lo que escribís y los filtros que elegís se usan para esa búsqueda y no se guardan.
+            Si elegís «Cerca de mí», el navegador te pide permiso y nos manda tu ubicación redondeada a unos 100 metros,
+            solo para calcular la distancia a cada negocio: tampoco se guarda.
+          </li>
           <li>No usamos cookies de publicidad ni herramientas que te sigan de una página a otra.</li>
         </ul>
       </Seccion>
 
       <Seccion titulo="Lo que contamos sin saber quién sos">
         <p>
-          Contamos cuántas veces por día se abre la página de reservas de cada negocio: solo el número, sin tu IP, tu
-          teléfono ni nada tuyo.
+          Contamos cuántas veces por día se abre la página de reservas de cada negocio y cuántas veces salió cada
+          negocio en una búsqueda: solo el número, sin tu IP, tu teléfono, lo que buscaste ni nada tuyo.
         </p>
         <p>
           Para frenar abusos, el servidor cuenta los pedidos por minuto de cada conexión. Esa cuenta vive en memoria y

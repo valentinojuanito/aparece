@@ -93,7 +93,7 @@ TEXTOS = {
                      # hasta dónde se leyeron sus cambios (lo da esa agenda).
                      "fuente_agenda", "agenda_conexion_cifrada", "agenda_cursor"},
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
-    "res_servicios": {"id", "negocio_id", "nombre", "descripcion"},
+    "res_servicios": {"id", "negocio_id", "nombre", "descripcion", "categoria"},
     "res_reglas": {"id", "recurso_id"},
     "res_excepciones": {"id", "negocio_id", "recurso_id", "tipo"},
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",

@@ -1149,3 +1149,86 @@ De dónde salen los horarios y dónde se anota el turno quedó detrás de una in
 - **Con una conexión nueva se olvidan los ids de allá,** porque puede ser otra cuenta. La conciliación los reconoce por el número de reserva o los anota de nuevo, sin mandar un aviso por cada uno.
 - **Las métricas no tienen columna nueva.** Un conflicto cuenta como reserva hecha y no confirmada.
 - **La agenda simulada vive en la carpeta de los tests,** como el proveedor de pagos simulado: no hay forma de prenderla en Render.
+
+## El buscador entre negocios (23/12/2026, rama `puente-buscar`)
+
+**La regla: nadie paga para salir primero.** El orden de los resultados es fijo, es el mismo para todos los negocios y cada resultado lo explica en `por_que`: primero las opciones que cumplen todo lo pedido, después el primer horario libre, después la distancia y después el precio. No hay destacados, ni planes que suban a un negocio, ni un campo en la base que cambie el orden. Si algún día cambia, cambian juntos `buscador.py` (`_clave` y `ORDEN`), `test_buscador.py` y esta línea.
+
+La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y recibe opciones de varios negocios para comparar: la tool `buscar_turnos`, `GET` y `POST /api/reservas/buscar` y la página `/reservar/buscar`. El buscador no retiene ni reserva nada: se reserva con la tool o la página de siempre, con el `horario_id` elegido. El contrato está en [`contrato-mcp.md`](contrato-mcp.md).
+
+### Dónde el pedido chocaba con este documento
+
+- **«Lo que va en la dirección queda en el registro de accesos» (día 2) contra un `GET` con lo que escribió la persona.** El `GET /api/reservas/buscar` existe, como se pidió, y devuelve lo mismo que la tool. Pero la página busca con `POST /api/reservas/buscar`, con los filtros en el cuerpo, y el log de accesos de la API tapa la query del `GET` (el mismo filtro que tapa el `code` de Mercado Pago). En «qué» alguien puede escribir de más, y con «cerca de mí» va su ubicación.
+- **«La ubicación del negocio no sale por ninguna tool ni por la web» (ficha).** Sigue sin salir: el buscador devuelve solo la distancia en kilómetros, con un decimal.
+- **«Los precios no se inventan» (el Consultorio Demo no tiene precios).** Para comparar y filtrar por precio hacían falta demos con precio. No se les puso precio a los dos demos que ya estaban: se sumaron dos nuevos, «Dental Palermo Demo» y «Sonrisas Belgrano Demo», con precios inventados y marcados como demo en todas las respuestas («los datos y los horarios son inventados»). Su seña es siempre simulada. **Nacen con una política de cancelación** (24 y 48 horas de aviso), porque comparar negocios es también comparar políticas; los dos demos de antes siguen sin política, como estaban, y la de los nuevos se cambia desde el panel como cualquiera (ahora el panel lista los cuatro).
+- **«De la dirección de `/reservar` solo se lee el número» (un test lo fijaba en `n`, `via` y `e`).** Ahora lee también `s`, `h` y `d`: el servicio, el horario y el día elegidos en el buscador. Son ids y una fecha, se leen con una forma fija, y nunca llevan lo que escribió la persona. La página no reserva con el horario de la dirección: lo busca, tal cual, entre los que devuelve la API en ese momento.
+
+### Categorías y sinónimos
+
+- **La categoría va en el servicio y, si está vacía, vale el rubro del negocio.** Así los negocios que ya estaban cargados entran sin tocarlos. Los valores son los del pedido; `otro` es todo lo demás. `gastronomia`, que es un rubro de `buscar_negocios`, no es una categoría de turnos.
+- **La tabla de sinónimos está en el código (`categorias.py`) y el negocio no la puede tocar.** Cada fila dice qué servicio es, de qué categoría y qué palabras tiene que tener el nombre del servicio para contar. Así «limpieza» en un consultorio no trae una limpieza facial.
+- **Un renglón de la tabla puede valer en más de una categoría** (`tambien`): «corte de pelo» busca en peluquerías y en barberías; «barba», en barberías y peluquerías; «masajes», en estéticas y kinesiología; «depilación», «cejas» y «manos», en estéticas y peluquerías. Salió de la revisión del PR: con una sola categoría por renglón, «corte de pelo» nunca encontraba una barbería. `entendido.categoria` sigue diciendo la principal. Con `categoria` pasada a mano se busca solo en esa.
+- **«uñas», con eñe, no es el artículo «unas».** Sin tildes quedan iguales, y «unas» está entre las palabras que no dicen nada: «uñas» sola daba error. Si el texto la trae con eñe se busca en el nombre del servicio; sin eñe sigue siendo el artículo («unas mechas»).
+- **Editar un negocio sin mandar la categoría de un servicio no la cambia.** El panel todavía no la muestra y manda cada servicio sin ese campo: la que estaba cargada queda. Se vacía solo con `"categoria": null` a propósito (vuelve a valer el rubro).
+- **Lo que no está en la tabla se busca por palabras en el nombre del servicio,** todas, sin tildes ni mayúsculas. No se busca en la descripción.
+- **Con la palabra «demo» en «qué» se busca solo entre los demos,** igual que en `buscar_negocios`. Los de prueba y los desactivados no salen nunca.
+- **Sin índice nuevo en la base.** Con cientos de negocios la búsqueda de 200 tarda 0,3 segundos en Postgres local; se suma cuando haga falta.
+
+### Filtros
+
+- **Franjas: mañana hasta las 12, tarde de 12 a 18, noche desde las 18.** «Después de las 18» es noche. Cuenta la hora en que empieza el turno.
+- **Fechas: sin fechas, los próximos 7 días; como mucho 14 por búsqueda.** Más días es más agendas por mirar por cada negocio.
+- **Radio: 5 km si no se dice, 15 como máximo.** La distancia es en línea recta desde el punto que se pasa hasta la ubicación guardada del negocio (redondeada a unos 100 metros). Un negocio sin ubicación no sale en una búsqueda por radio, y lo dice la sugerencia de buscar por barrio.
+- **«Barrio» es un barrio o una localidad de las listas fijas, exacto:** «Palermo» no trae Villa Crespo. Para «cerca de», el asistente pasa un punto y un radio.
+- **Precio máximo: un servicio que no publica el precio no se descarta, va después** de los que cumplen, y su `por_que` lo dice. No se sabe si cumple, y esconderlo castigaba al negocio que no cargó el precio sin decirle nada a la persona.
+- **Un servicio con seña en un negocio que todavía no toma señas va último, sin horarios** y con `se_puede_reservar: false`. No se puede reservar por acá, pero existe: mostrarlo sin horarios es más honesto que esconderlo o que ofrecer un horario que después `reservar` rechaza.
+
+### Orden
+
+- **A igual todo lo demás desempata el nombre** (y después el id), para que el orden sea estable: la misma búsqueda da el mismo orden. No es un criterio: solo evita que cambie de una vez a otra.
+- **Como mucho 2 servicios por negocio** en una búsqueda (los que mejor quedan), para que un negocio con muchos servicios parecidos no llene la lista.
+- **`por_que` compara con la opción de arriba** («tiene el mismo primer horario libre y queda más lejos: a 1,4 km»). La primera dice por qué es la primera.
+
+### Velocidad y tope
+
+- **Tope: 40 negocios por búsqueda.** Primero se filtra en la base por categoría, zona y precio; los horarios se piden solo a los que pasan, y como mucho a 40. Con ubicación entran los 40 más cercanos. Sin ubicación, y si hay más de 40, entran 40 que rotan cada día (por una huella de la fecha y el id), para que no queden siempre afuera los mismos, y un aviso pide afinar la búsqueda. Rotar no cambia el orden de los que entran.
+- **Los horarios se piden por la puerta de agendas** (`horarios_libres`), con su caché de 60 segundos para una agenda externa. Así valen el horario cargado, los días cerrados y los bloqueos del dueño.
+- **Nunca se mira una agenda con una transacción abierta:** primero se leen los candidatos, se cierra la sesión y después se miran las agendas.
+- **Medido: 200 negocios en Postgres local, 0,35 segundos la primera búsqueda** (el límite del pedido es 2). El test está marcado `lento` y corre siempre, también en CI.
+
+### Sin resultados
+
+- **Cada sugerencia sale de mirar las agendas de verdad** con un solo filtro cambiado: sin la franja, en los 7 días siguientes, con más precio, con más radio (hasta 15 km) o en otros barrios de la misma localidad. Dice qué se encuentra («Hay turnos el viernes 25/12») y trae en `probar_con` qué cambiar. Si no hay ninguna, lo dice: no se inventa una alternativa.
+- **Cada sugerencia mira hasta 15 negocios,** para que una búsqueda sin resultados no cueste cinco búsquedas enteras.
+- **La lista de espera se ofrece solo si ese servicio no tiene ningún horario libre esos días,** a ninguna hora: es lo mismo que acepta `anotar_espera`. Si hay horarios a otra hora, lo dice la sugerencia de la franja. Tampoco se ofrece si los días pedidos ya pasaron o van más allá de lo que se puede reservar: `anotar_espera` los rechaza.
+
+### Agenda externa caída
+
+- **El negocio se omite entero y se avisa.** Va en `omitidos` (id y nombre) y en `negocios_omitidos`, con el aviso «no quiere decir que no haya horarios». No se ofrece nada de él, tampoco la lista de espera.
+
+### Contador y datos
+
+- **`busqueda_red` cuenta una vez por cada negocio que salió como opción,** por día y por canal. Una búsqueda sin opciones no cuenta nada: el contador es por negocio. No se guarda nada de lo que se escribió ni de la ubicación.
+- **Por la web cuenta solo si viene `via`** (la manda la página), como las visitas: un `curl` o el chequeo de Render no cuentan.
+- **Todavía no se muestra en las métricas del panel.** El número está en `res_contadores`; la columna en el panel queda para cuando haya algo que mirar.
+- **Límite por IP: el de las lecturas** (120 por minuto), en el balde de siempre. Buscar no escribe más que el contador.
+
+### La página
+
+- **Los filtros no van en la dirección ni se guardan en el navegador.** Recargar la página borra la búsqueda. De su dirección se lee solo `via`.
+- **«Cerca de mí» pide permiso al navegador y manda la ubicación redondeada a unos 100 metros,** solo para esa búsqueda. No se guarda en ningún lado. Sin permiso, la página pide elegir un barrio.
+- **Las listas de los desplegables las da la API** (`GET /api/reservas/buscar/filtros`): no se copian en la web.
+- **«Qué buscás» es un campo libre y dice que no hace falta contar el motivo.** Lo que se escribe se usa para buscar y no se guarda (regla 3).
+- **Si el horario elegido ya se ocupó, `/reservar` lo dice y muestra los que quedan.** El buscador no lo guardó: era la idea.
+
+### Tools
+
+- **`buscar_negocios` hace lo mismo que antes.** Solo su descripción suma una frase: si la persona no nombró un negocio y dice qué servicio quiere, se usa `buscar_turnos`. Sin esa frase los asistentes seguían entrando por `buscar_negocios`, que se presentaba como «el primer paso».
+- **`politica` trae la política entera del negocio,** en las frases que arma el sistema, y `politica_version`: el asistente la tiene que leer antes de reservar.
+- **Cada opción trae también `sena_simulada` y `avisa_por_mail`.** No estaban en el pedido. Los asistentes simulados los necesitaban para cumplir lo que pide `reservar` (decir si la seña se paga y si llega un mail) y, sin ellos, llamaban a `ver_servicios` solo para eso o prometían de más. Con ellos, de `buscar_turnos` se pasa a `reservar` sin pasar por `ver_servicios`.
+- **La dirección y el teléfono del negocio no vienen en la opción: están en `ver_negocio`.** En la ronda 1, el asistente apurado reservó sin mirarlos y recién después le dijo a la persona que el negocio no tenía ninguno cargado. Se eligió no engordar cada opción con dos campos que casi siempre se leen una vez: la descripción manda a `ver_negocio` antes de reservar (una llamada) y a decir antes, no después, si faltan. En la ronda 2 los tres lo hicieron.
+- **Cada negocio de `lista_de_espera` trae `barrio`, `precio` y `sena_simulada`.** Tampoco estaba en el pedido. En la ronda 2, para ofrecer las listas («la de Palermo que tiene precio») los asistentes llamaban a `ver_negocio` una vez por negocio.
+- **`anotar_espera` acepta venir de `buscar_turnos`.** Su descripción decía «solo si `lista_de_espera` (de `ver_servicios`) es true y `ver_horarios` no trajo ningún horario»; ahora suma «o si el negocio vino en la `lista_de_espera` de `buscar_turnos`», porque el buscador ya miró las dos cosas. La tool no cambió.
+- **`reservar` dice que el `horario_id`, la política y `avisa_por_mail` también pueden venir de `buscar_turnos`.** Es solo texto: la tool hace lo mismo.
+- **Los demos existentes solo ganaron barrio y ubicación** (Palermo y el centro de La Plata), y solo si no los tenían: la semilla no pisa lo que alguien cambió.
+- **`api/pytest.ini` es nuevo y está afuera del módulo:** solo registra la marca `lento`.

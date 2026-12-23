@@ -16,6 +16,8 @@ import {
   duracion,
   ErrorApi,
   fechaDe,
+  FORMA_FECHA,
+  FORMA_HORARIO,
   FORMA_ID,
   guardarEnLaPestana,
   guardarReserva,
@@ -86,6 +88,11 @@ function Reservar() {
   const negocioId = parametros.get("n") ?? "";
   // De qué link llegó (QR, Instagram, WhatsApp…): solo para contar. Ver viaDeLaDireccion.
   const via = viaDeLaDireccion(parametros.get("via"));
+  // Del buscador entre negocios (/reservar/buscar) se llega con el servicio y el horario elegidos: solo ids y la fecha
+  // del horario. Con otra forma se ignoran, y si el horario ya no está libre se muestran los que hay.
+  const servicioPedido = parametros.get("s") ?? "";
+  const horarioPedido = parametros.get("h") ?? "";
+  const diaPedido = parametros.get("d") ?? "";
   const router = useRouter();
 
   const [ficha, setFicha] = useState<ServiciosDelNegocio | null>(null);
@@ -115,6 +122,9 @@ function Reservar() {
   // empezar) se descarta, para que nunca queden horarios de un servicio bajo el nombre de otro.
   const pedidoHorarios = useRef(0);
   const arriba = useRef<HTMLDivElement>(null);
+  // Lo que se pidió en la dirección se usa una sola vez, al cargar: después manda lo que toca la persona.
+  const llegadaUsada = useRef(false);
+  const [avisoDeLlegada, setAvisoDeLlegada] = useState<string | null>(null);
 
   // El turno que se le ofreció por la lista de espera, si se llegó con el link del mail. undefined: todavía no se miró.
   const [oferta, setOferta] = useState<{ reserva: string; codigo: string } | null | undefined>(undefined);
@@ -214,34 +224,38 @@ function Reservar() {
     if (paso > 1) bajarA(arriba.current);
   }, [paso]);
 
-  async function cargarHorarios(s: ServicioOfrecido, desde?: string) {
+  // Devuelve la tanda que trajo, o null si falló o si ya se pidió otra cosa. «desdeCero»: la tanda reemplaza a las que
+  // había, aunque venga con «desde» (para que no quede un hueco de días sin mirar entre una tanda y la otra).
+  async function cargarHorarios(s: ServicioOfrecido, desde?: string, desdeCero = false): Promise<HorariosLibres | null> {
     const numero = ++pedidoHorarios.current;
     const vigente = () => numero === pedidoHorarios.current;
     setCargandoHorarios(true);
     setFallaHorarios(null);
     try {
       const tanda = await conDemora(apiReservas.horarios(negocioId, s.servicio_id, desde), (l) => vigente() && setLento(l));
-      if (!vigente()) return;
+      if (!vigente()) return null;
       // Sin la agenda del negocio no se sabe si hay lugar: no es «no quedan horarios» ni se ofrece la lista de espera.
       const caida = agendaCaida(tanda.avisos);
       if (caida) {
         setFallaHorarios(caida);
-        return;
+        return null;
       }
-      setTandas((previas) => (desde ? [...previas, tanda] : [tanda]));
+      setTandas((previas) => (desde && !desdeCero ? [...previas, tanda] : [tanda]));
       if (desde && tanda.horarios.length) setDia(fechaDe(tanda.horarios[0].inicio));
+      return tanda;
     } catch (e) {
       if (vigente()) {
         setFallaHorarios(
           e instanceof ErrorApi ? e.message : "No pudimos traer los horarios. Revisá la conexión y probá de nuevo.",
         );
       }
+      return null;
     } finally {
       if (vigente()) setCargandoHorarios(false);
     }
   }
 
-  function elegirServicio(s: ServicioOfrecido) {
+  function empezarCon(s: ServicioOfrecido) {
     setServicio(s);
     setHorario(null);
     setTandas([]);
@@ -250,8 +264,46 @@ function Reservar() {
     setFallaReserva(null);
     setOtroHorario(false);
     setPaso(2);
+  }
+
+  function elegirServicio(s: ServicioOfrecido) {
+    setAvisoDeLlegada(null);
+    empezarCon(s);
     cargarHorarios(s);
   }
+
+  // Desde el buscador: el servicio ya está elegido y, si el horario sigue libre, también. El horario se busca, tal cual,
+  // entre los que devuelve la API ahora: si no está (se ocupó, o el link es viejo), se muestran los que hay y se dice.
+  async function llegarCon(s: ServicioOfrecido, horarioId: string | null, fecha: string | null) {
+    empezarCon(s);
+    let tanda = await cargarHorarios(s);
+    if (!tanda || !horarioId) return;
+    let elegido = tanda.horarios.find((h) => h.horario_id === horarioId);
+    if (!elegido && fecha && fecha > tanda.hasta && fecha <= tanda.reservable_hasta) {
+      tanda = await cargarHorarios(s, fecha, true);
+      if (!tanda) return;
+      elegido = tanda.horarios.find((h) => h.horario_id === horarioId);
+    }
+    if (elegido) return elegirHorario(elegido);
+    if (fecha && tanda.horarios.some((h) => fechaDe(h.inicio) === fecha)) setDia(fecha);
+    setAvisoDeLlegada("El horario que elegiste ya no está libre. Acá están los que quedan.");
+  }
+
+  useEffect(() => {
+    // oferta: undefined mientras no se miró el link; con una oferta de la lista de espera, manda la oferta.
+    if (!ficha || oferta !== null || llegadaUsada.current) return;
+    llegadaUsada.current = true;
+    if (!FORMA_ID.test(servicioPedido)) return;
+    const s = ficha.servicios.find((x) => x.servicio_id === servicioPedido);
+    if (!s || !s.se_puede_reservar) return;
+    llegarCon(
+      s,
+      FORMA_HORARIO.test(horarioPedido) ? horarioPedido : null,
+      FORMA_FECHA.test(diaPedido) ? diaPedido : null,
+    );
+    // Una sola vez, cuando ya están la ficha y la oferta: lo demás no cambia mientras la página vive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ficha, oferta]);
 
   function volverAServicios() {
     // Lo que estaba en camino para el servicio anterior ya no vale.
@@ -260,10 +312,12 @@ function Reservar() {
     setServicio(null);
     setHorario(null);
     setTandas([]);
+    setAvisoDeLlegada(null);
     setPaso(1);
   }
 
   function elegirHorario(h: HorarioLibre) {
+    setAvisoDeLlegada(null);
     setHorario(h);
     setFallaReserva(null);
     setOtroHorario(false);
@@ -465,6 +519,11 @@ function Reservar() {
         </section>
       )}
 
+      {paso === 2 && servicio && avisoDeLlegada && (
+        <p role="status" className="r-aviso r-aparecer mb-3 bg-(--r-sena-fondo) text-(--r-sena)">
+          {avisoDeLlegada}
+        </p>
+      )}
       {paso === 2 && servicio && (
         <PasoHorario
           servicio={servicio}

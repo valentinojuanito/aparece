@@ -1,0 +1,139 @@
+"""La categoría de cada servicio y la tabla de sinónimos del buscador entre negocios (categorias.py)."""
+
+import pytest
+from sqlalchemy import create_engine, inspect, text
+
+from app import db
+from app.db import sesion
+from app.reservas import alta, categorias
+from app.reservas.categorias import interpretar
+from app.reservas.modelos import Servicio
+
+from . import ayudas as A
+
+
+def test_la_lista_de_categorias_es_fija_y_usa_las_palabras_del_rubro():
+    assert list(categorias.CATEGORIAS) == ["odontologia", "estetica", "kinesiologia", "nutricion", "peluqueria",
+                                           "barberia", "veterinaria", "otro"]
+
+
+@pytest.mark.parametrize("guardada, rubro, esperada", [
+    ("", "odontologia", "odontologia"),  # sin categoría propia: la del rubro de su negocio
+    ("estetica", "odontologia", "estetica"),  # la suya gana
+    ("", "gastronomia", "otro"),  # un rubro que no está en la lista
+    ("inventada", "peluqueria", "peluqueria"),  # una que ya no está en la lista no se publica
+    (None, None, "otro"),
+])
+def test_la_categoria_de_un_servicio(guardada, rubro, esperada):
+    assert categorias.del_servicio(guardada, rubro) == esperada
+
+
+@pytest.mark.parametrize("que, categoria, clave", [
+    ("limpieza dental", "odontologia", "limpieza-dental"),
+    ("Quiero una LIMPIEZA DE DIENTES", "odontologia", "limpieza-dental"),
+    ("limpieza facial", "estetica", "limpieza-facial"),
+    ("blanqueamiento", "odontologia", "blanqueamiento"),
+    ("depilación láser", "estetica", "depilacion-laser"),
+    ("depilación", "estetica", "depilacion"),
+    ("corte de pelo", "peluqueria", "corte-de-pelo"),
+])
+def test_los_sinonimos_llevan_a_un_servicio_conocido_y_a_su_categoria(que, categoria, clave):
+    pedido = interpretar(que)
+    assert (pedido.categoria, pedido.conocido.clave) == (categoria, clave)
+
+
+def test_limpieza_dental_no_trae_una_limpieza_facial():
+    dental, facial = interpretar("limpieza dental"), interpretar("limpieza facial")
+    assert dental.le_sirve("Limpieza") and dental.le_sirve("Profilaxis y pulido")
+    assert dental.categoria == "odontologia" and facial.categoria == "estetica"
+    assert facial.le_sirve("Limpieza facial profunda") and not facial.le_sirve("Perfilado de cejas")
+
+
+def test_sin_sinonimo_se_busca_por_las_palabras_del_nombre_y_la_categoria_que_nombre_el_texto():
+    pedido = interpretar("un turno con el dentista para un implante")
+    assert (pedido.categoria, pedido.conocido, pedido.palabras) == ("odontologia", None, ("implante",))
+    assert pedido.le_sirve("Implante dental") and not pedido.le_sirve("Consulta")
+    suelto = interpretar("limpieza")  # sola, no dice de qué: en cualquier categoría
+    assert suelto.categoria is None and suelto.le_sirve("Limpieza facial") and suelto.le_sirve("Limpieza")
+    assert interpretar("dentista").palabras == ()  # solo la categoría: sirve cualquier servicio de esa categoría
+
+
+def test_unias_con_enie_no_es_el_articulo_unas():
+    assert interpretar("uñas").palabras == ("unas",) and interpretar("uñas").le_sirve("Uñas esculpidas")
+    assert interpretar("UÑAS semipermanentes").palabras == ("unas", "semipermanentes")
+    assert interpretar("un\u0303as").palabras == ("unas",)  # la eñe escrita en dos partes
+    assert interpretar("uñas esculpidas").conocido.clave == "manos"  # la manera conocida sigue valiendo
+    # Sin eñe es el artículo, y no se busca en el nombre. «mañana» tampoco: no dice qué servicio es.
+    assert interpretar("quiero unas extensiones").palabras == ("extensiones",)
+    assert interpretar("unas mechas").conocido.clave == "color"
+    assert interpretar("turno mañana para un implante").palabras == ("implante",)
+
+
+def test_un_servicio_conocido_puede_ofrecerse_en_mas_de_una_categoria():
+    corte = interpretar("corte de pelo")
+    assert (corte.categoria, corte.tambien) == ("peluqueria", ("barberia",))
+    assert interpretar("barba").tambien == ("peluqueria",) and interpretar("limpieza dental").tambien == ()
+    # Con la categoría pedida a mano, solo esa, si es una de las del renglón.
+    en_barberia = interpretar("corte de pelo", "barberia")
+    assert (en_barberia.categoria, en_barberia.tambien, en_barberia.conocido.clave) == ("barberia", (), "corte-de-pelo")
+    assert en_barberia.le_sirve("Corte")
+    # Si no es de las del renglón, se busca por las palabras del nombre, como cualquier texto.
+    en_otra = interpretar("corte de pelo", "veterinaria")
+    assert (en_otra.categoria, en_otra.conocido, en_otra.palabras) == ("veterinaria", None, ("corte", "pelo"))
+    for conocido in categorias.SERVICIOS_CONOCIDOS:
+        assert conocido.categoria not in conocido.tambien and set(conocido.tambien) <= set(categorias.CATEGORIAS)
+
+
+def test_demo_no_es_una_palabra_del_servicio():
+    pedido = interpretar("limpieza dental demo")
+    assert pedido.demo and pedido.conocido.clave == "limpieza-dental"
+    assert not interpretar("limpieza dental").demo
+    assert not interpretar("demostración de maquillaje").demo  # «demo» adentro de otra palabra no cuenta
+
+
+def test_la_categoria_pedida_a_mano_gana_y_entiende_como_la_nombra_la_gente():
+    assert categorias.de_la_lista("Odontología") == "odontologia"
+    assert categorias.de_la_lista("dentista") == "odontologia"
+    assert categorias.de_la_lista("ferretería") is None
+    pedido = interpretar("limpieza", "estetica")
+    assert pedido.categoria == "estetica" and pedido.palabras == ("limpieza",)
+
+
+def test_el_negocio_no_puede_tocar_los_sinonimos_ni_sumar_categorias(base):
+    """Lo único que carga el negocio es una categoría de la lista para cada servicio."""
+    with pytest.raises(ValueError, match="no es una categoría de la lista"):
+        alta.ServicioDelAlta(nombre="Limpieza", duracion_minutos=30, precio=None, sena=0, categoria="los-mejores")
+    assert alta.ServicioDelAlta(nombre="Limpieza", duracion_minutos=30, precio=None, sena=0).categoria is None
+    assert not any("sinonimo" in campo or "palabras" in campo for campo in alta.ServicioDelAlta.model_fields)
+
+
+def test_una_base_de_antes_recibe_la_columna_y_sus_servicios_siguen_con_la_del_rubro(tmp_path):
+    """create_all no agrega columnas a una tabla que ya existe: la suma db._migrar, y correrla de nuevo no cambia nada."""
+    motor = create_engine(f"sqlite:///{tmp_path / 'vieja.db'}")
+    db.Base.metadata.create_all(motor)
+    with motor.begin() as con:
+        con.execute(text("ALTER TABLE res_servicios DROP COLUMN categoria"))
+        con.execute(text("INSERT INTO res_negocios (id, nombre, rubro, zona, grilla_minutos, activo, demo, prueba, "
+                         "direccion_publica, mostrador_desde, mostrador_hasta, mostrador_dias, matricula_verificada, "
+                         "coberturas, fuente_agenda, creado) VALUES ('n1', 'Uno', 'estetica', 'CABA', 30, 1, 0, 0, 1, "
+                         "540, 1140, '01234', 0, '', 'propia', '2026-12-01 00:00:00')"))
+        con.execute(text("INSERT INTO res_servicios (id, negocio_id, nombre, duracion_minutos, buffer_minutos, sena, "
+                         "activo, orden, creado) VALUES ('s1', 'n1', 'Limpieza facial', 60, 0, 0, 1, 0, "
+                         "'2026-12-01 00:00:00')"))
+    db._migrar_reservas(motor)
+    db._migrar_reservas(motor)
+    assert "categoria" in {c["name"] for c in inspect(motor).get_columns("res_servicios")}
+    with motor.connect() as con:
+        assert con.execute(text("SELECT categoria FROM res_servicios WHERE id = 's1'")).scalar() == ""
+    motor.dispose()
+
+
+def test_el_alta_guarda_la_categoria_de_cada_servicio(base):
+    with sesion() as s:
+        neg = A.negocio(s, "Estética Uno", rubro="estetica")
+        A.servicio(s, neg, "Limpieza facial")
+        A.servicio(s, neg, "Corte", categoria="peluqueria")
+        s.commit()
+        guardados = {sv.nombre: categorias.del_servicio(sv.categoria, neg.rubro)
+                     for sv in s.query(Servicio).filter_by(negocio_id=neg.id)}
+    assert guardados == {"Limpieza facial": "estetica", "Corte": "peluqueria"}

@@ -1,6 +1,7 @@
 """Día 8, punto D: la lista de lo que tiene que estar antes de poner RESERVAS_SOLO_DEMO=0, en /salud y en
 scripts/chequeo_render.py. Cada ✘ con su motivo, sin mostrar ningún valor, y la última línea dice si se puede."""
 
+import re
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -256,7 +257,8 @@ def test_la_lista_no_la_mira_nadie_para_cobrar():
     from pathlib import Path
 
     carpeta = Path(habilitacion.__file__).parent
-    assert [a.name for a in sorted(carpeta.glob("*.py")) if "habilitacion" in a.read_text(encoding="utf-8")
+    # La palabra sola: «rehabilitacion», en la tabla de sinónimos del buscador (categorias.py), no cuenta.
+    assert [a.name for a in sorted(carpeta.glob("*.py")) if re.search(r"\bhabilitacion\b", a.read_text(encoding="utf-8"))
             and a.name != "habilitacion.py"] == ["salud.py"]
 
 

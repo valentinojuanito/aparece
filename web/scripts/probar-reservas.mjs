@@ -10,6 +10,7 @@
 // solo por lo que contesta la API.
 //
 // Con SOLO=texto, solo las pruebas cuyo nombre lo incluye.
+// Con DETALLE=1, cada falla sale con el error entero.
 // Con API_LOCAL=http://localhost:8000 y CLAVE_PANEL=(la ADMIN_CLAVE de esa API), corre además la prueba de punta a punta
 // del alta contra la API local de verdad (nada interceptado): da de alta un negocio de prueba, ocupa un horario desde su
 // agenda y mira que no salga en /reservar. Sin esas dos variables, la saltea y lo dice. Nunca contra Render.
@@ -2212,6 +2213,148 @@ async function deAltaAAgenda(contexto, base) {
   await vieja.getByText(/Este link de la agenda ya no anda/).waitFor();
 }
 
+// --- El buscador entre negocios (/reservar/buscar) ---
+
+prueba("el buscador compara negocios, explica el orden y lleva a /reservar con el horario elegido", async ({ contexto, base }) => {
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/buscar/filtros")) return [200, EJEMPLO.buscar_filtros];
+    if (p.ruta.endsWith("/buscar")) return [200, EJEMPLO.buscar];
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/buscar/?via=instagram`);
+  await pagina.getByRole("heading", { name: "Buscá un turno" }).waitFor();
+  // Sin decir qué se busca no hay pedido.
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  await pagina.getByText("Escribí qué servicio buscás o elegí un rubro.").waitFor();
+  controlar(!pedidos.some((p) => p.ruta.endsWith("/buscar")), "buscó sin decir qué");
+
+  await pagina.getByLabel("¿Qué servicio buscás?").fill("limpieza dental");
+  await pagina.getByLabel("Dónde").selectOption({ label: "Palermo" });
+  await pagina.getByRole("button", { name: "Después de las 18" }).click();
+  await pagina.getByLabel("Precio máximo (opcional)").fill("$ 40.000");
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  await pagina.getByRole("heading", { name: "2 opciones con turnos libres" }).waitFor();
+
+  // Los filtros van en el cuerpo de un POST: en la dirección del pedido y en la de la página no queda nada de lo escrito.
+  const busqueda = pedidos.find((p) => p.ruta.endsWith("/buscar"));
+  controlar(busqueda.metodo === "POST" && busqueda.query === "", `la búsqueda fue por ${busqueda.metodo} ${busqueda.query}`);
+  controlar(JSON.stringify(busqueda.cuerpo) === JSON.stringify({ que: "limpieza dental",
+    barrio: "Palermo, Ciudad de Buenos Aires", franja: "noche", precio_maximo: 40000, limite: 10, via: "instagram" }),
+    `filtros de más o de menos: ${JSON.stringify(busqueda.cuerpo)}`);
+  controlar(new URL(pagina.url()).search === "?via=instagram", `lo escrito quedó en la barra: ${pagina.url()}`);
+  const guardado = await pagina.evaluate(() => JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }, document.cookie]));
+  controlar(!/limpieza|Palermo|40000/.test(guardado), `la búsqueda quedó guardada en el navegador: ${guardado}`);
+
+  // Cada opción con su porqué, en el orden de la API; el nombre de un negocio con HTML no mete HTML.
+  const tarjetas = pagina.locator("article[data-negocio]");
+  controlar((await tarjetas.count()) === 3, "no muestra las tres opciones");
+  const ids = await tarjetas.evaluateAll((lista) => lista.map((a) => a.getAttribute("data-negocio")));
+  controlar(JSON.stringify(ids) === JSON.stringify(EJEMPLO.buscar.opciones.map((o) => o.negocio_id)), "cambió el orden de la API");
+  for (const o of EJEMPLO.buscar.opciones) await pagina.getByText(o.por_que, { exact: true }).waitFor();
+  controlar(!(await pagina.locator("article b, article i").count()), "un nombre de negocio metió HTML");
+  const primera = tarjetas.nth(0);
+  controlar(/\$\s?30\.000/.test(await primera.innerText()) && /Seña \$\s?5\.000/.test(await primera.innerText()), "falta el precio o la seña");
+  controlar(/Matrícula verificada/.test(await primera.innerText()) && /a 0,8 km/.test(await primera.innerText()), "falta la matrícula o la distancia");
+  controlar((await primera.locator("a.r-pildora").count()) === 3, "no muestra los 3 primeros horarios");
+  // La que pide seña en un negocio que todavía no las toma: sin horarios, y lo dice.
+  const ultima = tarjetas.nth(2);
+  controlar((await ultima.locator("a").count()) === 0 && /todavía no toma reservas con seña/.test(await ultima.innerText()),
+    "ofrece reservar donde no se puede");
+  controlar(/No publica el precio/.test(await ultima.innerText()), "inventó un precio");
+  await pagina.getByText("No pudimos consultar la agenda de Sonrisas del Sur.", { exact: false }).waitFor();
+  await pagina.getByText("Cómo se ordenan los resultados").click();
+  await pagina.getByText("Ningún negocio paga para salir primero.", { exact: false }).waitFor();
+  await capturar(pagina, "60-buscar-resultados.png");
+
+  // El horario elegido lleva a /reservar del negocio, derecho al paso 3 y con la política a la vista: recién ahí se reserva.
+  const elegido = EJEMPLO.buscar.opciones[0].horarios[1];
+  await primera.locator("a.r-pildora").nth(1).click();
+  await pagina.getByRole("heading", { name: "Tus datos" }).waitFor();
+  const destino = new URL(pagina.url());
+  controlar(destino.pathname === "/reservar/" && destino.search ===
+    `?n=${EJEMPLO.servicios.negocio.id}&s=${EJEMPLO.servicios.servicios[0].servicio_id}&h=${elegido.horario_id}&d=${elegido.inicio.slice(0, 10)}&via=instagram`,
+    `otro link: ${pagina.url()}`);
+  await pagina.getByText(elegido.inicio.slice(11, 16), { exact: false }).first().waitFor();
+  await pagina.getByText("Política de cancelación de este turno").waitFor();
+  await pagina.getByText(EJEMPLO.servicios.politica.frases[0], { exact: false }).first().waitFor();
+  controlar(!pedidos.some((p) => p.metodo === "POST" && p.ruta.endsWith("/reservas")), "reservó sin que nadie tocara «Reservar»");
+  controlar(pedidos.find((p) => p.ruta.endsWith("/servicios")).query === "?via=instagram", "no pasó la via a /reservar");
+});
+
+prueba("el buscador sin resultados dice qué filtro cambiar y ofrece «Avisame si se libera»", async ({ contexto, base }) => {
+  let vuelta = 0;
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/buscar/filtros")) return [200, EJEMPLO.buscar_filtros];
+    if (p.ruta.endsWith("/buscar")) return [200, vuelta++ ? { ...EJEMPLO.buscar, entendido: { ...EJEMPLO.buscar.entendido, demo: true } } : EJEMPLO.buscar_sin_resultados];
+    if (p.ruta.endsWith("/espera")) {
+      return [201, { estado: "pendiente", avisa: false, email: p.cuerpo.email, horas_para_confirmar: 24, minutos_para_tomarlo: 20 }];
+    }
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/buscar/`);
+  await pagina.getByLabel("¿Qué servicio buscás?").fill("consulta demo");
+  await pagina.getByLabel("Desde").fill("2026-12-20");
+  await pagina.getByLabel("Hasta").fill("2026-12-20");
+  await pagina.getByRole("button", { name: "Después de las 18" }).click();
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  await pagina.getByRole("heading", { name: "No encontramos turnos con todo lo que pediste" }).waitFor();
+  // Lo simulado se dice: arriba y en el negocio.
+  await pagina.getByText("Negocio de demostración: los datos son inventados.").waitFor();
+  controlar(!(await pagina.locator("article[data-negocio]").count()), "inventó una opción");
+  await pagina.getByText("Hay turnos el lunes 21/12 a la noche.").waitFor();
+
+  // El negocio con lista de espera: el «Avisame si se libera» de siempre, para ese servicio y esos días.
+  const espera = pagina.locator("[data-espera-de]");
+  controlar((await espera.count()) === 1 && /Consultorio Demo/.test(await espera.innerText()), "no ofrece la lista de espera");
+  await espera.getByRole("button", { name: "Avisame si se libera" }).click();
+  await espera.getByLabel("Nombre y apellido").fill("Ana Pérez");
+  await espera.getByLabel(/^Email/).fill("ana@example.com");
+  await capturar(pagina, "61-buscar-sin-resultados.png");
+  await espera.getByRole("button", { name: /Avisame|Anotarme/ }).last().click();
+  await espera.getByText("Lista de espera de prueba: recibimos el pedido").waitFor();
+  const anotada = pedidos.find((p) => p.ruta.endsWith("/espera"));
+  const demo = EJEMPLO.servicios_demo;
+  controlar(anotada.ruta.includes(`/negocios/${demo.negocio.id}/`) && anotada.cuerpo.servicio_id === demo.servicios[0].servicio_id
+    && anotada.cuerpo.desde === "2026-12-20" && anotada.cuerpo.hasta === "2026-12-20", `se anotó para otra cosa: ${JSON.stringify(anotada)}`);
+
+  // «Buscar así» cambia solo ese filtro y busca de nuevo.
+  await pagina.getByRole("button", { name: "Buscar así" }).click();
+  await pagina.getByRole("heading", { name: "2 opciones con turnos libres" }).waitFor();
+  const segunda = pedidos.filter((p) => p.ruta.endsWith("/buscar"))[1];
+  controlar(JSON.stringify(segunda.cuerpo) === JSON.stringify({ que: "consulta demo", desde: "2026-12-21", hasta: "2026-12-21",
+    franja: "noche", limite: 10, via: "link" }), `la sugerencia cambió otra cosa: ${JSON.stringify(segunda.cuerpo)}`);
+  controlar((await pagina.getByLabel("Desde").inputValue()) === "2026-12-21", "el formulario no quedó con la sugerencia");
+});
+
+prueba("del buscador a /reservar con un horario que ya se ocupó: lo dice y muestra los que quedan", async ({ contexto, base }) => {
+  const pedidos = await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, EJEMPLO.servicios];
+    if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
+    return [404, { detail: "No existe." }];
+  });
+  const n = EJEMPLO.servicios.negocio.id;
+  const s = EJEMPLO.servicios.servicios[0].servicio_id;
+  const libre = EJEMPLO.horarios.horarios[0];
+  const pagina = await contexto.newPage();
+  // Un horario con buena forma que la API ya no ofrece: no se reserva con lo que diga la dirección.
+  await pagina.goto(`${base}/reservar/?n=${n}&s=${s}&h=h1_YaNoEstaLibre0000&d=${libre.inicio.slice(0, 10)}`);
+  await pagina.getByText("El horario que elegiste ya no está libre. Acá están los que quedan.").waitFor();
+  await pagina.getByRole("heading", { name: "Elegí el día y el horario" }).waitFor();
+  await hora(pagina, libre.inicio.slice(11, 16)).first().waitFor();
+  controlar(!pedidos.some((p) => p.metodo === "POST"), "mandó algo con un horario que no está");
+  // Con un servicio o un horario mal formados, la página de siempre: paso 1 y ningún pedido de horarios.
+  const otra = await contexto.newPage();
+  const antes = pedidos.filter((p) => p.ruta.endsWith("/horarios")).length;
+  await otra.goto(`${base}/reservar/?n=${n}&s=${encodeURIComponent("<script>")}&h=cualquiera`);
+  await otra.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+  await otra.waitForTimeout(300);
+  controlar(pedidos.filter((p) => p.ruta.endsWith("/horarios")).length === antes, "pidió horarios de un servicio mal formado");
+});
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();
@@ -2230,7 +2373,8 @@ for (const { nombre, fn } of elegidas) {
     console.log(`ok     ${nombre}`);
   } catch (e) {
     fallas += 1;
-    console.log(`FALLA  ${nombre}\n       ${e.message.split("\n")[0]}`);
+    // Con DETALLE=1, el error entero (qué se esperaba y en qué línea).
+    console.log(`FALLA  ${nombre}\n       ${process.env.DETALLE ? e.stack : e.message.split("\n")[0]}`);
   } finally {
     await contexto.close();
   }

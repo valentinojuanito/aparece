@@ -129,6 +129,111 @@ export type HorariosLibres = {
   horarios: HorarioLibre[];
 };
 
+// --- El buscador entre negocios (/reservar/buscar): lo que devuelve POST /api/reservas/buscar ---
+
+// Una opción: un servicio de un negocio, con sus primeros horarios libres. Todo sale de la agenda y de la base.
+export type OpcionDeTurno = {
+  negocio_id: string;
+  nombre: string;
+  demo: boolean;
+  localidad: string | null;
+  barrio: string | null;
+  // Solo si se buscó con una ubicación. En kilómetros, en línea recta.
+  distancia_km: number | null;
+  servicio: { id: string; nombre: string; categoria: string; duracion_minutos: number };
+  precio: number | null;
+  sena: number;
+  pide_sena: boolean;
+  toma_senas: boolean;
+  // false: pide seña y el negocio todavía no las toma por acá. Viene sin horarios.
+  se_puede_reservar: boolean;
+  sena_simulada: boolean;
+  avisa_por_mail: boolean;
+  horarios: HorarioLibre[];
+  hay_mas_horarios: boolean;
+  politica: string;
+  politica_version: number;
+  matricula_verificada: boolean;
+  asistencia: string;
+  asistencia_porcentaje: number | null;
+  lista_de_espera: boolean;
+  cumple_todo: boolean;
+  // Por qué va en ese lugar: el orden es fijo y nadie paga para salir primero.
+  por_que: string;
+};
+
+// Sin resultados: qué filtro cambiar para encontrar algo. «probar_con» son los filtros a cambiar (null = sacarlo).
+export type Sugerencia = { filtro: string; texto: string; probar_con: Record<string, string | number | null> };
+
+export type ConListaDeEspera = {
+  negocio_id: string;
+  nombre: string;
+  servicio_id: string;
+  servicio: string;
+  barrio: string | null;
+  precio: number | null;
+  sena: number;
+  pide_sena: boolean;
+  sena_simulada: boolean;
+  demo: boolean;
+};
+
+export type TurnosEncontrados = {
+  zona_horaria: string;
+  hoy: string;
+  desde: string;
+  hasta: string;
+  entendido: {
+    categoria: string | null;
+    servicio: string | null;
+    palabras: string[];
+    localidad: string | null;
+    barrio: string | null;
+    franja: string | null;
+    demo: boolean;
+  };
+  opciones: OpcionDeTurno[];
+  sin_resultados: boolean;
+  sugerencias: Sugerencia[];
+  lista_de_espera: ConListaDeEspera[];
+  // Negocios cuya agenda no contestó: no se ofrece nada de ellos, y no quiere decir que no tengan horarios.
+  omitidos: { negocio_id: string; nombre: string }[];
+  negocios_mirados: number;
+  negocios_omitidos: number;
+  hay_mas: boolean;
+  orden: string;
+  avisos: string[];
+};
+
+// Los filtros de la búsqueda. Van en el cuerpo de un POST: lo que escribe la persona y su ubicación no quedan en la
+// dirección ni en el registro de accesos.
+export type FiltrosDeBusqueda = {
+  que?: string;
+  categoria?: string;
+  barrio?: string;
+  lat?: number;
+  lng?: number;
+  radio_km?: number;
+  desde?: string;
+  hasta?: string;
+  franja?: string;
+  precio_maximo?: number;
+  limite?: number;
+};
+
+type OpcionDeLista = { id: string; nombre: string };
+
+// Las listas fijas de la API para armar los desplegables: no se copian en la web.
+export type FiltrosDelBuscador = {
+  categorias: OpcionDeLista[];
+  localidades: (OpcionDeLista & { barrios: OpcionDeLista[] })[];
+  franjas: OpcionDeLista[];
+  radio_por_defecto_km: number;
+  radio_maximo_km: number;
+  dias_maximos: number;
+  limite_maximo: number;
+};
+
 export type ReservaPublica = {
   reserva_id: string;
   // conflicto: se pagó la seña, pero en la agenda del negocio el horario ya lo tenía otra persona. No hay turno.
@@ -276,6 +381,9 @@ export const apiReservas = {
     pedir<EsperaConfirmada>(`/espera/${enc(espera)}/confirmacion`, { codigo }),
   salirDeLaEspera: (espera: string, llave: string) =>
     pedir<{ en_la_lista: boolean }>(`/espera/${enc(espera)}/baja`, { llave }),
+  // El buscador entre negocios. No retiene ni reserva nada: para reservar se va a /reservar del negocio elegido.
+  filtrosDelBuscador: () => pedir<FiltrosDelBuscador>("/buscar/filtros"),
+  buscar: (filtros: FiltrosDeBusqueda, via: Via) => pedir<TurnosEncontrados>("/buscar", { ...filtros, via }),
   tomarOferta: (reserva: string, codigo: string, telefono?: string) =>
     pedir<ReservaPublica>(`/reservas/${enc(reserva)}/oferta`, telefono ? { codigo, telefono } : { codigo }),
 };
@@ -308,6 +416,19 @@ export function viaDeLaDireccion(valor: string | null): Via {
 // --- Ids y código para ver y cancelar ---
 
 export const FORMA_ID = /^[A-Za-z0-9_-]{1,32}$/;
+// Un horario_id, como lo arma la API («h1_…»): del buscador llega en la dirección de /reservar y se compara, tal cual,
+// con los que devuelve la lista de horarios. Con otra forma, se ignora.
+export const FORMA_HORARIO = /^h1_[A-Za-z0-9_-]{8,160}$/;
+export const FORMA_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+// El link del buscador a la página del negocio, con el servicio y el horario elegidos: /reservar/?n=…&s=…&h=…&d=…
+// Solo ids y la fecha del horario: nada de lo que escribió la persona.
+export function linkParaReservar(negocio: string, servicio: string, horario?: HorarioLibre, via?: Via): string {
+  const partes = [`n=${enc(negocio)}`, `s=${enc(servicio)}`];
+  if (horario) partes.push(`h=${enc(horario.horario_id)}`, `d=${fechaDe(horario.inicio)}`);
+  if (via && via !== "link") partes.push(`via=${enc(via)}`);
+  return `/reservar/?${partes.join("&")}`;
+}
 export const FORMA_CODIGO = /^[A-Za-z0-9_-]{32}$/;
 
 // El mismo formato que accesos.nuevo() de la API: 24 bytes al azar en base64 para URL (32 caracteres).

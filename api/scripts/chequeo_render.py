@@ -182,6 +182,21 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
                 and any(n.get("negocio_id") == ESTETICA for n in busqueda.json().get("negocios", [])))
     salida.append(_bien("buscar_negocios encuentra la Estética Demo") if estetica
                   else _mal("buscar_negocios no encuentra la Estética Demo: ¿corrió la semilla de este código?"))
+    # El buscador entre negocios (buscar_turnos), sin via: no cuenta ninguna búsqueda. Tiene que comparar negocios de
+    # demostración, todos marcados, cada opción con su por_que y horarios que salen de sus agendas.
+    turnos = _pedir(cliente, "GET", f"{api}/api/reservas/buscar", params={"que": "limpieza dental demo", "limite": 10})
+    opciones = [] if isinstance(turnos, str) or turnos.status_code != 200 else turnos.json().get("opciones", [])
+    if isinstance(turnos, str) or turnos.status_code != 200:
+        salida.append(_mal("buscar_turnos no responde: ¿el deploy es de este código?"))
+    elif len({o.get("negocio_id") for o in opciones}) < 2:
+        salida.append(_mal("buscar_turnos no encuentra dos consultorios de demostración para comparar: ¿corrió la "
+                           "semilla de este código?"))
+    elif not all(o.get("demo") is True and o.get("por_que") and o.get("horarios") for o in opciones) \
+            or "paga para salir primero" not in turnos.json().get("orden", ""):
+        salida.append(_mal("buscar_turnos trae opciones sin marcar como demo, sin por_que o sin horarios"))
+    else:
+        salida.append(_bien(f"buscar_turnos compara los consultorios de demostración: {len(opciones)} opciones, cada "
+                            "una con su por_que"))
     servicios = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/servicios")  # sin via: no cuenta visitas
     if isinstance(servicios, str) or servicios.status_code != 200:
         salida.append(_mal("ver_servicios del demo no responde"))

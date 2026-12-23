@@ -478,5 +478,583 @@
     "politica": { "version": 2, "texto": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática." },
     "avisos": [],
     "codigo_vale": true
+  },
+  "buscar": {
+    "zona_horaria": "America/Argentina/Buenos_Aires",
+    "hoy": "2026-12-16",
+    "desde": "2026-12-16",
+    "hasta": "2026-12-22",
+    "entendido": {
+      "categoria": "odontologia",
+      "servicio": "limpieza-dental",
+      "palabras": [],
+      "localidad": "Ciudad de Buenos Aires",
+      "barrio": "Palermo",
+      "franja": null,
+      "demo": false
+    },
+    "opciones": [
+      {
+        "negocio_id": "3f9a1c0e7b24",
+        "nombre": "Consultorio </script><b>Sonrisas</b>",
+        "demo": false,
+        "localidad": "Ciudad de Buenos Aires",
+        "barrio": "Palermo",
+        "distancia_km": 0.8,
+        "servicio": {
+          "id": "5e1f0a7c2b93",
+          "nombre": "Limpieza",
+          "categoria": "odontologia",
+          "duracion_minutos": 45
+        },
+        "precio": 30000,
+        "sena": 5000,
+        "pide_sena": true,
+        "toma_senas": true,
+        "se_puede_reservar": true,
+        "sena_simulada": false,
+        "avisa_por_mail": true,
+        "horarios": [
+          {
+            "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY0MjQwXRS3_LA",
+            "inicio": "2026-12-21T09:00:00-03:00",
+            "fin": "2026-12-21T09:45:00-03:00",
+            "dia_semana": "lunes",
+            "recurso": {
+              "id": "7a0d3c9e41b2",
+              "nombre": "Dra. Ana"
+            }
+          },
+          {
+            "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY0Mjg1XWb37i0",
+            "inicio": "2026-12-21T09:45:00-03:00",
+            "fin": "2026-12-21T10:30:00-03:00",
+            "dia_semana": "lunes",
+            "recurso": {
+              "id": "7a0d3c9e41b2",
+              "nombre": "Dra. Ana"
+            }
+          },
+          {
+            "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY1NzQwXSpSyMs",
+            "inicio": "2026-12-22T10:00:00-03:00",
+            "fin": "2026-12-22T10:45:00-03:00",
+            "dia_semana": "martes",
+            "recurso": {
+              "id": "7a0d3c9e41b2",
+              "nombre": "Dra. Ana"
+            }
+          }
+        ],
+        "hay_mas_horarios": false,
+        "politica": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática.",
+        "politica_version": 2,
+        "matricula_verificada": true,
+        "asistencia": "9 de cada 10 turnos",
+        "asistencia_porcentaje": 92,
+        "lista_de_espera": true,
+        "cumple_todo": true,
+        "por_que": "Va primera: cumple todo lo pedido y tiene el primer horario libre, el lunes 21/12 a las 09:00."
+      },
+      {
+        "negocio_id": "c1d2e3f4a5b6",
+        "nombre": "Dental del Parque",
+        "demo": false,
+        "localidad": "Ciudad de Buenos Aires",
+        "barrio": "Palermo",
+        "distancia_km": 1.4,
+        "servicio": {
+          "id": "a1b2c3d4e5f6",
+          "nombre": "Limpieza dental",
+          "categoria": "odontologia",
+          "duracion_minutos": 40
+        },
+        "precio": 28000,
+        "sena": 0,
+        "pide_sena": false,
+        "toma_senas": true,
+        "se_puede_reservar": true,
+        "sena_simulada": false,
+        "avisa_por_mail": true,
+        "horarios": [
+          {
+            "horario_id": "h1_b7c8d9e0f1a2b7c8d9e0f1a2b7c8d9e0f1a2b7c8d9e0f1a2",
+            "inicio": "2026-12-21T09:00:00-03:00",
+            "fin": "2026-12-21T09:45:00-03:00",
+            "dia_semana": "lunes",
+            "recurso": {
+              "id": "b7c8d9e0f1a2",
+              "nombre": "Dr. Luis"
+            }
+          }
+        ],
+        "hay_mas_horarios": false,
+        "politica": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática.",
+        "politica_version": 2,
+        "matricula_verificada": false,
+        "asistencia": "sin datos",
+        "asistencia_porcentaje": null,
+        "lista_de_espera": false,
+        "cumple_todo": true,
+        "por_que": "Va después de Consultorio </script><b>Sonrisas</b>: tiene el mismo primer horario libre y queda más lejos: a 1,4 km."
+      },
+      {
+        "negocio_id": "d2e3f4a5b6c7",
+        "nombre": "Odontología Costa",
+        "demo": false,
+        "localidad": "Ciudad de Buenos Aires",
+        "barrio": "Belgrano",
+        "distancia_km": 3.2,
+        "servicio": {
+          "id": "b2c3d4e5f6a7",
+          "nombre": "Limpieza y pulido",
+          "categoria": "odontologia",
+          "duracion_minutos": 45
+        },
+        "precio": null,
+        "sena": 8000,
+        "pide_sena": true,
+        "toma_senas": false,
+        "se_puede_reservar": false,
+        "sena_simulada": false,
+        "avisa_por_mail": true,
+        "horarios": [],
+        "hay_mas_horarios": false,
+        "politica": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática.",
+        "politica_version": 2,
+        "matricula_verificada": false,
+        "asistencia": "sin datos",
+        "asistencia_porcentaje": null,
+        "lista_de_espera": false,
+        "cumple_todo": false,
+        "por_que": "Va después de las opciones que cumplen todo lo pedido: pide seña y el negocio todavía no toma reservas con seña por acá."
+      }
+    ],
+    "sin_resultados": false,
+    "sugerencias": [],
+    "lista_de_espera": [],
+    "omitidos": [
+      {
+        "negocio_id": "e3f4a5b6c7d8",
+        "nombre": "Sonrisas del Sur"
+      }
+    ],
+    "negocios_mirados": 4,
+    "negocios_omitidos": 1,
+    "hay_mas": false,
+    "orden": "Orden fijo: primero las opciones que cumplen todo lo pedido; después, la que tiene el primer horario libre más cercano; a igual horario, la que queda más cerca (si se dio una ubicación); a igual distancia, la más barata. Ningún negocio paga para salir primero.",
+    "avisos": [
+      "No pudimos consultar la agenda de 1 negocio en este momento: no quiere decir que no haya horarios. Probá de nuevo en unos minutos.",
+      "Alguna opción pide seña y su negocio todavía no toma reservas con seña: se muestra sin horarios y no se puede reservar por acá."
+    ]
+  },
+  "buscar_sin_resultados": {
+    "zona_horaria": "America/Argentina/Buenos_Aires",
+    "hoy": "2026-12-16",
+    "desde": "2026-12-20",
+    "hasta": "2026-12-20",
+    "entendido": {
+      "categoria": null,
+      "servicio": null,
+      "palabras": [
+        "consulta"
+      ],
+      "localidad": null,
+      "barrio": null,
+      "franja": "noche",
+      "demo": true
+    },
+    "opciones": [],
+    "sin_resultados": true,
+    "sugerencias": [
+      {
+        "filtro": "fechas",
+        "texto": "Hay turnos el lunes 21/12 a la noche.",
+        "probar_con": {
+          "desde": "2026-12-21",
+          "hasta": "2026-12-21"
+        }
+      }
+    ],
+    "lista_de_espera": [
+      {
+        "negocio_id": "0d4c8e2a6b13",
+        "nombre": "Consultorio Demo",
+        "servicio_id": "9a7c5e3b1d28",
+        "servicio": "Consulta",
+        "barrio": "Palermo",
+        "precio": null,
+        "sena": 0,
+        "pide_sena": false,
+        "sena_simulada": true,
+        "demo": true
+      }
+    ],
+    "omitidos": [],
+    "negocios_mirados": 1,
+    "negocios_omitidos": 0,
+    "hay_mas": false,
+    "orden": "Orden fijo: primero las opciones que cumplen todo lo pedido; después, la que tiene el primer horario libre más cercano; a igual horario, la que queda más cerca (si se dio una ubicación); a igual distancia, la más barata. Ningún negocio paga para salir primero.",
+    "avisos": [
+      "Negocio de demostración: los datos y los horarios son inventados, para probar.",
+      "No encontramos turnos con todo lo que pediste. Cada sugerencia dice qué filtro cambiar para encontrar, y sale de las agendas: no es un invento.",
+      "Hay 1 negocio que coincide con lo pedido y tiene lista de espera: la persona se puede anotar para que le avisen si se libera un turno."
+    ]
+  },
+  "buscar_filtros": {
+    "categorias": [
+      {
+        "id": "odontologia",
+        "nombre": "Odontología"
+      },
+      {
+        "id": "estetica",
+        "nombre": "Estética"
+      },
+      {
+        "id": "kinesiologia",
+        "nombre": "Kinesiología"
+      },
+      {
+        "id": "nutricion",
+        "nombre": "Nutrición"
+      },
+      {
+        "id": "peluqueria",
+        "nombre": "Peluquería"
+      },
+      {
+        "id": "barberia",
+        "nombre": "Barbería"
+      },
+      {
+        "id": "veterinaria",
+        "nombre": "Veterinaria"
+      },
+      {
+        "id": "otro",
+        "nombre": "Otro"
+      }
+    ],
+    "localidades": [
+      {
+        "id": "caba",
+        "nombre": "Ciudad de Buenos Aires",
+        "barrios": [
+          {
+            "id": "agronomia",
+            "nombre": "Agronomía"
+          },
+          {
+            "id": "almagro",
+            "nombre": "Almagro"
+          },
+          {
+            "id": "balvanera",
+            "nombre": "Balvanera"
+          },
+          {
+            "id": "barracas",
+            "nombre": "Barracas"
+          },
+          {
+            "id": "belgrano",
+            "nombre": "Belgrano"
+          },
+          {
+            "id": "boedo",
+            "nombre": "Boedo"
+          },
+          {
+            "id": "caballito",
+            "nombre": "Caballito"
+          },
+          {
+            "id": "chacarita",
+            "nombre": "Chacarita"
+          },
+          {
+            "id": "coghlan",
+            "nombre": "Coghlan"
+          },
+          {
+            "id": "colegiales",
+            "nombre": "Colegiales"
+          },
+          {
+            "id": "constitucion",
+            "nombre": "Constitución"
+          },
+          {
+            "id": "flores",
+            "nombre": "Flores"
+          },
+          {
+            "id": "floresta",
+            "nombre": "Floresta"
+          },
+          {
+            "id": "la-boca",
+            "nombre": "La Boca"
+          },
+          {
+            "id": "la-paternal",
+            "nombre": "La Paternal"
+          },
+          {
+            "id": "liniers",
+            "nombre": "Liniers"
+          },
+          {
+            "id": "mataderos",
+            "nombre": "Mataderos"
+          },
+          {
+            "id": "monte-castro",
+            "nombre": "Monte Castro"
+          },
+          {
+            "id": "monserrat",
+            "nombre": "Monserrat"
+          },
+          {
+            "id": "nueva-pompeya",
+            "nombre": "Nueva Pompeya"
+          },
+          {
+            "id": "nunez",
+            "nombre": "Núñez"
+          },
+          {
+            "id": "palermo",
+            "nombre": "Palermo"
+          },
+          {
+            "id": "parque-avellaneda",
+            "nombre": "Parque Avellaneda"
+          },
+          {
+            "id": "parque-chacabuco",
+            "nombre": "Parque Chacabuco"
+          },
+          {
+            "id": "parque-chas",
+            "nombre": "Parque Chas"
+          },
+          {
+            "id": "parque-patricios",
+            "nombre": "Parque Patricios"
+          },
+          {
+            "id": "puerto-madero",
+            "nombre": "Puerto Madero"
+          },
+          {
+            "id": "recoleta",
+            "nombre": "Recoleta"
+          },
+          {
+            "id": "retiro",
+            "nombre": "Retiro"
+          },
+          {
+            "id": "saavedra",
+            "nombre": "Saavedra"
+          },
+          {
+            "id": "san-cristobal",
+            "nombre": "San Cristóbal"
+          },
+          {
+            "id": "san-nicolas",
+            "nombre": "San Nicolás"
+          },
+          {
+            "id": "san-telmo",
+            "nombre": "San Telmo"
+          },
+          {
+            "id": "velez-sarsfield",
+            "nombre": "Vélez Sarsfield"
+          },
+          {
+            "id": "versalles",
+            "nombre": "Versalles"
+          },
+          {
+            "id": "villa-crespo",
+            "nombre": "Villa Crespo"
+          },
+          {
+            "id": "villa-del-parque",
+            "nombre": "Villa del Parque"
+          },
+          {
+            "id": "villa-devoto",
+            "nombre": "Villa Devoto"
+          },
+          {
+            "id": "villa-general-mitre",
+            "nombre": "Villa General Mitre"
+          },
+          {
+            "id": "villa-lugano",
+            "nombre": "Villa Lugano"
+          },
+          {
+            "id": "villa-luro",
+            "nombre": "Villa Luro"
+          },
+          {
+            "id": "villa-ortuzar",
+            "nombre": "Villa Ortúzar"
+          },
+          {
+            "id": "villa-pueyrredon",
+            "nombre": "Villa Pueyrredón"
+          },
+          {
+            "id": "villa-real",
+            "nombre": "Villa Real"
+          },
+          {
+            "id": "villa-riachuelo",
+            "nombre": "Villa Riachuelo"
+          },
+          {
+            "id": "villa-santa-rita",
+            "nombre": "Villa Santa Rita"
+          },
+          {
+            "id": "villa-soldati",
+            "nombre": "Villa Soldati"
+          },
+          {
+            "id": "villa-urquiza",
+            "nombre": "Villa Urquiza"
+          }
+        ]
+      },
+      {
+        "id": "la-plata",
+        "nombre": "La Plata",
+        "barrios": [
+          {
+            "id": "centro",
+            "nombre": "Centro"
+          },
+          {
+            "id": "la-loma",
+            "nombre": "La Loma"
+          },
+          {
+            "id": "barrio-norte",
+            "nombre": "Barrio Norte"
+          },
+          {
+            "id": "meridiano-v",
+            "nombre": "Meridiano V"
+          },
+          {
+            "id": "el-mondongo",
+            "nombre": "El Mondongo"
+          },
+          {
+            "id": "hipodromo",
+            "nombre": "Hipódromo"
+          },
+          {
+            "id": "tolosa",
+            "nombre": "Tolosa"
+          },
+          {
+            "id": "ringuelet",
+            "nombre": "Ringuelet"
+          },
+          {
+            "id": "gonnet",
+            "nombre": "Gonnet"
+          },
+          {
+            "id": "city-bell",
+            "nombre": "City Bell"
+          },
+          {
+            "id": "villa-elisa",
+            "nombre": "Villa Elisa"
+          },
+          {
+            "id": "arturo-segui",
+            "nombre": "Arturo Seguí"
+          },
+          {
+            "id": "gorina",
+            "nombre": "Gorina"
+          },
+          {
+            "id": "hernandez",
+            "nombre": "Hernández"
+          },
+          {
+            "id": "los-hornos",
+            "nombre": "Los Hornos"
+          },
+          {
+            "id": "san-carlos",
+            "nombre": "San Carlos"
+          },
+          {
+            "id": "villa-elvira",
+            "nombre": "Villa Elvira"
+          },
+          {
+            "id": "altos-de-san-lorenzo",
+            "nombre": "Altos de San Lorenzo"
+          },
+          {
+            "id": "melchor-romero",
+            "nombre": "Melchor Romero"
+          },
+          {
+            "id": "abasto",
+            "nombre": "Abasto"
+          },
+          {
+            "id": "lisandro-olmos",
+            "nombre": "Lisandro Olmos"
+          },
+          {
+            "id": "etcheverry",
+            "nombre": "Etcheverry"
+          },
+          {
+            "id": "el-peligro",
+            "nombre": "El Peligro"
+          },
+          {
+            "id": "arana",
+            "nombre": "Arana"
+          }
+        ]
+      }
+    ],
+    "franjas": [
+      {
+        "id": "manana",
+        "nombre": "A la mañana (hasta las 12)"
+      },
+      {
+        "id": "tarde",
+        "nombre": "A la tarde (de 12 a 18)"
+      },
+      {
+        "id": "noche",
+        "nombre": "Después de las 18"
+      }
+    ],
+    "radio_por_defecto_km": 5,
+    "radio_maximo_km": 15,
+    "dias_maximos": 14,
+    "limite_maximo": 10
   }
 }

@@ -128,7 +128,8 @@ def test_en_las_metricas_van_los_reales_y_no_el_demo_ni_los_de_prueba(panel):
     assert datos["faltas"][0]["semana_del_alta"]["porcentaje"] == 20.0
     con_demo = panel.get("/api/reservas/admin/metricas", headers=PANEL, params={"incluir_demo": "1"}).json()
     assert {f["negocio_id"]: f["de_prueba"] for f in con_demo["faltas"]} == {
-        "consultorio-real": False, "de-prueba": True, "consultorio-demo": True, "estetica-demo": True}
+        "consultorio-real": False, "de-prueba": True, "consultorio-demo": True, "estetica-demo": True, "dental-demo": True,
+        "sonrisas-demo": True}
 
 
 def test_la_tasa_no_sale_sin_llave_ni_en_la_planilla(panel):

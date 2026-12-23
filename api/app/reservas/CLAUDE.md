@@ -53,6 +53,9 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
   reservas.ocupar_bloques(), en orden de llegada); la oferta es una reserva retenida con espera_id
 - politica.py: la política de cancelación en datos, por versiones; el texto lo arma el código y cada reserva guarda el que aceptó
 - listas.py: listas fijas de barrios, localidades y obras sociales
+- buscador.py: el buscador entre negocios (buscar_turnos y /reservar/buscar); filtra en la base, pide horarios por la
+  puerta de agendas y ordena con un orden fijo y explicado. Nadie paga para salir primero. No retiene ni reserva
+- categorias.py: la categoría de cada servicio (lista fija) y la tabla de sinónimos del buscador; el negocio no la toca
 - pagina.py: título, descripción y JSON-LD de la página pública de un negocio, solo con datos reales (null en demo y de prueba)
 - habilitacion.py: la lista de lo que falta antes de RESERVAS_SOLO_DEMO=0; solo informa, nadie la mira para cobrar
 - avisos.py: mail primero; WhatsApp cuando Meta apruebe

@@ -169,6 +169,9 @@ class Servicio(Base):
     sena: Mapped[int] = mapped_column(Integer, default=0)
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     orden: Mapped[int] = mapped_column(Integer, default=0)
+    # En qué categoría lo encuentra el buscador entre negocios: una de categorias.CATEGORIAS (las mismas palabras que
+    # res_negocios.rubro). Vacía: la del rubro de su negocio. Se pregunta con categorias.del_servicio, nunca directo.
+    categoria: Mapped[str] = mapped_column(String(20), default="", server_default="")
 
 
 class Regla(Base):
@@ -626,7 +629,8 @@ class Envio(Base):
 class Contador(Base):
     """Cuántas veces pasó algo, por día (de Argentina), negocio, canal, via y paso: solo números (ver metricas.py).
 
-    Pasos: «visita» (la página /reservar cargó los servicios de un negocio) y «busqueda» (un agente pidió ver_horarios).
+    Pasos: «visita» (la página /reservar cargó los servicios de un negocio), «busqueda» (un agente pidió ver_horarios) y
+    «busqueda_red» (el negocio salió como opción en el buscador entre negocios, buscador.py).
     Nada de IP, teléfono, user agent ni texto del cliente. El UNIQUE va sobre todo menos «cantidad», que se suma con un
     upsert atómico; por eso «via» es texto vacío y nunca NULL (con NULL, el UNIQUE no frena duplicados en Postgres).
     """
@@ -641,5 +645,5 @@ class Contador(Base):
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
     canal: Mapped[str] = mapped_column(String(20))  # el de clientes.CANALES
     via: Mapped[str] = mapped_column(String(20), default="")  # el de metricas.VIAS, o vacío
-    paso: Mapped[str] = mapped_column(String(20))  # visita | busqueda
+    paso: Mapped[str] = mapped_column(String(20))  # visita | busqueda | busqueda_red
     cantidad: Mapped[int] = mapped_column(Integer, default=1)

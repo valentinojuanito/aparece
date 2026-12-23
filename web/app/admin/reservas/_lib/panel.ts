@@ -324,6 +324,8 @@ export const PREGUNTAS_MAXIMAS = 5;
 export const NEGOCIOS_DEMO = [
   { negocio_id: "consultorio-demo", nombre: "Consultorio Demo" },
   { negocio_id: "estetica-demo", nombre: "Estética Demo" },
+  { negocio_id: "dental-demo", nombre: "Dental Palermo Demo" },
+  { negocio_id: "sonrisas-demo", nombre: "Sonrisas Belgrano Demo" },
 ];
 
 export type FormularioDeFicha = {

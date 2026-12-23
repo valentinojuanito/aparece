@@ -94,7 +94,8 @@ def test_con_todo_bien_no_hay_ninguna_cruz_y_no_cambia_nada(publicada, mp, resen
     bien = "\n".join(textos(resultados, "✔"))
     for esperado in ("La base responde", "Commit publicado: abcdef0", "Los mails están configurados",
                      "Mercado Pago está configurado", "La búsqueda de pagos corrió hace 0 minutos",
-                     "/mcp responde", "Las 8 tools son las de este código", "encuentra el Consultorio Demo",
+                     "/mcp responde", "Las 9 tools son las de este código", "encuentra el Consultorio Demo",
+                     "buscar_turnos compara los consultorios de demostración",
                      "ver_servicios del demo trae la política de cancelación",
                      "ver_servicios del demo tiene lista de espera (anotar_espera)", "anotar_espera, buscar_negocios",
                      "anotar_espera no devuelve el link de baja ni si la persona ya estaba",

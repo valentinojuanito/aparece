@@ -195,6 +195,8 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_reservas", "agenda_en_uso", ""),
     ("res_reservas", "agenda_revisar", ""),
     ("res_reservas", "sena_vista", ""),
+    # El buscador entre negocios (mejora 2): la categoría de cada servicio. Vacía: la del rubro de su negocio.
+    ("res_servicios", "categoria", "NOT NULL DEFAULT ''"),
 )
 # Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
 _INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),
