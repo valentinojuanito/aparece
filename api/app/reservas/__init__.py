@@ -33,12 +33,13 @@ def registrar(app) -> None:
     (solo POST: Streamable HTTP, sin SSE)."""
     from .mcp_server import montaje, presentarse
     from .pagos import proveedores
-    from .rutas import admin_router, mp_router, router
+    from .rutas import admin_router, agendas_router, mp_router, router
 
     proveedores.comprobar()  # RESERVAS_PAGOS_PROVEEDOR desconocido: la app no arranca
     presentarse(app.version)
     app.include_router(router)
     app.include_router(mp_router)
+    app.include_router(agendas_router)
     app.include_router(admin_router)
     app.add_route("/mcp", montaje, methods=["POST"])
     accesos = logging.getLogger("uvicorn.access")
@@ -68,6 +69,7 @@ async def ciclo():
 
 async def _periodica() -> None:
     from . import avisos, espera, retencion
+    from .agendas import flujo as agendas
     from .ajustes import ajustes_mp
     from .pagos import flujo
 
@@ -83,6 +85,11 @@ async def _periodica() -> None:
             await asyncio.to_thread(avisos.anotar_resumenes)
         except Exception as error:  # noqa: BLE001
             logging.getLogger(__name__).warning("Reservas: falló el resumen semanal (%s)", type(error).__name__)
+        # Cada 5 minutos, los negocios que usan una agenda externa (agendas/flujo.py). Con la propia no hay nada que hacer.
+        try:
+            await asyncio.to_thread(agendas.tarea_periodica)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: falló la conciliación de agendas (%s)", type(error).__name__)
         # La lista de espera: las esperas y las ofertas que vencieron, y lo que quedó libre sin que nadie avise (una
         # retención que no se pagó). Antes de los avisos, así los de las ofertas nuevas salen en esta misma vuelta.
         try:

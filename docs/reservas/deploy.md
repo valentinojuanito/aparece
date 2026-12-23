@@ -68,7 +68,7 @@ El Start Command carga primero los negocios inventados, para probar: el **Consul
 | `DATABASE_URL` | La de Neon del paso 1 | Sin ella, la API usa una base local y la pierde en cada deploy. |
 | `ADMIN_CLAVE` | La que inventaste (32 caracteres o más) | Protege el panel de reservas (conectar Mercado Pago, ver avisos). Sin ella, o si es más corta, el panel queda cerrado. |
 | `RESERVAS_MCP_HOSTS` | `aparece-reservas-api.onrender.com` | El dominio solo, sin `https://` y sin barra. Si no coincide, `/mcp` responde 421 y Claude no se conecta. |
-| `RESERVAS_CLAVE_CIFRADO` | La que inventaste (32 caracteres o más) | Cifra los permisos de Mercado Pago de los negocios. Guardala en un lugar seguro y no la cambies: con otra clave, los negocios conectados dejan de tomar señas hasta que vuelvas a poner esta o se vuelvan a conectar. |
+| `RESERVAS_CLAVE_CIFRADO` | La que inventaste (32 caracteres o más) | Cifra los permisos de Mercado Pago de los negocios, y con qué se entra a su agenda si usa otro sistema. Guardala en un lugar seguro y no la cambies: con otra clave, los negocios conectados dejan de tomar señas hasta que vuelvas a poner esta o se vuelvan a conectar. |
 | `MP_RESERVAS_CLIENT_ID` | El *Client ID* de la aplicación de Mercado Pago (paso 4) | |
 | `MP_RESERVAS_CLIENT_SECRET` | El *Client Secret* de esa aplicación (paso 4) | |
 | `MP_RESERVAS_REDIRECT_URI` | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` | Tiene que ser **idéntica** a la que cargues en Mercado Pago. De su dominio sale también la dirección de los avisos. |
@@ -406,6 +406,7 @@ No sale dos veces la misma semana, aunque la API se reinicie o corran dos copias
 
 ## Si algo falla
 
+- **`ver_horarios` o la página dicen «No pudimos consultar la agenda del negocio»:** solo pasa con un negocio que usa una agenda externa (hoy, ninguno). Con `X-Clave`, mirá `GET /api/reservas/admin/negocios/{id}/agenda/fuente`: si está conectada y si falta vincular algún servicio. El log dice «Reservas: la agenda del negocio … no se pudo leer», sin datos de la conexión.
 - **Claude no se conecta o `/mcp` responde 421:** `RESERVAS_MCP_HOSTS` no coincide con el dominio. Va sin `https://`, sin `/mcp` y sin barra al final.
 - **Mercado Pago dice que la URL de redirección no coincide:** la de *Configuración avanzada* y `MP_RESERVAS_REDIRECT_URI` tienen que ser idénticas, letra por letra, con `https://` y sin barra al final (con la barra la conexión anda igual, pero con un paso de más).
 - **La página de vuelta dice «No se pudo conectar»:** si en Mercado Pago está prendido PKCE, `MP_RESERVAS_PKCE` no puede ser `0` (y al revés). Si es con cuentas de prueba, revisá `MP_RESERVAS_TOKENS_DE_PRUEBA=1`. Si falta el permiso «acceso offline», prendelo y pedí un link nuevo. Si dice «Mercado Pago dio el permiso, pero no pudimos guardarlo», la base no respondió: esperá unos minutos y pedí un link nuevo.

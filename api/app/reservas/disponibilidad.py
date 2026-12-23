@@ -28,6 +28,13 @@ TOPE_SIN_HASTA = 80
 DIAS_POR_DEFECTO = 7
 DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 AVISO_DEMO = "Negocio de demostración: los datos y los horarios son inventados, para probar."
+# Con una agenda externa (agendas/). La página de reservas los reconoce por cómo empiezan (web/app/reservar/_lib/api.ts):
+# si cambia el principio, cambia allá también (test_web_pantallas.py lo controla).
+AVISO_AGENDA_CAIDA = ("No pudimos consultar la agenda del negocio en este momento: no quiere decir que no haya horarios. "
+                      "Probá de nuevo en unos minutos.")
+AVISO_SUJETO = ("Los horarios de este negocio están sujetos a confirmación: se vuelven a mirar en su agenda justo antes de "
+                "confirmar el turno. Si se paga la seña y el horario ya no está, no hay turno y la seña la devuelve el "
+                "negocio.")
 
 
 class ErrorDeConsulta(Exception):
@@ -297,11 +304,19 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         servicio = s.get(Servicio, servicio_id) if es_id(servicio_id) else None
         if servicio is None or not servicio.activo or servicio.negocio_id != negocio.id:
             raise NoExiste("Ese negocio no tiene ese servicio.")
+        from .agendas import flujo as agendas, fuentes  # acá adentro: importan este módulo
+
+        mirada = agendas.PROPIA
+        if fuentes.externa(negocio):
+            s.commit()  # solo se leyó: con la agenda de afuera se habla sin ninguna transacción abierta
+            mirada = agendas.mirar(negocio, servicio, primer_dia, ultimo_dia, ahora=momento)
         # Tope de tamaño: días enteros hasta llegar al tope (el primer día con horarios entra siempre). El primer día
         # que ya no entra corta la respuesta, y los que le siguen ni se calculan.
         elegidos: list[Horario] = []
         sigue_en: date | None = None
-        for dia, del_dia in _dia_por_dia(s, servicio, primer_dia, ultimo_dia, ahora=momento):
+        por_dia = () if mirada.falla else _dia_por_dia(s, servicio, primer_dia, ultimo_dia, ahora=momento)
+        for dia, del_dia in por_dia:
+            del_dia = mirada.filtrar(del_dia)
             if elegidos and del_dia and len(elegidos) + len(del_dia) > tope:
                 sigue_en = dia
                 break
@@ -316,6 +331,10 @@ def consultar_horarios(negocio_id: str, servicio_id: str, desde: str | date | No
         avisos.append(f"Hoy se puede reservar hasta el {reservable_hasta.isoformat()}: "
                       "los días que siguen todavía no se ofrecen.")
 
+    if mirada.falla:
+        avisos.append(AVISO_AGENDA_CAIDA)
+    elif not mirada.provisionales:
+        avisos.append(AVISO_SUJETO)
     if sigue_en:
         avisos.append(f"Hay más horarios: pedilos de nuevo con desde = {sigue_en.isoformat()}.")
 

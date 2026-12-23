@@ -40,7 +40,7 @@ El crudo queda en `res_eventos_mp.resultado` (`no_aprobado:rejected`), como siem
 
 ### Lo que no cambia con ningún proveedor
 
-- Confirma solo `reservas.registrar_pago`, y lo llama un solo lugar (`flujo._aplicar_pago`) con un pago recién consultado, aprobado, de esa reserva, por el monto y la moneda de la seña, y cobrado por la cuenta de ese negocio. Hay un test que lo mira en todo el módulo.
+- Confirma solo `reservas.registrar_pago`, y lo llama un solo lugar (`flujo._aplicar_pago`) con un pago recién consultado, aprobado, de esa reserva, por el monto y la moneda de la seña, y cobrado por la cuenta de ese negocio. Hay un test que lo mira en todo el módulo. Si el negocio usa una agenda externa, antes se confirma el horario allá ([`agendas.md`](agendas.md)): si ya no está libre, la reserva queda en `conflicto` y no se confirma.
 - La plata va a la cuenta del negocio, sin comisión.
 - `RESERVAS_SOLO_DEMO` se mira antes que al proveedor (`catalogo.cobra_de_verdad`).
 - La seña simulada del demo no pasa por acá: no hay cobro. No es el proveedor «simulado» de los tests, que vive en `api/tests/reservas/pagos_simulado.py` y la app no tiene.

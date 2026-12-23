@@ -166,6 +166,17 @@ export function Oferta({
       </Mensaje>
     );
   }
+  // La seña ya se pagó y falta que conteste la agenda del negocio, o el horario se ocupó ahí: lo explica la pantalla del turno.
+  const pagada = datos.estado === "retenida" && datos.servicio.sena > 0 && !datos.falta_pagar_sena;
+  if (datos.estado === "conflicto" || pagada) {
+    return (
+      <Mensaje titulo={pagada ? "Recibimos tu seña" : "El horario se ocupó"} texto={datos.proximo_paso}>
+        <button type="button" className={`${BOTON_PRINCIPAL} mt-5`} onClick={() => irAlTurno(datos.reserva_id)}>
+          Ver cómo quedó
+        </button>
+      </Mensaje>
+    );
+  }
   if (datos.estado !== "retenida" || !datos.oferta) {
     return (
       <Mensaje

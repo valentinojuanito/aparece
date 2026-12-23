@@ -32,6 +32,8 @@ from . import (
     agenda, alta, avisos, bloqueos, catalogo, espera, ficha, limites, listas, llave_agenda, metricas, pagina, recordar,
     reservas, resumen, salud,
 )
+from .agendas import flujo as agendas, panel as panel_de_agendas
+from .agendas.base import AgendaCaida, AgendaEnUso
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
@@ -150,6 +152,8 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(409, str(error))
     if isinstance(error, BaseOcupada):
         return HTTPException(503, str(error), headers={"Retry-After": "2"})
+    if isinstance(error, AgendaCaida):
+        return HTTPException(503, str(error), headers={"Retry-After": "5" if isinstance(error, AgendaEnUso) else "60"})
     if isinstance(error, ErrorDePago):
         return HTTPException(503, str(error), headers={"Retry-After": "60"})
     if isinstance(error, ErrorInterno):
@@ -691,6 +695,35 @@ async def aviso_de_mercado_pago(request: Request, tareas: BackgroundTasks) -> Re
     return Response(status_code=estado)
 
 
+# --- Lo que llama la agenda externa de un negocio ---
+
+
+agendas_router = APIRouter(prefix="/api/reservas/agendas", tags=["reservas"])
+
+
+@agendas_router.post("/{fuente}/avisos", include_in_schema=False)
+async def aviso_de_una_agenda(fuente: str, request: Request, tareas: BackgroundTasks) -> Response:
+    """Algo cambió en la agenda externa de un negocio. Se valida la firma, se responde enseguida y después se leen los
+    cambios. 404 con una agenda que no hay o que no manda avisos."""
+    largo = request.headers.get("content-length", "")
+    if largo.isdigit() and int(largo) > flujo._LARGO_MAXIMO_AVISO:
+        return Response(status_code=413)
+    cuerpo = b""
+    async for parte in request.stream():
+        cuerpo += parte
+        if len(cuerpo) > flujo._LARGO_MAXIMO_AVISO:
+            return Response(status_code=413)
+    try:
+        estado, negocio_id = await run_in_threadpool(
+            lambda: agendas.recibir_aviso(fuente, query=dict(request.query_params), encabezados=dict(request.headers),
+                                          cuerpo=cuerpo))
+    except reservas.ErrorDeConsulta:
+        return Response(status_code=503)
+    if negocio_id is not None:
+        tareas.add_task(agendas.conciliar, negocio_id)
+    return Response(status_code=estado)
+
+
 _PAGINA = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{titulo} · Aparecé</title>
@@ -880,6 +913,24 @@ def revocar_link_de_la_agenda(negocio_id: str):
     try:
         with reservas.errores_de_la_base():
             return llave_agenda.revocar(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/negocios/{negocio_id}/agenda/fuente", response_model=panel_de_agendas.AgendaDelPanel)
+def ver_fuente_de_la_agenda(negocio_id: str):
+    """De dónde salen los horarios de un negocio, y qué servicio es cuál allá. Nunca con qué se entra."""
+    try:
+        return panel_de_agendas.ver(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.put("/negocios/{negocio_id}/agenda/fuente", response_model=panel_de_agendas.AgendaDelPanel)
+def guardar_fuente_de_la_agenda(negocio_id: str, datos: panel_de_agendas.DatosDeAgenda):
+    """Deja la agenda de un negocio como dicen los datos. La conexión se guarda cifrada y no se vuelve a mostrar."""
+    try:
+        return panel_de_agendas.guardar(negocio_id, datos)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

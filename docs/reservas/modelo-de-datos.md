@@ -4,7 +4,7 @@ Las tablas viven en `api/app/reservas/modelos.py`, todas empiezan con `res_` y s
 
 ```
 res_negocios ─┬─ res_recursos ──── res_reglas
-              ├─ res_servicios
+              ├─ res_servicios ─── res_agenda_vinculos (qué es ese servicio en la agenda externa)
               ├─ res_excepciones (de todo el negocio o de un recurso)
               ├─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
               │                ├─ res_pagos
@@ -18,6 +18,8 @@ res_negocios ─┬─ res_recursos ──── res_reglas
               └─ res_contadores    (visitas y búsquedas por día: solo números)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+**Puerta de agendas (rama `puente-agendas`):** `res_agenda_vinculos` es nueva y la crea `create_all`. Hay siete columnas nuevas en tablas que ya existían: en `res_negocios`, `fuente_agenda`, `agenda_conexion_cifrada` y `agenda_cursor`; en `res_reservas`, `id_externo_agenda`, `agenda_en_uso`, `agenda_revisar` y `sena_vista`. Las agrega `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. Los negocios que ya estaban quedan con la agenda propia. No hay que tocar nada en Neon.
 
 **Lista de espera (rama `puente-espera`):** `res_espera` es nueva y `create_all` la crea sola. Hay una columna nueva en una tabla que ya existía, `res_reservas.espera_id`, con su índice `ix_res_reservas_espera_id`: los agrega `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
 
@@ -58,6 +60,9 @@ res_eventos_mp (avisos de Mercado Pago)
 | `mp_user_id` | La cuenta de Mercado Pago del negocio (su número de usuario). Se guarda al conectar y es el cobrador que tiene que figurar en cada pago para confirmar una reserva. Desconectar no la borra: sirve para reconocer pagos que entren después. |
 | `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso cuando el token ya venció, los borra. Si Mercado Pago no deja renovar pero el access token todavía vale, se borra solo el refresh (queda vacío) y se sigue cobrando hasta `mp_token_vence`: el negocio tiene que volver a conectar antes. Para cobrar alcanza con el access token y el `mp_user_id`; además tiene que poder leerse con la `RESERVAS_CLAVE_CIFRADO` de ahora y no estar vencido. |
 | `mp_token_vence` | Cuándo vence el access token (Mercado Pago lo da por 180 días). Se renueva solo cuando le quedan menos de 30. |
+| `fuente_agenda` | (Puerta de agendas.) De dónde salen sus horarios: `propia` (por defecto) o el nombre de una agenda externa. Con `RESERVAS_SOLO_DEMO` cerrado, un negocio real usa la propia aunque diga otra cosa. Ver [`agendas.md`](agendas.md). |
+| `agenda_conexion_cifrada` | (Puerta de agendas.) Con qué se entra a su agenda externa, cifrado con `RESERVAS_CLAVE_CIFRADO` (con una clave derivada distinta de la de los tokens de Mercado Pago). Nunca sale en logs ni en respuestas. |
+| `agenda_cursor` | (Puerta de agendas.) Hasta dónde se leyeron los cambios de la agenda externa. Lo da ella. |
 | `faltas_de_cada_10` | De cada 10 turnos, a cuántos le faltaban antes de empezar, según el dueño (0 a 10). Es lo que dijo, no un dato medido: se muestra aparte de la tasa. Vacía si no lo dijo. |
 | `mostrador_desde`, `mostrador_hasta`, `mostrador_dias` | Cuándo hay alguien para atender el teléfono: minutos desde la medianoche (540 y 1140) y días (`01234`, 0 es lunes). Solo para contar en el resumen semanal; no cambia cuándo hay turnos. |
 | `resumen_llave` | La llave del link para dejar de recibir el resumen semanal. Se guarda tal cual porque cada mail la vuelve a llevar; no abre nada más. Vacía hasta el primer resumen. |
@@ -102,7 +107,7 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `negocio_id`, `servicio_id`, `recurso_id` | De quién es el turno. |
 | `inicio`, `fin` | El turno, sin el buffer. |
 | `servicio_nombre`, `buffer_minutos`, `precio`, `sena` | Copias del servicio al momento de reservar: editarlo después no cambia una reserva ya hecha. `servicio_nombre` está vacío en las de antes de esta columna, que muestran el nombre actual. |
-| `estado` | `retenida` → `confirmada`, `vencida` o `cancelada`; `confirmada` → `cancelada`, `asistio` o `ausente`. Dentro de las 24 horas de marcada, una asistencia se puede deshacer y vuelve a `confirmada`. |
+| `estado` | `retenida` → `confirmada`, `vencida`, `cancelada` o `conflicto` (con una agenda externa: se pagó la seña y allá el horario ya era de otro; no se confirma y no sale de ahí); `confirmada` → `cancelada`, `asistio` o `ausente`. Dentro de las 24 horas de marcada, una asistencia se puede deshacer y vuelve a `confirmada`. |
 | `vence` | Hasta cuándo se guarda el lugar de una retenida. Una retenida siempre lo tiene: la base no acepta una sin vencimiento. |
 | `origen` | El canal por donde entró, de una lista fija: `claude`, `chatgpt`, `gemini`, `web`, `whatsapp` u `otro`. Por MCP sale del nombre del cliente (o, si no alcanza, de su User-Agent); el texto que manda el cliente nunca se guarda. |
 | `via` | (Día 6.) Solo en las de la web: de qué link llegó la persona, de una lista fija: `qr`, `instagram`, `whatsapp_link`, `google`, `link` u `otro`. Sale del parámetro `via` de la dirección de `/reservar`; lo que no es de la lista queda `otro`, y sin parámetro, `link`. Vacía (`''`, nunca NULL) en las de los agentes y en las de antes del día 6. Es una pista para contar: no cambia nada de la reserva. |
@@ -114,6 +119,10 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
 | `espera_id` | (Lista de espera.) Si el turno salió de la lista de espera, la espera a la que se le ofreció. Vacía en todas las demás. Una reserva `retenida` con `espera_id` y sin `confirmada_en` es una **oferta**: el horario está guardado 20 minutos para esa persona y todavía no lo tomó. No es clave foránea (SQLite no deja sacar después una columna que lo sea); el número lo pone solo `espera.py`. |
 | `proveedor_pago`, `id_externo`, `clave_idempotencia` | (Puerta de pagos.) El cobro de la seña: con qué proveedor se creó (hoy siempre `mercadopago`), su id allá (la preferencia; el id del pago está en `res_pagos.mp_payment_id`) y la clave con la que se pidió (`sena-<id>`), que hace que pedirlo de nuevo dé el mismo. Los escribe `reservas.guardar_link` junto con el pago `pendiente`. Vacías en las que no tienen cobro (sin seña, seña simulada) y en las de antes de estas columnas, que si tienen link es de Mercado Pago. |
+| `id_externo_agenda` | (Puerta de agendas.) El id del turno en la agenda externa. Vacío con la propia. |
+| `agenda_en_uso` | (Puerta de agendas.) Hasta cuándo un pedido está hablando con la agenda externa por esta reserva: mientras tanto ningún otro lo hace. Vence solo a los 2 minutos si se corta el proceso. |
+| `agenda_revisar` | (Puerta de agendas.) Desde cuándo el turno confirmado ya no está, o cambió de hora, en la agenda externa. El turno sigue en pie; se vacía si vuelve a su lugar. |
+| `sena_vista` | (Puerta de agendas.) Cuándo se verificó el pago de una seña que espera que conteste la agenda externa. La reserva sigue `retenida` y no muestra el link de pago. |
 | `politica_version`, `politica_texto` | (Ficha.) Lo que la persona aceptó al reservar: la versión de la política de cancelación del negocio en ese momento y el **texto exacto** que se le mostró. Se escriben una sola vez, al retener, y **no se editan nunca**: el modelo rechaza cualquier cambio (`before_update`). Versión 0 = el negocio no tenía política cargada, y el texto es la frase fija que se mostró. Vacías (NULL) en las reservas de antes de estas columnas. Junto con `servicio_nombre`, `precio`, `sena`, `inicio` y `fin`, que ya eran copias, son el registro de lo aceptado. |
 
 La base tampoco acepta una reserva que termina antes de empezar, con buffer que no sea múltiplo de 5 o con plata negativa.
@@ -164,7 +173,7 @@ Un renglón por cada mail para confirmar que se intentó mandar (`accesos.py`). 
 | --- | --- |
 | `pendiente` | Se creó el link y todavía no entró un pago que valga. |
 | `aprobado` | Mercado Pago lo aprobó y coincide todo: confirmó la reserva. Una reserva tiene como mucho uno. |
-| `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada, se pagó con el turno ya empezado, o el aviso se procesó con el turno ya terminado). El negocio lo devuelve o acuerda otro horario. |
+| `pago_sin_turno` | Entró cuando el horario ya no estaba (venció la retención y otra persona lo tomó, la reserva estaba cancelada, se pagó con el turno ya empezado, o el aviso se procesó con el turno ya terminado). El negocio lo devuelve o acuerda otro horario. También el pago de una reserva en `conflicto`. |
 | `pago_doble` | Un segundo pago de una reserva que ya tenía la seña paga. Vale una sola seña y el negocio devuelve la otra, cualquiera de las dos: si devuelve el `aprobado` (o tiene un contracargo), el `pago_doble` más viejo pasa a `aprobado` (día 5). |
 | `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada cuyo turno todavía no empezó, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). Si la reserva ya estaba cancelada o el turno ya empezó, queda `devuelto` sin aviso (día 5). Si la reserva tenía además un `pago_doble`, ese pasa a ser el `aprobado`: `sena_pagada` sigue en `true` y no se avisa (día 5). |
 
@@ -180,9 +189,13 @@ Cada aviso (webhook) con la firma válida se guarda con su `evento_id` único (`
 
 Uno por cada link de conexión que se pide desde el panel. `id` (32 caracteres al azar), `negocio_id`, `vence` (60 minutos), `usado` (cuándo volvió el dueño de Mercado Pago; vacío hasta entonces) y `resultado`: `conectada`, `rechazada` (el dueño no dio el permiso), `error` (Mercado Pago no canjeó el código) o `reemplazada` (se pidió un link más nuevo). `pkce` dice si el link se pidió con PKCE (`MP_RESERVAS_PKCE` en ese momento): la vuelta canjea igual que se pidió, aunque la variable haya cambiado en el medio. El `state` que viaja a Mercado Pago lleva el `id` y una firma que lo ata al negocio y al vencimiento; el `id` es lo que hace que se use una sola vez. `proveedor` dice de qué proveedor de pagos es (hoy siempre `mercadopago`, también en las de antes de la columna). El verificador PKCE no se guarda: sale del `id` y de `RESERVAS_CLAVE_CIFRADO` cada vez que hace falta.
 
+### res_agenda_vinculos: qué es allá cada servicio
+
+Solo para una agenda externa. `negocio_id`, `servicio_id`, `recurso_id` (vacío: vale para todos los profesionales que no tengan uno propio) e `id_externo` (el servicio o el calendario de allá). Se carga desde el panel, con `X-Clave`. Un servicio sin vincular no se puede reservar.
+
 ### res_avisos: lo que el negocio tiene que saber o hacer
 
-`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (cuándo salió el mail al negocio; vacío mientras no salga). Desde el día 4, cada aviso se anota junto con su envío en `res_envios`. Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `sena_devuelta` (se devolvió la seña de una reserva confirmada, o tuvo un contracargo), `mp_conectado`, `mp_reconectar` (Mercado Pago no deja renovar el permiso: tiene que volver a conectar; sigue tomando señas hasta un rato antes de que venza el token de ahora (la retención y 30 minutos antes: la fecha de corte está en el panel), salvo que el dueño haya quitado el permiso, que corta en la próxima reserva con seña) `mp_corte` (día 4: llegó la fecha de corte sin volver a conectar y dejó de tomar señas) y `mp_sin_cobro` (el permiso venció o Mercado Pago lo rechazó: dejó de tomar señas). Se leen en el panel (`GET /api/reservas/admin/avisos`) y le llegan al negocio por mail.
+`negocio_id`, `tipo`, `reserva_id`, `mp_payment_id` y `enviado` (cuándo salió el mail al negocio; vacío mientras no salga). Desde el día 4, cada aviso se anota junto con su envío en `res_envios`. Solo tipos fijos y ids, sin datos del cliente ni textos de afuera: el texto sale del tipo al mostrarlo. Tipos: `pago_sin_turno` y `pago_doble` (un pago para devolver), `pago_no_coincide` (entró un pago con la referencia de una reserva pero otro monto o moneda: no confirmó), `sena_devuelta` (se devolvió la seña de una reserva confirmada, o tuvo un contracargo), `mp_conectado`, `mp_reconectar` (Mercado Pago no deja renovar el permiso: tiene que volver a conectar; sigue tomando señas hasta un rato antes de que venza el token de ahora (la retención y 30 minutos antes: la fecha de corte está en el panel), salvo que el dueño haya quitado el permiso, que corta en la próxima reserva con seña) `mp_corte` (día 4: llegó la fecha de corte sin volver a conectar y dejó de tomar señas), `mp_sin_cobro` (el permiso venció o Mercado Pago lo rechazó: dejó de tomar señas) y, con una agenda externa, `conflicto` (se pagó la seña y el horario ya estaba tomado allá: hay que devolverla) y `turno_para_revisar` (un turno confirmado ya no está allá, o cambió de hora). Se leen en el panel (`GET /api/reservas/admin/avisos`) y le llegan al negocio por mail.
 
 ### res_accesos: los códigos para ver y cancelar (día 4)
 
@@ -196,7 +209,7 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | --- | --- |
 | `id` | Un uuid4 en hexadecimal: es también la clave de idempotencia en Resend, y no se puede repetir entre una base de prueba y la de producción que usen la misma cuenta. |
 | `clave` | Qué evento es y para quién, por ejemplo `reserva_confirmada:<reserva>:persona:mail` o `aviso:<aviso>:negocio:mail`. Tiene UNIQUE (`uq_res_envios_clave`): cada aviso sale una sola vez aunque el aviso de Mercado Pago llegue repetido o en paralelo. |
-| `tipo` | `reserva_confirmada`, `reserva_cancelada`, `espera_oferta` (el aviso de la lista de espera: caduca cuando vence la oferta), `espera_confirmar` y `espera_baja` (el mail para confirmar el email, y el de «ya estás en la lista» con el link para salir: caducan a las 24 horas o al terminar los días pedidos), `resumen_semanal` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). La clave del resumen lleva el lunes de la semana (`resumen_semanal:<negocio>:<lunes>:negocio:mail`): por eso sale una sola vez por semana. |
+| `tipo` | `reserva_confirmada`, `reserva_cancelada`, `espera_oferta` (el aviso de la lista de espera: caduca cuando vence la oferta), `espera_confirmar` y `espera_baja` (el mail para confirmar el email, y el de «ya estás en la lista» con el link para salir: caducan a las 24 horas o al terminar los días pedidos), `resumen_semanal`, `reserva_en_conflicto` (a la persona, cuando su reserva pasa a `conflicto`) o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). La clave del resumen lleva el lunes de la semana (`resumen_semanal:<negocio>:<lunes>:negocio:mail`): por eso sale una sola vez por semana. |
 | `espera_id` | De qué espera es, en `espera_confirmar` y `espera_baja` (no hay ninguna reserva todavía). La dirección se lee de ahí al mandar. Vacía en los demás. No es clave foránea. |
 | `destinatario`, `canal` | `negocio` o `persona`; `mail`. **La dirección no se guarda acá:** se lee al mandar, del negocio o de la reserva. |
 | `negocio_id`, `reserva_id`, `aviso_id` | De qué es. |
@@ -256,6 +269,8 @@ UNIQUE (`uq_res_contadores_clave`) en todo menos `cantidad`: así cada combinaci
 3. No los pisa una excepción del negocio ni del recurso.
 4. Empiezan al menos `RESERVAS_ANTICIPACION_MINUTOS` (60) después de ahora, y como mucho `RESERVAS_DIAS_ADELANTE` (30) días después de hoy.
 5. Ninguno de sus bloques de 5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan.
+
+Con una agenda externa hay una condición más: que además esté libre allá (`agendas/flujo.py`). Solo saca horarios de esta lista, nunca agrega.
 
 Mirar no cambia nada. Reservar es `reservas.ocupar_bloques(s, reserva)`: inserta todos los bloques de la reserva en una sola sentencia, dentro de la transacción de quien la llama. Si alguno ya es de otra reserva, el UNIQUE rechaza todo, se deshace la transacción entera (también lo que quien llama había escrito antes en esa sesión) y se levanta `HorarioOcupado`. Los de la propia reserva y los de retenidas ya vencidas se sueltan antes, en la misma transacción. Entre que alguien mira y reserva puede ganarle otro: por eso decide siempre la base. `ocupar_bloques` no mira el horario de atención: eso se valida antes, con el motor.
 

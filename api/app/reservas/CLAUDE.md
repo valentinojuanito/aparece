@@ -59,9 +59,12 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - faltas.py: la tasa de faltas (turnos marcados), para la agenda del dueño y las métricas; solo lee
 - recordar.py: el WhatsApp de «Recordar», que manda el dueño; lo único que saca el teléfono de una persona de la agenda
 - resumen.py: el resumen semanal por mail al dueño y su baja; apagado salvo RESERVAS_RESUMEN_SEMANAL=1
-- agenda propia: en disponibilidad.py y reservas.py (todavía no hay carpeta agenda/; Google Calendar, después)
+- agendas/: la puerta de agendas (docs/reservas/agendas.md): base.py (la interfaz), propia.py (la agenda del puente, que
+  sigue en disponibilidad.py y reservas.py), fuentes.py (las que hay: hoy solo la propia), conexion.py, flujo.py (apartar,
+  confirmar, liberar, conflictos, caché y conciliación con una externa) y panel.py. No confundir con agenda.py, que es la
+  pantalla del dueño
 - docs/reservas/ en la raíz: README.md (mapa de todos los archivos del módulo), modelo-de-datos.md, contrato-mcp.md,
-  pagos.md, decisiones.md, deploy.md
+  pagos.md, agendas.md, decisiones.md, deploy.md
 
 ## Modelo
 
@@ -71,13 +74,17 @@ buffer, precio, seña) → res_reglas (día, desde, hasta, recurso) → res_exce
 La ficha suma res_politicas (una fila por versión de la política) y res_preguntas (hasta 5
 preguntas frecuentes por negocio). La lista de espera suma res_espera (quién espera qué servicio
 y qué días), res_espera_codigos (huellas de los links para confirmar el email) y
-res_reservas.espera_id (el turno que se le ofreció).
+res_reservas.espera_id (el turno que se le ofreció). La puerta de agendas suma res_agenda_vinculos (qué es allá cada servicio).
 
 Estados: retenida → confirmada | vencida | cancelada. confirmada → cancelada | asistio |
-ausente. Una retenida vence a los RESERVAS_MINUTOS_RETENCION (15) y libera sus bloques.
+ausente. Con una agenda externa, además, retenida | vencida → conflicto. Una retenida vence a los RESERVAS_MINUTOS_RETENCION (15) y libera sus bloques.
 Reprogramar = cancelar + reserva nueva con reprograma_de.
 Pago tardío: si llega con la reserva vencida y el horario sigue libre, se confirma; si no,
 queda pago_sin_turno y se avisa al negocio para que devuelva (la plata es suya).
+Agendas, la regla de oro: el puente es el dueño de la reserva y la agenda externa, de qué horarios están ocupados;
+ninguna reserva se confirma sin pago verificado. Si al pagar el horario ya no está libre allá, la reserva pasa a
+conflicto: no se confirma, se avisa al negocio y a la persona, y la seña la devuelve el negocio. Un turno del puente que
+desaparece allá queda para revisar: nunca se cancela solo. Hacia afuera no va ningún dato de la persona.
 Lista de espera: pendiente → activa → ofrecida → reservo; pendiente | activa → vencida | baja.
 Una pendiente no recibe ofertas hasta que la persona confirma su email con el link del mail (24
 horas). Anotarse responde lo mismo esté o no la persona en la lista: el link de baja y todo lo que

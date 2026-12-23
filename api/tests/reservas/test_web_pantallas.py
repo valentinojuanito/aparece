@@ -265,6 +265,18 @@ def test_la_web_reconoce_los_avisos_que_la_api_escribe_para_agentes(base, monkey
     assert not any(AVISO_DEMO.startswith(c) for c in comienzos)
 
 
+def test_la_web_reconoce_que_la_agenda_del_negocio_no_contesto():
+    """Con una agenda externa caída la lista llega vacía: la página no puede decir «no quedan horarios» ni ofrecer la
+    lista de espera. La reconoce por cómo empieza el aviso; los dos avisos de las agendas son para la persona."""
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    comienzo = re.search(r'AGENDA_CAIDA\s*=\s*"([^"]+)"', api).group(1)
+    assert disponibilidad.AVISO_AGENDA_CAIDA.startswith(comienzo)
+    de_agentes = re.findall(r'"([^"]+)"', re.search(r"AVISOS_PARA_AGENTES\s*=\s*\[(.*?)\]", api, flags=re.S).group(1))
+    for aviso in (disponibilidad.AVISO_AGENDA_CAIDA, disponibilidad.AVISO_SUJETO):
+        assert not any(aviso.startswith(c) for c in de_agentes)
+    assert not disponibilidad.AVISO_SUJETO.startswith(comienzo)
+
+
 def test_la_web_reconoce_la_sena_simulada_por_el_texto_de_la_api():
     """«Seña simulada» sale solo cuando la API dice que en el demo no se cobra (reservas.SENA_SIMULADA), no por que falte
     link_pago: un demo con Mercado Pago conectado y el link vencido también manda link_pago null (revisión del PR 7)."""

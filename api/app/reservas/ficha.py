@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import delete, func, select
 
 from . import catalogo, disponibilidad, listas, politica
+from .agendas import flujo as agendas
 from .catalogo import FichaDelNegocio
 from .disponibilidad import AVISO_DEMO, DIAS_SEMANA, DatoInvalido, HorarioLibre, NoExiste, es_id
 from .modelos import ZONA_HORARIA, Negocio, Pregunta, Recurso, Regla, Reserva
@@ -277,6 +278,7 @@ def ver_negocio(negocio_id: object, *, ahora: datetime | None = None) -> FichaPu
     momento = ahora or disponibilidad._ahora()
     hoy = momento.astimezone(ZONA_HORARIA).date()
     manana = hoy + timedelta(days=1)
+    miradas = agendas.mirar_servicios(negocio_id, hoy, manana, ahora=momento)  # None con la agenda propia
     with _transaccion(escribe=False) as s:
         negocio = catalogo.negocio_activo(s, negocio_id)
         senas = catalogo.toma_senas(negocio)
@@ -284,8 +286,10 @@ def ver_negocio(negocio_id: object, *, ahora: datetime | None = None) -> FichaPu
         for sv in catalogo.servicios_activos(s, negocio):
             se_puede = senas or sv.sena == 0
             primeros: dict[date, HorarioLibre] = {}
-            if se_puede:  # un servicio que no se puede reservar no ofrece horarios
+            mirada = agendas.PROPIA if miradas is None else miradas.get(sv.id)
+            if se_puede and mirada is not None and not mirada.falla:  # un servicio que no se puede reservar no ofrece horarios
                 for dia, del_dia in disponibilidad._dia_por_dia(s, sv, hoy, manana, ahora=momento):
+                    del_dia = mirada.filtrar(del_dia)
                     if del_dia:
                         primeros[dia] = disponibilidad.publicar_horario(del_dia[0])
             servicios.append(ServicioDeLaFicha(
@@ -297,6 +301,10 @@ def ver_negocio(negocio_id: object, *, ahora: datetime | None = None) -> FichaPu
         avisos = [AVISO_DEMO] if negocio.demo else []
         if not all(sv.se_puede_reservar for sv in servicios):
             avisos.append(catalogo.SIN_SENAS)
+        if miradas and any(mirada.falla for mirada in miradas.values()):
+            avisos.append(disponibilidad.AVISO_AGENDA_CAIDA)
+        elif miradas and not all(mirada.provisionales for mirada in miradas.values()):
+            avisos.append(disponibilidad.AVISO_SUJETO)
         return FichaPublica(
             negocio=catalogo.ficha_del(negocio),
             localidad=listas.nombre_de_la_localidad(negocio.localidad),

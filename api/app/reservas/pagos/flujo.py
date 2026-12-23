@@ -21,6 +21,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import sesion
 from app.reservas import accesos, avisos, reservas
+from app.reservas.agendas import flujo as agendas
+from app.reservas.agendas.base import AgendaCaida
 from app.reservas.catalogo import MARGEN_PARA_CONSULTAR, alcanza_para_una_sena, cobra_de_verdad, puede_consultar_pagos
 from app.reservas.disponibilidad import ErrorDeConsulta, HorarioInvalido, es_id, leer_horario_id
 from app.reservas.modelos import Aviso, EventoMP, Negocio, Pago, Reserva, Servicio
@@ -104,9 +106,9 @@ def _reservar(horario_id: object, nombre: object, telefono: object, email: objec
                                      ", ".join(faltan))
                 sin_cobro = SinCobro(proveedor.textos.sin_cobro)
     # Sin cobro no se retiene nada nuevo; pero si es el mismo pedido repetido, se devuelve la reserva que ya existe.
-    publica = reservas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro,
-                               codigo=codigo, via=via, politica_version=politica_version)
-    if permiso is None or publica.estado != "retenida":
+    publica = agendas.retener(horario_id, nombre, telefono, email, canal=canal, ahora=momento, no_retener=sin_cobro,
+                              codigo=codigo, via=via, politica_version=politica_version)
+    if permiso is None or not publica.falta_pagar_sena:
         return publica
     return _con_link(publica, permiso, momento)
 
@@ -330,7 +332,19 @@ def _aplicar_pago(pago_id: str, pago: EstadoCobro, permiso: Permiso, momento: da
     if pago.monto != reserva.sena:
         _avisar_una_vez(reserva, "pago_no_coincide", pago_id)
         return "monto_distinto"
-    return reservas.registrar_pago(reserva.id, pago_id, monto=reserva.sena, pagado=pago.pagado or momento, ahora=momento)
+    pagado = pago.pagado or momento
+    # Si el negocio usa una agenda externa, primero se asegura el horario allá. Si no contesta, el aviso queda sin
+    # procesar y se reintenta, sin confirmar nada.
+    try:
+        conflicto = agendas.antes_de_confirmar(reserva.id, pago_id, monto=reserva.sena, pagado=pagado, ahora=momento)
+    except AgendaCaida:
+        raise _Reintentar() from None
+    if conflicto is not None:
+        return conflicto
+    resultado = reservas.registrar_pago(reserva.id, pago_id, monto=reserva.sena, pagado=pagado, ahora=momento)
+    if resultado == "pago_sin_turno":
+        agendas.soltar_pendientes(reserva.negocio_id, ahora=momento)
+    return resultado
 
 
 def _avisar_una_vez(reserva: Reserva, tipo: str, pago_id: str) -> None:
@@ -504,7 +518,7 @@ def _buscar_pagos_de(reserva_id: str, permiso: Permiso, reloj, proveedor: Provee
             momento = reloj()
             pago = _consultar(proveedor, pago_id, permiso, momento)  # el pago entero, por su id (como con un aviso)
             if pago is not None and _aplicar_pago(pago_id, pago, permiso, momento) in (
-                    "confirmada", "pago_sin_turno", "pago_doble"):
+                    "confirmada", "pago_sin_turno", "pago_doble", "conflicto"):
                 hechos += 1
         except SinCobro:
             return hechos, True  # con los que ya se anotaron; quien llama saltea al negocio

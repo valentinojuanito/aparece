@@ -248,6 +248,9 @@ def anotar(negocio_id: object, servicio_id: object, desde: object, hasta: object
     primero = max(primero, hoy)
     ventana = (_instante(primero, 0), _instante(ultimo, 24 * 60))
     casilla = avisos.buzon(email)
+    from .agendas import flujo as agendas  # acá adentro: importa este módulo
+
+    mirada = agendas.mirar_dias(negocio_id, servicio_id, primero, ultimo, ahora=momento)  # nada con la agenda propia
 
     with _transaccion() as s:
         _candados(s, f"negocio:{negocio_id}" if es_id(negocio_id) else "", f"casilla:{casilla}",
@@ -271,7 +274,8 @@ def anotar(negocio_id: object, servicio_id: object, desde: object, hasta: object
         # El mail de la que ya estaba sale igual (es la forma de recuperar el link para salir), y a quien pide se le
         # contesta lo mismo que a cualquiera.
         si_ya_estaba = "" if negocio.demo else _SI_YA_ESTABA
-        if horarios_libres(s, servicio, primero, ultimo, ahora=momento):
+        # Si la agenda del negocio no contesta, AgendaCaida: no se anota a nadie sin saber si hay lugar.
+        if mirada.filtrar(horarios_libres(s, servicio, primero, ultimo, ahora=momento)):
             s.commit()
             raise HayHorarios(HAY_HORARIOS + si_ya_estaba)
         ya_estaba = any(previa.casilla == casilla for previa in iguales)
@@ -412,8 +416,9 @@ def _en_orden_de_llegada(s, negocio: Negocio, momento: datetime):
         ultimo = tanda[-1].orden
 
 
-def _candidata(s, negocio: Negocio, momento: datetime):
-    """La primera espera, en orden de llegada, a la que le sirve un horario libre, con ese horario. None si ninguna."""
+def _candidata(s, negocio: Negocio, momento: datetime, miradas: dict | None):
+    """La primera espera, en orden de llegada, a la que le sirve un horario libre, con ese horario. None si ninguna.
+    «miradas»: lo que dice la agenda externa del negocio, por servicio; None con la propia."""
     senas = catalogo.toma_senas(negocio)
     # El turno tiene que poder tomarse hasta el último minuto de la oferta: que siga cumpliendo la anticipación mínima.
     desde_cuando = momento + PLAZO + timedelta(minutes=ajustes().anticipacion_minutos)
@@ -421,18 +426,24 @@ def _candidata(s, negocio: Negocio, momento: datetime):
     con_cupo = avisos.con_cupo(s, momento)
     for esperas in _en_orden_de_llegada(s, negocio, momento):
         ya_ofrecidos = set(s.execute(select(Reserva.espera_id, Reserva.recurso_id, Reserva.inicio).where(
-            Reserva.espera_id.in_([e.id for e in esperas]))).tuples().all())
+            Reserva.espera_id.in_([e.id for e in esperas]),
+            # Una que no se pudo apartar en la agenda externa no se le avisó a nadie (agendas.flujo._deshacer_oferta).
+            or_(Reserva.vence.is_(None), Reserva.vence > Reserva.creado))).tuples().all())
         for e in esperas:
             if not avisos.le_llegaria(negocio, e.email) or not con_cupo(e.email):
                 continue  # el mail no saldría: no se le retiene un turno a quien no se va a enterar
             servicio = s.get(Servicio, e.servicio_id)
             if servicio is None or not servicio.activo or (servicio.sena > 0 and not senas):
                 continue
+            mirada = miradas.get(servicio.id) if miradas is not None else None
+            if miradas is not None and (mirada is None or mirada.falla):
+                continue  # no se sabe qué hay libre en la agenda del negocio: no se ofrece nada
             primero = e.desde.astimezone(ZONA_HORARIA).date()
             ultimo = (e.hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()
             clave = (servicio.id, primero, ultimo)
             if clave not in libres:
-                libres[clave] = horarios_libres(s, servicio, primero, ultimo, ahora=momento)
+                del_motor = horarios_libres(s, servicio, primero, ultimo, ahora=momento)
+                libres[clave] = mirada.filtrar(del_motor) if mirada is not None else del_motor
             for horario in libres[clave]:
                 if (e.desde <= horario.inicio < e.hasta and horario.inicio >= desde_cuando
                         and (e.id, horario.recurso_id, horario.inicio) not in ya_ofrecidos):
@@ -440,10 +451,13 @@ def _candidata(s, negocio: Negocio, momento: datetime):
     return None
 
 
-def _ofrecer_una(negocio_id: str, momento: datetime) -> bool | None:
+def _ofrecer_una(negocio_id: str, momento: datetime, miradas: dict | None = None) -> bool | None:
     """Arma una oferta, si hay a quién y qué: retiene el horario para la primera de la lista y anota su aviso, todo en
     una transacción. True si la armó; False si no hay nada para ofrecer; None si hay que mirar de nuevo (no armó nada).
-    HorarioOcupado si alguien tomó ese horario en el medio (no cambió nada: también se mira de nuevo)."""
+    HorarioOcupado si alguien tomó ese horario en el medio (no cambió nada: también se mira de nuevo).
+    Con una agenda externa que aparta, el aviso se anota recién cuando el turno quedó apartado también allá."""
+    from .agendas import flujo as agendas, fuentes  # acá adentro: importan este módulo
+
     with _transaccion() as s:
         _candados(s, f"negocio:{negocio_id}")
         negocio = s.get(Negocio, negocio_id)
@@ -452,7 +466,9 @@ def _ofrecer_una(negocio_id: str, momento: datetime) -> bool | None:
         # Con la fila del negocio compartida, como al reservar: cerrar un día o desactivarlo espera, o ya se ve acá.
         if not _compartir_negocio(s, negocio.id):
             return False
-        elegida = _candidata(s, negocio, momento)
+        if miradas is None and fuentes.externa(negocio):
+            return None  # le cargaron una agenda externa en este instante: se mira de nuevo, con ella
+        elegida = _candidata(s, negocio, momento, miradas)
         if elegida is None:
             return False
         e, servicio, horario = elegida
@@ -471,8 +487,14 @@ def _ofrecer_una(negocio_id: str, momento: datetime) -> bool | None:
                      .execution_options(synchronize_session=False)).rowcount != 1:
             s.rollback()
             return None  # se mira de nuevo, sin esa
-        avisos.anotar_oferta(s, oferta, ahora=momento)
+        apartar = miradas is not None and miradas[servicio.id].provisionales
+        if not apartar:
+            avisos.anotar_oferta(s, oferta, ahora=momento)
         s.commit()
+    if apartar:
+        apartada = agendas.apartar_oferta(oferta.id, ahora=momento)
+        if not apartada:
+            return apartada
     registro.info("Reservas: se ofreció un turno del negocio %s a la lista de espera (reserva %s)", negocio_id,
                   oferta.id)
     return True
@@ -487,11 +509,14 @@ def ofrecer(negocio_id: str, *, ahora: datetime | None = None) -> int:
         if not s.scalar(select(func.count()).select_from(Espera).where(Espera.negocio_id == negocio_id,
                                                                        Espera.estado.in_(EN_LA_LISTA))):
             return 0  # lo de siempre: nadie espera (las pendientes no cuentan)
+    from .agendas import flujo as agendas  # acá adentro: importa este módulo
+
     _soltar_las_que_no_siguen(negocio_id, reloj())
+    agendas.soltar_pendientes(negocio_id, ahora=ahora)
     hechas = 0
     for _ in range(OFERTAS_POR_PASADA):
         try:
-            hecha = _ofrecer_una(negocio_id, reloj())
+            hecha = _ofrecer_una(negocio_id, reloj(), agendas.mirar_para_ofrecer(negocio_id, ahora=reloj()))
         except HorarioOcupado:
             continue
         if hecha is False:
