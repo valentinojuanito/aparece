@@ -1,7 +1,7 @@
 """Cliente mínimo de la API de Mercado Pago para las señas, por HTTP con httpx. No toca la base.
 
 Todo lo que cobra usa el token DEL NEGOCIO (regla 1): las funciones que cobran o consultan pagos piden un
-TokenDelNegocio, que solo arma pagos_mp con lo que el negocio autorizó por OAuth. Las credenciales de la aplicación
+TokenDelNegocio, que solo arma pagos/mercadopago.py con lo que el negocio autorizó por OAuth. Las credenciales de la aplicación
 de Aparecé (client_id y client_secret) sirven solo para el OAuth.
 
 Nunca se escribe en un error ni en un log un token, una clave ni el cuerpo de una respuesta (regla 8): un error lleva
@@ -24,6 +24,8 @@ from urllib.parse import urlencode
 
 import httpx
 
+from .pagos.base import ErrorDelProveedor
+
 BASE = "https://api.mercadopago.com"
 # La guía de OAuth y casi todos los SDKs oficiales usan .com; la guía de Split de Argentina usa .com.ar. Si Mercado
 # Pago rechazara uno, MP_RESERVAS_AUTORIZACION permite usar el otro sin cambiar el código.
@@ -37,7 +39,7 @@ _ESPERA = httpx.Timeout(10.0)
 _CODIGO = re.compile(r"[a-z0-9_.-]{1,40}")
 
 
-class ErrorMercadoPago(Exception):
+class ErrorMercadoPago(ErrorDelProveedor):
     """Mercado Pago no respondió o respondió con error. Solo el código HTTP y el código de error, nunca el cuerpo."""
 
     def __init__(self, estado: int | None, codigo: str = "") -> None:
@@ -52,14 +54,19 @@ class ErrorMercadoPago(Exception):
         return self.estado is None or self.estado == 429 or self.estado >= 500
 
     @property
+    def rechazo_el_permiso(self) -> bool:
+        return self.estado == 401
+
+    @property
     def no_deja_renovar(self) -> bool:
         """El refresh token ya no sirve (se usó, venció o el negocio quitó el permiso): hay que volver a conectar."""
         return self.estado == 400 and self.codigo in ("invalid_grant", "expired_grant")
 
 
-@dataclass(frozen=True)
+@dataclass
 class TokenDelNegocio:
-    """El access token de un negocio, descifrado. Lo arma solo pagos_mp. El valor no sale en el repr ni en un log."""
+    """El access token de un negocio, descifrado. Lo arma solo pagos/mercadopago.py, que lo cambia por el renovado si
+    Mercado Pago lo rechaza en medio de una búsqueda. El valor no sale en el repr ni en un log."""
     negocio_id: str
     mp_user_id: str
     valor: str = field(repr=False)

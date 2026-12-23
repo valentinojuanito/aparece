@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 from starlette.responses import PlainTextResponse
 
-from . import accesos, catalogo, espera, ficha, limites, metricas, pagos_mp, reservas
+from . import accesos, catalogo, espera, ficha, limites, metricas, reservas
 from .ajustes import ajustes
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import canal_de_cliente_mcp, nombres_de_mas
@@ -28,6 +28,7 @@ from .disponibilidad import (
 )
 from .espera import MINUTOS_OFERTA, TOPE_ACTIVAS, EsperaPublica
 from .ficha import FichaPublica
+from .pagos import flujo
 from .reservas import ReservaPublica
 
 servidor = MCPServer(
@@ -385,8 +386,8 @@ def reservar(
 ) -> Annotated[CallToolResult, ReservaPublica]:
     canal = _canal(ctx)
     return _atender(ctx, ("horario_id", "nombre", "telefono", "email", "politica_version"),
-                    lambda: pagos_mp.reservar(horario_id, nombre, telefono, email, canal=canal,
-                                              politica_version=politica_version))
+                    lambda: flujo.reservar(horario_id, nombre, telefono, email, canal=canal,
+                                           politica_version=politica_version))
 
 
 @servidor.tool(

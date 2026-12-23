@@ -219,6 +219,19 @@ def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> b
         return False
     if not negocio.demo and solo_demo():  # RESERVAS_SOLO_DEMO: hasta la prueba real, solo el demo cobra
         return False
+    return _proveedor().puede_cobrar(negocio, aunque_haya_vencido=aunque_haya_vencido)
+
+
+def _proveedor(nombre: str | None = None):
+    """El proveedor de pagos con ese nombre o, sin nombre, con el que se cobran las señas nuevas. Se importa acá porque
+    el adaptador de Mercado Pago usa este módulo."""
+    from .pagos import proveedores
+
+    return proveedores.el(nombre) if nombre else proveedores.activo()
+
+
+def mp_puede_cobrar(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> bool:
+    """Lo de Mercado Pago de cobra_de_verdad: conectado, configurado y con un permiso que se puede leer y no venció."""
     return (mp_conectado(negocio) and not faltan_para_cobrar() and permiso_legible(negocio)
             and (aunque_haya_vencido or (not permiso_vencido(negocio) and alcanza_para_una_sena(negocio))))
 
@@ -228,9 +241,16 @@ def cobra_de_verdad(negocio: Negocio, *, aunque_haya_vencido: bool = False) -> b
 MARGEN_PARA_CONSULTAR = timedelta(minutes=30)
 
 
-def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None, hasta: datetime | None = None) -> bool:
+def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None, hasta: datetime | None = None,
+                          proveedor: str | None = None) -> bool:
+    """¿Se puede consultar un pago de este negocio, y con eso confirmar el turno? Ahora y hasta ese momento, con el
+    proveedor con el que se creó el cobro (sin decirlo, el de las señas nuevas)."""
+    return _proveedor(proveedor).puede_consultar(negocio, ahora=ahora or disponibilidad._ahora(), hasta=hasta)
+
+
+def mp_puede_consultar(negocio: Negocio, *, ahora: datetime, hasta: datetime | None = None) -> bool:
     """¿Se puede consultar en Mercado Pago un pago de este negocio (y con eso confirmar el turno)? Hace falta su permiso
-    guardado y que se pueda leer; si vence antes de `hasta` (por defecto, ahora), también con qué renovarlo: el refresh
+    guardado y que se pueda leer; si vence antes de `hasta` (sin decirlo, ahora), también con qué renovarlo: el refresh
     token y MP_RESERVAS_CLIENT_ID/SECRET. Las demás variables que faltan para cobrar (la clave de los avisos, la
     dirección de vuelta) no lo impiden: la búsqueda periódica consulta igual.
 
@@ -238,8 +258,7 @@ def puede_consultar_pagos(negocio: Negocio, *, ahora: datetime | None = None, ha
     intenta, y cuando la renovación vuelve a andar la búsqueda periódica encuentra el pago (hasta 3 días)."""
     if not (mp_conectado(negocio) and permiso_legible(negocio)):
         return False
-    momento = ahora or disponibilidad._ahora()
-    if not permiso_vencido(negocio, ahora=max(momento, hasta) if hasta is not None else momento):
+    if not permiso_vencido(negocio, ahora=max(ahora, hasta) if hasta is not None else ahora):
         return True
     a = ajustes_mp()
     return bool(negocio.mp_refresh_token_cifrado and a.client_id and a.client_secret)

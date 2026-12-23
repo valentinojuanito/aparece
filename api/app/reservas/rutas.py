@@ -29,14 +29,17 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    agenda, alta, avisos, bloqueos, catalogo, espera, ficha, limites, listas, llave_agenda, metricas, pagina, pagos_mp,
-    recordar, reservas, resumen, salud,
+    agenda, alta, avisos, bloqueos, catalogo, espera, ficha, limites, listas, llave_agenda, metricas, pagina, recordar,
+    reservas, resumen, salud,
 )
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
-from .pagos_mp import ErrorDePago, EstadoDeCobro, FaltaConfigurar, LinkDeConexion, SinCobro
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
+from .pagos import flujo
+from .pagos.base import ErrorDePago, FaltaConfigurar, SinCobro, Vuelta
+from .pagos.mercadopago import EstadoDeCobro, LinkDeConexion, estado_de_cobro
+from .pagos.proveedores import el as proveedor
 from .reservas import (
     BaseOcupada, CodigoVencido, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, PoliticaCambio,
     ReservaPublica, TransicionInvalida,
@@ -533,8 +536,8 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     """
     _sin_campos_de_mas(pedido)
     try:
-        publica = pagos_mp.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web",
-                                    codigo=pedido.codigo, via=pedido.via, politica_version=pedido.politica_version)
+        publica = flujo.reservar(pedido.horario_id, pedido.nombre, pedido.telefono, pedido.email, canal="web",
+                                 codigo=pedido.codigo, via=pedido.via, politica_version=pedido.politica_version)
     except ErrorDeConsulta as error:
         raise _http(error) from None
     if publica.ya_existia:
@@ -638,7 +641,7 @@ def tomar_la_oferta(reserva_id: str, cuerpo: OfertaDeEspera):
     ya no da el tiempo para pagar o si el negocio no cobra; 422 si falta el teléfono; 503 (probá de nuevo)."""
     _sin_campos_de_mas(cuerpo)
     try:
-        return pagos_mp.tomar_oferta(reserva_id, cuerpo.codigo, cuerpo.telefono)
+        return flujo.tomar_oferta(reserva_id, cuerpo.codigo, cuerpo.telefono)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 
@@ -654,21 +657,21 @@ async def aviso_de_mercado_pago(request: Request, tareas: BackgroundTasks) -> Re
     """Aviso (webhook) de Mercado Pago. Valida la firma y guarda el aviso; responde enseguida y lo procesa después
     (consultar el pago a Mercado Pago puede tardar, y Mercado Pago espera la respuesta 22 segundos como mucho)."""
     largo = request.headers.get("content-length", "")
-    if largo.isdigit() and int(largo) > pagos_mp._LARGO_MAXIMO_AVISO:
+    if largo.isdigit() and int(largo) > flujo._LARGO_MAXIMO_AVISO:
         return Response(status_code=413)
     cuerpo = b""
     async for parte in request.stream():
         cuerpo += parte
-        if len(cuerpo) > pagos_mp._LARGO_MAXIMO_AVISO:
+        if len(cuerpo) > flujo._LARGO_MAXIMO_AVISO:
             return Response(status_code=413)
     try:
         estado, evento = await run_in_threadpool(
-            lambda: pagos_mp.recibir_aviso(query=dict(request.query_params), encabezados=dict(request.headers),
-                                           cuerpo=cuerpo))
+            lambda: flujo.recibir_aviso(query=dict(request.query_params), encabezados=dict(request.headers),
+                                        cuerpo=cuerpo))
     except reservas.ErrorDeConsulta:
         return Response(status_code=503)  # la base no respondió: Mercado Pago reintenta
     if evento is not None:
-        tareas.add_task(pagos_mp.procesar_evento, evento)
+        tareas.add_task(flujo.procesar_evento, evento)
     return Response(status_code=estado)
 
 
@@ -683,9 +686,9 @@ _PAGINA = """<!doctype html>
 def vuelta_de_mercado_pago(code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
     """Adonde vuelve el dueño del negocio después de autorizar en Mercado Pago (MP_RESERVAS_REDIRECT_URI)."""
     try:
-        vuelta = pagos_mp.recibir_vuelta(code=code, state=state, error=error)
+        vuelta = proveedor("mercadopago").completar_conexion(code, state=state, error=error)
     except reservas.ErrorDeConsulta as falla:
-        vuelta = pagos_mp.Vuelta(503, "Probá de nuevo", str(falla))
+        vuelta = Vuelta(503, "Probá de nuevo", str(falla))
     pagina = _PAGINA.format(titulo=html.escape(vuelta.titulo), texto=html.escape(vuelta.texto))
     # Sin guardar en caché ni pasar la dirección (con el code) a otro sitio.
     return HTMLResponse(pagina, status_code=vuelta.estado_http,
@@ -808,7 +811,7 @@ def activar_o_desactivar_un_negocio(negocio_id: str, datos: alta.EstadoDelNegoci
 def conectar_mercado_pago(negocio_id: str):
     """Un link para que el dueño del negocio conecte SU Mercado Pago (vence en una hora, sirve una vez)."""
     try:
-        return pagos_mp.link_de_conexion(negocio_id)
+        return proveedor("mercadopago").conectar_url(negocio_id)
     except FaltaConfigurar as falla:
         raise HTTPException(503, str(falla)) from None
     except reservas.ErrorDeConsulta as falla:
@@ -819,7 +822,7 @@ def conectar_mercado_pago(negocio_id: str):
 def ver_mercado_pago(negocio_id: str):
     """Si el negocio toma señas, con qué cuenta de Mercado Pago y qué falta configurar."""
     try:
-        return pagos_mp.estado_de_cobro(negocio_id)
+        return estado_de_cobro(negocio_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 
@@ -828,7 +831,7 @@ def ver_mercado_pago(negocio_id: str):
 def desconectar_mercado_pago(negocio_id: str):
     """Borra los tokens del negocio: deja de tomar señas. El permiso en Mercado Pago lo quita el dueño desde su cuenta."""
     try:
-        return pagos_mp.desconectar(negocio_id)
+        return proveedor("mercadopago").desconectar(negocio_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

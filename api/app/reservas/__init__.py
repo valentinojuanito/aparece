@@ -32,8 +32,10 @@ def registrar(app) -> None:
     """Suma a la app las rutas /api/reservas (con los avisos de Mercado Pago y el panel) y el servidor MCP en /mcp
     (solo POST: Streamable HTTP, sin SSE)."""
     from .mcp_server import montaje, presentarse
+    from .pagos import proveedores
     from .rutas import admin_router, mp_router, router
 
+    proveedores.comprobar()  # RESERVAS_PAGOS_PROVEEDOR desconocido: la app no arranca
     presentarse(app.version)
     app.include_router(router)
     app.include_router(mp_router)
@@ -65,13 +67,14 @@ async def ciclo():
 
 
 async def _periodica() -> None:
-    from . import avisos, espera, pagos_mp, retencion
+    from . import avisos, espera, retencion
     from .ajustes import ajustes_mp
+    from .pagos import flujo
 
     while True:
         await asyncio.sleep(ajustes_mp().minutos_tarea * 60)
         try:
-            await asyncio.to_thread(pagos_mp.tarea_periodica)
+            await asyncio.to_thread(flujo.tarea_periodica)
         except Exception as error:  # noqa: BLE001  la tarea sigue la vuelta que viene; al log, solo el tipo
             logging.getLogger(__name__).warning("Reservas: falló la tarea periódica de Mercado Pago (%s)",
                                                 type(error).__name__)
