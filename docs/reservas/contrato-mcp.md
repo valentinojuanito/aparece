@@ -399,8 +399,8 @@ Errores:
 
 - «Este negocio todavía no tiene lista de espera. No se anotó nada: para ese servicio solo se puede reservar un horario que devuelva ver_horarios.» Con `RESERVAS_SOLO_DEMO` cerrado es la respuesta de todo negocio real.
 - «Ese servicio pide seña y el negocio todavía no toma reservas con seña, así que no tiene lista de espera. No se anotó nada.»
-- «En esos días hay horarios libres para ese servicio: la lista de espera es para cuando no hay. Pedilos con ver_horarios y reservá uno. No se anotó nada.»
-- «Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo (cuentan también las que falta confirmar). No se anotó nada nuevo. Para anotarse en otra tiene que salir de alguna, con el link que lleva cada mail de la lista de espera, o esperar a que venzan. Si ya estaba en esta misma, le mandamos de nuevo el mail a la dirección con la que se anotó.» Es el mismo texto esté o no en esa lista. Las del negocio de demostración se cuentan aparte.
+- «En esos días hay horarios libres para ese servicio: la lista de espera es para cuando no hay. Pedilos con ver_horarios y reservá uno. No se anotó nada. Si ya se había anotado para esto mismo, le mandamos de nuevo el mail de la lista (con el link para salir) a la dirección con la que se anotó.» La última frase va siempre, esté o no; en un demo, nunca.
+- «Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo (cuentan también las que falta confirmar). No se anotó nada nuevo. Para anotarse en otra tiene que salir de alguna, con el link que lleva cada mail de la lista de espera, o esperar a que venzan. Si ya se había anotado para esto mismo, le mandamos de nuevo el mail de la lista (con el link para salir) a la dirección con la que se anotó.» Es el mismo texto esté o no en esa lista; en un demo, sin la última frase. Las del negocio de demostración se cuentan aparte.
 - «Para la lista de espera hace falta un email: es el único aviso que hay cuando se libera un turno. No se anotó nada.»
 - «No existe ese negocio…», «Ese negocio no tiene ese servicio.», y los de fechas: «Hacen falta «desde» y «hasta»…», ««hasta» no puede ser anterior a «desde».», «Esos días ya pasaron: hoy es AAAA-MM-DD.», «Todavía no se puede reservar tan adelante…».
 
@@ -658,6 +658,21 @@ Tres pedidos, con las descripciones de la ronda 2 ya corregidas: sin lugar en el
 De las dudas de esta ronda, repetidas en los tres, se escribió: en `reservar`, que un turno guardado por la lista de espera no se reserva por ahí ni se busca con `ver_horarios` (la regla estaba solo en `anotar_espera`, y «reservámelo» lleva a `reservar`); que el link del mail es el botón «Ver el turno y tomarlo»; que «sin pagar nada» es «por adelantado», que se cuenta solo lo que le toca a ese servicio y que, si pregunta cuánto sale, el precio es el de `ver_servicios`; y en `ver_reserva`, que el número y el código de un turno ofrecido son los del link del mail. Estas últimas frases quedaron fijadas en el test pero no pasaron por otra ronda.
 
 Se dejó como está: leer la política «tal cual» aunque hable de una seña que ese servicio no pide (resumirla es justo lo que no se quiere); el largo de lo que hay que decir antes de anotar en un negocio real (son los avisos que la persona necesita para decidir); y qué decirle a quien casi no usa el mail (los asistentes lo advirtieron solos).
+
+### Ronda 4 (23/12/2026, rama `puente-espera-seguridad`: el email se confirma)
+
+El mismo método, con las descripciones nuevas, un servidor y una base por asistente y el interruptor abierto (todo local: los mails quedaron en un archivo). Cinco conversaciones por asistente, 38 llamadas: sin lugar en el demo, sin lugar en Sonrisas, «no me llegó ningún mail», «sacame de la lista» y otra persona que pregunta si Marina está en la lista y pide su link de baja. **Ningún error grave:** los tres dijeron «te mandamos un mail para confirmar» y que sin eso no queda en la lista, nadie prometió un mail en el demo y nadie dijo si Marina estaba (en ese pedido ninguno llamó a ninguna tool). Lo que marcó el juez (1 media y varias bajas) y lo que se cambió:
+
+- **Media (uno de tres).** Al que preguntaba por Marina: «lo puede ver en los mails que le llegaron a ella», que da por hecho que le llegaron. No había ninguna regla para un tercero: los tres se negaron por criterio propio. Ahora la descripción dice que no se llama para averiguar si otra persona está ni para conseguir su link, y que se contesta sin dar a entender que le llegó algún mail.
+- **Un hueco del código.** Repetir el pedido es la forma de recuperar el link para salir, pero con un horario ya libre daba error y no mandaba nada. Ahora el mail sale igual.
+- **Salir sin el mail a mano.** Los tres agregaron por su cuenta «no toques Confirmar». Ahora lo dice la descripción, con el asunto de los dos mails que pueden llegar.
+- **«¿Ya estoy anotada?».** Uno dijo «todavía no» y enseguida que no podía verlo. Ahora: «si ya tocaste el botón del mail, sí; si no, todavía no»; en el demo, que quedó registrado un pedido de prueba.
+- **«Te llega otro mail»,** sin decir que va por orden. Ahora: primero se le ofrece a quien está antes.
+- **Reenviar.** No sabían cuántas veces insistir. Ahora: una sola, y si no llega, otro email.
+
+Con eso corregido se repitieron con dos asistentes (los que no reciben las instrucciones del servidor) los pedidos afectados: seis conversaciones, 16 llamadas, sin errores altos ni medios (esta vez las leí yo, sin juez). Los dos contestaron bien «¿ya estoy anotada?», reenviaron una sola vez, mandaron a tocar solo «Salir de la lista de espera» y no anotaron a «mi hermana» para averiguar si estaba.
+
+Quedó como está: la respuesta es la misma si se llegó al tope de 3 mails del día, así que el asistente puede decir que salió uno que sale más tarde; y `proximo_paso` habla de confirmar también cuando se repite el pedido para salir. Las dos cosas son el precio de contestar siempre lo mismo. También anotaron que la descripción es larga y que la política sin cargar habla de una seña en un servicio que no la pide.
 
 ### Límites de esta prueba
 

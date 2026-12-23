@@ -335,6 +335,16 @@ def test_en_el_tope_repetir_uno_que_esta_responde_lo_mismo_que_uno_que_no(c):
         assert s.scalar(select(func.count()).select_from(Envio).where(Envio.tipo == avisos.CONFIRMAR)) == 4
 
 
+def test_repetir_el_pedido_al_dia_siguiente_sigue_siendo_el_mismo(c):
+    """Del domingo al lunes, repetido el lunes a la mañana: el domingo ya pasó, pero el mail es el de la que ya estaba."""
+    domingo, lunes_temprano = LUNES - UN_DIA, bsas(LUNES, "7:00")
+    ana = anotar(c, desde=domingo, hasta=LUNES)
+    espera.anotar(c.id, c.control, domingo.isoformat(), LUNES.isoformat(), *ANA, canal="web", ahora=lunes_temprano)
+    with sesion() as s:
+        assert s.scalars(select(Espera.id)).all() == [ana.espera_id]
+        assert [e.espera_id for e in s.scalars(select(Envio).where(Envio.tipo == avisos.LINK_DE_BAJA))] == [ana.espera_id]
+
+
 def test_con_horarios_libres_la_repetida_responde_lo_mismo_que_una_nueva(c):
     anotar(c, servicio="consulta")
     with sesion() as s:  # se libera un turno sin pasar por la lista
@@ -347,6 +357,11 @@ def test_con_horarios_libres_la_repetida_responde_lo_mismo_que_una_nueva(c):
             pedir(c, quien, servicio="consulta")
         textos.add(str(error.value))
     assert len(textos) == 1
+    # Y a la que ya estaba le llega igual el mail con el link para salir: si no, no tendría cómo recuperarlo.
+    with sesion() as s:
+        [reenviado] = s.scalars(select(Envio).where(Envio.tipo == avisos.LINK_DE_BAJA)).all()
+        assert reenviado.espera_id == s.scalars(select(Espera.id).where(Espera.casilla == ANA[1])).one()
+        assert s.scalar(select(func.count()).select_from(Espera)) == 1
 
 
 def test_dos_personas_de_una_familia_con_el_mismo_email_se_anotan_las_dos(c):

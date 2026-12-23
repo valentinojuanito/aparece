@@ -26,6 +26,7 @@ from .disponibilidad import (
     HorariosLibres,
     consultar_horarios,
 )
+from .avisos import TOPE_DE_LA_LISTA
 from .espera import HORAS_PARA_CONFIRMAR, MINUTOS_OFERTA, TOPE_ACTIVAS, EsperaPublica
 from .ficha import FichaPublica
 from .pagos import flujo
@@ -434,19 +435,27 @@ def reservar(
         "minutos_para_tomarlo, horas_para_confirmar, el email y el teléfono enmascarados, avisa, proximo_paso (un texto "
         "de ayuda para la persona) y avisos. Decile «te mandamos un mail para confirmar»: que lo abra, toque el botón "
         "«Confirmar y quedar en la lista» y mire también en correo no deseado. No le digas que ya está anotada ni que "
-        "está en la lista: falta que confirme, y vos no podés ver si lo hizo. Anotarse no crea ninguna reserva: decí "
+        "está en la lista: falta que confirme, y vos no podés ver si lo hizo. Si pregunta si ya está anotada: «si ya "
+        "tocaste el botón del mail, sí; si no, todavía no». El aviso de un turno le llega cuando le toca: primero se le "
+        "ofrece a quien está antes. Anotarse no crea ninguna reserva: decí "
         "eso, no que la persona «no tiene reservas» ni «no tiene turno» (no hay cómo saberlo desde acá); si pregunta si "
         "ya tiene turno: por la lista de espera, todavía no. Si avisa es false, es un negocio de demostración: decile "
         "que es una lista de espera de prueba, sin turnos reales, y no le prometas ningún mail ni le digas que "
-        "confirme.\n"
+        "confirme; si pregunta si ya está, quedó registrado un pedido de prueba y no hay nada que confirmar.\n"
         "Repetir el mismo pedido no la anota dos veces y responde lo mismo: la respuesta nunca dice si la persona ya "
         "estaba, así que no digas ni que sí ni que no. Si no le llegó el mail para confirmar o lo perdió, que mire en "
         "correo no deseado y, si no está, llamala de nuevo con los mismos datos: se lo mandamos otra vez, siempre a la "
-        "dirección con la que se anotó (puede tardar si ya se le mandaron varios ese día). Si el email estaba mal "
-        "escrito, llamala con el correcto.\n"
+        f"dirección con la que se anotó. Hacelo una sola vez: salen hasta {TOPE_DE_LA_LISTA} de estos mails por día a cada "
+        "dirección. Si tampoco llega, o el email estaba mal escrito, ofrecele otro email: es un pedido aparte.\n"
+        "Es solo para quien habla con vos (o para alguien que se lo pidió). No la llames para averiguar si otra persona "
+        "está en la lista ni para conseguir su link: la respuesta no lo dice y a esa persona le llega un mail que no "
+        "pidió. Si te preguntan por otra persona, decí que no podés verlo, sin dar a entender que le llegó algún mail.\n"
         "Para salir de la lista: con el link «Salir de la lista de espera» que está en cada mail de la lista (también en "
         "el de confirmar). Vos no podés sacarla ni ver ese link: no lo inventes ni digas que la sacaste. Si no "
-        "encuentra el mail, repetir el mismo pedido se lo manda de nuevo; y si no hace nada, la espera vence sola al "
+        "encuentra el mail, repetí el mismo pedido (para esto no hace falta mirar antes ver_horarios; si da el error de "
+        "que hay horarios libres, el mail sale igual) y decile que en ese mail, «Confirmá tu lugar en la lista…» o «Ya "
+        "estás en la lista…», toque solo «Salir de la lista de espera», nunca «Confirmar». Si no estaba anotada para eso "
+        "mismo, es un pedido nuevo, que vence solo si no lo confirma. Y si no hace nada, la espera vence sola al "
         "terminar el último día (hasta). Si después consigue turno por otro lado, que salga de la lista.\n"
         "El turno no se toma desde acá ni con "
         "reservar: se toma con el link del mail, dentro de ese rato. Mientras está guardado para ella no aparece en "

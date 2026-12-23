@@ -238,6 +238,11 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "llamala de nuevo con los mismos datos: se lo mandamos otra vez" in espera
     assert "Vos no podés sacarla ni ver ese link: no lo inventes ni digas que la sacaste" in espera
     assert not [p for p in ("link_baja", "ya_estaba", "espera_id") if p in espera]
+    # Lo que salió de probarlo con agentes: salir sin el mail a mano, otra persona que pregunta y «¿ya estoy anotada?».
+    assert "toque solo «Salir de la lista de espera», nunca «Confirmar»" in espera
+    assert "No la llames para averiguar si otra persona está en la lista ni para conseguir su link" in espera
+    assert "«si ya tocaste el botón del mail, sí; si no, todavía no»" in espera
+    assert "Hacelo una sola vez: salen hasta 3 de estos mails por día a cada dirección" in espera
     # Ronda 1: decían que la persona «no tiene reservas».
     assert "Anotarse no crea ninguna reserva: decí eso" in espera
     # Ronda 2: «me llegó el aviso, no encuentro el link, reservámelo».

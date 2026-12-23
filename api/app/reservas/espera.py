@@ -84,8 +84,10 @@ _CONFIRMACION_VENCIDA = ("Ese link para confirmar ya venció: valía 24 horas o 
 # cuáles listas está.
 _TOPE = (f"Ese email o ese teléfono ya está en {TOPE_ACTIVAS} listas de espera, que es el máximo (cuentan también las que "
          "falta confirmar). No se anotó nada nuevo. Para anotarse en otra tiene que salir de alguna, con el link que "
-         "lleva cada mail de la lista de espera, o esperar a que venzan. Si ya estaba en esta misma, le mandamos de "
-         "nuevo el mail a la dirección con la que se anotó.")
+         "lleva cada mail de la lista de espera, o esperar a que venzan.")
+# Va en los dos errores de abajo, también esté o no. En un demo no: no se promete ningún mail.
+_SI_YA_ESTABA = (" Si ya se había anotado para esto mismo, le mandamos de nuevo el mail de la lista (con el link para "
+                 "salir) a la dirección con la que se anotó.")
 
 
 # Lo que se borra de la persona (al vencer sin confirmar, o a los 12 meses).
@@ -197,9 +199,9 @@ def _publicar(negocio: Negocio, servicio: Servicio, ventana: tuple[datetime, dat
                 "mail de verdad (solo le llega a quien administra la prueba). En un negocio real, acá llega un mail para "
                 "confirmar. No es una reserva.")
     else:
-        paso = (f"Te mandamos un mail para confirmar: hasta que toques el link de ese mail (vale {HORAS_PARA_CONFIRMAR} "
+        paso = (f"Te mandamos un mail para confirmar: hasta que toques el botón de ese mail (vale {HORAS_PARA_CONFIRMAR} "
                 "horas) no estás en la lista de espera. No es una reserva: todavía no hay turno. Una vez que confirmes, "
-                f"si se libera uno te llega otro mail y lo tenés guardado {MINUTOS_OFERTA} minutos: se toma desde el link "
+                f"si se libera uno y te toca, te llega otro mail y lo tenés guardado {MINUTOS_OFERTA} minutos: se toma desde el link "
                 "de ese mail (si el turno pide seña, pagándola ahí); si no, pasa a la siguiente persona. Puede que no se "
                 "libere ninguno. Cada mail trae el link para salir de la lista. Si ya te habías anotado para esto mismo, "
                 "el mail va a la dirección con la que te anotaste.")
@@ -258,15 +260,20 @@ def anotar(negocio_id: object, servicio_id: object, desde: object, hasta: object
             raise SinListaDeEspera(SIN_LISTA)
         if servicio.sena > 0 and not catalogo.toma_senas(negocio):
             raise SinListaDeEspera(SIN_LISTA_CON_SENA)
-        # Antes de mirar si ya estaba: con horarios libres se responde lo mismo a cualquiera.
-        if horarios_libres(s, servicio, primero, ultimo, ahora=momento):
-            raise HayHorarios(HAY_HORARIOS)
         de_quien = [Espera.casilla == casilla] + ([Espera.telefono == telefono] if telefono else [])
+        # Los días que ya pasaron no cuentan: «del 22 al 24» es el mismo pedido si se repite el 23.
+        mismo_desde = Espera.desde <= ventana[0] if primero == hoy else Espera.desde == ventana[0]
         iguales = [previa for previa in s.scalars(select(Espera).where(
-            or_(*de_quien), Espera.servicio_id == servicio.id, Espera.desde == ventana[0], Espera.hasta == ventana[1],
+            or_(*de_quien), Espera.servicio_id == servicio.id, mismo_desde, Espera.hasta == ventana[1],
             _viva(momento)).order_by(Espera.orden)) if catalogo._normal(previa.nombre) == catalogo._normal(nombre)]
         for previa in iguales:
             avisos.anotar_de_la_lista(s, previa, ahora=momento)
+        # El mail de la que ya estaba sale igual (es la forma de recuperar el link para salir), y a quien pide se le
+        # contesta lo mismo que a cualquiera.
+        si_ya_estaba = "" if negocio.demo else _SI_YA_ESTABA
+        if horarios_libres(s, servicio, primero, ultimo, ahora=momento):
+            s.commit()
+            raise HayHorarios(HAY_HORARIOS + si_ya_estaba)
         ya_estaba = any(previa.casilla == casilla for previa in iguales)
         # Las del negocio de demostración se cuentan aparte, como las retenidas: ahí cualquiera prueba con el email o
         # el teléfono de otro, y eso no le puede gastar el cupo en los negocios de verdad.
@@ -283,9 +290,9 @@ def anotar(negocio_id: object, servicio_id: object, desde: object, hasta: object
             s.flush()
             avisos.anotar_de_la_lista(s, e, ahora=momento)
         publica = _publicar(negocio, servicio, ventana, email, telefono)
-        s.commit()  # también en el tope: el mail de la que ya estaba sale igual
+        s.commit()  # también en el tope
     if lleno:
-        raise LimiteDeEsperas(_TOPE)
+        raise LimiteDeEsperas(_TOPE + si_ya_estaba)
     return publica
 
 
