@@ -104,14 +104,14 @@ Ejemplo: `{"que": "limpieza dental demo", "lat": -34.581, "lng": -58.421, "desde
   "entendido": {"categoria": "odontologia", "servicio": "limpieza-dental", "palabras": [], "localidad": null,
                 "barrio": null, "franja": "tarde", "demo": true},
   "opciones": [
-    {"negocio_id": "dental-demo", "nombre": "Dental Palermo Demo", "demo": true,
-     "localidad": "Ciudad de Buenos Aires", "barrio": "Palermo", "distancia_km": 1.1,
-     "servicio": {"id": "dental-limpieza", "nombre": "Limpieza dental", "categoria": "odontologia", "duracion_minutos": 45},
+    {"negocio_id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true,
+     "localidad": "Ciudad de Buenos Aires", "barrio": "Palermo", "distancia_km": 0.4,
+     "servicio": {"id": "demo-limpieza", "nombre": "Limpieza", "categoria": "odontologia", "duracion_minutos": 45},
      "precio": 35000, "sena": 0, "pide_sena": false, "toma_senas": true, "se_puede_reservar": true,
      "sena_simulada": true, "avisa_por_mail": false,
      "horarios": [
-       {"horario_id": "h1_WyJkZW50YWwtbGltcGllemEi…", "inicio": "2026-12-24T12:00:00-03:00", "fin": "2026-12-24T12:45:00-03:00",
-        "dia_semana": "jueves", "recurso": {"id": "dental-dra-lucia", "nombre": "Dra. Lucía Demo"}},
+       {"horario_id": "h1_WyJkZW1vLWxpbXBpZXphIi…", "inicio": "2026-12-24T12:00:00-03:00", "fin": "2026-12-24T12:45:00-03:00",
+        "dia_semana": "jueves", "recurso": {"id": "demo-dra-ana", "nombre": "Dra. Ana Demo"}},
        {"horario_id": "h1_…", "inicio": "2026-12-24T12:30:00-03:00", "…": "…"},
        {"horario_id": "h1_…", "inicio": "2026-12-24T13:00:00-03:00", "…": "…"}
      ],
@@ -122,12 +122,12 @@ Ejemplo: `{"que": "limpieza dental demo", "lat": -34.581, "lng": -58.421, "desde
      "asistencia": "Asistencia: sin datos suficientes.", "asistencia_porcentaje": null,
      "lista_de_espera": true, "cumple_todo": true,
      "por_que": "Va primera: cumple todo lo pedido y tiene el primer horario libre, el jueves 24/12 a las 12:00."},
+    {"negocio_id": "dental-demo", "nombre": "Dental Palermo Demo", "barrio": "Palermo", "distancia_km": 1.1,
+     "precio": 35000, "sena": 0, "pide_sena": false, "cumple_todo": true,
+     "por_que": "Cumple todo lo pedido y tiene el mismo primer horario que la anterior (el jueves 24/12 a las 12:00). Va después porque queda más lejos: a 1,1 km."},
     {"negocio_id": "sonrisas-demo", "nombre": "Sonrisas Belgrano Demo", "barrio": "Belgrano", "distancia_km": 3.8,
      "precio": 28000, "sena": 5000, "pide_sena": true, "cumple_todo": true,
-     "por_que": "Cumple todo lo pedido y tiene el mismo primer horario que la anterior (el jueves 24/12 a las 12:00). Va después porque queda más lejos: a 3,8 km."},
-    {"negocio_id": "consultorio-demo", "nombre": "Consultorio Demo", "barrio": "Palermo", "distancia_km": 0.4,
-     "precio": null, "sena": 0, "cumple_todo": false,
-     "por_que": "Va después de las opciones que cumplen todo lo pedido: no publica el precio, así que no se puede saber si entra en tu máximo: confirmalo con el negocio."}
+     "por_que": "Cumple todo lo pedido y tiene el mismo primer horario que la anterior (el jueves 24/12 a las 12:00). Va después porque queda más lejos: a 3,8 km."}
   ],
   "sin_resultados": false, "sugerencias": [], "lista_de_espera": [], "omitidos": [],
   "negocios_mirados": 3, "negocios_omitidos": 0, "hay_mas": false,
@@ -140,7 +140,7 @@ Cada opción:
 
 - `negocio_id`, `nombre`, `demo`, `localidad`, `barrio`: del negocio. `distancia_km`, con un decimal y en línea recta, solo si se pasó `lat` y `lng`; la ubicación del negocio no sale nunca.
 - `servicio`: `id`, `nombre`, `categoria` y `duracion_minutos`. `precio` (`null` = el negocio no lo publica), `sena` y `pide_sena`.
-- `horarios`: los primeros horarios libres de ese servicio en los días y la franja pedidos, hasta 3, de horas distintas, con el mismo `horario_id` que da `ver_horarios`. Salen de la puerta de agendas (`horarios_libres`): valen el horario cargado, los días cerrados y los bloqueos del dueño. `hay_mas_horarios` dice si quedan más: se ven con `ver_horarios`.
+- `horarios`: los primeros horarios libres de ese servicio en los días y la franja pedidos, hasta 3, de horas distintas, con el mismo `horario_id` que da `ver_horarios`. Salen de la puerta de agendas (`horarios_libres`): valen el horario cargado, los feriados que el negocio no atiende, los días cerrados y los bloqueos del dueño. `hay_mas_horarios` dice si quedan más: se ven con `ver_horarios`.
 - `politica` y `politica_version`: la política de cancelación del negocio, en las frases que arma el sistema. `matricula_verificada`. `asistencia` (una frase; «sin datos suficientes» con menos de 20 turnos marcados) y `asistencia_porcentaje`.
 - `toma_senas`: si el negocio puede cobrar una seña hoy. `se_puede_reservar`: `false` cuando el servicio pide seña y el negocio todavía no las toma; entonces viene sin horarios y al final. `lista_de_espera`: si el negocio tiene.
 - `sena_simulada` (un demo cuya seña no se paga) y `avisa_por_mail` (si a quien deja su email le llega el código para ver y cancelar): lo mismo que dan `ver_servicios` y `ver_negocio`, para poder pasar de `buscar_turnos` a `reservar` sin otra llamada.
@@ -182,7 +182,7 @@ Errores: sin `que` ni `categoria` («Decí qué servicio buscás en «que» (por
 
 ### Tres charlas con Claude
 
-Son tres de las charlas de la prueba con agentes simulados (ronda 2; ver «El buscador, probado con agentes»), contra un servidor local con los negocios de la prueba. Los textos del asistente están recortados; las llamadas y los datos son los de la charla.
+Son tres de las charlas de la prueba con agentes simulados (ronda 2; ver «El buscador, probado con agentes»), contra un servidor local con los negocios de la prueba. Los textos del asistente están recortados; las llamadas y los datos son los de la charla. Son de antes de la rama `puente-pulido-demo`: desde entonces el Consultorio Demo publica sus precios (Limpieza, $35.000), tiene política de cancelación (24 horas, 10 minutos de tolerancia) y ya no sale último por no tener precio.
 
 **1. Buscar sin nombrar un negocio, comparar y reservar.** Los negocios son los inventados de la prueba, que no son demo.
 
@@ -297,11 +297,11 @@ Ejemplo: `{"negocio_id": "consultorio-demo"}` devuelve
   "sena_simulada": true,
   "servicios": [
     {"servicio_id": "demo-consulta", "nombre": "Consulta", "descripcion": null, "duracion_minutos": 30,
-     "precio": null, "sena": 5000, "pide_sena": true, "se_puede_reservar": true},
+     "precio": 25000, "sena": 5000, "pide_sena": true, "se_puede_reservar": true},
     {"servicio_id": "demo-limpieza", "nombre": "Limpieza", "descripcion": null, "duracion_minutos": 45,
-     "precio": null, "sena": 0, "pide_sena": false, "se_puede_reservar": true},
+     "precio": 35000, "sena": 0, "pide_sena": false, "se_puede_reservar": true},
     {"servicio_id": "demo-blanqueamiento", "nombre": "Blanqueamiento", "descripcion": null, "duracion_minutos": 60,
-     "precio": null, "sena": 0, "pide_sena": false, "se_puede_reservar": true}
+     "precio": 120000, "sena": 0, "pide_sena": false, "se_puede_reservar": true}
   ],
   "avisa_por_mail": false,
   "lista_de_espera": true,
@@ -420,12 +420,14 @@ Muestra los horarios libres para reservar un servicio. No reserva nada. Sus argu
 | `desde` | no | Primer día, `AAAA-MM-DD` (día de Argentina). Si falta, hoy. |
 | `hasta` | no | Último día, incluido. Si falta, 6 días después de `desde`. |
 
+**Feriados** *(23/12/2026, rama `puente-pulido-demo`)*. Un negocio que no atiende los feriados (lo de siempre) no tiene horarios en los feriados nacionales, salvo los que el dueño abrió de a uno. Es el mismo motor para `ver_horarios`, `buscar_turnos`, `ver_negocio`, `anotar_espera`, `reservar` y la web: ninguna tool cambió sus argumentos ni su respuesta. Si vienen horarios en un feriado, ese negocio atiende y se ofrecen igual, como ya decía la descripción. La lista de feriados está en `feriados.py`.
+
 Devuelve:
 
 ```json
 {
   "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true},
-  "servicio": {"id": "demo-consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": null, "sena": 5000},
+  "servicio": {"id": "demo-consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": 25000, "sena": 5000},
   "zona_horaria": "America/Argentina/Buenos_Aires",
   "hoy": "2026-12-15",
   "desde": "2026-12-16",
@@ -576,7 +578,7 @@ No hay ningún campo de texto libre. Ejemplo, en el Consultorio Demo con el 23 y
 {
   "estado": "pendiente",
   "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true},
-  "servicio": {"id": "demo-blanqueamiento", "nombre": "Blanqueamiento", "duracion_minutos": 60, "precio": null, "sena": 0},
+  "servicio": {"id": "demo-blanqueamiento", "nombre": "Blanqueamiento", "duracion_minutos": 60, "precio": 120000, "sena": 0},
   "desde": "2026-12-23",
   "hasta": "2026-12-24",
   "minutos_para_tomarlo": 20,
@@ -1060,6 +1062,7 @@ Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de u
 - **Los números del día** (`hoy`): `visitas`, `busquedas`, `reservas`, `confirmadas`, `canceladas`, `senas_cobradas` y `senas_pesos` de hoy, los mismos que da `GET /admin/metricas` para hoy y ese negocio (las reservas se cuentan por el día en que se hicieron, no por el del turno).
 - Además: `negocio_id`, `negocio` (nombre), `demo`, `con_clave`, `ahora` (HH:MM de Argentina), `dias` (dos, con `fecha`, `nombre` —«Hoy, martes 15/12»— y `turnos` ordenados por hora) y `avisos` (en el demo, el de demostración).
 - `formato=csv` o `formato=csv_ar` (para Excel en castellano: punto y coma y BOM) devuelve los turnos en una planilla con las columnas `dia`, `hora`, `hora_fin`, `servicio`, `profesional`, `estado`, `sena`, `sena_pagada`, `canal`, `via`, `inicial`: sin el número de reserva ni datos de la persona. Pide la clave también en el demo.
+- **Feriados (rama `puente-pulido-demo`):** `feriados`, los nacionales de los próximos 90 días: `dia`, `nombre` y `atiende` (si ese día se ofrecen turnos). Se ven también sin clave. Cada turno trae `es_feriado`: `true` si sigue en pie en un feriado que el negocio no atiende. No se cancela solo: es un aviso para el dueño.
 - **Lo que ocupó el negocio:** `bloqueos` (los horarios que ocupó: `id`, día, hora, profesional y `rotulo`) y `cierres` (los días cerrados). Sin clave salen los de hoy y mañana, sin `id` ni rótulo; en el demo, nunca con rótulo. Con la llave o la clave salen además `despues` (los turnos de después de mañana, hasta 200) y `para_ocupar` (sus profesionales y servicios, para el formulario).
 - **Lo que hace el dueño, solo con su llave** (`X-Agenda`, la de su link privado): la clave del panel no vale en estas rutas.
 
@@ -1069,6 +1072,7 @@ Nunca devuelve un valor de una variable, un email, un id de cuenta ni datos de u
 | `POST /api/reservas/negocios/{negocio_id}/agenda/bloqueos/{bloqueo_id}/liberacion` | Lo libera. 404 si no es de ese negocio |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/cierres` | Cierra un día o un rango. Las reservas que ya había siguen en pie y la respuesta dice cuántas son |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/cierres/{cierre_id}/apertura` | Los vuelve a abrir |
+| `POST /api/reservas/negocios/{negocio_id}/agenda/feriados/{dia}/apertura` | El negocio no atiende los feriados, pero ese (`AAAA-MM-DD`) sí: vuelve a ofrecerse, y se le ofrece a la lista de espera. Repetirlo no cambia nada. 422 si el día no es un feriado nacional, ya pasó o además está cerrado con un cierre. Para volver a cerrarlo, `cierres` |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia/deshacer` | Deshace un «Vino» o «Faltó» marcado hace menos de 24 horas: el turno vuelve a `confirmada`. Repetirlo no cambia nada. 409 si pasó el plazo o si se marcó antes de que existiera el registro; 404 si no es de ese negocio |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/reservas/{reserva_id}/recordatorio` | Abre WhatsApp con el recordatorio escrito: 303 a `wa.me`. **La llave no va en `X-Agenda`** sino en un formulario (`llave=…`), porque se abre en otra pestaña. Es la única respuesta con el teléfono y el nombre de pila de una persona. No manda, confirma ni cancela nada. Si no se puede, una página que lo explica: 401 (llave), 404 (de otro negocio), 409 (no está confirmado, no es de hoy o mañana, falta menos de una hora, es un demo o `RESERVAS_SOLO_DEMO` está cerrado) o 422 (el teléfono no sirve) |
 | `POST /api/reservas/negocios/{negocio_id}/agenda/link` | Cambia el link privado: devuelve el nuevo, una sola vez, y el anterior deja de andar al instante |

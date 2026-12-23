@@ -56,7 +56,7 @@ Una línea por decisión, con su porqué. Las reglas que no se rompen están en 
 - **Los nombres que carga el negocio se limpian al devolverlos** (una línea, sin caracteres invisibles ni `<>`, 120 caracteres) y viajan siempre como campos. No es un filtro de intenciones: un nombre puede seguir diciendo cualquier cosa, y por eso las descripciones avisan que son datos.
 - **Lo simulado se dice:** un negocio de demostración lleva `demo: true` y un aviso en cada respuesta.
 - **El texto de la respuesta de la tool va en JSON compacto:** es lo que lee el modelo y pesa casi la mitad que con sangría.
-- **El Consultorio Demo no tiene precios:** el pedido solo daba la seña de la consulta ($5.000) y los precios no se inventan.
+- **El Consultorio Demo no tiene precios:** el pedido solo daba la seña de la consulta ($5.000) y los precios no se inventan. *(Cambió el 23/12/2026: el pedido los da. Ver «Pulido para la demo».)*
 
 ## Reservas por agentes y por la web (día 2, 16/12/2026)
 
@@ -503,7 +503,7 @@ Arreglos chicos de la prueba manual de Valentino en Windows. Ninguno confirma re
 - Todos los recursos activos de un negocio hacen todos sus servicios. Para «este servicio lo hace solo tal profesional» va a hacer falta una tabla nueva (`res_servicios_recursos`).
 - Una reserva ocupa un solo recurso. «Profesional + sillón a la vez» todavía no existe.
 - La seña es un monto fijo en pesos por servicio (no un porcentaje).
-- No hay feriados nacionales cargados: cada negocio carga sus excepciones.
+- No hay feriados nacionales cargados: cada negocio carga sus excepciones. *(Cambió el 23/12/2026: ver «Pulido para la demo».)*
 - Un recurso es un solo lugar: una clase con 10 cupos hoy serían 10 recursos. Y como todo recurso se ofrece para todos los servicios, conviene cargar como recurso solo lo que tiene agenda propia (profesionales, canchas).
 - Un turno no puede cruzar la medianoche: el horario de un día termina a las 24:00.
 - El largo máximo de los textos solo lo hace cumplir Postgres. Cuando entren datos de afuera (nombre y teléfono del cliente, avisos de Mercado Pago) hay que validar el largo en la entrada, y `res_eventos_mp.resultado` guarda códigos fijos, nunca el texto de un error.
@@ -1235,3 +1235,36 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **`reservar` dice que el `horario_id`, la política y `avisa_por_mail` también pueden venir de `buscar_turnos`.** Es solo texto: la tool hace lo mismo.
 - **Los demos existentes solo ganaron barrio y ubicación** (Palermo y el centro de La Plata), y solo si no los tenían: la semilla no pisa lo que alguien cambió.
 - **`api/pytest.ini` es nuevo y está afuera del módulo:** solo registra la marca `lento`.
+
+## Pulido para la demo (23/12/2026, rama `puente-pulido-demo`)
+
+### Lo que cambia de decisiones anteriores
+
+- **El Consultorio Demo y la Estética Demo pasan a tener precios y política.** Antes no, porque «los precios no se inventan»: el pedido no los daba. Ahora los da, y siguen marcados como inventados en cada respuesta. La regla sigue igual para un negocio real.
+- **La semilla completa los demos que ya estaban.** Antes solo les ponía la localidad. Ahora completa lo que falte (política, precios, coberturas, preguntas) y sigue sin pisar lo cargado. La política pasa por `politica.guardar`, como desde el panel: queda con su versión.
+- **Hay feriados nacionales en el código.** Antes cada negocio cargaba los suyos.
+
+### Los demos
+
+- **Una seña de exactamente $500 en un demo vuelve a la de la semilla.** Es el único dato que se pisa. Con `RESERVAS_DEMO_COBRA` prendida no: ahí alguien está grabando el pago real y $500 es a propósito.
+- **El Consultorio Demo no se sumó a los de seña siempre simulada.** Su seña es simulada mientras `RESERVAS_DEMO_COBRA` no esté; así se puede volver a grabar un pago, y el ítem «demo con seña real» de la lista de habilitación sigue diciendo lo mismo.
+- **Los turnos ya tomados son bloqueos del dueño, sin rótulo.** No son reservas: no tienen nombre ni teléfono, no suman en las métricas ni en las faltas. Se toman con `ocupar_bloques`, en horarios que el motor da libres.
+- **Se cargan 15 días, contando hoy,** y la tarea periódica suma uno por día. Es más que la semana que muestra `ver_horarios` sin fechas, y más que los 14 días del buscador.
+- **No se duplican porque el id sale del negocio, el día y un número.** Si alguien libera uno, ese día no se vuelve a llenar mientras quede otro.
+- **Si cargarlos falla, la API arranca igual.** Es para que se vea mejor: no puede tirar el servicio.
+- **Las preguntas frecuentes de «cómo llego» nombran el barrio y el transporte, no una dirección.**
+
+### Los feriados
+
+- **La lista es fija y está en `feriados.py`,** con las fuentes. Corregir una fecha es un cambio de código, igual para todos, con su test.
+- **Quedó afuera el 20/11/2027 (Soberanía Nacional):** cae sábado y la Jefatura de Gabinete puede pasarlo al viernes o al lunes. Ese día se ofrecen turnos hasta que se confirme. Tampoco hay norma con los días turísticos de 2027.
+- **El 9/11/2026 está** porque es feriado nacional por decreto; los que son de una provincia o una ciudad, no.
+- **Los días turísticos están anotados y apagados.** Nada los usa: el que cierra un puente lo cierra desde su agenda.
+- **El corte va en `disponibilidad._dia_por_dia`,** como un cierre de día entero. Por eso vale a la vez para todas las tools, la web, la reserva y la lista de espera.
+- **Un feriado abierto va en su propia tabla y no en `res_excepciones`.** Una excepción siempre cierra, y todo el código que las lee cuenta con eso.
+- **«Cerrar el día» gana sobre un feriado abierto.** Para reabrirlo se saca ese cierre, desde «Días cerrados».
+- **Abrir un feriado se le ofrece a la lista de espera,** como abrir cualquier día.
+- **Abrir un feriado es solo del dueño, con su link.** La clave del panel no alcanza, igual que para cerrar días. «Atiende los feriados» va en el alta y en la edición.
+- **Un turno que ya estaba no se toca.** La agenda dice «Es feriado». Tampoco cambia nada de la plata: una reserva retenida en un feriado que se paga a tiempo se confirma, y un pago tardío sigue las reglas de siempre (si el horario sigue libre, se confirma). No se trata como un día que el dueño cerró, porque no hay un momento en que «cerró».
+- **Las descripciones de `ver_horarios` y `buscar_turnos` no cambiaron.** «Si vienen horarios en un feriado, ofrecelos igual» sigue siendo cierto: si vienen, el negocio atiende.
+- **Para un negocio real esto solo saca horarios.** Los que ya existen quedan en «no atiende».

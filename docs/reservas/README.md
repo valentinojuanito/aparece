@@ -62,7 +62,7 @@ python -m app.reservas.semilla
 uvicorn app.main:app --reload --port 8000
 ```
 
-La semilla carga dos negocios inventados: el **Consultorio Demo** (`consultorio-demo`) y la **Estética Demo** (`estetica-demo`, día 7). Mira cada uno por su id: crea el que falta y no pisa lo que ya estaba. Con eso ya andan:
+La semilla carga cuatro negocios inventados, completos (ver [`demo.md`](demo.md), «Qué tiene cada demo») y con turnos ya tomados. Mira cada uno por su id: crea el que falta, completa lo que le falta al que ya estaba y no pisa lo cargado. Con eso ya andan:
 - la API en `http://localhost:8000/docs`;
 - el servidor MCP en `http://localhost:8000/mcp`, para probarlo con el MCP Inspector (`npx @modelcontextprotocol/inspector@latest`, ver [`contrato-mcp.md`](contrato-mcp.md)).
 
@@ -172,7 +172,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `recordar.py` | «Recordar»: arma el link de WhatsApp de un turno y anota cuándo se tocó. No manda nada. |
 | `resumen.py` | El resumen semanal por mail al dueño: los números, cuándo toca y la baja. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
-| `bloqueos.py` | Los horarios que el dueño ocupa por fuera y los días que cierra, desde su agenda. |
+| `bloqueos.py` | Los horarios que el dueño ocupa por fuera, los días que cierra y los feriados que abre, desde su agenda. |
+| `feriados.py` | Los feriados nacionales de 2026 y 2027, con sus fuentes, y cuáles no atiende un negocio. |
 | `alta.py` | El alta y la edición de un negocio real, y el id legible. |
 | `ficha.py` | La ficha de confianza de un negocio: lo que ve un agente (`ver_negocio`) y la web, la asistencia propia de los últimos 90 días, y lo que carga el panel (barrio, ubicación, matrícula, coberturas, política y preguntas frecuentes). |
 | `espera.py` | La lista de espera: anotarse, confirmar el email, salir, a quién se le ofrece un horario que quedó libre (en orden de llegada, con `ocupar_bloques()` en la misma transacción), qué pasa cuando la oferta vence y los turnos recuperados que ve el dueño. |
@@ -184,7 +185,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
-| `semilla.py` | Carga los negocios de demostración: el Consultorio Demo, la Estética Demo y, para el buscador, Dental Palermo Demo y Sonrisas Belgrano Demo (cada uno por su id, sin pisar lo cargado). |
+| `semilla.py` | Carga los negocios de demostración: el Consultorio Demo, la Estética Demo y, para el buscador, Dental Palermo Demo y Sonrisas Belgrano Demo (cada uno por su id, sin pisar lo cargado), y sus turnos ya tomados de cada día. |
 
 **Lo demás**
 

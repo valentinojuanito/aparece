@@ -47,6 +47,7 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - mcp_server.py: tools MCP montadas en /mcp (Streamable HTTP, SDK oficial de Python)
 - rutas.py: API REST /api/reservas/... para la web pública, el panel y los avisos
 - alta.py: alta y edición de un negocio real, solo con X-Clave (guía: docs/reservas/alta-negocio.md)
+- feriados.py: los feriados nacionales (lista fija, con fuentes) y cuáles no atiende un negocio; lo mira disponibilidad.py
 - bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
 - ficha.py: la ficha de confianza (ver_negocio), la asistencia propia de 90 días y lo que carga el panel
 - espera.py: la lista de espera; anotarse, confirmar el email, salir, y a quién se le ofrece un horario que quedó libre (con
@@ -73,7 +74,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 
 res_negocios → res_recursos (profesional, sillón, cancha) → res_servicios (duración,
 buffer, precio, seña) → res_reglas (día, desde, hasta, recurso) → res_excepciones
-(feriados, vacaciones) → res_reservas → res_bloques → res_pagos y res_eventos_mp.
+(vacaciones, cierres) → res_reservas → res_bloques → res_pagos y res_eventos_mp.
+Los feriados nacionales están en el código; res_feriados_abiertos guarda los que un negocio sí atiende.
 La ficha suma res_politicas (una fila por versión de la política) y res_preguntas (hasta 5
 preguntas frecuentes por negocio). La lista de espera suma res_espera (quién espera qué servicio
 y qué días), res_espera_codigos (huellas de los links para confirmar el email) y
