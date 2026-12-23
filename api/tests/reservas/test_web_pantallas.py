@@ -59,9 +59,10 @@ def test_las_pantallas_estan_dentro_del_modulo():
 
 def test_la_agenda_manda_la_clave_solo_a_la_agenda_y_al_panel():
     codigo = _codigo(AGENDA)
-    # Las únicas rutas que arma: la agenda del negocio y las del panel para marcar la asistencia o cancelar.
+    # Las únicas rutas que arma: la agenda del negocio, las del panel para marcar la asistencia o cancelar, y el link a
+    # la página para compartir (de la web, sin clave ni llave).
     rutas = set(re.findall(r"`(/[a-z/]+)", codigo))
-    assert rutas == {"/negocios/", "/admin/reservas/"}, rutas
+    assert rutas == {"/negocios/", "/admin/reservas/", "/reservar/compartir/"}, rutas
     assert codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
     # Los paneles de ocupar y cerrar no hablan con la API ni ven la llave: los manda la página.
     paneles = _codigo(AGENDA.parent / "ocupar.tsx")
@@ -74,6 +75,8 @@ def test_el_alta_guarda_la_clave_solo_en_la_pestana_y_la_manda_solo_al_panel_de_
     assert (PANTALLAS / "admin" / "reservas" / "alta" / "page.tsx") in ALTA
     for archivo in ALTA:
         codigo = _codigo(archivo)
+        if archivo.name == "primeros-pasos.tsx":  # guarda qué pasos se marcaron: tiene su propio test
+            continue
         for prohibido in ("localStorage", "document.cookie", "@/lib/", "ADMIN_CLAVE", "location.search",
                           "location.href", "location.hash", "useSearchParams"):
             assert prohibido not in codigo, (archivo.name, prohibido)
@@ -86,6 +89,17 @@ def test_el_alta_guarda_la_clave_solo_en_la_pestana_y_la_manda_solo_al_panel_de_
     assert not (PANTALLAS / "admin" / "layout.tsx").exists()
     layout = _codigo(PANTALLAS / "admin" / "reservas" / "layout.tsx")
     assert "index: false" in layout and 'referrer: "no-referrer"' in layout
+
+
+def test_los_primeros_pasos_guardan_solo_lo_marcado_y_solo_en_el_navegador():
+    [pasos] = [_codigo(a) for a in ALTA if a.name == "primeros-pasos.tsx"]
+    assert not [p for p in ("fetch(", "pedir", "sessionStorage", "document.cookie", "clave", "llave", "ficha",
+                            "window.location") if p in pasos]
+    # Lo único que se guarda es la lista de pasos marcados, con el id del negocio.
+    assert pasos.count("localStorage.setItem(") == 1
+    assert "localStorage.setItem(donde(negocioId), JSON.stringify(nuevos))" in pasos
+    listo = _codigo(PANTALLAS / "admin" / "reservas" / "alta" / "listo.tsx")
+    assert "<PrimerosPasos negocioId={id} mpConectado={ficha.mp_conectado} />" in listo
 
 
 def test_los_rubros_y_las_vias_de_la_web_son_los_de_la_api():
@@ -321,6 +335,15 @@ def test_la_web_reconoce_que_la_agenda_del_negocio_no_contesto():
     for aviso in (disponibilidad.AVISO_AGENDA_CAIDA, disponibilidad.AVISO_SUJETO):
         assert not any(aviso.startswith(c) for c in de_agentes)
     assert not disponibilidad.AVISO_SUJETO.startswith(comienzo)
+
+
+def test_la_web_reconoce_que_el_horario_se_acaba_de_ocupar():
+    """La API le habla a un asistente («pedí los horarios de nuevo»); la página lo dice a su modo, al lado del botón."""
+    from app.reservas import reservas
+
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    comienzo = re.search(r'HORARIO_OCUPADO\s*=\s*"([^"]+)"', api).group(1)
+    assert reservas._NO_LIBRE.startswith(comienzo)
 
 
 def test_la_web_reconoce_la_sena_simulada_por_el_texto_de_la_api():

@@ -5,7 +5,7 @@ import { LogoAparece, LogoOblicua } from "@/components/Logo";
 import { SegunLaDireccion } from "./_no-encontrada";
 
 // 404 del sitio estático (out/404.html). Lleva a la portada o al mismo WhatsApp de la portada. Si la dirección es de
-// un turno (/turnos/…), habla del turno (ver _no-encontrada.tsx).
+// un turno (/turnos/…) o de reservas (/reservar/…), habla de eso (ver _no-encontrada.tsx).
 export const metadata: Metadata = {
   title: "Esta página no existe · Aparecé",
   robots: { index: false, follow: true },

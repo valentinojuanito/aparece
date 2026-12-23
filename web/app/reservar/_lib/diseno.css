@@ -175,6 +175,12 @@
     outline-offset: 1px;
   }
 
+  /* Con el teclado o un lector de pantalla se ve siempre qué está elegido, también en los botones y los desplegables. */
+  .reservas :focus-visible:not(.r-campo) {
+    outline: 3px solid var(--r-marca);
+    outline-offset: 2px;
+  }
+
   /* Etiqueta de estado: siempre color y texto (nunca solo el color). */
   .r-estado {
     display: inline-flex;

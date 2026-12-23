@@ -1269,3 +1269,47 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **Un turno que ya estaba no se toca.** La agenda dice «Es feriado». Tampoco cambia nada de la plata: una reserva retenida en un feriado que se paga a tiempo se confirma, y un pago tardío sigue las reglas de siempre (si el horario sigue libre, se confirma). No se trata como un día que el dueño cerró, porque no hay un momento en que «cerró».
 - **Las descripciones de `ver_horarios` y `buscar_turnos` no cambiaron.** «Si vienen horarios en un feriado, ofrecelos igual» sigue siendo cierto: si vienen, el negocio atiende.
 - **Para un negocio real esto solo saca horarios.** Los que ya existen quedan en «no atiende».
+
+## Pulido 2: lo que ve el dueño (23/12/2026, rama `puente-pantallas`)
+
+### Los feriados de 2027
+
+- **La lista coincide con la que publicó La Nación el 23/12/2026.** Solo faltaba el Jueves Santo (25/3/2027), que no es feriado sino día no laborable: va en `NO_LABORABLES` (antes `PUENTES`), apagado como los turísticos.
+- **El decreto de 2027 no salió.** Cuando salga hay que confirmar los tres trasladados (21/6, 16/8 y 11/10) y el 20/11, que sigue afuera.
+
+### Lo que se cambió en las pantallas
+
+- **La agenda abre con «Hoy tenés N turnos».** Los números del día, las faltas y los recuperados bajaron al final, en «Cómo venís»: son útiles una vez por semana, los turnos de hoy se miran todo el día.
+- **El aviso de «Ayer quedó 1 turno sin marcar» se quedó arriba,** porque pide hacer algo. Los días anteriores van después de mañana.
+- **«Más adelante» pliega los días sin turnos** y dice cuántos horarios ocupados tienen. En el demo eran 12 días de bloques celestes antes de llegar a los feriados.
+- **De dónde vino el turno se dice entero:** «Por Claude», «Por el QR», «Por Instagram», «Por Google», «Por WhatsApp», «Por tu link», «Por la web».
+- **La seña que falta se dice una vez:** «Espera la seña de $5.000». Antes eran dos carteles que decían lo mismo.
+- **Las acciones siguen plegadas,** como estaba decidido, pero el texto dice qué hay: «¿Vino o faltó?» cuando el turno terminó y «Más opciones» (cancelar) antes.
+- **Nada dice «CSV»:** «Bajar para Excel» y «Bajar para Google Sheets». El archivo es el mismo.
+- **Las fechas con día de semana van con el mes escrito** («miércoles 6 de enero, 10:30»), también el título de cada día, que arma la API. Las píldoras para elegir día siguen con «6/1», porque son botones chicos. Los textos de la API para asistentes y los mails siguen con dd/mm: no son pantallas y sus tests fijan ese formato.
+- **Al abrir la agenda, un error de los primeros 75 segundos se espera en vez de mostrarse.** Render gratis contesta 502 o corta mientras arranca. La página dice «Estamos abriendo la agenda» y prueba sola cada 4 segundos. Sin señal en el celular, el error sale enseguida.
+- **Un horario que se ocupó cambia el botón de abajo a «Elegir otro horario».** El mensaje de la API le hablaba a un asistente («pedí los horarios de nuevo»). Con otro error, como el tope de turnos por teléfono, quedan los dos botones: puede servir corregir los datos.
+- **El número de reserva va plegado** en la pantalla del turno. Es largo y no lo usa nadie que tenga el link.
+- **Los primeros pasos del alta se guardan en `localStorage`,** solo en `primeros-pasos.tsx`: qué casillas se marcaron, por negocio. La clave del panel sigue en `sessionStorage` y un test controla las dos cosas. Mercado Pago conectado se marca solo.
+- **Si Mercado Pago no se puede conectar todavía, «Listo» lo dice en castellano** y deja el detalle con los nombres de las variables plegado, para el equipo. Mientras `RESERVAS_SOLO_DEMO` esté en 1 eso le sale a cualquier negocio real.
+- **Un link de reservas mal copiado tiene su propia página** («Este link de reservas no abre») con el buscador. Antes hablaba del informe.
+- **El aviso rojo de «dirección de prueba» del alta no se tocó.** Es una decisión de antes: un QR impreso con esa dirección no sirve. Se va solo cuando la web tenga su dominio.
+- **La agenda sigue mostrando solo la inicial,** aunque con el nombre la demo luciría más.
+
+### «Dejar la demo como nueva»
+
+- **Es una excepción a «nada se borra: se da de baja» (día 1),** pedida para las charlas de venta. En un demo las reservas son inventadas. `demo_nueva.py` es lo único del módulo que borra reservas, y mira `demo` con la fila tomada, no solo en la ruta.
+- **403 si no es demo, también en uno marcado de prueba.** Antes de eso se pide la llave de ese negocio (401): así nadie averigua qué ids existen.
+- **La abre solo el link privado del demo.** El demo se ve sin clave, pero con el botón a la vista cualquiera podría borrar la charla de otro. La clave del panel tampoco alcanza, como para ocupar o cerrar.
+- **También saca los días cerrados y los feriados abiertos.** El pedido hablaba de bloqueos, pero un día cerrado en la charla anterior deja la demo sin horarios.
+- **Los turnos tomados de la semilla se quedan, y se reponen los que alguien liberó.** El horario puede no ser el mismo: sale de los que estén libres.
+- **No borra una reserva con un pago de Mercado Pago ni una anotada en una agenda externa.** Con `RESERVAS_DEMO_COBRA=1` puede haber plata de verdad y el aviso puede llegar después. Devuelve cuántas quedaron.
+- **No traba a quien está reservando.** Toma el negocio sin frenar una reserva que se confirma o se cancela en ese instante (en Postgres se esperaban una a la otra). A cambio, una reserva que entra justo mientras se limpia puede quedar: se toca el botón otra vez.
+- **No toca los contadores.** «Veces que te miraron hoy» sigue sumando entre charlas.
+- **No carga reservas de ejemplo.** La agenda queda sin turnos hasta que alguien reserve. Llenarla con pacientes inventados mezclaría reservas falsas con los números; quedó anotado, sin hacer.
+
+### Capturas y guion
+
+- **`capturas-demo.mjs` no corre en la CI.** Necesita la API y la web andando y tarda casi un minuto. Los textos y los toques que controla ya los cubre en parte `probar-reservas.mjs`.
+- **`probar-reservas.mjs` acepta `PARTE=1/3`,** para correrla en tres terminales a la vez. En la CI corre entera, como siempre.
+- **La demo reserva *Limpieza* para mostrar un turno entrando,** porque la seña simulada de la *Consulta* vence a los 15 minutos y el turno desaparece de la agenda.

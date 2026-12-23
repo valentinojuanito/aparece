@@ -644,6 +644,12 @@ const AGENDA_CAIDA = "No pudimos consultar la agenda del negocio";
 
 export const agendaCaida = (avisos: string[]) => avisos.find((a) => a.startsWith(AGENDA_CAIDA)) ?? null;
 
+// Al reservar un horario que otra persona tomó recién (reservas._NO_LIBRE): la API le dice a un asistente que pida los
+// horarios de nuevo; la página ya tiene el botón, así que lo dice a su modo. El mismo test controla el comienzo.
+const HORARIO_OCUPADO = "Ese horario ya no está libre";
+
+export const horarioRecienOcupado = (mensaje: string) => mensaje.startsWith(HORARIO_OCUPADO);
+
 // --- Formatos ---
 // La API manda las horas en hora de Argentina con su desfase (2026-12-21T09:00:00-03:00): se muestran tal cual llegan,
 // sin pasarlas por la zona horaria del teléfono.
@@ -656,8 +662,25 @@ export function diaCorto(iso: string): string {
   return `${Number(dia)}/${Number(mes)}`;
 }
 
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+  "noviembre", "diciembre"];
+
+// «6 de enero». El corto (6/1) queda para donde no entra: los botones de los días.
+export function diaLargo(iso: string): string {
+  const [, mes, dia] = fechaDe(iso).split("-");
+  return `${Number(dia)} de ${MESES[Number(mes) - 1]}`;
+}
+
+// «el 6 de enero», «del 6 al 9 de enero» o «del 30 de diciembre al 2 de enero».
+export function entreDias(desde: string, hasta: string): string {
+  if (fechaDe(desde) === fechaDe(hasta)) return `el ${diaLargo(desde)}`;
+  const mismoMes = desde.slice(0, 7) === hasta.slice(0, 7);
+  return `del ${mismoMes ? Number(fechaDe(desde).slice(8)) : diaLargo(desde)} al ${diaLargo(hasta)}`;
+}
+
+// «miércoles 6 de enero, 10:30»
 export function cuando(r: { inicio: string; dia_semana: string }): string {
-  return `${r.dia_semana} ${diaCorto(r.inicio)} a las ${horaDe(r.inicio)}`;
+  return `${r.dia_semana} ${diaLargo(r.inicio)}, ${horaDe(r.inicio)}`;
 }
 
 export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);

@@ -206,15 +206,17 @@ export function Falla({
   );
 }
 
-// Si el servidor tarda más de 3 segundos (cuando estuvo un rato sin uso, arranca de cero), se avisa.
-export const TARDA = "Está tardando más de lo normal. La primera vez del día puede tardar hasta un minuto: no cierres la página.";
+// Si el servidor tarda más de 3 segundos (cuando estuvo un rato sin uso, arranca de cero), se avisa. Al abrir una
+// pantalla se dice qué se está abriendo; al mandar algo, que no hay que cerrar.
+export const TARDA = "Está tardando un poco más de lo normal: puede ser hasta un minuto. No cierres la página.";
+const ABRIENDO = (que: string) => `Estamos abriendo ${que}, tarda unos segundos. La primera vez del día puede ser hasta un minuto.`;
 
-export function AvisoLento({ lento }: { lento: boolean }) {
+export function AvisoLento({ lento, abriendo }: { lento: boolean; abriendo?: string }) {
   if (!lento) return null;
   return (
     <p className="r-aviso r-aparecer mt-4 flex items-start gap-2 bg-(--r-neutro-fondo) text-(--r-neutro)">
       <IconoInfo className="mt-0.5 size-5" />
-      <span>{TARDA}</span>
+      <span>{abriendo ? ABRIENDO(abriendo) : TARDA}</span>
     </p>
   );
 }
@@ -227,11 +229,14 @@ export function Esqueleto({ className = "" }: { className?: string }) {
 export function Cargando({
   texto,
   lento = false,
+  que = "la página",
   filas = 3,
   children,
 }: {
   texto: string;
   lento?: boolean;
+  // Qué se está abriendo, para el aviso de demora: «la agenda», «tu turno».
+  que?: string;
   filas?: number;
   children?: React.ReactNode;
 }) {
@@ -240,6 +245,12 @@ export function Cargando({
       <p role="status" className="mb-3 text-[15px] text-(--r-texto-2)">
         {texto}
       </p>
+      {/* Arriba de todo: es lo único que hay para leer mientras tanto. */}
+      {lento && (
+        <div role="status" className="mb-4 [&>*]:mt-0">
+          <AvisoLento lento abriendo={que} />
+        </div>
+      )}
       <div className="r-tarjeta px-5 py-5">
         <Esqueleto className="h-6 w-24 rounded-full" />
         <Esqueleto className="mt-3 h-8 w-3/4" />
@@ -253,7 +264,6 @@ export function Cargando({
           </div>
         ))}
       </div>
-      <AvisoLento lento={lento} />
       {children}
     </Marco>
   );

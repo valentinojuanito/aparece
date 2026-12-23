@@ -154,7 +154,7 @@ export function Oferta({
       </Mensaje>
     );
   }
-  if (!datos) return <Cargando texto="Buscando tu turno…" lento={lento} />;
+  if (!datos) return <Cargando texto="Buscando tu turno…" lento={lento} que="tu turno" />;
 
   if (datos.oferta_tomada_en || datos.estado === "confirmada") {
     const numero = datos.oferta_tomada_en ?? datos.reserva_id;

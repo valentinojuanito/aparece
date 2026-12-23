@@ -4,6 +4,8 @@ Cómo mostrar «te encuentran y te reservan» en una charla, una reunión o un v
 
 Lo que no se dice nunca: que la IA va a nombrar o recomendar al negocio. Lo que se muestra es que, **cuando alguien le pide un turno a un asistente que tiene el puente conectado**, el asistente reserva con los horarios reales del negocio, y que el negocio lo ve en su agenda.
 
+**Para una charla de venta de 10 minutos, con el celular:** [`guion-demo-enero.md`](guion-demo-enero.md), 5 minutos paso por paso, con capturas.
+
 ## Qué tiene cada demo
 
 Los cuatro están completos, como un negocio de verdad. Todo es inventado y las pantallas y las tools lo dicen. Ninguno tiene dirección, teléfono ni matrícula: podrían ser de alguien.
@@ -24,6 +26,8 @@ Además, los cuatro:
 
 Todo esto lo carga la semilla en cada publicación. Completa lo que falta y no pisa lo que alguien cambió desde el panel, con una sola excepción: una seña de $500 (la del video del pago real) vuelve a $5.000, salvo que `RESERVAS_DEMO_COBRA` esté prendida.
 
+**Entre una charla y otra, la demo se deja como nueva con un botón:** está al final de la agenda del negocio de demostración, abierta con su link privado. Borra las reservas de prueba, la lista de espera y lo que se ocupó o se cerró, solo en ese negocio. En uno real no existe, y la API responde 403.
+
 ## Demo en vivo: 2 minutos, 4 pasos
 
 Las frases entre comillas son para decir en voz alta. Sin palabras técnicas.
@@ -37,7 +41,7 @@ Las frases entre comillas son para decir en voz alta. Sin palabras técnicas.
 **3. El link y el QR (25 s).** Abrí la página para compartir del consultorio y mostrá el QR. Escanealo con el celular: abre la página para reservar.
 > «El mismo consultorio tiene su link para Instagram, WhatsApp y un QR para el mostrador. Quien no usa IA reserva desde ahí, en el celular.»
 
-**4. La agenda (30 s).** Mostrá la agenda: el turno de Juana ya está, con «Claude» o «Web · QR» según por dónde entró.
+**4. La agenda (30 s).** Mostrá la agenda: el turno de Juana ya está, con «Por Claude» o «Por el QR» según por dónde entró.
 > «Y el consultorio ve todo en su agenda, en el momento: de dónde vino cada turno y si pagó la seña. Del paciente se ve solo la inicial.»
 
 Cerrá con: «Es un consultorio de demostración, con datos inventados. Con un negocio real es lo mismo, con sus horarios y su Mercado Pago.»
@@ -56,7 +60,7 @@ En el celular: la cámara, para el QR.
 
 ### Si algo sale mal
 
-- **Render tarda (la página dice «Cargando…» o «No hay respuesta de la API»).** Decí «el servidor de prueba se está despertando» y seguí con el paso que no lo necesita (el video de la seña). Si pasado un minuto sigue igual, pasá el video del demo grabado (abajo): muestra lo mismo.
+- **Render tarda (la página dice «Estamos abriendo la agenda» o «No hay respuesta de la API»).** Decí «el servidor de prueba se está despertando» y seguí con el paso que no lo necesita (el video de la seña). Si pasado un minuto sigue igual, pasá el video del demo grabado (abajo): muestra lo mismo.
 - **Claude ofrece un horario que no salió de la lista, o lo inventa.** Pedile: *«Mostrame los horarios libres que tiene el consultorio»*. Claude solo puede reservar con los horarios que le da el puente: uno inventado no se reserva. Decilo así: «Lo bueno es que no puede reservar un horario que no existe».
 - **Claude pide el motivo de la consulta, síntomas o algún dato de salud.** Respondé: *«No hace falta, reservá solo con mi nombre y teléfono»*. Y decí: «El sistema no guarda datos de salud: no tiene dónde. Solo nombre y teléfono».
 - **Claude no encuentra el consultorio.** Que diga «Consultorio Demo» con la palabra «demo»: los negocios de demostración salen solo así, para no mezclarse con los reales.
@@ -75,7 +79,7 @@ Para mostrar que la persona no tiene que conocer el negocio: le dice al asistent
 **3. Reservar la que elija (20 s).** *«Reservame en el más barato, en el primer horario. Me llamo Juana Prueba, mi teléfono es 221 555-0101.»* Claude lee la política de cancelación de ese consultorio y reserva.
 > «Y reserva ahí mismo, con el horario real de ese consultorio. Si pide seña, me da el link para pagarla con el Mercado Pago del negocio.»
 
-Lo mismo en la web, sin asistente: `https://aparece-reservas-web.onrender.com/reservar/buscar/`, con «limpieza dental demo» en «¿Qué buscás?».
+Lo mismo en la web, sin asistente: `https://aparece-reservas-web.onrender.com/reservar/buscar/`, con «limpieza dental demo» en «¿Qué servicio buscás?».
 
 - **Claude busca un negocio por el nombre en vez de comparar.** Decile: *«No conozco ninguno: buscame turnos en los que haya»*.
 - **No aparece nada.** Fijate que el pedido diga «demo» y que el día tenga atención: los tres atienden de lunes a viernes; el sábado a la tarde, el domingo y los feriados no hay turnos, y el buscador lo dice y sugiere otro día.
@@ -110,7 +114,7 @@ Vertical (celular, 390×844 o 1080×1920), con subtítulos: casi todos lo ven si
 | 2 | Claude muestra los horarios libres y reserva. | «Reserva con los horarios reales del consultorio» | 8 a 10 |
 | 3 | El video del pago con Mercado Pago, hasta «seña paga». | «La seña se paga en la cuenta del consultorio» | 8 a 12 |
 | 4 | El QR del mostrador y el celular que lo escanea. | «O reservás desde el QR» | 6 a 8 |
-| 5 | La agenda: el turno aparece solo, con «Web · QR» o «Claude». | «El consultorio lo ve en su agenda, en el momento» | 8 a 12 |
+| 5 | La agenda: el turno aparece solo, con «Por el QR» o «Por Claude». | «El consultorio lo ve en su agenda, en el momento» | 8 a 12 |
 | 6 | El logo de Aparecé y el link `aparece.com.ar`. | «Negocio de demostración, con datos inventados. Aparecé: te encuentran y te reservan.» | 4 a 6 |
 
 Las tomas 4 y 5 salen del script, grabadas en la compu contra una copia local (README, «El video del demo»): `node scripts/grabar-demo.mjs` reserva *Limpieza* desde el QR como «Juana Prueba» y graba la agenda mostrándola. Si la agenda que ya estaba abierta no la muestra en 20 segundos, el script falla: no hay video con trampa. El aviso de demostración queda arriba todo el tiempo y tiene que verse en el video.

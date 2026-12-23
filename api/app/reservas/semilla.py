@@ -12,6 +12,7 @@ En Render corre sola en cada publicación. Solo toca negocios con demo = true, y
 
 import logging
 import random
+import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -195,7 +196,12 @@ def _id_del_tomado(demo_id: str, dia: date, numero: int) -> str:
     return f"{demo_id}-{dia:%Y%m%d}-{numero}"
 
 
-def ocupar_demos(*, ahora: datetime | None = None) -> int:
+def es_tomado(demo_id: str, bloqueo_id: str) -> bool:
+    """¿Ese bloqueo es de los turnos tomados que carga la semilla, y no uno que alguien ocupó desde la agenda?"""
+    return re.fullmatch(re.escape(demo_id) + r"-\d{8}-\d", bloqueo_id) is not None
+
+
+def ocupar_demos(*, ahora: datetime | None = None, reponer: str | None = None) -> int:
     """Deja 2 o 3 turnos tomados por día en cada demo, de hoy a DIAS_OCUPADOS días. Devuelve cuántos sumó.
 
     Son bloqueos, como los que el dueño ocupa desde su agenda: sin datos de nadie, no son reservas ni cuentan en las
@@ -204,13 +210,18 @@ def ocupar_demos(*, ahora: datetime | None = None) -> int:
     horarios libres (MINIMO_LIBRES) no se toca.
 
     Correrla otra vez no duplica: el id sale del negocio, el día y el número, y un día que ya tiene alguno no se vuelve a
-    tocar, aunque después se libere uno. Cada demo usa siempre la misma suerte para cada día."""
+    tocar, aunque después se libere uno. Cada demo usa siempre la misma suerte para cada día.
+
+    Con «reponer» (el id de un demo), solo ese, y además completa los días a los que se les liberó alguno
+    (demo_nueva.py)."""
     momento = ahora or disponibilidad._ahora()
     hoy = momento.astimezone(ZONA_HORARIA).date()
     dias = [hoy + timedelta(days=n) for n in range(DIAS_OCUPADOS)]
     sumados = 0
     with sesion() as s:
         for demo in DEMOS:
+            if reponer not in (None, demo.id):
+                continue
             negocio = s.get(Negocio, demo.id)
             if negocio is None or not negocio.demo or not negocio.activo:
                 continue
@@ -218,10 +229,12 @@ def ocupar_demos(*, ahora: datetime | None = None) -> int:
                 Bloqueo.negocio_id == demo.id, Bloqueo.inicio >= disponibilidad._instante(hoy, 0),
                 Bloqueo.id.startswith(f"{demo.id}-", autoescape=True))))
             faltan = [dia for dia in dias
-                      if not any(_id_del_tomado(demo.id, dia, numero) in listos for numero in range(3))]
+                      if reponer or not any(_id_del_tomado(demo.id, dia, numero) in listos for numero in range(3))]
             for dia in _con_lugar(s, demo, faltan, momento):
                 suerte = random.Random(f"{demo.id} {dia}")
                 for numero in range(suerte.choice((2, 3))):
+                    if _id_del_tomado(demo.id, dia, numero) in listos:
+                        continue
                     sumados += _tomar_uno(s, demo, dia, numero, suerte, momento)
     return sumados
 

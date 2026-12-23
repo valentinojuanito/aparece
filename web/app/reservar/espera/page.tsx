@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { apiReservas, conDemora, diaCorto, ErrorApi, type EsperaConfirmada, FORMA_ID } from "../_lib/api";
+import { apiReservas, conDemora, entreDias, ErrorApi, type EsperaConfirmada, FORMA_ID } from "../_lib/api";
 import { AvisoLento, BOTON_PRINCIPAL, Cargando, Falla, Mensaje } from "../_lib/ui";
 
 // Los dos links de los mails de la lista de espera: confirmar que el email es de quien se anotó
@@ -66,8 +66,7 @@ function Confirmar({ espera, codigo }: { espera: string; codigo: string }) {
   }
 
   if (hecha) {
-    const dias =
-      hecha.desde === hecha.hasta ? `el ${diaCorto(hecha.desde)}` : `del ${diaCorto(hecha.desde)} al ${diaCorto(hecha.hasta)}`;
+    const dias = entreDias(hecha.desde, hecha.hasta);
     return hecha.en_la_lista ? (
       <Mensaje
         titulo="Listo: estás en la lista de espera"

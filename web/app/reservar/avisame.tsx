@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import {
   apiReservas,
   conDemora,
-  diaCorto,
+  entreDias,
   ErrorApi,
   pesos,
   type EsperaPublica,
@@ -55,7 +55,7 @@ export function AvisameSiSeLibera({
   const [falla, setFalla] = useState<string | null>(null);
   const [anotada, setAnotada] = useState<EsperaPublica | null>(null);
 
-  const rango = dias.desde === dias.hasta ? `el ${diaCorto(dias.desde)}` : `del ${diaCorto(dias.desde)} al ${diaCorto(dias.hasta)}`;
+  const rango = entreDias(dias.desde, dias.hasta);
 
   async function anotar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();

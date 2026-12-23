@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { conMayuscula, diaCorto, duracion } from "../_lib/api";
+import { conMayuscula, diaLargo, entreDias, duracion } from "../_lib/api";
 import { AYUDA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, ETIQUETA, Falla } from "../_lib/ui";
 
 // Los dos paneles del dueño en su agenda: «Ocupar horario» (un turno que dio por fuera) y «Cerrar días». Acá no se
@@ -39,8 +39,8 @@ const horaDeMinutos = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "
 // 0 = lunes … 6 = domingo, como en la API.
 const diaDeLaSemana = (fecha: string) => (new Date(`${fecha}T12:00:00Z`).getUTCDay() + 6) % 7;
 const NOMBRES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
-// «miércoles 16/12»
-export const diaConNombre = (fecha: string) => `${NOMBRES[diaDeLaSemana(fecha)]} ${diaCorto(fecha)}`;
+// «miércoles 16 de diciembre»
+export const diaConNombre = (fecha: string) => `${NOMBRES[diaDeLaSemana(fecha)]} ${diaLargo(fecha)}`;
 export const rangoDeDias = (c: { desde: string; hasta: string }) =>
   c.desde === c.hasta ? conMayuscula(diaConNombre(c.desde)) : `Del ${diaConNombre(c.desde)} al ${diaConNombre(c.hasta)}`;
 const estaCerrado = (cierres: Cierre[], dia: string, recurso: string) =>
@@ -328,7 +328,7 @@ export function PanelCerrar({
         {yaCerrado && <p className="mt-3 text-[15px] text-(--r-texto-2)">Ese día ya está cerrado.</p>}
         <Falla texto={falla} />
         <button type="submit" className={`${BOTON_PRINCIPAL} mt-4`} disabled={enviando || yaCerrado}>
-          {hasta && hasta !== desde ? `Cerrar del ${diaCorto(desde)} al ${diaCorto(hasta)}` : "Cerrar el día"}
+          {hasta && hasta !== desde ? `Cerrar ${entreDias(desde, hasta)}` : "Cerrar el día"}
         </button>
       </form>
       <button type="button" className="r-enlace mt-2" onClick={alCerrar}>

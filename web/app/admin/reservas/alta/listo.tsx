@@ -12,6 +12,11 @@ import { AvisoDePrueba, Bloque, Copiar, Texto } from "../../../reservar/_lib/cop
 import { IconoDescargar } from "../../../reservar/_lib/iconos";
 import { BOTON_PRINCIPAL, BOTON_SECUNDARIO, Falla, Marco } from "../../../reservar/_lib/ui";
 import { pedir, type Ficha } from "../_lib/panel";
+import { PrimerosPasos } from "./primeros-pasos";
+
+// Una falla que nombra variables del servidor (MP_RESERVAS_CLIENT_ID, RESERVAS_SOLO_DEMO) es para el equipo: esta pantalla
+// se le muestra al dueño, así que va plegada y arriba se dice en castellano qué pasa.
+const PARA_EL_EQUIPO = /\b[A-Z]{2,}(_[A-Z]+)+\b/;
 
 // «Listo»: todo lo que se lleva el dueño, cada cosa con su botón Copiar. El link privado de la agenda se ve una sola
 // vez (en la base va solo su huella): en un alta se saca solo; al volver a entrar, hay que cambiarlo para verlo.
@@ -97,6 +102,7 @@ export function Listo({
               : "Ya toma turnos. Esto es lo que se lleva el dueño."}
         </p>
       </header>
+      <PrimerosPasos negocioId={id} mpConectado={ficha.mp_conectado} />
       {ficha.avisos.map((a) => (
         <p key={a} role="status" className="r-aviso mt-4 bg-(--r-sena-fondo) text-(--r-sena)">
           {a}
@@ -186,9 +192,21 @@ export function Listo({
             </p>
           </>
         )}
-        <Falla texto={mp.falla ?? null} />
+        {mp.falla && PARA_EL_EQUIPO.test(mp.falla) ? (
+          <>
+            <p role="status" className="r-aviso bg-(--r-neutro-fondo) text-(--r-neutro)">
+              Mercado Pago todavía no está habilitado. Lo demás ya funciona: se puede conectar después.
+            </p>
+            <details>
+              <summary className="r-enlace cursor-pointer text-[15px]">Por qué (para el equipo de Aparecé)</summary>
+              <p className="pb-2 text-[14px] leading-snug break-words text-(--r-texto-2)">{mp.falla}</p>
+            </details>
+          </>
+        ) : (
+          <Falla texto={mp.falla ?? null} />
+        )}
         <button type="button" className={`${BOTON_SECUNDARIO} mt-3`} disabled={mp.pidiendo} onClick={() => void pedirMp()}>
-          {mp.pidiendo ? "Pidiendo el link…" : mp.link || mp.falla ? "Pedir otro" : "Pedir el link"}
+          {mp.pidiendo ? "Pidiendo el link…" : mp.link ? "Pedir otro" : mp.falla ? "Probar de nuevo" : "Pedir el link"}
         </button>
       </Bloque>
 
