@@ -332,6 +332,21 @@ def a_la_persona_cancelada(t: Turno, *, responder_a: str | None) -> Mensaje:
                   responder_a=responder_a)
 
 
+def a_la_persona_en_conflicto(t: Turno, *, responder_a: str | None) -> Mensaje:
+    """Pagó la seña y no hay turno: el horario ya era de otra persona en la agenda del negocio. La seña la devuelve el
+    negocio, que es quien la tiene."""
+    parrafos = [
+        f"Hola, {t.cliente_nombre}. Recibimos el pago de tu seña, pero en la agenda de {t.negocio} ese horario ya lo había "
+        "tomado otra persona. Tu turno NO quedó confirmado: no vayas a ese horario.",
+        f"La seña de {pesos(t.sena)} está en la cuenta de Mercado Pago del negocio, que ya fue avisado para devolvértela o "
+        "acordar con vos otro horario. Aparecé no tiene esa plata. Comunicate con el negocio para arreglarlo."]
+    return _armar(asunto=f"No pudimos confirmar tu turno del {t.dia} a las {t.hora} en {t.negocio}",
+                  titulo="Tu turno no se pudo confirmar",
+                  filas=[*_donde(t), ("Seña", pesos(t.sena)), ("Número de reserva", t.reserva_id)], parrafos=parrafos,
+                  pie=[_contacto_del_negocio(t, responder_a), _NO_FUISTE, _ENVIA], demo=t.demo, datos=_datos(t),
+                  responder_a=responder_a)
+
+
 def _cliente(t: Turno) -> list[tuple[str, str]]:
     filas = [("Nombre", t.cliente_nombre), ("Teléfono", t.cliente_telefono)]
     if t.cliente_email:
@@ -397,6 +412,8 @@ _ASUNTOS = {
     "pago_doble": "Entró una seña dos veces: hay que devolver una",
     "sena_devuelta": "Se devolvió una seña",
     "pago_no_coincide": "Entró un pago que no coincide con la seña",
+    "conflicto": "Se pagó una seña y el horario ya estaba ocupado: hay que devolverla",
+    "turno_para_revisar": "Hay un turno para revisar en tu agenda",
 }
 _RECONECTAR = "Para volver a tomar señas, volvé a conectar tu Mercado Pago: pedile el link a Aparecé."
 # Los textos del panel (avisos.TEXTOS) están escritos para Aparecé; estos le hablan al dueño del negocio.
@@ -422,6 +439,12 @@ _AL_NEGOCIO_POR_TIPO = {
     "pago_no_coincide": "Entró un pago en tu cuenta de Mercado Pago con la referencia de un turno, pero el monto o la "
                         "moneda no coinciden con la seña, así que el turno NO se confirmó. Revisalo en tu Mercado "
                         "Pago y devolvelo si corresponde.",
+    "conflicto": "Una persona pagó la seña, pero en tu agenda ese horario ya lo tenía otro turno, así que la reserva NO se "
+                 "confirmó. La plata está en tu cuenta de Mercado Pago: devolvésela a la persona desde ahí, o acordá con "
+                 "ella otro horario.",
+    "turno_para_revisar": "Este turno está confirmado acá, pero en tu agenda ya no está o figura a otra hora. No lo "
+                          "cancelamos: la persona sigue esperando que la atiendas. Si lo mantenés, volvé a anotarlo en tu "
+                          "agenda a la misma hora; si no, cancelalo desde tu agenda de Aparecé y avisale.",
 }
 
 

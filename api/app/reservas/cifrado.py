@@ -54,15 +54,16 @@ def _subclave(para: str) -> bytes:
                 info=f"aparece-reservas:{para}".encode()).derive(_secreto())
 
 
-def cifrar(texto: str) -> str:
-    return Fernet(base64.urlsafe_b64encode(_subclave("tokens"))).encrypt(texto.encode()).decode()
+def cifrar(texto: str, *, para: str = "tokens") -> str:
+    """«para»: los tokens de Mercado Pago o, con otra subclave, las conexiones de agenda (agendas/conexion.py)."""
+    return Fernet(base64.urlsafe_b64encode(_subclave(para))).encrypt(texto.encode()).decode()
 
 
-def descifrar(guardado: str) -> str:
+def descifrar(guardado: str, *, para: str = "tokens") -> str:
     try:
-        return Fernet(base64.urlsafe_b64encode(_subclave("tokens"))).decrypt(guardado.encode()).decode()
+        return Fernet(base64.urlsafe_b64encode(_subclave(para))).decrypt(guardado.encode()).decode()
     except (InvalidToken, ValueError):
-        raise ClaveDistinta("No se pudo descifrar un token de Mercado Pago: ¿cambió RESERVAS_CLAVE_CIFRADO?") from None
+        raise ClaveDistinta("No se pudo descifrar un token guardado: ¿cambió RESERVAS_CLAVE_CIFRADO?") from None
 
 
 def _mensaje(datos: tuple[str, ...]) -> bytes:

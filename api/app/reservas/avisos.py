@@ -66,12 +66,20 @@ TEXTOS = {
     "pago_no_coincide": "Entró un pago en la cuenta de Mercado Pago del negocio con la referencia de una reserva, pero "
                         "el monto o la moneda no coinciden con la seña: la reserva NO se confirmó. Revisalo en Mercado "
                         "Pago y devolvelo si corresponde.",
+    "conflicto": "Se pagó una seña y, en la agenda externa del negocio, ese horario ya era de otro turno: la reserva NO se "
+                 "confirmó. La plata está en la cuenta de Mercado Pago del negocio: tiene que devolverla desde ahí o "
+                 "acordar otro horario con la persona, que ya recibió un mail si dejó su email.",
+    "turno_para_revisar": "Un turno confirmado ya no está en la agenda externa del negocio, o está a otra hora. No se "
+                          "canceló: el negocio tiene que decidir si lo mantiene (y volver a anotarlo) o lo cancela.",
 }
 # Los que piden devolver o revisar plata que ya entró. Con RESERVAS_SOLO_DEMO cerrado no se pierden: esperan (ver
 # _preparar). Solo existen si el negocio cobró con el interruptor abierto.
-AVISOS_DE_PLATA = ("pago_sin_turno", "pago_doble", "sena_devuelta", "pago_no_coincide")
+AVISOS_DE_PLATA = ("pago_sin_turno", "pago_doble", "sena_devuelta", "pago_no_coincide", "conflicto")
 # Los de una reserva: van al negocio y a la persona. No quedan en res_avisos (no hay nada que hacer: es informativo).
 TIPOS_DE_RESERVA = ("reserva_confirmada", "reserva_cancelada")
+# A quien pagó la seña y no tiene turno, porque en la agenda externa del negocio ya era de otra persona. Solo a ella: el
+# negocio recibe el aviso «conflicto».
+CONFLICTO = "reserva_en_conflicto"
 # A quien estaba en la lista de espera (espera.py): se liberó un turno y lo tiene guardado un rato. Va solo a la persona.
 OFERTA = "espera_oferta"
 # Los otros dos de la lista de espera, también solo a la persona: el link para confirmar que ese email es suyo, y (si
@@ -167,6 +175,17 @@ def anotar_reserva(s, reserva: Reserva, tipo: str, *, ahora: datetime | None = N
             s.add(Envio(clave=f"{tipo}:{reserva.id}:{destinatario}:{canal}", tipo=tipo, destinatario=destinatario,
                         canal=canal, negocio_id=reserva.negocio_id, reserva_id=reserva.id, proximo=momento,
                         caduca=reserva.inicio))
+    _despertar_despues_del_commit(s)
+
+
+def anotar_conflicto(s, reserva: Reserva, *, ahora: datetime | None = None) -> None:
+    """La persona pagó y no hay turno (reservas.registrar_conflicto): el mail que se lo explica, en la transacción de quien
+    llama. Una sola vez por reserva. Como todos los de un turno, deja de intentarse cuando empieza."""
+    momento = ahora or _ahora()
+    for canal in CANALES:
+        s.add(Envio(clave=f"{CONFLICTO}:{reserva.id}:persona:{canal}", tipo=CONFLICTO, destinatario="persona",
+                    canal=canal, negocio_id=reserva.negocio_id, reserva_id=reserva.id, proximo=momento,
+                    caduca=reserva.inicio))
     _despertar_despues_del_commit(s)
 
 
@@ -501,6 +520,13 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, e: Espe
     volvió a conectar."""
     if envio.tipo == "reserva_confirmada":
         return reserva is not None and reserva.estado == "confirmada"
+    if envio.tipo == CONFLICTO:
+        # Si el negocio ya devolvió la seña antes de que salga el mail, lo que dice de la plata no es cierto.
+        return reserva is not None and reserva.estado == "conflicto" and bool(s.scalar(select(exists().where(
+            Pago.reserva_id == reserva.id, Pago.estado == "pago_sin_turno"))))
+    if envio.tipo == "turno_para_revisar":
+        return reserva is not None and reserva.estado == "confirmada" and reserva.agenda_revisar is not None \
+            and reserva.inicio > momento
     if envio.tipo == OFERTA:
         # «Te lo guardamos hasta…» vale mientras la oferta siga retenida y no haya vencido.
         return reserva is not None and reserva.estado == "retenida" and reserva.vence is not None \
@@ -519,13 +545,14 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, e: Espe
         if reserva is None or reserva.estado != "confirmada" or reserva.inicio <= momento:
             return False
         return not s.scalar(select(exists().where(Pago.reserva_id == reserva.id, Pago.estado == "aprobado")))
-    if envio.tipo in ("pago_doble", "pago_sin_turno"):
+    if envio.tipo in ("pago_doble", "pago_sin_turno", "conflicto"):
         # Piden devolver un pago y llevan su número de operación. Si ese pago ya no está en ese estado, ya no es
         # cierto: «pago_sin_turno» pasa a «devuelto» cuando el negocio lo devuelve; «pago_doble» pasa a «devuelto», o
         # a «aprobado» si se devolvió el otro (quien siga el mail devolvería la única seña que queda).
         pago_id = s.scalar(select(Aviso.mp_payment_id).where(Aviso.id == envio.aviso_id)) if envio.aviso_id else None
         return pago_id is None or not s.scalar(select(exists().where(
-            Pago.mp_payment_id == pago_id, Pago.estado != envio.tipo)))
+            Pago.mp_payment_id == pago_id,
+            Pago.estado != ("pago_sin_turno" if envio.tipo == "conflicto" else envio.tipo))))
     if envio.tipo in ("mp_reconectar", "mp_corte"):
         # Sigue siendo cierto mientras no vuelva a conectar (eso trae un refresh token nuevo) ni se desconecte. Aunque
         # el permiso ya haya vencido: sigue sin tomar señas y tiene que saberlo.
@@ -550,7 +577,8 @@ def _preparar(s, envio: Envio, momento: datetime):
     reserva = s.get(Reserva, envio.reserva_id) if envio.reserva_id else None
     e = s.get(Espera, envio.espera_id) if envio.espera_id else None
     canal = CANALES.get(envio.canal)
-    if canal is None or negocio is None or (envio.tipo in (*TIPOS_DE_RESERVA, OFERTA) and reserva is None):
+    if canal is None or negocio is None or (envio.tipo in (*TIPOS_DE_RESERVA, OFERTA, CONFLICTO)
+                                             and reserva is None):
         return "sin_destino"
     if not _vigente(s, envio, negocio, reserva, e, momento):
         return "sin_efecto"
@@ -582,6 +610,8 @@ def _preparar(s, envio: Envio, momento: datetime):
         return mensajes.a_la_persona_confirmada(turno, codigo=codigo, responder_a=responder_a), para
     if envio.tipo == "reserva_cancelada" and envio.destinatario == "persona":
         return mensajes.a_la_persona_cancelada(turno, responder_a=responder_a), para
+    if envio.tipo == CONFLICTO:
+        return mensajes.a_la_persona_en_conflicto(turno, responder_a=responder_a), para
     if envio.tipo == OFERTA:
         # El código largo para tomar el turno: como el de la confirmación, uno nuevo por intento y en la base solo su
         # huella. La llave de la baja sale de la espera (solo sirve para salir de la lista).

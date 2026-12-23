@@ -118,6 +118,13 @@ class Negocio(Base):
     matricula_verificada_en: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     # Obras sociales y prepagas con las que trabaja: ids de listas.COBERTURAS separados por coma («particular,osde»).
     coberturas: Mapped[str] = mapped_column(String(400), default="")
+    # De dónde salen los horarios (agendas/fuentes.py): la agenda propia o una externa. Se pregunta con fuentes.externa,
+    # nunca directo: con RESERVAS_SOLO_DEMO cerrado un negocio real usa siempre la propia.
+    fuente_agenda: Mapped[str] = mapped_column(String(20), default="propia", server_default="propia")
+    # Con qué se entra a la externa (un JSON), cifrado como los tokens de Mercado Pago. Nunca sale en una respuesta.
+    agenda_conexion_cifrada: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Hasta dónde se leyeron los cambios de la externa (Cambios.cursor). None: la próxima vez se lee todo.
+    agenda_cursor: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     @property
     def direccion_visible(self) -> str | None:
@@ -225,7 +232,8 @@ class Reserva(Base):
     inicio: Mapped[datetime] = mapped_column(FechaUTC)
     fin: Mapped[datetime] = mapped_column(FechaUTC)  # fin del turno, sin el buffer
     buffer_minutos: Mapped[int] = mapped_column(Integer, default=0)  # copia del servicio al reservar
-    # retenida → confirmada | vencida | cancelada; confirmada → cancelada | asistio | ausente
+    # retenida → confirmada | vencida | cancelada | conflicto; confirmada → cancelada | asistio | ausente
+    # conflicto: se pagó la seña y en la agenda externa del negocio el horario ya era de otro. No hay turno.
     estado: Mapped[str] = mapped_column(String(20), default="retenida", index=True)
     # Hasta cuándo se guarda el lugar de una retenida.
     vence: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
@@ -271,6 +279,15 @@ class Reserva(Base):
     proveedor_pago: Mapped[str | None] = mapped_column(String(20), nullable=True)
     id_externo: Mapped[str | None] = mapped_column(String(80), nullable=True)
     clave_idempotencia: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Solo si el negocio usa una agenda externa (agendas/flujo.py); con la propia quedan siempre vacías.
+    # El id del turno allá. Se vacía cuando se saca: si una que ya no vive lo tiene, falta sacarlo.
+    id_externo_agenda: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Hasta cuándo alguien está hablando con la agenda por esta reserva: mientras, nadie más lo hace.
+    agenda_en_uso: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Desde cuándo falta en la agenda del negocio (o está en otro horario). La reserva no se cancela sola: decide él.
+    agenda_revisar: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Cuándo se verificó el pago de una retenida que todavía espera a la agenda para confirmarse.
+    sena_vista: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
 
     @property
     def proveedor_del_cobro(self) -> str:
@@ -291,6 +308,20 @@ def _lo_aceptado_no_se_edita(_mapper, _conexion, reserva: Reserva) -> None:
         historia = inspect(reserva).attrs[campo].history
         if historia.has_changes() and tuple(historia.deleted) != tuple(historia.added):
             raise ValueError(f"Lo que la persona aceptó al reservar no se edita (campo «{campo}»).")
+
+
+class VinculoDeAgenda(Base):
+    """Qué servicio o calendario de la agenda externa es cada servicio del puente (agendas/). Lo carga el panel."""
+    __tablename__ = "res_agenda_vinculos"
+    __table_args__ = (UniqueConstraint("servicio_id", "recurso_id", name="uq_res_agenda_vinculos_servicio_recurso"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    servicio_id: Mapped[str] = mapped_column(ForeignKey("res_servicios.id"))
+    # Vacío = todos los profesionales que no tengan uno propio.
+    recurso_id: Mapped[str | None] = mapped_column(ForeignKey("res_recursos.id"), nullable=True)
+    id_externo: Mapped[str] = mapped_column(String(200))
 
 
 class Politica(Base):
@@ -519,7 +550,7 @@ class Aviso(Base):
     creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
     # mp_conectado | mp_reconectar | mp_sin_cobro | mp_corte | pago_sin_turno | pago_doble | sena_devuelta |
-    # pago_no_coincide (el texto de cada uno está en avisos.TEXTOS)
+    # pago_no_coincide | conflicto | turno_para_revisar (el texto de cada uno está en avisos.TEXTOS)
     tipo: Mapped[str] = mapped_column(String(40))
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
     mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)

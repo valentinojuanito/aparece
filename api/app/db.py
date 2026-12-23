@@ -187,6 +187,14 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_espera", "pendiente_hasta", ""),
     ("res_espera", "confirmada", ""),
     ("res_envios", "espera_id", ""),
+    # La puerta de agendas: de dónde salen los horarios. Todos los que ya estaban siguen con la agenda propia.
+    ("res_negocios", "fuente_agenda", "NOT NULL DEFAULT 'propia'"),
+    ("res_negocios", "agenda_conexion_cifrada", ""),
+    ("res_negocios", "agenda_cursor", ""),
+    ("res_reservas", "id_externo_agenda", ""),
+    ("res_reservas", "agenda_en_uso", ""),
+    ("res_reservas", "agenda_revisar", ""),
+    ("res_reservas", "sena_vista", ""),
 )
 # Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
 _INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),

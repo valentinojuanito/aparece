@@ -55,7 +55,11 @@ class TurnoDeLaAgenda(BaseModel):
     hora_fin: str = Field(description="HH:MM de fin, Argentina.")
     servicio: str
     profesional: str
-    estado: str = Field(description="retenida (espera la seña), confirmada, cancelada, asistio o ausente.")
+    estado: str = Field(description="retenida (espera la seña), confirmada, cancelada, asistio, ausente o conflicto (se "
+                                    "pagó la seña, pero en la agenda externa del negocio el horario ya era de otro: no "
+                                    "hay turno y hay que devolverla).")
+    para_revisar: bool = Field(False, description="true si el turno está confirmado acá, pero en la agenda externa del "
+                                                  "negocio ya no está o figura a otra hora. No se cancela solo.")
     sena: int = Field(description="La seña del turno, en pesos. 0 si no lleva.")
     sena_pagada: bool = Field(description="true si Mercado Pago confirmó el pago de la seña.")
     canal: str = Field(description="claude, chatgpt, gemini, web, whatsapp u otro.")
@@ -228,6 +232,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
                 se_puede_recordar=con_clave and recordar.se_puede(reserva, negocio, momento),
                 recordatorio_abierto=_fecha_y_hora(reserva.recordatorio_abierto) if con_clave else None,
                 de_la_lista_de_espera=reserva.espera_id is not None,
+                para_revisar=estado == "confirmada" and reserva.agenda_revisar is not None and reserva.fin > momento,
                 ejemplo_de_recordatorio=recordar.ejemplo(reserva, reserva.nombre_del(servicio), negocio, momento)))
         ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana

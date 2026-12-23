@@ -17,7 +17,8 @@ from app.reservas import modelos
 CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
-          "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos"}
+          "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos",
+          "res_agenda_vinculos"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -87,7 +88,10 @@ TEXTOS = {
                      "mostrador_dias", "resumen_llave",
                      # La ficha (mejora 1): localidad, barrio y coberturas son ids de listas fijas (listas.py); la
                      # matrícula es un número con un formato acotado (ficha._MATRICULA). Nada de eso es texto libre.
-                     "localidad", "barrio", "coberturas", "matricula"},
+                     "localidad", "barrio", "coberturas", "matricula",
+                     # Puerta de agendas: qué agenda usa (un código de agendas/fuentes.py), con qué se entra (cifrado) y
+                     # hasta dónde se leyeron sus cambios (lo da esa agenda).
+                     "fuente_agenda", "agenda_conexion_cifrada", "agenda_cursor"},
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion"},
     "res_reglas": {"id", "recurso_id"},
@@ -105,7 +109,11 @@ TEXTOS = {
                      "espera_id",
                      # Puerta de pagos: con qué proveedor se creó el cobro de la seña (un código de pagos/proveedores.py), su
                      # id allá y la clave con la que se pidió (la arma el código con el id de la reserva).
-                     "proveedor_pago", "id_externo", "clave_idempotencia"},
+                     "proveedor_pago", "id_externo", "clave_idempotencia",
+                     # Puerta de agendas: el id del turno en la agenda externa del negocio.
+                     "id_externo_agenda"},
+    # Puerta de agendas: qué servicio de allá es cada servicio de acá. Solo ids.
+    "res_agenda_vinculos": {"id", "negocio_id", "servicio_id", "recurso_id", "id_externo"},
     # Mejora 3: la lista de espera. De la persona, lo mismo que en una reserva (nombre, email y teléfono) y nada más:
     # casilla es el email normalizado (para el tope de 3), estado y origen son códigos de listas fijas y baja_llave la
     # genera el código. No hay dónde escribir para qué quiere el turno.
@@ -141,7 +149,7 @@ TEXTOS = {
 }
 # Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),
-            ("res_pagos", "link_pago")}
+            ("res_negocios", "agenda_conexion_cifrada"), ("res_pagos", "link_pago")}
 
 
 def test_regla_3_del_cliente_solo_nombre_telefono_y_email():
@@ -217,15 +225,53 @@ def test_cancelar_sin_codigo_solo_desde_el_panel():
 
 
 def test_regla_1_un_solo_lugar_confirma_con_un_pago():
-    """En todo el módulo, registrar_pago lo llama solo flujo._aplicar_pago, una vez, y confirmar() nadie: ningún adaptador
-    de pago confirma por su cuenta."""
+    """En todo el módulo, registrar_pago lo llama solo flujo._aplicar_pago, una vez, y reservas.confirmar() nadie: ningún
+    adaptador de pago ni de agenda confirma por su cuenta.
+
+    La otra llamada que se llama «confirmar» es la de la interfaz de agendas (deja firme el turno en la agenda externa):
+    no toca ninguna reserva, y lo que la pide es flujo._pedir."""
     llamadas = [(archivo.relative_to(CARPETA).as_posix(), funcion.name, _nombre(nodo))
                 for archivo in CARPETA.rglob("*.py")
                 for funcion in ast.walk(ast.parse(archivo.read_text(encoding="utf-8")))
                 if isinstance(funcion, ast.FunctionDef)
                 for nodo in ast.walk(funcion)
                 if isinstance(nodo, ast.Call) and _nombre(nodo) in ("registrar_pago", "confirmar")]
-    assert llamadas == [("pagos/flujo.py", "_aplicar_pago", "registrar_pago")]
+    assert sorted(llamadas) == [("agendas/flujo.py", "_pedir", "confirmar"),
+                                ("pagos/flujo.py", "_aplicar_pago", "registrar_pago")]
+    codigo = (CARPETA / "agendas/flujo.py").read_text(encoding="utf-8")
+    assert codigo.count("confirmar(") == 1 + codigo.count("def antes_de_confirmar(") \
+        and "agenda.confirmar(reserva.id_externo_agenda" in codigo
+
+
+def test_regla_1_sin_pago_solo_se_confirma_una_reserva_sin_sena():
+    """terminar_sin_sena confirma lo que ya quedó anotado en una agenda externa. La llama un solo lugar y nunca para una
+    reserva con seña (test_puerta_de_agendas.py prueba que la rechaza)."""
+    llamadas = [archivo.relative_to(CARPETA).as_posix() for archivo in CARPETA.rglob("*.py")
+                for ll in _llamadas(archivo.relative_to(CARPETA).as_posix()) if _nombre(ll) == "terminar_sin_sena"]
+    assert llamadas == ["agendas/flujo.py"]
+
+
+def test_la_interfaz_de_agendas_no_sabe_de_ningun_sistema_y_la_simulada_no_esta_en_la_app():
+    assert sorted(a.name for a in (CARPETA / "agendas").glob("*.py")) == [
+        "__init__.py", "base.py", "conexion.py", "flujo.py", "fuentes.py", "panel.py", "propia.py"]
+    for archivo in ("agendas/base.py", "agendas/flujo.py", "agendas/panel.py"):
+        nombres = {a.name for n in ast.walk(ast.parse((CARPETA / archivo).read_text(encoding="utf-8")))
+                   if isinstance(n, ast.ImportFrom) for a in n.names}
+        assert not nombres & {"propia", "Propia", "httpx"}, archivo
+    from app.reservas.agendas import fuentes
+
+    assert list(fuentes.FUENTES) == ["propia"]
+
+
+def test_afuera_no_va_ningun_dato_de_la_persona():
+    """Reglas 3 y 5: lo que recibe un adaptador de agenda para anotar un turno son ids y horas."""
+    from dataclasses import fields
+
+    from app.reservas.agendas.base import TurnoAfuera, TurnoDelPuente
+
+    assert {f.name for f in fields(TurnoDelPuente)} == {
+        "reserva_id", "negocio_id", "servicio_id", "recurso_id", "inicio", "fin", "ocupa_hasta"}
+    assert {f.name for f in fields(TurnoAfuera)} == {"id_externo", "que_paso", "inicio", "reserva_id"}
 
 
 def test_la_interfaz_de_pagos_no_sabe_de_ningun_proveedor():
