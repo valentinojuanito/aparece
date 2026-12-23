@@ -43,7 +43,7 @@ import {
 import { AvisameSiSeLibera, diasSinHorarios, type DatosDeContacto } from "./avisame";
 import { IconoCalendario, IconoPersona, IconoReloj, IconoSeguir, IconoVolver } from "./_lib/iconos";
 import { Oferta } from "./oferta";
-import { destinoDeLosLinks } from "./_lib/compartir";
+import { destinoDeLosLinks } from "./_lib/direccion";
 import { jsonLd, ponerEnElHead } from "./_lib/jsonld";
 import {
   AvisoLento,

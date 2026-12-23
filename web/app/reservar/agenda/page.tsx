@@ -2,8 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { API_RESERVAS, conMayuscula, FORMA_ID, pesos } from "../_lib/api";
-import { destinoDeLosLinks } from "../_lib/compartir";
+import { API_RESERVAS, conMayuscula, FORMA_ID, nadaSiSeMuda, pesos } from "../_lib/api";
+import { destinoDeLosLinks } from "../_lib/direccion";
 import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
 import { Avisos, bajarA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
@@ -110,6 +110,7 @@ class FallaDeLaAgenda extends Error {
 type Acceso = { llave: string; clave: string };
 
 async function pedir(ruta: string, acceso: Acceso, metodo: "GET" | "POST" = "GET", cuerpo?: unknown) {
+  await nadaSiSeMuda();
   const encabezados: Record<string, string> = {};
   if (acceso.llave) encabezados["X-Agenda"] = acceso.llave;
   else if (acceso.clave) encabezados["X-Clave"] = acceso.clave;

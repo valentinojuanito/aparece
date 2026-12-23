@@ -9,7 +9,8 @@ Mira GET /api/reservas/salud (la base, el commit, el interruptor RESERVAS_SOLO_D
 búsqueda de pagos), que el servidor MCP responda con las tools que tiene este código, que los dos demos se vean por
 REST, que ver_servicios y ver_negocio del demo traigan la política de cancelación, que la agenda del demo se vea sin clave y
 sin datos de las personas, y que el panel no abra sin clave. Con --web,
-además, que las páginas carguen y que la API le deje llamar a la web (CORS).
+además, que las páginas carguen, que la API le deje llamar a la web (CORS), que las dos tengan la misma dirección pública
+(RESERVAS_WEB_URL) y, si es un dominio propio, que la dirección nueva de la API responda.
 
 Al final va la lista de habilitación: lo que tiene que estar antes de poner RESERVAS_SOLO_DEMO=0. Termina con una línea,
 «Se puede habilitar: sí» o «no, faltan: …». Lo que no se puede leer desde afuera se confirma a mano, después de mirarlo:
@@ -21,7 +22,8 @@ El respaldo de menos de 7 días sale de api/respaldos/registro.json, que escribe
 
 Cada línea empieza con ✔ (bien), ✘ (mal, con qué mirar), ? (a confirmar a mano) o · (dato, ni bien ni mal). Termina
 con 0 si no hubo ningún ✘ y con 1 si hubo alguno. Lo que falta de la lista de habilitación no cuenta mientras
-RESERVAS_SOLO_DEMO siga cerrado, salvo un demo que cobra de verdad: eso cuenta siempre. No necesita ninguna clave: no lee api/.env.
+RESERVAS_SOLO_DEMO siga cerrado, salvo dos cosas que cuentan siempre: un demo que cobra de verdad, y un negocio real
+activo con una dirección pública que no es de aparece.com.ar. No necesita ninguna clave: no lee api/.env.
 
 Render gratis se duerme: el primer pedido puede tardar un minuto. Si dice que la búsqueda de pagos no corrió, probá
 de nuevo en 3 minutos.
@@ -41,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import respaldo  # noqa: E402  el de esta carpeta: solo se lee cuándo fue el último
+from app.reservas import direccion  # noqa: E402  qué dirección de la API le toca a cada web
 
 DEMO = "consultorio-demo"
 ESTETICA = "estetica-demo"
@@ -297,26 +300,64 @@ def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str,
     origen = f"{partes.scheme}://{partes.netloc}"
     respuesta = _pedir(cliente_api, "GET", f"{api}/api/reservas/negocios/{DEMO}/servicios", headers={"origin": origen})
     if not isinstance(respuesta, str) and respuesta.headers.get("access-control-allow-origin") == origen:
-        salida.append(_bien(f"La API deja llamar a la web ({origen} está en CORS_ORIGINS)"))
+        salida.append(_bien(f"La API deja llamar a la web ({origen})"))
     else:
-        salida.append(_mal(f"La API no deja llamar a la web: sumá {origen} a CORS_ORIGINS de la API"))
-    return salida
+        salida.append(_mal(f"La API no deja llamar a la web: sumá {origen} a CORS_ORIGINS de la API (la de RESERVAS_WEB_URL va "
+                           "sola)"))
+    return salida + _misma_direccion(cliente_web, cliente_api, api, web)
 
 
 PUNTOS = {"webhook": "el webhook de Mercado Pago", "remitente": "el remitente propio", "dominio": "el dominio propio",
-          "plan_render": "el plan de Render", "respaldo_reciente": "un respaldo de menos de 7 días",
+          "dominio_aparece": "que la dirección pública sea de aparece.com.ar", "plan_render": "el plan de Render",
+          "respaldo_reciente": "un respaldo de menos de 7 días",
           "respaldo_restaurado": "restaurar un respaldo", "politica": "la política de cancelación antes de pagar",
           "demo_simulado": "que el demo no cobre de verdad"}
 
 
-def _direccion_del_qr(cliente_web: httpx.Client, web: str) -> str:
-    """«propia» o «prueba»: la que quedó adentro de la web al compilarla (NEXT_PUBLIC_RESERVAS_WEB_PUBLICA). Vacía si no
-    se pudo leer."""
+def _meta_de_compartir(cliente_web: httpx.Client, web: str, nombre: str, forma: str) -> str:
+    """Un dato que quedó adentro de la web al compilarla. Vacío si no se pudo leer."""
     respuesta = _pedir(cliente_web, "GET", f"{web}/reservar/compartir/")
     if isinstance(respuesta, str) or respuesta.status_code != 200:
         return ""
-    encontrada = re.search(r'<meta name="direccion-del-qr" content="(propia|prueba)"', respuesta.text)
+    encontrada = re.search(rf'<meta name="{nombre}" content="({forma})"', respuesta.text)
     return encontrada.group(1) if encontrada else ""
+
+
+def _direccion_del_qr(cliente_web: httpx.Client, web: str) -> str:
+    """«propia» o «prueba», según la RESERVAS_WEB_URL con la que se armó la web."""
+    return _meta_de_compartir(cliente_web, web, "direccion-del-qr", "propia|prueba")
+
+
+def _misma_direccion(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str, web: str) -> list[Resultado]:
+    """RESERVAS_WEB_URL está en dos servicios (la API y la web): tienen que decir lo mismo. La API no publica la suya, pero
+    rechaza (422) la dirección de una página que no sea de ahí. Y con un dominio propio, los avisos de Mercado Pago van a la
+    dirección nueva de la API: tiene que responder."""
+    publica = _meta_de_compartir(cliente_web, web, "direccion-publica", r"https?://[^\"\s]+")
+    declarada = bool(publica)
+    publica = publica or web  # sin la variable, la web usa la dirección donde está abierta
+    pagina = _pedir(cliente_api, "GET", f"{api}/api/reservas/negocios/{DEMO}/pagina",
+                    params={"url": f"{publica}/reservar/?n={DEMO}"})
+    estado = pagina if isinstance(pagina, str) else pagina.status_code
+    if estado == 200 and not declarada and not direccion.es_de_prueba(web):
+        salida = [_mal("La web no tiene RESERVAS_WEB_URL: los QR siguen siendo de prueba y los links viejos no pasan a "
+                       f"{web}. Cargá la misma que en la API y volvé a armar la web")]
+    elif estado == 200 and not declarada:
+        salida = [_dato("La web no tiene RESERVAS_WEB_URL: los links y los QR de compartir usan la dirección donde está abierta")]
+    elif estado == 200:
+        salida = [_bien(f"La API acepta la dirección pública de la web ({publica})")]
+    elif estado == 422:
+        salida = [_mal(f"RESERVAS_WEB_URL no es la misma en la API y en la web ({'la web dice' if declarada else 'la web no la tiene y está en'} {publica}): cargá la misma en los "
+                       "dos servicios")]
+    else:
+        salida = [_mal(f"No se pudo comparar la dirección pública de la API y de la web ({estado})")]
+    nueva = direccion.api_url(publica)
+    if estado == 200 and nueva and nueva != api:  # si la API tiene otra, los avisos no van ahí
+        salud = _pedir(cliente_api, "GET", f"{nueva}/api/reservas/salud")
+        responde = not isinstance(salud, str) and salud.status_code == 200
+        salida.append(_bien(f"La API responde en su dirección nueva ({nueva})") if responde else
+                      _mal(f"La API no responde en {nueva}, y ahí van los avisos de Mercado Pago: agregá ese dominio en "
+                           "Render y su registro DNS, o volvé atrás RESERVAS_WEB_URL (deploy.md, «Pasar a aparece.com.ar»)"))
+    return salida
 
 
 def chequear_habilitacion(cliente: httpx.Client, api: str, web: str | None, cliente_web: httpx.Client | None, *,
@@ -326,6 +367,7 @@ def chequear_habilitacion(cliente: httpx.Client, api: str, web: str | None, clie
     respuesta = _pedir(cliente, "GET", f"{api}/api/reservas/salud")
     datos = respuesta.json() if not isinstance(respuesta, str) and respuesta.status_code == 200 else {}
     lista = {p["clave"]: (p["marca"], p["texto"]) for p in datos.get("habilitacion", [])}
+    apuran = {p["clave"] for p in datos.get("habilitacion", []) if p.get("apura")}
     if set(lista) != set(PUNTOS):
         return [_mal("No se pudo leer la lista de habilitación de /salud: ¿el deploy es de este código?")]
     if plan_pago:
@@ -341,7 +383,7 @@ def chequear_habilitacion(cliente: httpx.Client, api: str, web: str | None, clie
     if lista["dominio"][0] == "✔":
         del_qr = _direccion_del_qr(cliente_web, web) if web and cliente_web else ""
         if del_qr == "prueba":
-            lista["dominio"] = ("✘", "La dirección que va en el QR es de prueba (NEXT_PUBLIC_RESERVAS_WEB_PUBLICA)")
+            lista["dominio"] = ("✘", "La dirección que va en el QR es de prueba (RESERVAS_WEB_URL en la web del puente)")
         elif del_qr != "propia":
             lista["dominio"] = ("a confirmar", "El dominio de la API es propio; falta mirar el que va en el QR: corré esto "
                                                "con --web")
@@ -349,7 +391,7 @@ def chequear_habilitacion(cliente: httpx.Client, api: str, web: str | None, clie
         lista["politica"] = _politica_a_la_vista(cliente, api, web, cliente_web) or lista["politica"]
     abierto = datos.get("solo_demo") is False
     return [Resultado("?" if marca == "a confirmar" else marca, texto, punto=PUNTOS[clave],
-                      cuenta=abierto or clave == "demo_simulado")
+                      cuenta=abierto or clave == "demo_simulado" or clave in apuran)
             for clave, (marca, texto) in ((clave, lista[clave]) for clave in PUNTOS)]
 
 

@@ -1,4 +1,4 @@
-import { API_RESERVAS } from "../../../reservar/_lib/api";
+import { API_RESERVAS, nadaSiSeMuda } from "../../../reservar/_lib/api";
 
 // El cliente del panel de reservas: manda la clave (X-Clave) solo a /api/reservas/admin y la guarda solo en
 // sessionStorage (se borra al cerrar la pestaña). Nunca va en la dirección ni en localStorage.
@@ -21,6 +21,7 @@ export async function pedir<T>(
   metodo: "GET" | "POST" | "PUT" = "GET",
   cuerpo?: unknown,
 ): Promise<T> {
+  await nadaSiSeMuda();
   let r: Response;
   try {
     r = await fetch(`${API_RESERVAS}/api/reservas/admin${ruta}`, {

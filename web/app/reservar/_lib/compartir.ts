@@ -3,28 +3,6 @@
 import QRCode from "qrcode";
 import type { Via } from "./api";
 
-// La dirección pública de la web, fija al compilar. Es la que va adentro del QR: un QR impreso no se puede cambiar,
-// así que tiene que ser la definitiva (el dominio propio), nunca la de prueba de Render.
-const WEB_PUBLICA = (process.env.NEXT_PUBLIC_RESERVAS_WEB_PUBLICA ?? "").trim().replace(/\/+$/, "");
-
-export type Destino = {
-  base: string;
-  // true si no es la dirección definitiva: falta la variable, no es https o es de onrender.com.
-  deprueba: boolean;
-};
-
-export function destinoDeLosLinks(origenDeLaPagina: string): Destino {
-  let url: URL | null = null;
-  try {
-    url = WEB_PUBLICA ? new URL(WEB_PUBLICA) : null;
-  } catch {
-    url = null;
-  }
-  if (!url) return { base: origenDeLaPagina.replace(/\/+$/, ""), deprueba: true };
-  const deprueba = url.protocol !== "https:" || url.hostname === "onrender.com" || url.hostname.endsWith(".onrender.com");
-  return { base: `${url.origin}${url.pathname.replace(/\/+$/, "")}`, deprueba };
-}
-
 export const linkConVia = (base: string, negocioId: string, via: Via) =>
   `${base}/reservar/?n=${encodeURIComponent(negocioId)}&via=${via}`;
 

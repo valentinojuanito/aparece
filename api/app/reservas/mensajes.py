@@ -12,11 +12,10 @@ se ve en la notificación del teléfono sin abrir el mail.
 import html
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
 
-from .ajustes import _texto
 from .canales import Mensaje
 from .clientes import enmascarar_telefono
+from .direccion import web_url
 from .disponibilidad import DIAS_SEMANA
 from .modelos import ZONA_HORARIA
 from .textos import limpiar
@@ -34,22 +33,6 @@ def _sin_links(texto: str | None, largo: int = 120) -> str:
 def pesos(monto: int) -> str:
     """5000 → «$5.000»."""
     return f"${monto:,}".replace(",", ".")
-
-
-def web_url() -> str | None:
-    """RESERVAS_WEB_URL (la web de Aparecé, por ejemplo https://aparece.com.ar), sin la barra del final, si es https.
-    También http, pero solo a localhost o 127.0.0.1 (para probar en la compu). Si no, None: los mails van sin link, con
-    el número y el código escritos (un link http se puede espiar en el camino, y con él se cancela el turno)."""
-    url = _texto("RESERVAS_WEB_URL").rstrip("/")
-    try:
-        partes = urlsplit(url)
-    except ValueError:
-        return None
-    if partes.query or partes.fragment or not partes.hostname:
-        return None
-    if partes.scheme == "https" or (partes.scheme == "http" and partes.hostname in ("localhost", "127.0.0.1")):
-        return url
-    return None
 
 
 def link_del_turno(reserva_id: str, codigo: str) -> str | None:

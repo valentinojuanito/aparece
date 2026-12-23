@@ -53,8 +53,8 @@ def _puntos() -> dict:
 
 def test_con_todo_puesto_queda_solo_lo_que_se_confirma_a_mano(lista):
     assert {c: p.marca for c, p in _puntos().items()} == {
-        "webhook": "✔", "remitente": "✔", "dominio": "✔", "plan_render": "a confirmar",
-        "respaldo_reciente": "a confirmar", "respaldo_restaurado": "a confirmar", "politica": "✔", "demo_simulado": "✔"}
+        "webhook": "✔", "remitente": "✔", "dominio": "✔", "dominio_aparece": "✔",
+        "plan_render": "a confirmar", "respaldo_reciente": "a confirmar", "respaldo_restaurado": "a confirmar", "politica": "✔", "demo_simulado": "✔"}
 
 
 def _real_con_sena(**datos) -> str:
@@ -125,6 +125,24 @@ def test_sin_dominio_propio(lista, monkeypatch, url):
     assert "ya hay negocios reales" not in _puntos()["dominio"].texto
     _real()
     assert "ya hay negocios reales activos" in _puntos()["dominio"].texto
+
+
+def test_la_direccion_publica_tiene_que_ser_de_aparece(lista, monkeypatch):
+    """Un dominio propio que no es aparece.com.ar no alcanza. Con un negocio real activo, además, apura."""
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://reservas.ejemplo.com.ar")
+    punto = _puntos()["dominio_aparece"]
+    assert _puntos()["dominio"].marca == "✔" and punto.marca == "✘" and not punto.apura
+    _real(activo=False)
+    with sesion() as s:  # uno de prueba de Aparecé no es un cliente
+        A.negocio(s, nombre="De prueba", prueba=True)
+        s.commit()
+    assert not _puntos()["dominio_aparece"].apura
+    _real()
+    punto = _puntos()["dominio_aparece"]
+    assert punto.apura and "ya hay un negocio real activo" in punto.texto
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://reservas.aparece.com.ar")
+    punto = _puntos()["dominio_aparece"]
+    assert punto.marca == "✔" and not punto.apura
 
 
 @pytest.mark.parametrize(("cobra", "conecta", "marca"), [
@@ -245,6 +263,21 @@ def test_mientras_sigue_cerrado_lo_que_falta_no_hace_fallar_el_chequeo_salvo_el_
     assert cuentan() == ["un respaldo de menos de 7 días", "que el demo no cobre de verdad"]  # la política ya está
 
 
+def test_con_un_negocio_real_en_otra_direccion_el_chequeo_falla_aunque_siga_cerrado(lista, cliente, tmp_path, monkeypatch):
+    def cuentan():
+        return [r.texto for r in _chequear(cliente, tmp_path) if r.marca == "✘" and r.cuenta]
+
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://aparece-reservas-web.onrender.com")
+    resultados = _chequear(cliente, tmp_path)
+    assert "que la dirección pública sea de aparece.com.ar" in chequeo.se_puede_habilitar(resultados)
+    assert cuentan() == []
+    _real()
+    [texto] = cuentan()
+    assert "no es de aparece.com.ar" in texto and "ya hay un negocio real activo" in texto
+    monkeypatch.setenv("RESERVAS_WEB_URL", WEB)
+    assert cuentan() == []
+
+
 def test_un_deploy_viejo_sin_la_lista_no_se_da_por_bueno():
     viejo = httpx.Client(transport=httpx.MockTransport(lambda _p: httpx.Response(200, json={"solo_demo": True})))
     resultados = chequeo.chequear_habilitacion(viejo, API, None, None)
@@ -265,6 +298,6 @@ def test_la_lista_no_la_mira_nadie_para_cobrar():
 def test_un_negocio_real_se_cuenta_solo_activo(lista):
     with sesion() as s:
         assert s.get(Negocio, semilla.NEGOCIO_ID).demo
-    assert habilitacion._mirar_la_base() == (True, False, False)
+    assert habilitacion._mirar_la_base() == (True, False, False, False)
     _real()
-    assert habilitacion._mirar_la_base() == (True, True, False)
+    assert habilitacion._mirar_la_base() == (True, True, True, False)

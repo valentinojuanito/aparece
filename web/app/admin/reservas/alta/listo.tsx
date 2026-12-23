@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  destinoDeLosLinks,
   descargar,
   linkConVia,
   linkParaLeer,
   qrEnPng,
   qrEnSvg,
-  type Destino,
 } from "../../../reservar/_lib/compartir";
+import { destinoDeLosLinks, type Destino } from "../../../reservar/_lib/direccion";
 import { AvisoDePrueba, Bloque, Copiar, Texto } from "../../../reservar/_lib/copiar";
 import { IconoDescargar } from "../../../reservar/_lib/iconos";
 import { BOTON_PRINCIPAL, BOTON_SECUNDARIO, Falla, Marco } from "../../../reservar/_lib/ui";

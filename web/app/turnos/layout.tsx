@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Mudanza } from "../reservar/_lib/mudanza";
 
 // Pantalla de un turno (/turnos/?r=ID o /turnos/#r=ID&c=CODIGO): ver, esperar el pago y cancelar. Nunca se indexa, y
 // sin Referer: el link puede llevar el código para ver y cancelar.
@@ -10,5 +11,10 @@ export const metadata: Metadata = {
 };
 
 export default function TurnosLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return children;
+  return (
+    <>
+      <Mudanza />
+      {children}
+    </>
+  );
 }

@@ -7,13 +7,12 @@ si se puede habilitar.
 """
 
 from typing import Literal
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, inspect, select
 
 from ..db import sesion
-from . import avisos, catalogo, mail, mensajes
+from . import avisos, catalogo, direccion, mail
 from .ajustes import ajustes_mp
 from .modelos import EventoMP, Negocio, Politica, Reserva, Servicio
 
@@ -21,27 +20,31 @@ Marca = Literal["✔", "✘", "a confirmar"]
 
 
 class Punto(BaseModel):
-    clave: str = Field(description="webhook, remitente, dominio, plan_render, respaldo_reciente, respaldo_restaurado, "
-                                   "politica o demo_simulado.")
+    clave: str = Field(description="webhook, remitente, dominio, dominio_aparece, plan_render, respaldo_reciente, "
+                                   "respaldo_restaurado, politica o demo_simulado.")
     marca: Marca = Field(description="«a confirmar»: no se puede saber desde el servidor, o falta verlo andar.")
     texto: str
+    apura: bool = Field(default=False, description="true si es un ✘ que ya le toca a un negocio real activo: el chequeo "
+                                                   "termina mal aunque RESERVAS_SOLO_DEMO siga cerrado.")
 
 
-def _punto(clave: str, marca: Marca, texto: str) -> Punto:
-    return Punto(clave=clave, marca=marca, texto=texto)
+def _punto(clave: str, marca: Marca, texto: str, apura: bool = False) -> Punto:
+    return Punto(clave=clave, marca=marca, texto=texto, apura=apura)
 
 
-def _mirar_la_base() -> tuple[bool, bool, bool] | None:
-    """(¿llegó algún aviso con la firma buena?, ¿hay negocios reales activos?, ¿hay un demo que cobra de verdad?), o None
-    si la base no responde."""
+def _mirar_la_base() -> tuple[bool, bool, bool, bool] | None:
+    """(¿llegó algún aviso con la firma buena?, ¿hay negocios reales activos, contando los de prueba de Aparecé?, ¿y sin
+    contarlos?, ¿hay un demo que cobra de verdad?), o None si la base no responde."""
     try:
         with sesion() as s:
             aviso = s.scalar(select(EventoMP.id).limit(1)) is not None  # solo se guardan los de firma válida
             reales = s.scalar(select(Negocio.id).where(Negocio.demo.is_(False), Negocio.activo.is_(True)).limit(1))
+            clientes = s.scalar(select(Negocio.id).where(
+                Negocio.demo.is_(False), Negocio.prueba.is_(False), Negocio.activo.is_(True)).limit(1))
             demos = s.scalars(select(Negocio).where(Negocio.demo.is_(True))).all()
             cobra = ajustes_mp().demo_cobra and any(
                 catalogo.mp_conectado(d) and catalogo.cobra_con_demo_cobra(d) for d in demos)
-            return aviso, reales is not None, cobra
+            return aviso, reales is not None, clientes is not None, cobra
     except Exception:  # noqa: BLE001  como en salud: si la base no anda, se dice y nada más
         return None
 
@@ -66,20 +69,24 @@ def _remitente(hay_reales: bool | None) -> Punto:
     return _punto("remitente", "✔", "Los mails salen con un remitente propio.")
 
 
-def es_de_prueba(url: str | None) -> bool:
-    """¿Es una dirección que no se puede imprimir en un QR? Sin https, de esta máquina o de onrender.com."""
-    partes = urlsplit(url or "")
-    host = partes.hostname or ""
-    return partes.scheme != "https" or "." not in host or host == "onrender.com" or host.endswith(".onrender.com")
-
-
 def _dominio(hay_reales: bool | None) -> Punto:
-    url = mensajes.web_url()
-    if es_de_prueba(url):
+    url = direccion.web_url()
+    if direccion.es_de_prueba(url):
         que = "Falta la dirección pública de la web" if not url else "La dirección pública de la web es de prueba"
         return _punto("dominio", "✘", f"{que} (RESERVAS_WEB_URL): hace falta el dominio propio antes de imprimir un QR"
                       + (", y ya hay negocios reales activos." if hay_reales else "."))
     return _punto("dominio", "✔", "La dirección pública de la web es de un dominio propio.")
+
+
+def _dominio_aparece(hay_clientes: bool | None) -> Punto:
+    """Lo que ve el dueño (su link, su agenda, los mails) tiene que decir aparece.com.ar. Los negocios de prueba de Aparecé
+    no apuran: los ve solo Aparecé."""
+    if direccion.es_de_aparece(direccion.web_url()):
+        return _punto("dominio_aparece", "✔", f"La dirección pública de la web es de {direccion.DOMINIO}.")
+    return _punto("dominio_aparece", "✘", f"La dirección pública de la web no es de {direccion.DOMINIO} "
+                                          f"({direccion.VARIABLE})"
+                  + (", y ya hay un negocio real activo que ve la otra: seguí «Pasar a aparece.com.ar» de deploy.md."
+                     if hay_clientes else ": seguí «Pasar a aparece.com.ar» de deploy.md."), apura=bool(hay_clientes))
 
 
 def _politica() -> Punto:
@@ -122,11 +129,11 @@ def _demo(cobra: bool) -> Punto:
 
 def puntos() -> list[Punto]:
     mirado = _mirar_la_base()
-    aviso, reales, demo_cobra = mirado if mirado else (None, None, False)
+    aviso, reales, clientes, demo_cobra = mirado if mirado else (None, None, None, False)
     demo = _demo(demo_cobra) if mirado else _punto("demo_simulado", "a confirmar", "La base no responde: no se sabe si "
                                                                                     "algún demo cobra de verdad.")
     return [
-        _webhook(aviso), _remitente(reales), _dominio(reales),
+        _webhook(aviso), _remitente(reales), _dominio(reales), _dominio_aparece(clientes),
         _punto("plan_render", "a confirmar", "El plan de Render: con el gratis la API se duerme y los avisos de pago "
                                              "llegan tarde. Miralo en Render."),
         _punto("respaldo_reciente", "a confirmar", "Un respaldo de la base de menos de 7 días (scripts/respaldo.py)."),

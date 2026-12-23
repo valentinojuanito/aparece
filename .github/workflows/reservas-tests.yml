@@ -86,6 +86,14 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Pantallas de reservas en un celular (API interceptada)
         run: node scripts/probar-reservas.mjs
+      # La web compilada con RESERVAS_WEB_URL en un dominio propio: sin el aviso «QR de prueba» y con los links viejos de
+      # onrender.com redirigiendo. Después vuelve la compilación de siempre, para lo que sigue.
+      - name: Con un dominio propio (otra compilación)
+        run: |
+          cp -r out ../out-de-siempre
+          RESERVAS_WEB_URL=https://reservas.aparece.com.ar npm run build
+          DOMINIO=https://reservas.aparece.com.ar node scripts/probar-reservas.mjs
+          rm -rf out && mv ../out-de-siempre out
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

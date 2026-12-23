@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Mudanza } from "./_lib/mudanza";
 
 // Página pública de reservas de un negocio (/reservar/?n=ID). Mientras viva en el puente, sin indexar: cuando llegue a
 // main lo decide Valentino. El título, la descripción, el link canónico y el JSON-LD de cada negocio se ponen en el
@@ -14,5 +15,10 @@ export const metadata: Metadata = {
 };
 
 export default function ReservarLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return children;
+  return (
+    <>
+      <Mudanza />
+      {children}
+    </>
+  );
 }

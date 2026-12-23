@@ -15,6 +15,8 @@
 // Con API_LOCAL=http://localhost:8000 y CLAVE_PANEL=(la ADMIN_CLAVE de esa API), corre además la prueba de punta a punta
 // del alta contra la API local de verdad (nada interceptado): da de alta un negocio de prueba, ocupa un horario desde su
 // agenda y mira que no salga en /reservar. Sin esas dos variables, la saltea y lo dice. Nunca contra Render.
+// Con DOMINIO=https://reservas.aparece.com.ar, y después de compilar con RESERVAS_WEB_URL en esa misma dirección, corre solo
+// las pruebas de esa compilación (las que dicen «dominio propio»): los QR sin aviso y los links viejos que redirigen.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -1259,7 +1261,7 @@ prueba("compartir: cada link lleva su via y el QR lleva exactamente al link con 
   // Mirar esta página no cuenta como visita: pide los servicios sin via.
   const servicios = pedidos.filter((p) => p.ruta.endsWith("/servicios"));
   controlar(servicios.length === 1 && servicios[0].query === "", `pidió los servicios con ${servicios[0]?.query}`);
-  // Sin NEXT_PUBLIC_RESERVAS_WEB_PUBLICA (la build de la prueba no la tiene), el aviso grande de dirección de prueba.
+  // Sin RESERVAS_WEB_URL (la build de la prueba no la tiene), el aviso grande de dirección de prueba.
   const alerta = pagina.getByRole("alert").filter({ hasText: "Este QR apunta a una dirección de prueba. No lo imprimas para un negocio real." });
   controlar(await alerta.isVisible(), "no avisa que el QR apunta a una dirección de prueba");
   // Arreglos del 18/12: más grande, arriba de todo, y repetido en la historia y en el cartel.
@@ -2470,6 +2472,147 @@ prueba("del buscador a /reservar con un horario que ya se ocupó: lo dice y mues
   controlar(pedidos.filter((p) => p.ruta.endsWith("/horarios")).length === antes, "pidió horarios de un servicio mal formado");
 });
 
+// --- La mudanza: de la dirección de onrender.com a la propia (web/app/reservar/_lib/mudanza.tsx) ---
+
+const VIEJA = "https://aparece-reservas-web.onrender.com";
+const NUEVA = "https://reservas.aparece.com.ar";
+
+// out/ servido en las dos direcciones, como hace Render con un dominio propio. La build de la prueba no tiene
+// RESERVAS_WEB_URL: se escribe acá, en el mismo lugar donde la deja la compilación. Lo de la nueva puede tardar.
+async function enLasDosDirecciones(contexto, base, publica, demora = 0) {
+  const abiertas = [];
+  await contexto.route(/^https:\/\/(aparece-reservas-web\.onrender\.com|reservas\.aparece\.com\.ar)\//, async (ruta) => {
+    const url = new URL(ruta.request().url());
+    if (url.pathname.startsWith("/api/")) return ruta.fallback();
+    const r = await fetch(base + url.pathname + url.search);
+    let cuerpo = Buffer.from(await r.arrayBuffer());
+    if (ruta.request().isNavigationRequest()) {
+      abiertas.push(url.origin + url.pathname + url.search);
+      const html = cuerpo.toString();
+      controlar(html.includes('<script data-direccion="">'), `${url.pathname} no tiene el paso a la dirección nueva`);
+      cuerpo = Buffer.from(html.replace('<script data-direccion="">', `<script data-direccion="${publica}">`));
+      if (url.origin === NUEVA && demora) await new Promise((listo) => setTimeout(listo, demora));
+    }
+    return ruta.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") }, body: cuerpo }).catch(() => undefined);
+  });
+  return abiertas;
+}
+
+prueba("mudanza: un link viejo de onrender.com pasa a la misma página del dominio propio, con todo, y no pide nada dos veces", async ({ contexto, base }) => {
+  const id = EJEMPLO.servicios.negocio.id;
+  const llave = "k".repeat(43);
+  const codigo = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+  // La nueva tarda un segundo: la página vieja alcanza a arrancar, y no tiene que pedir ni tocar nada.
+  const abiertas = await enLasDosDirecciones(contexto, base, NUEVA, 1000);
+  const pedidos = await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+  const casos = [
+    [`/reservar/?n=${id}&via=qr`, `/reservar/?n=${id}&via=qr`],
+    [`/reservar/agenda/?n=${id}#k=${llave}`, `/reservar/agenda/?n=${id}#k=${llave}`],
+    [`/reservar/espera/?e=esp1#c=${codigo}`, `/reservar/espera/?e=esp1#c=${codigo}`],
+    [`/reservar/compartir/?n=${id}`, `/reservar/compartir/?n=${id}`],
+    ["/reservar/privacidad/", "/reservar/privacidad/"],
+    ["/admin/reservas/alta/", "/admin/reservas/alta/"],
+    // La página saca el código de la barra al leerlo: queda el número.
+    [`/turnos/#r=res1&c=${codigo}`, "/turnos/?r=res1"],
+  ];
+  for (const [viejo, nuevo] of casos) {
+    pedidos.length = 0;
+    abiertas.length = 0;
+    const pagina = await contexto.newPage();
+    await pagina.goto(VIEJA + viejo, { waitUntil: "commit" });
+    await pagina.waitForURL(NUEVA + nuevo);
+    await pagina.waitForTimeout(400);
+    const sinHash = viejo.split("#")[0];
+    controlar(JSON.stringify(abiertas) === JSON.stringify([VIEJA + sinHash, NUEVA + sinHash]), `${viejo}: abrió ${abiertas}`);
+    if (viejo.includes("via=qr")) {
+      const visitas = pedidos.filter((p) => p.ruta.endsWith("/servicios"));
+      controlar(visitas.length === 1 && visitas[0].query === "?via=qr", `contó ${visitas.length} visitas`);
+    }
+    if (viejo.startsWith("/turnos")) {
+      controlar(pedidos.length >= 1 && pedidos[0].cuerpo?.codigo === codigo, "el código del link no llegó a la dirección nueva");
+    }
+    await pagina.close();
+  }
+});
+
+prueba("mudanza: al volver de pagar a la dirección vieja, el código guardado en este navegador viaja a la nueva", async ({ contexto, base }) => {
+  const codigo = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+  await enLasDosDirecciones(contexto, base, NUEVA, 500);
+  const pedidos = await conApi(contexto, async () => [404, { detail: "no" }]);
+  // Guardado solo en la dirección vieja, como quedó al reservar.
+  await contexto.addInitScript(([vieja, c, fin]) => {
+    if (location.origin === vieja) localStorage.setItem("aparece-reservas", JSON.stringify({ reservas: { res1: { codigo: c, fin, vence: null } }, pedidos: {} }));
+  }, [VIEJA, codigo, iso(ahora + 24 * 60 * MINUTO)]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${VIEJA}/turnos/?r=res1&status=approved`, { waitUntil: "commit" });
+  await pagina.waitForURL(`${NUEVA}/turnos/?r=res1`);
+  await pagina.waitForTimeout(400);
+  controlar(pedidos.length >= 1 && pedidos.every((p) => p.cuerpo?.codigo === codigo), "la dirección nueva no recibió el código");
+  // Una reserva que este navegador no conoce pasa igual, sin código: la pantalla pide el teléfono.
+  pedidos.length = 0;
+  await pagina.goto(`${VIEJA}/turnos/?r=otra`, { waitUntil: "commit" });
+  await pagina.waitForURL(`${NUEVA}/turnos/?r=otra`);
+  controlar(!pedidos.length, "consultó una reserva sin código");
+});
+
+prueba("mudanza: con la dirección de prueba no redirige nada, y en la nueva tampoco (no da vueltas)", async ({ contexto, base }) => {
+  const id = EJEMPLO.servicios.negocio.id;
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+  const abiertas = await enLasDosDirecciones(contexto, base, "");
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${VIEJA}/reservar/?n=${id}`);
+  await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+  controlar(abiertas.length === 1 && pagina.url() === `${VIEJA}/reservar/?n=${id}`, `sin dominio propio fue a ${pagina.url()}`);
+  const otro = await contexto.browser().newContext();
+  try {
+    await conApi(otro, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+    const deNuevo = await enLasDosDirecciones(otro, base, NUEVA);
+    const directa = await otro.newPage();
+    await directa.goto(`${NUEVA}/reservar/?n=${id}`);
+    await directa.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+    controlar(deNuevo.length === 1, `la dirección nueva se abrió ${deNuevo.length} veces`);
+  } finally {
+    await otro.close();
+  }
+});
+
+// --- Con la web compilada de verdad con un dominio propio (DOMINIO=…) ---
+
+if (process.env.DOMINIO) {
+  prueba("dominio propio: el aviso «QR de prueba» no está, y el QR y los links llevan al dominio propio", async ({ contexto, base }) => {
+    await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+    const id = EJEMPLO.servicios.negocio.id;
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${base}/reservar/compartir/?n=${id}`);
+    await pagina.locator('img[data-qr="pantalla"]').waitFor();
+    await pagina.locator('img[data-qr="historia"]').waitFor();
+    const texto = await pagina.locator("body").innerText();
+    controlar(!/dirección de prueba/i.test(texto), "sigue diciendo que la dirección es de prueba");
+    const alt = await pagina.locator('img[data-qr="historia"]').getAttribute("alt");
+    controlar(!/dirección de prueba/i.test(alt), "la historia sigue diciendo que la dirección es de prueba");
+    const delQr = await leerQr(pagina, 'img[data-qr="pantalla"]', 600);
+    controlar(delQr === `${process.env.DOMINIO}/reservar/?n=${id}&via=qr`, `el QR lleva a ${delQr}`);
+    for (const [nombre, valor] of [["direccion-del-qr", "propia"], ["direccion-publica", process.env.DOMINIO]]) {
+      const leido = await pagina.locator(`meta[name="${nombre}"]`).getAttribute("content");
+      controlar(leido === valor, `${nombre} dice ${leido}`);
+    }
+  });
+
+  prueba("dominio propio: el QR viejo de onrender.com abre la página de siempre en el dominio propio", async ({ contexto, base }) => {
+    const id = EJEMPLO.servicios.negocio.id;
+    await conApi(contexto, async (p) => (p.ruta.endsWith("/servicios") ? [200, EJEMPLO.servicios] : [404, { detail: "no" }]));
+    await contexto.route((url) => [VIEJA, process.env.DOMINIO].includes(url.origin) && !url.pathname.startsWith("/api/"), async (ruta) => {
+      const url = new URL(ruta.request().url());
+      const r = await fetch(base + url.pathname + url.search);
+      return ruta.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") }, body: Buffer.from(await r.arrayBuffer()) });
+    });
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${VIEJA}/reservar/?n=${id}&via=qr`, { waitUntil: "commit" });
+    await pagina.waitForURL(`${process.env.DOMINIO}/reservar/?n=${id}&via=qr`);
+    await pagina.getByRole("heading", { name: "Elegí el servicio" }).waitFor();
+  });
+}
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();
@@ -2483,6 +2626,7 @@ let fallas = 0;
 const [parte, partes] = (process.env.PARTE ?? "1/1").split("/").map(Number);
 const elegidas = pruebas
   .filter((p) => !process.env.SOLO || p.nombre.includes(process.env.SOLO))
+  .filter((p) => !process.env.DOMINIO || p.nombre.startsWith("dominio propio"))
   .filter((_, i) => i % partes === parte - 1);
 for (const { nombre, fn } of elegidas) {
   const contexto = await navegador.newContext({ ...celular, locale: "es-AR" });

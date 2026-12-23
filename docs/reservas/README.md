@@ -85,7 +85,7 @@ $env:NEXT_PUBLIC_RESERVAS_API_URL = "http://localhost:8000"
 npm run dev
 ```
 
-Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. Con `ADMIN_CLAVE` en `api/.env`, el alta de un negocio está en `http://localhost:3000/admin/reservas/alta/`. La página para compartir del demo está en `http://localhost:3000/reservar/compartir/?n=consultorio-demo`; para que el QR apunte a la dirección pública de verdad, al armar la web va `NEXT_PUBLIC_RESERVAS_WEB_PUBLICA` (ver [`deploy.md`](deploy.md), paso 8). Sin esa variable la página avisa que el QR es de prueba.
+Abrí `http://localhost:3000/reservar/?n=consultorio-demo`. Con `ADMIN_CLAVE` en `api/.env`, el alta de un negocio está en `http://localhost:3000/admin/reservas/alta/`. La página para compartir del demo está en `http://localhost:3000/reservar/compartir/?n=consultorio-demo`; para que el QR apunte a la dirección pública de verdad, al armar la web va `RESERVAS_WEB_URL` (ver [`deploy.md`](deploy.md), paso 8). Sin esa variable la página avisa que el QR es de prueba.
 
 ## Pruebas
 
@@ -188,6 +188,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
+| `direccion.py` | La dirección pública: de `RESERVAS_WEB_URL` salen los links, la dirección de la API, los avisos de Mercado Pago, CORS y los hosts del MCP. |
 | `semilla.py` | Carga los negocios de demostración: el Consultorio Demo, la Estética Demo y, para el buscador, Dental Palermo Demo y Sonrisas Belgrano Demo (cada uno por su id, sin pisar lo cargado), y sus turnos ya tomados de cada día. |
 
 **Lo demás**
@@ -212,7 +213,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/_lib/` | Lo común de las pantallas: `diseno.css` (colores, botones, píldoras, estados), `ui.tsx` (piezas), `iconos.tsx` (íconos SVG en línea) y `api.ts` (pedidos a la API y lo que guarda el navegador). Cómo se usa: [`diseno.md`](diseno.md). |
 | `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
 | `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno, y si es de un link de reservas (`/reservar/…`), de ese link, no del informe. No importa nada del módulo. |
-| `web/scripts/probar-reservas.mjs` | La prueba de esas pantallas en el navegador, con la API interceptada (`SOLO=texto` corre solo las que lo tienen en el nombre). |
+| `web/scripts/probar-reservas.mjs` | La prueba de esas pantallas en el navegador, con la API interceptada (`SOLO=texto` corre solo las que lo tienen en el nombre; `DOMINIO=…`, las de la web compilada con un dominio propio). |
+| `web/app/reservar/_lib/direccion.ts`, `mudanza.tsx` | La dirección pública en la web (la misma `RESERVAS_WEB_URL`) y el paso de los links viejos de `onrender.com` a la nueva. |
 | `web/scripts/capturas-demo.mjs` | Saca las capturas de todo lo que ve el dueño en la demo, en celular y en compu, contra la API local, y falla si una pantalla tiene un texto técnico, un monto mal escrito, scroll horizontal o un botón chico. |
 | `web/scripts/grabar-demo.mjs` | Graba el video del demo contra la API local y controla que la reserva llegue a la agenda en menos de 20 s (día 7). |
 | `web/scripts/contraste.mjs` | Controla que los colores de `diseno.css` lleguen a 4.5:1 (3:1 los bordes de campos) y que ninguna pantalla del módulo use letra de menos de 13 px. Corre en la CI. |

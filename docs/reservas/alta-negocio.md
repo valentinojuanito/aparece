@@ -4,7 +4,7 @@ Guía para hacer el alta con el dueño al lado, en unos 10 minutos. No hace falt
 
 Vas a usar:
 
-- **La pantalla de alta:** `https://aparece-reservas-web.onrender.com/admin/reservas/alta/` (cuando haya dominio propio, el del dominio). Pide la clave del panel, `ADMIN_CLAVE`. La clave queda solo en esa pestaña. **Nunca se la des a un negocio ni la escribas en su celular:** abre los datos de todos.
+- **La pantalla de alta:** `https://aparece-reservas-web.onrender.com/admin/reservas/alta/` (con el dominio propio, `https://reservas.aparece.com.ar/admin/reservas/alta/`). Pide la clave del panel, `ADMIN_CLAVE`. La clave queda solo en esa pestaña. **Nunca se la des a un negocio ni la escribas en su celular:** abre los datos de todos.
 - **El celular del dueño**, para conectar su Mercado Pago y guardar su agenda.
 
 ## 1. Antes: qué pedirle al dueño
@@ -106,7 +106,7 @@ Mientras falte algo de esta lista, `RESERVAS_SOLO_DEMO` queda en `1` y ningún n
 
 1. **Webhook de Mercado Pago:** la clave secreta está cargada y ya entró un aviso con la firma válida.
 2. **Remitente propio:** los mails salen de un dominio de Aparecé y no del de prueba de Resend, que no les llega a los pacientes.
-3. **Dominio propio:** el link y el QR no apuntan a `onrender.com`.
+3. **Dominio propio:** el link y el QR no apuntan a `onrender.com`, y son de `aparece.com.ar` ([`deploy.md`](deploy.md), sección 17). Con un negocio real ya activo, el chequeo falla hasta que esté.
 4. **Plan de Render:** la API está en un plan pago, que no se duerme. Se mira a mano.
 5. **Respaldo:** hay uno de menos de 7 días, y alguna vez se restauró uno en una base aparte y tenía las reservas.
 6. **Política de cancelación:** la persona la ve antes de pagar, en la web y por un agente, y cada reserva guarda la versión y el texto que aceptó. El chequeo lo mira de verdad: en la base (las columnas y la tabla están, y ningún negocio real activo que pide seña está sin política) y desde afuera (las tools la devuelven y `/reservar` la muestra). La devolución sigue sin ser automática: la hace el negocio.
