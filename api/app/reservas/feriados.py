@@ -20,11 +20,12 @@ De dónde salen las fechas (consultadas el 23/12/2026):
   https://www.argentina.gob.ar/normativa/nacional/norma-421799/texto
 
 Las fechas de 2027 salen de la ley: las fijas, las que dependen de la Pascua (28/3/2027) y las trasladables que caen de
-martes a viernes. Quedó AFUERA, sin confirmar: el Día de la Soberanía Nacional (20/11/2027), que cae sábado y puede pasar
-al viernes 19 o al lunes 22. Tampoco hay norma con los días turísticos de 2027. Cuando salgan, se suman acá.
+martes a viernes. Coinciden con la lista que publicó La Nación el 23/12/2026. El decreto de 2027 todavía no salió: cuando
+salga, CONFIRMAR los tres trasladados (21/6, 16/8 y 11/10). Quedó AFUERA, sin confirmar: el Día de la Soberanía Nacional
+(20/11/2027), que cae sábado y puede pasar al viernes 19 o al lunes 22. Tampoco hay norma con los días turísticos de 2027.
 
-No están los feriados provinciales o de una ciudad ni los días no laborables religiosos: cada negocio los cierra desde su
-agenda. Antes de que termine 2027 hay que cargar 2028.
+No están los feriados provinciales o de una ciudad ni los días no laborables de cada religión (el Jueves Santo sí, porque
+es para todos): cada negocio los cierra desde su agenda. Antes de que termine 2027 hay que cargar 2028.
 """
 
 from datetime import date
@@ -68,12 +69,13 @@ NACIONALES: dict[date, str] = {
     date(2027, 12, 25): "Navidad",
 }
 
-# Los días no laborables con fines turísticos («puentes»). No son feriados: cada empleador decide. Están anotados y
-# APAGADOS: nada los usa, y esos días se ofrecen turnos como cualquier otro.
-PUENTES: dict[date, str] = {
+# Los días no laborables: los turísticos («puentes») y el Jueves Santo. No son feriados: cada empleador decide. Están
+# anotados y APAGADOS: nada los usa, y esos días se ofrecen turnos como cualquier otro.
+NO_LABORABLES: dict[date, str] = {
     date(2026, 3, 23): "Día no laborable con fines turísticos",
     date(2026, 7, 10): "Día no laborable con fines turísticos",
     date(2026, 12, 7): "Día no laborable con fines turísticos",
+    date(2027, 3, 25): "Jueves Santo",
 }
 
 

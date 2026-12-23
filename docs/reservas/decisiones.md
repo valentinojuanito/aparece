@@ -1269,3 +1269,10 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **Un turno que ya estaba no se toca.** La agenda dice «Es feriado». Tampoco cambia nada de la plata: una reserva retenida en un feriado que se paga a tiempo se confirma, y un pago tardío sigue las reglas de siempre (si el horario sigue libre, se confirma). No se trata como un día que el dueño cerró, porque no hay un momento en que «cerró».
 - **Las descripciones de `ver_horarios` y `buscar_turnos` no cambiaron.** «Si vienen horarios en un feriado, ofrecelos igual» sigue siendo cierto: si vienen, el negocio atiende.
 - **Para un negocio real esto solo saca horarios.** Los que ya existen quedan en «no atiende».
+
+## Pulido 2: lo que ve el dueño (23/12/2026, rama `puente-pantallas`)
+
+### Los feriados de 2027
+
+- **La lista coincide con la que publicó La Nación el 23/12/2026.** Solo faltaba el Jueves Santo (25/3/2027), que no es feriado sino día no laborable: va en `NO_LABORABLES` (antes `PUENTES`), apagado como los turísticos.
+- **El decreto de 2027 no salió.** Cuando salga hay que confirmar los tres trasladados (21/6, 16/8 y 11/10) y el 20/11, que sigue afuera.

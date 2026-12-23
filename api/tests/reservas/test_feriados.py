@@ -91,9 +91,26 @@ def test_la_lista_tiene_los_feriados_confirmados_y_ninguno_inventado():
     assert not [d for d in n if d.year == 2027 and d.month == 11]
 
 
-def test_los_puentes_turisticos_van_aparte_y_apagados(dos):
-    assert date(2026, 12, 7) in feriados.PUENTES and not set(feriados.PUENTES) & set(feriados.NACIONALES)
-    assert feriados.nombre(date(2026, 12, 7)) is None
+def test_las_fechas_de_2027_son_las_publicadas():
+    """La lista de La Nación del 23/12/2026. El decreto de 2027 no salió: si cambia un trasladado, cambia acá también."""
+    inamovibles = {(1, 1), (2, 8), (2, 9), (3, 24), (3, 26), (4, 2), (5, 1), (5, 25), (6, 20), (7, 9), (12, 8), (12, 25)}
+    trasladados = {(6, 21), (8, 16), (10, 11)}  # Güemes, San Martín y Diversidad Cultural
+    assert {(d.month, d.day) for d in feriados.NACIONALES if d.year == 2027} == inamovibles | trasladados
+    # Lo que todavía viene de 2026.
+    assert [d for d in feriados.NACIONALES if d.year == 2026 and d >= AHORA.date()] == [NAVIDAD]
+
+
+def test_los_dias_no_laborables_van_aparte_y_apagados(dos):
+    assert not set(feriados.NO_LABORABLES) & set(feriados.NACIONALES)
+    assert date(2026, 12, 7) in feriados.NO_LABORABLES and feriados.nombre(date(2026, 12, 7)) is None
+
+
+def test_el_jueves_santo_es_no_laborable_y_se_ofrecen_turnos_igual(dos, reloj):
+    jueves = date(2027, 3, 25)
+    assert feriados.NO_LABORABLES[jueves] == "Jueves Santo" and feriados.nombre(jueves) is None
+    reloj(bsas(date(2027, 3, 22), "10:00"))
+    # El que no atiende los feriados ofrece el jueves y no el viernes.
+    assert _dias(CERRADO, jueves, jueves + timedelta(days=2)) == {"2027-03-25", "2027-03-27"}
 
 
 # --- El motor ---
