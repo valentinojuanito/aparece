@@ -1746,9 +1746,11 @@ prueba("agenda sin el link del dueño: los feriados se ven y no se pueden abrir"
 prueba("dejar la demo como nueva: solo en un demo y con el link del dueño, pide confirmación y muestra la agenda limpia", async ({ contexto, base }) => {
   const LLAVE = "Ag6_".repeat(10) + "abc";
   let limpia = false;
+  let falla = true;
   const boton = { name: "Dejar la demo como nueva" };
   const pedidos = await conAgenda(contexto, async (p) => {
     if (p.ruta.endsWith("/agenda/demo/reinicio")) {
+      if (falla) return [429, { detail: "Demasiados pedidos: esperá un minuto." }];
       limpia = true;
       return [200, { ok: true, reservas: 1, quedan: 0 }];
     }
@@ -1769,14 +1771,20 @@ prueba("dejar la demo como nueva: solo en un demo y con el link del dueño, pide
   pagina.once("dialog", (d) => void d.dismiss());
   await pagina.getByRole("button", boton).click();
   controlar(!pedidos.some((p) => p.metodo === "POST"), "borró sin confirmar");
+  // Si falla, se sube hasta el aviso: el botón está al final y no se vería.
+  pagina.once("dialog", (d) => void d.accept());
+  await pagina.getByRole("button", boton).click();
+  await pagina.getByText("No se pudo dejar la demo como nueva. Demasiados pedidos", { exact: false }).waitFor();
+  await pagina.waitForFunction(() => window.scrollY === 0);
+  falla = false;
   pagina.once("dialog", (d) => void d.accept());
   await pagina.getByRole("button", boton).click();
   await pagina.getByText("Listo: la demo quedó como nueva.", { exact: true }).waitFor();
   controlar(!(await pagina.locator("li", { hasText: "Limpieza" }).count()), "la agenda sigue con el turno");
   await pagina.waitForFunction(() => window.scrollY === 0);
   const posts = pedidos.filter((p) => p.metodo === "POST");
-  controlar(posts.length === 1 && posts[0].ruta === "/api/reservas/negocios/consultorio-demo/agenda/demo/reinicio" &&
-    posts[0].llave === LLAVE && posts[0].clave === null, JSON.stringify(posts));
+  controlar(posts.length === 2 && posts[1].ruta === "/api/reservas/negocios/consultorio-demo/agenda/demo/reinicio" &&
+    posts[1].llave === LLAVE && posts[1].clave === null, JSON.stringify(posts));
 });
 
 prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada para ocupar", async ({ contexto, base }) => {
@@ -1832,10 +1840,10 @@ prueba("agenda del dueño: la cabecera cuenta los turnos recuperados por la list
   await conAgenda(contexto, async (p) => {
     if (p.llave !== LLAVE) return [401, { detail: "Ese link de la agenda no anda." }];
     return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [
-      turnoDe({ reserva_id: id, de_la_lista_de_espera: true, sena: 5000, sena_pagada: true, canal: "claude", via: "" }),
-      turnoDe({ reserva_id: id.replace("f1", "f2"), hora: "10:00", hora_fin: "10:45", estado: "retenida",
+      turnoDe({ reserva_id: id, dia: hoyAr, de_la_lista_de_espera: true, sena: 5000, sena_pagada: true, canal: "claude", via: "" }),
+      turnoDe({ reserva_id: id.replace("f1", "f2"), dia: hoyAr, hora: "10:00", hora_fin: "10:45", estado: "retenida",
         de_la_lista_de_espera: true, canal: "claude", via: "" }),
-      turnoDe({ reserva_id: id.replace("f1", "f3"), hora: "11:00", hora_fin: "11:45" })] }),
+      turnoDe({ reserva_id: id.replace("f1", "f3"), dia: hoyAr, hora: "11:00", hora_fin: "11:45" })] }),
       anteriores: [], ayer_sin_marcar: 0, faltas: null, recuperados }];
   });
   const pagina = await contexto.newPage();
@@ -1843,6 +1851,8 @@ prueba("agenda del dueño: la cabecera cuenta los turnos recuperados por la list
   const cabecera = pagina.getByRole("group", { name: "Lista de espera" });
   await cabecera.getByText("turnos recuperados por la lista de espera, en los últimos 30 días").waitFor();
   controlar((await cabecera.locator("strong").innerText()) === "2", "no muestra los 2 turnos recuperados");
+  // El que se ofreció y nadie tomó no se cuenta: son 2 y no 3.
+  await pagina.getByText(/^Hoy tenés 2 turnos/).waitFor();
   await cabecera.getByText("$10.000").waitFor();
   await cabecera.getByText("1 persona", { exact: true }).waitFor();
   // El recuperado lleva su marca; el que todavía nadie tomó no dice «Espera la seña».

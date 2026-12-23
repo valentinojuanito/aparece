@@ -93,7 +93,7 @@ type DatosDeLaAgenda = {
 
 const CADA_MS = 15_000;
 // Al abrir, si el servidor está arrancando puede contestar mal o cortar: se espera un rato antes de decir que falló.
-const ARRANCANDO_MS = 40_000;
+const ARRANCANDO_MS = 75_000; // más que el minuto que dice el aviso de demora
 const REINTENTO_MS = 4_000;
 const GUARDADA = "aparece-agenda-clave";
 
@@ -205,9 +205,14 @@ function sena(t: Turno): string | null {
   return `Seña ${pesos(t.sena)} paga`;
 }
 
+const ofrecidoYSinTomar = (t: Turno) => t.estado === "retenida" && !!t.de_la_lista_de_espera && !t.sena_pagada;
+
 // Lo primero que se lee: cuántos turnos quedan hoy y a qué hora es el próximo.
 function comoVieneHoy(turnos: Turno[], ahora: string): string {
-  const enPie = turnos.filter((t) => ["retenida", "confirmada", "asistio", "ausente"].includes(t.estado));
+  // Uno ofrecido a la lista de espera que todavía nadie tomó no es un turno.
+  const enPie = turnos.filter(
+    (t) => ["retenida", "confirmada", "asistio", "ausente"].includes(t.estado) && !ofrecidoYSinTomar(t),
+  );
   if (!enPie.length) return "Hoy no tenés turnos";
   const cuantos = enPie.length === 1 ? "Hoy tenés 1 turno" : `Hoy tenés ${enPie.length} turnos`;
   const proximo = enPie.map((t) => t.hora).filter((h) => h >= ahora).sort()[0];
@@ -436,11 +441,11 @@ function Agenda() {
       setAviso(`Listo: la demo quedó como nueva.${quedan ? resto : ""}`);
       setVerAnteriores(false);
       await cargar();
-      window.scrollTo({ top: 0 }); // el botón está al final y el aviso, arriba
     } catch (e) {
-      setAviso((e as Error).message);
+      setAviso(`No se pudo dejar la demo como nueva. ${(e as Error).message}`);
     } finally {
       setOcupado(null);
+      window.scrollTo({ top: 0 }); // salga bien o mal: el botón está al final y el aviso, arriba
     }
   }
 

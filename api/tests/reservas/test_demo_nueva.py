@@ -1,13 +1,14 @@
 """«Dejar la demo como nueva»: limpia un negocio de demostración y solo ese. Uno real o de prueba se rechaza y no pierde
 nada, aunque se llame a la función directo."""
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.db import sesion
-from app.reservas import bloqueos, demo_nueva, disponibilidad, llave_agenda, semilla
+from app.reservas import bloqueos, demo_nueva, disponibilidad, llave_agenda, reservas, semilla
 from app.reservas.disponibilidad import NoExiste
 from app.reservas.modelos import (
     Acceso, Aviso, Bloque, Bloqueo, CodigoDeEspera, Contador, Envio, Espera, Excepcion, FeriadoAbierto, Negocio, Pago,
@@ -172,3 +173,23 @@ def test_si_reponer_falla_lo_borrado_queda_borrado(base, monkeypatch):
     monkeypatch.setattr(semilla, "ocupar_demos", rota)
     assert _reiniciar(base).status_code == 200
     assert _foto(DEMO)["res_reservas"] == []
+
+
+def test_no_se_traba_con_una_reserva_que_se_esta_cancelando(base):
+    """Confirmar y cancelar toman la reserva y después el negocio; el reinicio, al revés. Con el negocio tomado FOR
+    UPDATE, Postgres cortaba a uno de los dos."""
+    una = _usar(DEMO)
+    with sesion() as s:
+        if s.get_bind().dialect.name != "postgresql":
+            pytest.skip("SQLite escribe de a uno: no hay filas tomadas")
+        s.execute(text("SET LOCAL lock_timeout = '3s'"))
+        assert reservas._tomar(s, una) is not None
+        with ThreadPoolExecutor(max_workers=1) as hilo:
+            reinicio = hilo.submit(demo_nueva.dejar_como_nueva, DEMO, ahora=AHORA)
+            try:
+                with pytest.raises(TimeoutError):
+                    reinicio.result(timeout=1)  # ya tomó el negocio y espera por esta reserva
+                assert reservas._compartir_negocio(s, DEMO)  # con FOR UPDATE, acá se trababan
+            finally:
+                s.rollback()
+            assert reinicio.result(timeout=30).quedan == 0

@@ -6,7 +6,9 @@ link privado, ni los contadores.
 
 - Es la única parte del módulo que borra reservas. Se puede porque en un demo son inventadas; un negocio real o de prueba
   recibe NoEsDemo (403), aunque se llame a la función directo.
-- Con la fila del negocio tomada (FOR UPDATE): las reservas nuevas, los cierres y otro reinicio esperan.
+- Con la fila del negocio tomada (FOR NO KEY UPDATE): los cierres, las ediciones y otro reinicio esperan. Una reserva
+  nueva o una que se confirma o se cancela en ese instante no: esas toman primero la reserva y después el negocio, y con
+  FOR UPDATE se trabarían entre sí. Una que entra justo mientras se limpia puede quedar.
 - Una reserva con un pago de Mercado Pago (RESERVAS_DEMO_COBRA=1) no se borra: es plata de verdad, y su aviso puede
   llegar después. Tampoco una que esté anotada en una agenda externa. Se dice cuántas quedaron.
 
@@ -43,7 +45,7 @@ def dejar_como_nueva(negocio_id: object, *, ahora: datetime | None = None) -> De
     """Errores: NoExiste y NoEsDemo. Repetirla no cambia nada."""
     momento = ahora or disponibilidad._ahora()
     with _transaccion() as s:
-        negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id).with_for_update()).first() \
+        negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id).with_for_update(key_share=True)).first() \
             if es_id(negocio_id) else None
         if negocio is None:
             raise NoExiste("No existe ese negocio.")

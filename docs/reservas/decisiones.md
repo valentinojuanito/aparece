@@ -1287,7 +1287,7 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **Las acciones siguen plegadas,** como estaba decidido, pero el texto dice qué hay: «¿Vino o faltó?» cuando el turno terminó y «Más opciones» (cancelar) antes.
 - **Nada dice «CSV»:** «Bajar para Excel» y «Bajar para Google Sheets». El archivo es el mismo.
 - **Las fechas con día de semana van con el mes escrito** («miércoles 6 de enero, 10:30»), también el título de cada día, que arma la API. Las píldoras para elegir día siguen con «6/1», porque son botones chicos. Los textos de la API para asistentes y los mails siguen con dd/mm: no son pantallas y sus tests fijan ese formato.
-- **Al abrir la agenda, un error de los primeros 40 segundos se espera en vez de mostrarse.** Render gratis contesta 502 o corta mientras arranca. La página dice «Estamos abriendo la agenda» y prueba sola cada 4 segundos. Sin señal en el celular, el error sale enseguida.
+- **Al abrir la agenda, un error de los primeros 75 segundos se espera en vez de mostrarse.** Render gratis contesta 502 o corta mientras arranca. La página dice «Estamos abriendo la agenda» y prueba sola cada 4 segundos. Sin señal en el celular, el error sale enseguida.
 - **Un horario que se ocupó cambia el botón de abajo a «Elegir otro horario».** El mensaje de la API le hablaba a un asistente («pedí los horarios de nuevo»). Con otro error, como el tope de turnos por teléfono, quedan los dos botones: puede servir corregir los datos.
 - **El número de reserva va plegado** en la pantalla del turno. Es largo y no lo usa nadie que tenga el link.
 - **Los primeros pasos del alta se guardan en `localStorage`,** solo en `primeros-pasos.tsx`: qué casillas se marcaron, por negocio. La clave del panel sigue en `sessionStorage` y un test controla las dos cosas. Mercado Pago conectado se marca solo.
@@ -1304,6 +1304,7 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **También saca los días cerrados y los feriados abiertos.** El pedido hablaba de bloqueos, pero un día cerrado en la charla anterior deja la demo sin horarios.
 - **Los turnos tomados de la semilla se quedan, y se reponen los que alguien liberó.** El horario puede no ser el mismo: sale de los que estén libres.
 - **No borra una reserva con un pago de Mercado Pago ni una anotada en una agenda externa.** Con `RESERVAS_DEMO_COBRA=1` puede haber plata de verdad y el aviso puede llegar después. Devuelve cuántas quedaron.
+- **No traba a quien está reservando.** Toma el negocio sin frenar una reserva que se confirma o se cancela en ese instante (en Postgres se esperaban una a la otra). A cambio, una reserva que entra justo mientras se limpia puede quedar: se toca el botón otra vez.
 - **No toca los contadores.** «Veces que te miraron hoy» sigue sumando entre charlas.
 - **No carga reservas de ejemplo.** La agenda queda sin turnos hasta que alguien reserve. Llenarla con pacientes inventados mezclaría reservas falsas con los números; quedó anotado, sin hacer.
 

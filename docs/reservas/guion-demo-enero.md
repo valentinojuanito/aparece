@@ -87,7 +87,7 @@ En la agenda del Consultorio Demo, abierta con tu link privado, bajá hasta **«
 
 ## Si Render tarda
 
-- **La pantalla dice «Estamos abriendo la agenda, tarda unos segundos».** Está bien: prueba sola hasta 40 segundos. Decí «es un servidor de prueba, se está despertando» y seguí hablando de la política o de la seña.
-- **Pasó un minuto y sigue igual.** Tocá «Probar de nuevo» una vez. Si no abre, seguí con las capturas de esta carpeta, en el orden del guion: tenelas en el celular desde antes.
+- **La pantalla dice «Estamos abriendo la agenda, tarda unos segundos».** Está bien: prueba sola durante poco más de un minuto. Decí «es un servidor de prueba, se está despertando» y seguí hablando de la política o de la seña.
+- **Dice «No pudimos abrir la agenda».** Tocá «Probar de nuevo» una vez. Si no abre, seguí con las capturas de esta carpeta, en el orden del guion: tenelas en el celular desde antes.
 - **Claude no encuentra nada.** Fijate que el pedido diga «demo» y que ese día se atienda. Lo mismo está en la web: `https://aparece-reservas-web.onrender.com/reservar/buscar/`.
 - **El QR no abre.** Pasale el link por WhatsApp desde la misma página: es el mismo.
