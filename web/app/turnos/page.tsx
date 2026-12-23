@@ -591,8 +591,9 @@ const BORDE: Record<Tono, string> = {
 };
 
 // Con la agenda del negocio en otro sistema, el turno se confirma recién cuando esa agenda contesta: la seña ya está paga
-// (o no hay) y no falta nada de la persona.
-const faltaLaAgenda = (d: ReservaPublica) => d.estado === "retenida" && !d.falta_pagar_sena && !d.oferta;
+// (o no hay) y no falta nada de la persona. Una oferta sin seña no entra: ahí falta que la persona la tome.
+const faltaLaAgenda = (d: ReservaPublica) =>
+  d.estado === "retenida" && !d.falta_pagar_sena && !(d.oferta && d.servicio.sena === 0);
 
 // La etiqueta de color del estado. Nunca dice «confirmado» si no lo está, y en el demo nunca hay un turno real.
 function estadoDe(d: ReservaPublica, siguiendo: boolean, venceSabido: boolean): { tono: Tono; etiqueta: string } {

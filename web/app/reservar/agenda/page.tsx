@@ -820,7 +820,13 @@ function FilaDeTurno({
   const delEstado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
   // Un turno que se le ofreció a la lista de espera y todavía nadie tomó: no es una reserva que espera la seña.
   const ofrecido = t.estado === "retenida" && !!t.de_la_lista_de_espera;
-  const estado = ofrecido ? { ...delEstado, texto: "Guardado para la lista de espera" } : delEstado;
+  // Ya pagó la seña y falta que conteste la agenda del negocio, si usa la de otro sistema.
+  const faltaConfirmar = t.estado === "retenida" && t.sena_pagada;
+  const estado = faltaConfirmar
+    ? { ...delEstado, texto: "Falta confirmar" }
+    : ofrecido
+      ? { ...delEstado, texto: "Guardado para la lista de espera" }
+      : delEstado;
   const laSena = sena(t);
   const id = t.reserva_id;
   const ruta = id ? rutas + encodeURIComponent(id) : "";

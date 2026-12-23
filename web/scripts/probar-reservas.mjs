@@ -1813,6 +1813,12 @@ prueba("seña pagada con el horario ocupado en la agenda del negocio: ni confirm
   };
   await sinPagarNiConfirmar("esperando");
   controlar(!(await pagina.getByText("Falta la seña").count()), "dice que falta la seña que ya se pagó");
+  // Una oferta de la lista de espera que ya se pagó, igual.
+  respuesta = { ...esperando, oferta: true };
+  await pagina.reload();
+  await pagina.getByText("Falta que conteste la agenda del negocio").waitFor();
+  await sinPagarNiConfirmar("oferta paga");
+  controlar(!(await pagina.getByText(/Falta (pagar )?la seña/).count()), "dice que falta la seña de una oferta que ya se pagó");
   respuesta = enConflicto;
   await pagina.reload();
   await pagina.getByText("El horario se ocupó").first().waitFor();
@@ -1842,6 +1848,20 @@ prueba("agenda del dueño: marca el conflicto y el turno para revisar", async ({
   controlar((await pagina.getByText("Revisá tu agenda").count()) === 1, "no marca el turno para revisar, o marca otro");
   controlar((await pagina.getByText("Acciones", { exact: true }).count()) === 1, "ofrece acciones sobre el conflicto");
   await capturar(pagina, "72-agenda-conflicto.png");
+});
+
+prueba("agenda del dueño: una seña paga que espera a su agenda no figura impaga", async ({ contexto, base }) => {
+  const id = "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  await conAgenda(contexto, async () => [200, { ...agendaDe({ demo: false, conClave: true, turnos: [
+    turnoDe({ reserva_id: id, estado: "retenida", sena: 5000, sena_pagada: true }),
+    turnoDe({ reserva_id: id.replace("f1", "f2"), hora: "10:00", hora_fin: "10:45", estado: "retenida", sena: 5000 })] }),
+    anteriores: [], ayer_sin_marcar: 0, faltas: null }]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${"Ab3-_".repeat(8)}xyz`);
+  await pagina.getByText("Falta confirmar", { exact: true }).waitFor();
+  await pagina.getByText("Seña $5.000 paga", { exact: true }).waitFor();
+  controlar((await pagina.getByText("Espera la seña", { exact: true }).count()) === 1, "la paga dice que espera la seña, o la impaga no");
+  controlar((await pagina.getByText("Seña $5.000 sin pagar", { exact: true }).count()) === 1, "no distingue la paga de la impaga");
 });
 
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {

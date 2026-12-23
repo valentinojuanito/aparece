@@ -1531,6 +1531,11 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
         pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.mp_payment_id == mp_payment_id,
                                            Pago.estado.in_(("aprobado", "pago_sin_turno", "pago_doble"))))
         if pago is None:
+            if reserva.sena_vista is not None and reserva.estado in ("retenida", "vencida"):
+                # La devolvió mientras se esperaba a su agenda, antes de anotarla: ya no hay seña que guarde el lugar. Si
+                # había otro pago esperando, su reintento la vuelve a poner.
+                reserva.sena_vista = None
+                s.commit()
             return False
         if pago.estado == "aprobado":
             otro = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "pago_doble")

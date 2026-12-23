@@ -4,7 +4,7 @@ se guarda de la conexión no vuelve nunca en una respuesta, ni siquiera en un er
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from app.reservas import disponibilidad, reservas
 from app.reservas.agendas import conexion, flujo, fuentes
@@ -96,7 +96,12 @@ def ver(negocio_id: object, *, ahora: datetime | None = None) -> AgendaDelPanel:
 
 def guardar(negocio_id: object, datos: DatosDeAgenda, *, ahora: datetime | None = None) -> AgendaDelPanel:
     """Deja la agenda del negocio como dicen los datos. Errores: NoExiste; DatoInvalido (sin repetir lo que se mandó);
-    TransicionInvalida si cambia de agenda, o de cuenta, con turnos por venir anotados en la de ahora."""
+    TransicionInvalida si pasa a otra externa con turnos por venir anotados en la de ahora, o si justo se está anotando uno.
+
+    - Volver a la propia se puede siempre: es la salida si la externa dejó de andar. Los turnos siguen en pie acá, y lo que
+      quedó anotado allá no se toca.
+    - Con una conexión nueva, las reservas dejan de tener el id de allá (puede ser otra cuenta). La conciliación reconoce
+      cada turno por su número de reserva si es la misma cuenta, o lo anota en la nueva."""
     momento = ahora or disponibilidad._ahora()
     if datos.fuente not in fuentes.FUENTES:
         raise DatoInvalido(f"No hay ninguna agenda con ese nombre. Las que hay: {', '.join(fuentes.FUENTES)}.")
@@ -122,17 +127,28 @@ def guardar(negocio_id: object, datos: DatosDeAgenda, *, ahora: datetime | None 
         cambia = datos.fuente != negocio.fuente_agenda
         if not propia and campos and nueva is None and (cambia or negocio.agenda_conexion_cifrada is None):
             raise DatoInvalido("Falta la conexión: " + ", ".join(campos) + ".")
-        if cambia and s.scalar(select(Reserva.id).where(
+        if (cambia or nueva is not None) and s.scalar(select(Reserva.id).where(
+                Reserva.negocio_id == negocio.id, Reserva.agenda_en_uso > momento).limit(1)) is not None:
+            raise reservas.TransicionInvalida("En este momento se está anotando un turno en la agenda de ahora: probá de "
+                                              "nuevo en un par de minutos.")
+        if cambia and not propia and s.scalar(select(Reserva.id).where(
                 Reserva.negocio_id == negocio.id, Reserva.id_externo_agenda.is_not(None),
                 Reserva.fin > momento).limit(1)) is not None:
-            raise reservas.TransicionInvalida("Hay turnos por venir anotados en la agenda de ahora: para cambiarla tienen "
-                                              "que haber pasado o estar cancelados.")
+            raise reservas.TransicionInvalida("Hay turnos por venir anotados en la agenda de ahora: para pasar a otra, "
+                                              "primero volvé a la propia.")
         servicios = set(s.scalars(select(Servicio.id).where(Servicio.negocio_id == negocio.id)))
         recursos = set(s.scalars(select(Recurso.id).where(Recurso.negocio_id == negocio.id)))
         if any(sv not in servicios or (rec is not None and rec not in recursos) for sv, rec in pares):
             raise DatoInvalido("Un vínculo nombra un servicio o un profesional que no es de ese negocio.")
         if cambia or nueva is not None:
             negocio.agenda_cursor = None  # el de otra agenda, o de otra cuenta, no sirve
+            # Los ids tampoco. Con otra cuenta, la que ya estaba para revisar queda como está: la decide el negocio.
+            suyas = update(Reserva).where(Reserva.negocio_id == negocio.id, Reserva.id_externo_agenda.is_not(None))
+            s.execute((suyas if propia else suyas.where(Reserva.agenda_revisar.is_(None))).values(id_externo_agenda=None)
+                      .execution_options(synchronize_session=False))
+            if propia:
+                s.execute(update(Reserva).where(Reserva.negocio_id == negocio.id, Reserva.agenda_revisar.is_not(None))
+                          .values(agenda_revisar=None).execution_options(synchronize_session=False))
         negocio.fuente_agenda = datos.fuente
         negocio.agenda_conexion_cifrada = None if propia else nueva or (
             None if cambia else negocio.agenda_conexion_cifrada)

@@ -180,12 +180,13 @@ def anotar_reserva(s, reserva: Reserva, tipo: str, *, ahora: datetime | None = N
 
 def anotar_conflicto(s, reserva: Reserva, *, ahora: datetime | None = None) -> None:
     """La persona pagó y no hay turno (reservas.registrar_conflicto): el mail que se lo explica, en la transacción de quien
-    llama. Una sola vez por reserva. Como todos los de un turno, deja de intentarse cuando empieza."""
+    llama. Una sola vez por reserva. Vale también con el turno ya empezado (la agenda pudo contestar tarde): al menos un día."""
     momento = ahora or _ahora()
+    caduca = max(reserva.inicio, momento + timedelta(days=1))
     for canal in CANALES:
         s.add(Envio(clave=f"{CONFLICTO}:{reserva.id}:persona:{canal}", tipo=CONFLICTO, destinatario="persona",
                     canal=canal, negocio_id=reserva.negocio_id, reserva_id=reserva.id, proximo=momento,
-                    caduca=reserva.inicio))
+                    caduca=caduca))
     _despertar_despues_del_commit(s)
 
 

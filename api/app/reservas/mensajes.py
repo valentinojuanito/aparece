@@ -444,7 +444,9 @@ _AL_NEGOCIO_POR_TIPO = {
                  "ella otro horario.",
     "turno_para_revisar": "Este turno está confirmado acá, pero en tu agenda ya no está o figura a otra hora. No lo "
                           "cancelamos: la persona sigue esperando que la atiendas. Si lo mantenés, volvé a anotarlo en tu "
-                          "agenda a la misma hora; si no, cancelalo desde tu agenda de Aparecé y avisale.",
+                          "agenda a la misma hora: el cartel «Revisá tu agenda» queda hasta que pase el turno, y si después "
+                          "se cancela lo tenés que sacar vos. Si no lo mantenés, cancelalo desde tu agenda de Aparecé y "
+                          "avisale.",
 }
 
 

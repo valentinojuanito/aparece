@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from app.db import sesion
 from app.reservas import agenda, avisos, disponibilidad, espera, ficha, metricas, reservas
 from app.reservas.agendas import base, conexion, flujo, fuentes, panel
-from app.reservas.agendas.base import AgendaCaida, Capacidades, Conexion, HorarioTomado, TurnoDelPuente, Vinculo
+from app.reservas.agendas.base import AgendaCaida, AgendaEnUso, Capacidades, Conexion, HorarioTomado, TurnoDelPuente, Vinculo
 from app.reservas.disponibilidad import DatoInvalido, armar_horario_id
 from app.reservas.modelos import Aviso, Bloque, Envio, Espera, Negocio, Pago, Reserva
 from app.reservas.pagos import flujo as pagos
@@ -474,13 +474,57 @@ def test_el_mismo_pedido_dos_veces_a_la_vez_es_una_sola_reserva(e, servicio):
 
     def pide(_):
         salida.wait()
-        return pedir(e, servicio=servicio)
+        try:
+            return pedir(e, servicio=servicio)
+        except AgendaEnUso:  # con seña, el otro todavía no sabe si el horario es suyo: que espere, sin link para pagar
+            return None
 
     with ThreadPoolExecutor(2) as hilos:
-        una, otra = hilos.map(pide, range(2))
-    assert una.reserva_id == otra.reserva_id and len(e.sim.turnos) == 1
+        hechas = [h for h in hilos.map(pide, range(2)) if h is not None]
+    una = hechas[0]
+    assert {h.reserva_id for h in hechas} == {una.reserva_id} and len(e.sim.turnos) == 1
+    assert len(hechas) == 2 or servicio == "consulta"
     final = "retenida" if servicio == "consulta" else "confirmada"
     assert fila(una.reserva_id).estado == final and pedir(e, servicio=servicio).estado == final
+
+
+def test_mientras_no_se_sabe_si_se_aparto_no_hay_link_para_pagar(e, monkeypatch):
+    """El pedido repetido llega mientras el primero espera a la agenda, que termina diciendo que el horario es de otro."""
+    apartar, repetido = e.sim.apartar, []
+
+    def lento(*args, **kwargs):
+        monkeypatch.setattr(e.sim, "apartar", apartar)
+        with pytest.raises(AgendaEnUso) as error:
+            pedir(e)
+        repetido.append(error.value)
+        e.sim.ocupar(bsas(LUNES, "9:00"))
+        return apartar(*args, **kwargs)
+
+    monkeypatch.setattr(e.sim, "apartar", lento)
+    with pytest.raises(HorarioOcupado):
+        pedir(e)
+    assert repetido and e.mp.preferencias == {}
+    with sesion() as s:
+        assert [r.estado for r in s.scalars(select(Reserva))] == ["cancelada"]
+
+
+@pytest.mark.parametrize("servicio", ["consulta", "control"])
+def test_si_la_base_se_ocupa_al_abrir_la_conexion_no_queda_nada_tomado(e, servicio, monkeypatch):
+    abrir, veces = flujo._abrir, []
+
+    def ocupada(negocio):
+        veces.append(1)
+        if len(veces) == 2:  # la primera es al mirar los horarios
+            raise reservas.BaseOcupada("probá de nuevo")
+        return abrir(negocio)
+
+    monkeypatch.setattr(flujo, "_abrir", ocupada)
+    with pytest.raises(AgendaCaida):
+        pedir(e, servicio=servicio)
+    with sesion() as s:
+        [r] = s.scalars(select(Reserva)).all()
+    assert r.estado == "cancelada" and r.agenda_en_uso is None and bloques(r.id) == 0
+    assert pedir(e, servicio=servicio).reserva_id != r.id
 
 
 def test_si_se_corta_el_proceso_a_mitad_el_pedido_repetido_lo_termina(e):
@@ -610,6 +654,38 @@ def test_pago_con_la_agenda_caida_no_confirma_guarda_el_lugar_y_termina_cuando_v
     assert fila(r.id).estado == "confirmada" and e.sim.de(r.id)[0].firme and tipos_de_aviso(e) == []
 
 
+def test_mientras_espera_a_la_agenda_el_duenio_ve_la_sena_paga(e):
+    hecha = pedir(e)
+    e.sim.caida = {"todo"}
+    pagar(e, hecha.reserva_id)
+    [turno] = [t for d in agenda.ver(e.id, con_clave=True, ahora=AHORA).dias for t in d.turnos]
+    assert turno.estado == "retenida" and turno.sena_pagada
+
+
+def test_si_devuelven_la_sena_mientras_se_espera_a_la_agenda_el_lugar_se_suelta(e):
+    hecha = pedir(e)
+    e.sim.caida = {"todo"}
+    pago_id, _ = pagar(e, hecha.reserva_id)
+    assert fila(hecha.reserva_id).sena_vista
+    e.mp.pagos[pago_id]["status"] = "refunded"
+    pagos.tarea_periodica(ahora=AHORA + 2 * MIN)
+    assert fila(hecha.reserva_id).sena_vista is None
+    e.sim.caida = set()
+    despues = AHORA + 30 * MIN
+    flujo.conciliar(e.id, ahora=despues)
+    assert e.sim.turnos == {} and tipos_de_aviso(e) == []
+    assert "ya está paga" not in reservas.publicar_por_id(hecha.reserva_id, ahora=despues).proximo_paso
+
+
+def test_el_mail_del_conflicto_sale_aunque_el_turno_ya_haya_empezado(e):
+    hecha = pedir(e, ahora=bsas(LUNES, "8:50") - timedelta(hours=12))
+    pagado = bsas(LUNES, "8:50") - timedelta(hours=12)
+    empezado = bsas(LUNES, "9:05")
+    assert reservas.registrar_conflicto(hecha.reserva_id, "777", monto=5000, pagado=pagado, ahora=empezado) == "conflicto"
+    avisos.despachar(ahora=empezado)
+    assert [m for m in e.resend.entregados if m.asunto.startswith("No pudimos confirmar tu turno")]
+
+
 def test_pago_tardio_con_el_horario_libre_en_los_dos_lados_confirma(e):
     hecha = pedir(e)
     despues = AHORA + 30 * MIN
@@ -680,6 +756,83 @@ def test_un_turno_que_se_mueve_afuera_se_marca_y_si_vuelve_a_su_hora_se_limpia(e
     e.sim.mover(externo, bsas(LUNES, "9:00"))
     flujo.conciliar(e.id, ahora=AHORA + 5 * MIN)
     assert fila(hecha.reserva_id).agenda_revisar is None
+
+
+def test_uno_que_movieron_y_devolvieron_entre_dos_lecturas_no_se_marca(e):
+    hecha = pedir(e, servicio="control")
+    flujo.conciliar(e.id, ahora=AHORA)
+    externo = fila(hecha.reserva_id).id_externo_agenda
+    e.sim.mover(externo, bsas(LUNES, "15:00"))
+    e.sim.mover(externo, bsas(LUNES, "9:00"))
+    flujo.conciliar(e.id, ahora=AHORA)
+    assert fila(hecha.reserva_id).agenda_revisar is None and tipos_de_aviso(e) == []
+
+
+def test_el_aviso_para_revisar_no_promete_que_la_marca_se_va(e):
+    """Lo que el negocio anota a mano no se puede distinguir de un turno de otra persona a la misma hora: no se adopta."""
+    hecha = pedir(e, servicio="control")
+    flujo.conciliar(e.id, ahora=AHORA)
+    e.sim.borrar(fila(hecha.reserva_id).id_externo_agenda)
+    a_mano = e.sim.ocupar(bsas(LUNES, "9:00"))
+    flujo.conciliar(e.id, ahora=AHORA)
+    assert fila(hecha.reserva_id).agenda_revisar
+    avisos.despachar(ahora=AHORA)
+    [mail] = [m for m in e.resend.a("turnos@sonrisas.com.ar") if "revisar" in m.asunto]
+    assert "queda hasta que pase el turno" in mail.texto.replace("\n", " ")
+    reservas.cancelar_por_el_negocio(hecha.reserva_id, negocio_id=e.id, ahora=AHORA)
+    assert a_mano in e.sim.turnos
+
+
+def test_un_turno_sin_vinculo_no_frena_la_conciliacion(e):
+    usar(e, "propia")
+    sin_vinculo, suyo = pedir(e, "9:00", "control"), pedir(e, "9:30", "consulta", BEA)
+    pagar(e, suyo.reserva_id)
+    usar(e, "simulada", vinculos=e.vinculos[1:])
+    assert flujo.conciliar(e.id, ahora=AHORA)
+    assert e.sim.de(suyo.reserva_id) and not e.sim.de(sin_vinculo.reserva_id)
+    assert fila(sin_vinculo.reserva_id).agenda_revisar and fila(sin_vinculo.reserva_id).estado == "confirmada"
+    # Los cambios se leen igual, y al vincularlo se anota y la marca se va.
+    e.sim.borrar(fila(suyo.reserva_id).id_externo_agenda)
+    flujo.conciliar(e.id, ahora=AHORA + 5 * MIN)
+    assert fila(suyo.reserva_id).agenda_revisar
+    usar(e, "simulada", conexion=None)
+    flujo.conciliar(e.id, ahora=AHORA + 10 * MIN)
+    assert e.sim.de(sin_vinculo.reserva_id) and fila(sin_vinculo.reserva_id).agenda_revisar is None
+
+
+def test_si_uno_no_se_puede_anotar_los_demas_si(e, monkeypatch):
+    usar(e, "propia")
+    una, otra = pedir(e, servicio="control"), pedir(e, "9:30", "control", BEA)
+    usar(e, "simulada")
+    confirmar = e.sim.confirmar
+
+    def uno_falla(id_externo, reserva, **mas):
+        if reserva.reserva_id == una.reserva_id:
+            raise base.ErrorDeLaAgenda("500")
+        return confirmar(id_externo, reserva, **mas)
+
+    monkeypatch.setattr(e.sim, "confirmar", uno_falla)
+    assert flujo.conciliar(e.id, ahora=AHORA)
+    assert e.sim.de(otra.reserva_id) and fila(una.reserva_id).agenda_en_uso is None
+
+
+def test_en_una_vuelta_larga_la_palabra_cuenta_desde_ahora(e, monkeypatch):
+    """Con una agenda lenta y muchos turnos, la marca de «alguien está hablando» no puede nacer vencida."""
+    usar(e, "propia")
+    una, otra = pedir(e, servicio="control"), pedir(e, "9:30", "control", BEA)
+    usar(e, "simulada")
+    reloj, marcas, confirmar = [1000.0], [], e.sim.confirmar
+    monkeypatch.setattr(flujo.time, "monotonic", lambda: reloj[0])
+
+    def lento(id_externo, reserva, **mas):
+        marcas.append(fila(reserva.reserva_id).agenda_en_uso)
+        reloj[0] += 180
+        return confirmar(id_externo, reserva, **mas)
+
+    monkeypatch.setattr(e.sim, "confirmar", lento)
+    flujo.conciliar(e.id, ahora=AHORA)
+    assert marcas == [AHORA + flujo.EN_USO, AHORA + timedelta(seconds=180) + flujo.EN_USO]
+    assert una.reserva_id != otra.reserva_id
 
 
 def test_la_primera_lectura_y_un_cursor_vencido_tambien_encuentran_lo_que_falta(e):
@@ -800,6 +953,32 @@ def test_si_no_se_puede_apartar_no_se_avisa_y_la_espera_sigue_en_su_lugar(e):
     assert ofertas()[-1].inicio == bsas(LUNES, "9:00") and len(_mails_de_oferta(e)) == 1
 
 
+def test_una_oferta_que_quedo_a_medias_se_deshace_y_se_vuelve_a_ofrecer(e, monkeypatch):
+    """El proceso se corta con la oferta ya guardada y sin apartar: la persona no se enteró y no pierde ese horario."""
+    primera, [ana] = _llenar_y_anotar(e, ANA)
+    apartar = flujo.apartar_oferta
+
+    def se_corta(*_args, **_mas):
+        raise RuntimeError("se reinició el servicio")
+
+    monkeypatch.setattr(flujo, "apartar_oferta", se_corta)
+    reservas.cancelar_por_el_negocio(primera.reserva_id, negocio_id=e.id, ahora=AHORA)
+    [a_medias] = ofertas()
+    assert a_medias.estado == "retenida" and estado(ana.espera_id) == "ofrecida"
+    monkeypatch.setattr(flujo, "apartar_oferta", apartar)
+    flujo.conciliar(e.id, ahora=AHORA + MIN)
+    assert fila(a_medias.id).estado == "retenida"  # recién creada: puede estar en eso
+    flujo.conciliar(e.id, ahora=AHORA + 3 * MIN)
+    assert fila(a_medias.id).estado == "vencida"
+    nueva = ofertas()[-1]
+    assert nueva.id != a_medias.id and nueva.inicio == bsas(LUNES, "9:00") and estado(ana.espera_id) == "ofrecida"
+    avisos.despachar(ahora=AHORA + 3 * MIN)
+    assert len(_mails_de_oferta(e)) == 1
+    # Una de la que sí se avisó no se toca.
+    flujo.conciliar(e.id, ahora=AHORA + 8 * MIN)
+    assert fila(nueva.id).estado == "retenida"
+
+
 def test_con_la_agenda_caida_no_se_ofrece_nada(e):
     primera, [ana] = _llenar_y_anotar(e, ANA)
     e.sim.caida = {"todo"}
@@ -914,14 +1093,77 @@ def test_sin_la_clave_de_cifrado_no_se_guarda_la_conexion(e, monkeypatch):
     assert libres(e).avisos == [disponibilidad.AVISO_AGENDA_CAIDA]  # y lo guardado no se puede leer: caída, no propia
 
 
-def test_no_se_cambia_de_agenda_con_turnos_por_venir_anotados(e):
+def test_no_se_pasa_a_otra_externa_con_turnos_por_venir_anotados(e, monkeypatch):
+    monkeypatch.setitem(fuentes.FUENTES, "otra", Simulada([e.dra]))
     hecha = pedir(e, servicio="control")
-    with pytest.raises(TransicionInvalida, match="turnos por venir"):
-        usar(e, "propia")
+    with pytest.raises(TransicionInvalida, match="primero volvé a la propia"):
+        usar(e, "otra")
     reservas.cancelar_por_el_negocio(hecha.reserva_id, negocio_id=e.id, ahora=AHORA)
+    assert usar(e, "otra").fuente == "otra"
+
+
+def test_con_la_externa_caida_se_puede_volver_a_la_propia(e):
+    hecha, con_sena = pedir(e, servicio="control"), pedir(e, "9:30", quien=BEA)
+    e.sim.caida = {"todo"}
+    pago_id, _ = pagar(e, con_sena.reserva_id)
     assert usar(e, "propia").conectada is False
     with sesion() as s:
         assert s.get(Negocio, e.id).agenda_conexion_cifrada is None
+    r = fila(hecha.reserva_id)
+    assert (r.estado, r.id_externo_agenda, r.agenda_revisar) == ("confirmada", None, None) and bloques(r.id) == 6
+    assert libres(e).avisos == []
+    # La seña que esperaba a la agenda se confirma con la propia.
+    pagos.tarea_periodica(ahora=AHORA + 2 * MIN)
+    assert fila(con_sena.reserva_id).estado == "confirmada"
+    # Y al reconectar la misma, los turnos que quedaron allá se reconocen: no se anotan dos veces.
+    e.sim.caida = set()
+    usar(e, "simulada")
+    flujo.conciliar(e.id, ahora=AHORA + 5 * MIN)
+    assert len(e.sim.turnos) == 2 and fila(hecha.reserva_id).id_externo_agenda and tipos_de_aviso(e) == []
+
+
+@pytest.mark.parametrize("a_cual", ["propia", "simulada"])
+def test_no_se_cambia_mientras_se_esta_anotando_un_turno(e, a_cual):
+    hecha = pedir(e)
+    with sesion() as s:
+        s.get(Reserva, hecha.reserva_id).agenda_en_uso = AHORA + MIN
+        s.commit()
+    with pytest.raises(TransicionInvalida, match="se está anotando"):
+        usar(e, a_cual)
+
+
+def test_si_cambio_de_agenda_justo_antes_de_hablar_no_se_usa_la_vieja(e):
+    viejo = flujo._negocio(e.id)
+    hecha = pedir(e)
+    usar(e, "propia")
+    antes = len(e.sim.llamadas)
+    with pytest.raises(AgendaCaida):
+        flujo._pedir(viejo, fila(hecha.reserva_id), "confirmar")
+    assert len(e.sim.llamadas) == antes
+
+
+def test_con_otra_cuenta_los_turnos_se_anotan_ahi_y_no_quedan_para_revisar(e):
+    una, otra = pedir(e, servicio="control"), pedir(e, "9:30", "control", BEA)
+    flujo.conciliar(e.id, ahora=AHORA)
+    e.sim.turnos, e.sim.cambios = {}, []  # la cuenta nueva está vacía
+    usar(e, "simulada")
+    flujo.conciliar(e.id, ahora=AHORA + 5 * MIN)
+    for hecha in (una, otra):
+        assert e.sim.de(hecha.reserva_id) and fila(hecha.reserva_id).id_externo_agenda
+        assert fila(hecha.reserva_id).agenda_revisar is None
+    assert tipos_de_aviso(e) == []
+
+
+def test_con_la_misma_cuenta_y_otra_clave_no_cambia_nada(e):
+    """También un turno que salió de la lista de espera: allá sigue con el número de la oferta."""
+    primera, _ = _llenar_y_anotar(e, ANA)
+    reservas.cancelar_por_el_negocio(primera.reserva_id, negocio_id=e.id, ahora=AHORA)
+    avisos.despachar(ahora=AHORA)
+    tomada, _, _ = tomar(e, ahora=AHORA + MIN)
+    antes, externo = dict(e.sim.turnos), fila(tomada.reserva_id).id_externo_agenda
+    usar(e, "simulada")
+    flujo.conciliar(e.id, ahora=AHORA + 5 * MIN)
+    assert e.sim.turnos == antes and fila(tomada.reserva_id).id_externo_agenda == externo and tipos_de_aviso(e) == []
 
 
 def test_por_la_web_una_agenda_caida_es_503_y_se_puede_reintentar(e, cliente):

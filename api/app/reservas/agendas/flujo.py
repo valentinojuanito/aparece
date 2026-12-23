@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 
 from app.db import sesion
 from app.reservas import avisos, disponibilidad, reservas
@@ -31,7 +31,7 @@ from app.reservas.agendas.base import (
 )
 from app.reservas.ajustes import ajustes
 from app.reservas.disponibilidad import Horario, HorarioInvalido, es_id, leer_horario_id
-from app.reservas.modelos import ZONA_HORARIA, Bloque, Espera, Negocio, Reserva, Servicio
+from app.reservas.modelos import ZONA_HORARIA, Bloque, Envio, Espera, Negocio, Reserva, Servicio
 from app.reservas.reservas import HorarioOcupado, ReservaPublica
 
 registro = logging.getLogger(__name__)
@@ -45,6 +45,8 @@ EN_USO = timedelta(minutes=2)
 CADA = timedelta(minutes=4)
 # Cuántas reservas se sueltan o se anotan por vuelta en un negocio, como mucho. Las demás, en la que sigue.
 POR_VUELTA = 50
+# Con cuántas fallas seguidas se deja de anotar en esa vuelta: una sola puede ser de ese turno y no de la agenda.
+FALLAS_SEGUIDAS = 3
 
 _CAIDA = ("No pudimos consultar la agenda del negocio en este momento, así que no sabemos si ese horario está libre. No se "
           "reservó nada: probá de nuevo en unos minutos.")
@@ -264,6 +266,10 @@ def _tomar_la_palabra(reserva_id: str, momento: datetime, sirve) -> Reserva | No
     """Marca que se va a hablar con la agenda por esa reserva. None si ya lo está haciendo otro o si «sirve» dice que no
     hace falta."""
     with reservas._transaccion() as s:
+        # Con la fila del negocio compartida: panel.guardar la toma entera, así que ve esta marca o termina antes, y en
+        # ese caso _al_dia lee la agenda nueva.
+        if es_id(reserva_id):
+            reservas._compartir_negocio(s, s.scalar(select(Reserva.negocio_id).where(Reserva.id == reserva_id)))
         reserva = reservas._tomar(s, reserva_id)
         if reserva is None or reservas.agenda_ocupada(reserva, momento) or not sirve(reserva):
             return None
@@ -284,18 +290,34 @@ def _dejar_la_palabra(reserva_id: str, **cambios) -> None:
         s.commit()
 
 
+def _al_dia(negocio: Negocio) -> tuple[Agenda, Conexion]:
+    """La agenda del negocio leída con la palabra ya tomada: pudo cambiar desde que se leyó el negocio."""
+    ahora = _negocio(negocio.id)
+    if ahora is None or not fuentes.externa(ahora):
+        raise AgendaCaida(_CAIDA)  # volvió a la propia en este instante: que se pida de nuevo
+    return _abrir(ahora)
+
+
+def _reloj(momento: datetime):
+    """La hora, contando desde «momento» lo que va pasando: una vuelta con muchos turnos puede durar más que EN_USO."""
+    desde = time.monotonic()
+    return lambda: momento + timedelta(seconds=time.monotonic() - desde)
+
+
 def _pedir(negocio: Negocio, reserva: Reserva, que: str) -> str:
     """apartar o confirmar en la agenda del negocio. Con la palabra tomada y sin transacción. Devuelve el id allá.
-    HorarioTomado o AgendaCaida."""
+    HorarioTomado o AgendaCaida, y nada más: quien llama suelta la reserva con cualquiera de los dos."""
     try:
         with _hablando(negocio.id, que):
-            agenda, conexion = _abrir(negocio)
+            agenda, conexion = _al_dia(negocio)
             turno = TurnoDelPuente.de(reserva)
             id_externo = agenda.apartar(turno, conexion=conexion) if que == "apartar" \
                 else agenda.confirmar(reserva.id_externo_agenda, turno, conexion=conexion)
             if not id_externo or len(id_externo) > 200:
                 raise ValueError("la agenda no devolvió un id que se pueda guardar")
             return id_externo
+    except reservas.BaseOcupada:
+        raise AgendaCaida(_CAIDA) from None
     finally:
         olvidar(negocio.id)  # también si falló: pudo haberse anotado igual
 
@@ -341,6 +363,8 @@ def _anotar(publica: ReservaPublica, negocio: Negocio, mirada: Mirada, momento: 
         r.estado == "retenida" and r.vence > momento and r.sena_vista is None
         and (not con_sena or r.id_externo_agenda is None)))
     if reserva is None:  # ya estaba anotada, o la está anotando otro pedido igual
+        if con_sena and _sin_apartar(publica.reserva_id, momento):
+            raise AgendaEnUso(_ESPERA)  # todavía puede resultar ocupado: sin link para pagar hasta que se sepa
         return reservas.publicar_por_id(publica.reserva_id, ahora=momento, ya_existia=publica.ya_existia)
     try:
         id_externo = _pedir(negocio, reserva, "apartar" if con_sena else "confirmar")
@@ -361,6 +385,12 @@ def _anotar(publica: ReservaPublica, negocio: Negocio, mirada: Mirada, momento: 
     except disponibilidad.ErrorDeConsulta:
         soltar_pendientes(negocio.id, ahora=momento)
         raise
+
+
+def _sin_apartar(reserva_id: str, momento: datetime) -> bool:
+    with reservas.errores_de_la_base(), sesion() as s:
+        r = s.get(Reserva, reserva_id)
+        return reservas._estado_visible(r, momento) == "retenida" and r.sena_vista is None and r.id_externo_agenda is None
 
 
 class _NoEstaba(Exception):
@@ -455,6 +485,7 @@ def soltar_pendientes(negocio_id: str, *, ahora: datetime | None = None) -> int:
     """Saca de la agenda externa los turnos de las reservas que vencieron o se cancelaron. Devuelve cuántos. Nunca
     levanta: lo que no se pudo sacar queda para la próxima (la conciliación, como mucho)."""
     momento = ahora or disponibilidad._ahora()
+    reloj = _reloj(momento)
     try:
         negocio = _negocio(negocio_id)
         if negocio is None or not fuentes.externa(negocio):
@@ -464,7 +495,7 @@ def soltar_pendientes(negocio_id: str, *, ahora: datetime | None = None) -> int:
                             .order_by(Reserva.inicio, Reserva.id).limit(POR_VUELTA)).all()
         sueltas = 0
         for reserva_id in ids:
-            if not _soltar(negocio, reserva_id, momento):
+            if not _soltar(negocio, reserva_id, reloj()):
                 break  # la agenda no contesta: no se espera por cada una
             sueltas += 1
         return sueltas
@@ -481,9 +512,9 @@ def _soltar(negocio: Negocio, reserva_id: str, momento: datetime) -> bool:
         return True  # la soltó otro, o la está usando un pago que llegó recién
     try:
         with _hablando(negocio.id, "liberar"):
-            agenda, conexion = _abrir(negocio)
+            agenda, conexion = _al_dia(negocio)
             agenda.liberar(reserva.id_externo_agenda, conexion=conexion)
-    except AgendaCaida:
+    except (AgendaCaida, reservas.BaseOcupada):
         _dejar_la_palabra(reserva_id)
         return False
     finally:
@@ -524,13 +555,28 @@ def _deshacer_oferta(oferta_id: str) -> None:
     with reservas._transaccion() as s:
         oferta = reservas._tomar(s, oferta_id)
         oferta.agenda_en_uso = None
-        if oferta.estado == "retenida":
+        if oferta.estado in ("retenida", "vencida") and oferta.sena_vista is None:
             oferta.estado, oferta.vence = "vencida", oferta.creado
             s.flush()
             s.execute(delete(Bloque).where(Bloque.reserva_id == oferta.id))
             s.execute(update(Espera).where(Espera.id == oferta.espera_id, Espera.estado == "ofrecida")
                       .values(estado="activa").execution_options(synchronize_session=False))
         s.commit()
+
+
+def _deshacer_las_que_nadie_supo(negocio_id: str, momento: datetime) -> bool:
+    """Ofertas guardadas cuyo mail nunca se anotó y por las que ya nadie habla: el proceso se cortó justo antes de
+    apartarlas o de avisar. Se deshacen, y la persona vuelve a su lugar en la lista."""
+    with reservas.errores_de_la_base(), sesion() as s:
+        ids = s.scalars(select(Reserva.id).where(
+            Reserva.negocio_id == negocio_id, Reserva.espera_id.is_not(None), Reserva.confirmada_en.is_(None),
+            Reserva.estado.in_(("retenida", "vencida")), Reserva.vence > Reserva.creado, Reserva.sena_vista.is_(None),
+            Reserva.creado > momento - timedelta(days=1), Reserva.creado <= momento - EN_USO,
+            or_(Reserva.agenda_en_uso.is_(None), Reserva.agenda_en_uso <= momento),
+            ~exists().where(Envio.reserva_id == Reserva.id, Envio.tipo == avisos.OFERTA)).order_by(Reserva.id)).all()
+    for oferta_id in ids:
+        _deshacer_oferta(oferta_id)
+    return bool(ids)
 
 
 # --- La conciliación ---
@@ -556,18 +602,22 @@ def conciliar(negocio_id: str, *, ahora: datetime | None = None) -> bool:
     """Pone de acuerdo al puente con la agenda externa de un negocio. Repetirla no cambia nada. Nunca levanta. Devuelve si
     pudo leer la agenda.
 
-    1. Saca de allá lo que ya no vive acá y anota lo confirmado que falta.
+    1. Deshace las ofertas que quedaron a medias y saca de allá lo que ya no vive acá.
     2. Lee los cambios. Un turno confirmado que allá desapareció o se movió queda marcado para que lo revise el negocio,
        con un aviso: nunca se cancela solo. Si vuelve a su lugar, la marca se va.
-    3. Si algo cambió, la lista de espera mira de nuevo: un horario que se liberó allá se ofrece como cualquier otro."""
+    3. Anota lo confirmado que falta. Después de leer: así se reconoce lo que ya estaba allá con el número de la reserva, y
+       un turno que no se pueda anotar no frena lo demás.
+    4. Si algo cambió, la lista de espera mira de nuevo: un horario que se liberó allá se ofrece como cualquier otro."""
     momento = ahora or disponibilidad._ahora()
+    reloj = _reloj(momento)
     try:
         negocio = _negocio(negocio_id)
         if negocio is None or not fuentes.externa(negocio):
             return False
+        a_medias = _deshacer_las_que_nadie_supo(negocio_id, momento)
         soltar_pendientes(negocio_id, ahora=momento)
-        _anotar_las_que_faltan(negocio, momento)
-        hubo = _leer_cambios(negocio, momento)
+        hubo = _leer_cambios(negocio, momento) or a_medias
+        _anotar_las_que_faltan(negocio, momento, reloj)
     except AgendaCaida:
         return False  # ya quedó en el log
     except Exception as error:  # noqa: BLE001
@@ -584,13 +634,24 @@ def _confirmadas_por_venir(negocio_id: str, momento: datetime):
     return (Reserva.negocio_id == negocio_id, Reserva.estado == "confirmada", Reserva.inicio > momento)
 
 
-def _anotar_las_que_faltan(negocio: Negocio, momento: datetime) -> None:
-    """Las confirmadas que no están afuera: las de antes de conectar la agenda."""
+def _anotar_las_que_faltan(negocio: Negocio, momento: datetime, reloj) -> None:
+    """Las confirmadas que no están afuera: las de antes de conectar la agenda, o de cargar otra cuenta. La que no se puede
+    anotar (el horario es de otro, o su servicio no está vinculado) queda para revisar, y se intenta en cada vuelta."""
     with reservas.errores_de_la_base(), sesion() as s:
-        ids = s.scalars(select(Reserva.id).where(
-            *_confirmadas_por_venir(negocio.id, momento), Reserva.id_externo_agenda.is_(None)).order_by(Reserva.inicio, Reserva.id).limit(POR_VUELTA)).all()
-    for reserva_id in ids:
-        reserva = _tomar_la_palabra(reserva_id, momento,
+        vinculadas = Conexion(negocio.id, {}, conexiones.vinculos(s, negocio.id))
+        filas = s.execute(select(Reserva.id, Reserva.servicio_id, Reserva.recurso_id).where(
+            *_confirmadas_por_venir(negocio.id, momento), Reserva.id_externo_agenda.is_(None))
+            # Primero las que nunca se intentaron: las que ya chocaron no les pueden sacar el lugar.
+            .order_by(Reserva.agenda_revisar.is_not(None), Reserva.inicio, Reserva.id)).all()
+    ids = []
+    for fila in filas:
+        if vinculadas.externo_de(fila.servicio_id, fila.recurso_id) is None:
+            _marcar(fila.id, momento)
+        else:
+            ids.append(fila.id)
+    fallas = 0
+    for reserva_id in ids[:POR_VUELTA]:
+        reserva = _tomar_la_palabra(reserva_id, reloj(),
                                     lambda r: r.estado == "confirmada" and r.id_externo_agenda is None)
         if reserva is None:
             continue
@@ -602,7 +663,11 @@ def _anotar_las_que_faltan(negocio: Negocio, momento: datetime) -> None:
             continue
         except AgendaCaida:
             _dejar_la_palabra(reserva_id)
-            raise
+            fallas += 1
+            if fallas >= FALLAS_SEGUIDAS:
+                return  # no contesta: las demás, en la vuelta que viene
+            continue
+        fallas = 0
         _dejar_la_palabra(reserva_id, id_externo_agenda=id_externo, agenda_revisar=None)
 
 
@@ -620,7 +685,8 @@ def _leer_cambios(negocio: Negocio, momento: datetime) -> bool:
             cambios = agenda.cambios_desde(None, conexion=conexion)
         vistos: set[str] = set()
         falta_mirar = False
-        for turno in cambios.turnos:
+        # De cada turno vale cómo quedó: si lo movieron y lo devolvieron a su hora, no pasó nada.
+        for turno in {t.id_externo: t for t in cambios.turnos}.values():
             vistos.add(turno.id_externo)
             if turno.id_externo in propias:
                 fila = propias[turno.id_externo]
@@ -669,10 +735,20 @@ def _del_puente(negocio_id: str, turno: TurnoAfuera, momento: datetime) -> str |
             return None
         vive = reservas._estado_visible(reserva, momento) in ("retenida", "confirmada") or (
             reserva.sena_vista is not None and reserva.estado in ("retenida", "vencida"))
+        if not vive and reserva.espera_id is not None:
+            # La oferta que se tomó, con otra cuenta recién cargada: allá sigue con su número y es de la reserva nueva.
+            tomada = s.scalars(select(Reserva).where(
+                Reserva.espera_id == reserva.espera_id, Reserva.id != reserva.id, Reserva.estado == "confirmada",
+                Reserva.recurso_id == reserva.recurso_id, Reserva.inicio == turno.inicio,
+                Reserva.id_externo_agenda.is_(None)).with_for_update(key_share=True)).first()
+            if tomada is not None:
+                tomada.id_externo_agenda, tomada.agenda_revisar = turno.id_externo, None
+                s.commit()
+                return None
         if not vive:
             return None if reserva.estado in ("asistio", "ausente") else "soltar"
         if reserva.id_externo_agenda is None and turno.inicio == reserva.inicio:
-            reserva.id_externo_agenda = turno.id_externo
+            reserva.id_externo_agenda, reserva.agenda_revisar = turno.id_externo, None
             s.commit()
     return None
 

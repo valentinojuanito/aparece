@@ -70,10 +70,12 @@ Si el horario lo tomó otra reserva **del puente** (un pago que llega tarde), si
 
 Cada 5 minutos, por cada negocio con una agenda externa en uso:
 
-1. Libera afuera lo de las reservas que vencieron o se cancelaron.
-2. Anota las confirmadas que todavía no están afuera (por ejemplo, las de antes de conectarla).
-3. Lee los cambios. Un turno del puente que desapareció o se movió queda **para revisar**: un aviso al negocio, una marca en su agenda, y nada más. Nunca se cancela solo. Si vuelve a su lugar, la marca se va.
+1. Deshace las ofertas de la lista de espera que quedaron a medias (se cortó el proceso antes de apartarlas y de avisar) y libera afuera lo de las reservas que vencieron o se cancelaron.
+2. Lee los cambios. Un turno del puente que desapareció o se movió queda **para revisar**: un aviso al negocio, una marca en su agenda, y nada más. Nunca se cancela solo. Si vuelve a su lugar, la marca se va. De cada turno vale cómo quedó, no los pasos del medio.
+3. Anota las confirmadas que todavía no están afuera (por ejemplo, las de antes de conectarla). La que choca, o la de un servicio sin vincular, queda para revisar y no frena a las demás.
 4. Si algo cambió, el horario que se liberó pasa por la lista de espera como cualquier otro.
+
+Si el negocio vuelve a anotar a mano un turno marcado, la marca queda hasta que pase el turno: ese turno nuevo no trae el número de la reserva y podría ser de otra persona a la misma hora. El mail se lo dice.
 
 ## Qué se guarda
 
@@ -90,7 +92,10 @@ Con `X-Clave`, `PUT /api/reservas/admin/negocios/{id}/agenda/fuente`:
 
 - `GET` en la misma dirección dice cuál usa, si está conectada, qué servicios faltan vincular y cuántos turnos hay para revisar. La conexión no vuelve nunca, ni siquiera en un error.
 - Un servicio sin vincular no se puede reservar.
-- No se cambia de agenda con turnos por venir anotados en la de ahora.
+- **Volver a `propia` se puede siempre,** también con la externa caída. Los turnos siguen en pie en el puente; lo que quedó anotado allá no se borra.
+- Para pasar de una externa a otra con turnos por venir, primero se vuelve a la propia.
+- Al cargar una conexión nueva, la conciliación reconoce cada turno por su número de reserva, o lo anota si es otra cuenta.
+- Mientras se está anotando un turno no se cambia: responde 409 y se prueba en un par de minutos.
 - **Con `RESERVAS_SOLO_DEMO` en 1, un negocio real sigue con la propia** aunque tenga otra cargada: `en_uso` da `false` y no se habla con nadie.
 
 ## Sumar una agenda en 5 pasos
