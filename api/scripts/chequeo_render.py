@@ -351,7 +351,7 @@ def _misma_direccion(cliente_web: httpx.Client, cliente_api: httpx.Client, api: 
     else:
         salida = [_mal(f"No se pudo comparar la dirección pública de la API y de la web ({estado})")]
     nueva = direccion.api_url(publica)
-    if nueva and nueva != api:
+    if estado == 200 and nueva and nueva != api:  # si la API tiene otra, los avisos no van ahí
         salud = _pedir(cliente_api, "GET", f"{nueva}/api/reservas/salud")
         responde = not isinstance(salud, str) and salud.status_code == 200
         salida.append(_bien(f"La API responde en su dirección nueva ({nueva})") if responde else

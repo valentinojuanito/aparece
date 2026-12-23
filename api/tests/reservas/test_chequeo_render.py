@@ -206,7 +206,7 @@ def _comparar(cliente, publica, nueva=200, web=WEB):
 def test_la_api_y_la_web_tienen_que_tener_la_misma_direccion(publicada, monkeypatch):
     monkeypatch.setenv("RESERVAS_WEB_URL", "https://aparece-reservas-web.onrender.com")
     # Hoy: la web sin la variable, o con la de onrender.com. No se busca ninguna dirección nueva de la API.
-    [(marca, texto)], pedidas = _comparar(publicada, "")
+    [(marca, texto)], pedidas = _comparar(publicada, "", web="https://aparece-reservas-web.onrender.com")
     assert marca == "·" and "no tiene RESERVAS_WEB_URL" in texto and not pedidas
     [(marca, _)], pedidas = _comparar(publicada, "https://aparece-reservas-web.onrender.com")
     assert marca == "✔" and not pedidas
