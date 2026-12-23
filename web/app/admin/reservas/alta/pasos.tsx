@@ -408,8 +408,21 @@ export function PasoHorario({ f, cambiar }: Paso) {
         <h2 id="cerrados" className="text-[19px] font-bold">
           Días cerrados
         </h2>
-        <p className="mt-1 text-[14px] leading-snug text-(--r-texto-2)">
-          Feriados o vacaciones que ya se saben. Después, el dueño los marca desde su agenda.
+        <label className="mt-2 flex min-h-12 items-center gap-3 text-[16px]">
+          <input
+            type="checkbox"
+            className="size-6 shrink-0 accent-(--r-marca)"
+            checked={f.atiendeFeriados}
+            onChange={(e) => cambiar({ atiendeFeriados: e.target.checked })}
+          />
+          Atiende los feriados
+        </label>
+        <p className="text-[14px] leading-snug text-(--r-texto-2)">
+          Sin marcar, no se ofrecen turnos en los feriados nacionales. Si un feriado sí atiende, el dueño lo abre desde su
+          agenda.
+        </p>
+        <p className="mt-3 text-[14px] leading-snug text-(--r-texto-2)">
+          Vacaciones y otros días que ya se saben, cargalos acá. Después, el dueño los marca desde su agenda.
         </p>
         <ul className="mt-3 grid gap-3">
           {f.cierres.map((c, i) => (

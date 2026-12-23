@@ -9,7 +9,8 @@ import { IconoDescargar } from "../_lib/iconos";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
 import { TasaDeFaltas, type Faltas } from "./faltas";
 import { TurnosRecuperados, type Recuperados } from "./recuperados";
-import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS, type Bloqueo, type Cierre, type ParaOcupar } from "./ocupar";
+import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS } from "./ocupar";
+import type { Bloqueo, Cierre, Feriado, ParaOcupar } from "./ocupar";
 
 // Agenda del negocio: /reservar/agenda/?n=ID. Los turnos de hoy y mañana (hora de Argentina) y los números del día,
 // sin datos de las personas (solo la inicial). Se actualiza sola cada 15 segundos.
@@ -53,6 +54,8 @@ type Turno = {
   de_la_lista_de_espera?: boolean;
   // Con la agenda del negocio en otro sistema: el turno ya no está allá, o cambió de hora. Acá sigue en pie.
   para_revisar?: boolean;
+  // Ya estaba dado y cae en un feriado que el negocio no atiende: no se cancela solo.
+  es_feriado?: boolean;
   // Solo en un demo: WhatsApp sin número y con un texto de ejemplo.
   ejemplo_de_recordatorio?: string | null;
 };
@@ -73,6 +76,8 @@ type DatosDeLaAgenda = {
   recuperados?: Recuperados | null;
   bloqueos: Bloqueo[];
   cierres: Cierre[];
+  // Falta en una API que todavía no publicó la versión nueva.
+  feriados?: Feriado[];
   para_ocupar: ParaOcupar | null;
   hoy: {
     visitas: number;
@@ -201,6 +206,7 @@ function sena(t: Turno): string | null {
 const DESHECHO = "Listo: el turno quedó sin marcar.";
 const LIBERADO = "Listo: ese horario vuelve a ofrecerse.";
 const ABIERTO = "Listo: esos días vuelven a ofrecerse.";
+const FERIADO_ABIERTO = "Listo: ese feriado atendés. Se ofrecen turnos en tu horario de siempre.";
 
 // --- Pantalla ---
 
@@ -505,6 +511,15 @@ function Agenda() {
       </ol>
     );
   };
+  const feriados = datos.feriados ?? [];
+  const feriadoEl = (fecha: string) => feriados.find((f) => f.dia === fecha);
+  // Para los paneles, un feriado que no atiende es un día cerrado más.
+  const cierresYFeriados: Cierre[] = [
+    ...datos.cierres,
+    ...feriados
+      .filter((f) => !f.atiende)
+      .map((f) => ({ id: null, desde: f.dia, hasta: f.dia, recurso_id: null, profesional: null })),
+  ];
   const cerradoEl = (fecha: string) =>
     datos.cierres.some((c) => c.profesional === null && c.desde <= fecha && fecha <= c.hasta);
   const masAdelante = [
@@ -575,7 +590,7 @@ function Agenda() {
             ...[...datos.dias.flatMap((d) => d.turnos), ...datos.despues].filter((t) => t.estado !== "cancelada" && t.estado !== "conflicto"),
             ...datos.bloqueos,
           ]}
-          cierres={datos.cierres}
+          cierres={cierresYFeriados}
           enviando={ocupado !== null}
           enviar={ocupar}
           alCerrar={() => setPanel(null)}
@@ -586,7 +601,7 @@ function Agenda() {
           hoy={hoy}
           manana={manana}
           para={para}
-          cierres={datos.cierres}
+          cierres={cierresYFeriados}
           enviando={ocupado !== null}
           enviar={cerrar}
           alCerrar={() => setPanel(null)}
@@ -647,7 +662,10 @@ function Agenda() {
         <section key={dia.fecha} className="mt-7" aria-label={dia.nombre}>
           <h2 className="flex flex-wrap items-center gap-2 text-[18px] font-bold">
             {dia.nombre}
-            {cerradoEl(dia.fecha) && <span className="r-estado r-estado-ocupado">Cerrado</span>}
+            {feriadoEl(dia.fecha) && <span className="r-estado r-estado-neutro">Feriado</span>}
+            {(cerradoEl(dia.fecha) || feriadoEl(dia.fecha)?.atiende === false) && (
+              <span className="r-estado r-estado-ocupado">Cerrado</span>
+            )}
           </h2>
           {lineaDelDia(dia.fecha, dia.turnos)}
         </section>
@@ -689,6 +707,43 @@ function Agenda() {
                     onClick={() => void actuar(`${c.id}`, ABIERTO, `${rutaAgenda}/cierres/${c.id}/apertura`)}
                   >
                     Volver a abrir
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {feriados.length > 0 && (
+        <section className="mt-7" aria-label="Feriados">
+          <h2 className="text-[18px] font-bold">Feriados que vienen</h2>
+          <ul className="mt-3 grid gap-2">
+            {feriados.map((f) => (
+              <li
+                key={f.dia}
+                className="flex flex-wrap items-center justify-between gap-x-3 rounded-2xl bg-(--r-ocupado-fondo) px-4 py-1"
+              >
+                <span className="py-2.5 text-[16px] font-semibold">
+                  {conMayuscula(diaConNombre(f.dia))}
+                  <span className="font-normal text-(--r-texto-2)">
+                    {" "}
+                    · {f.nombre} · {f.atiende ? "atendés" : "cerrado"}
+                  </span>
+                </span>
+                {/* Si además lo cerró a mano, se abre desde «Días cerrados», arriba. */}
+                {para && (f.atiende || !cerradoEl(f.dia)) && (
+                  <button
+                    type="button"
+                    className="r-enlace"
+                    disabled={ocupado !== null}
+                    onClick={() =>
+                      f.atiende
+                        ? void cerrar({ desde: f.dia }).then((falla) => falla && setAviso(falla))
+                        : void actuar(`feriado-${f.dia}`, FERIADO_ABIERTO, `${rutaAgenda}/feriados/${f.dia}/apertura`)
+                    }
+                  >
+                    {f.atiende ? "Cerrar ese día" : "Abrir ese día"}
                   </button>
                 )}
               </li>
@@ -855,6 +910,7 @@ function FilaDeTurno({
           <span className={`r-estado ${estado.clase}`}>{estado.texto}</span>
           {laSena && <span className={`r-estado ${t.sena_pagada ? "r-estado-ok" : "r-estado-sena"}`}>{laSena}</span>}
           <span className="r-estado r-estado-neutro">{deDonde(t)}</span>
+          {t.es_feriado && <span className="r-estado r-estado-sena">Es feriado</span>}
           {t.para_revisar && <span className="r-estado r-estado-sena">Revisá tu agenda</span>}
           {t.de_la_lista_de_espera && !ofrecido && <span className="r-estado r-estado-marca">Lista de espera</span>}
         </div>

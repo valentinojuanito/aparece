@@ -18,7 +18,7 @@ CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
           "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos",
-          "res_agenda_vinculos"}
+          "res_agenda_vinculos", "res_feriados_abiertos"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -96,6 +96,7 @@ TEXTOS = {
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion", "categoria"},
     "res_reglas": {"id", "recurso_id"},
     "res_excepciones": {"id", "negocio_id", "recurso_id", "tipo"},
+    "res_feriados_abiertos": {"id", "negocio_id"},  # qué feriado abrió el dueño: solo la fecha
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
                      "cliente_telefono", "cliente_email", "reprograma_de",
                      # Día 6: via es un código de una lista fija (metricas.VIAS), nunca lo que mandó la persona.

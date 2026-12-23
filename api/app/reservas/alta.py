@@ -209,6 +209,9 @@ class DatosDelNegocio(_Datos):
     prueba: bool | None = Field(None, description="true: es de Aparecé, para probar. Sus números quedan aparte y puede usar "
                                                   "«Recordar» con RESERVAS_SOLO_DEMO en 1; no abre los cobros. Sin "
                                                   "mandarlo, queda como está (en un alta, false).")
+    atiende_feriados: bool | None = Field(None, description="false: no se ofrecen turnos en los feriados nacionales "
+                                          "(feriados.py), salvo los que el dueño abra de a uno. Sin mandarlo, queda como "
+                                          "está (en un alta, false).")
     profesionales: list[Profesional] = Field(min_length=1, max_length=20)
     servicios: list[ServicioDelAlta] = Field(min_length=1, max_length=40)
     cierres: list[Dias] = Field(default_factory=list, max_length=40, description="Los que se suman.")
@@ -310,6 +313,7 @@ class Ficha(BaseModel):
     mostrador: Mostrador
     activo: bool
     prueba: bool
+    atiende_feriados: bool
     mp_conectado: bool
     tiene_link: bool = Field(description="true si ya se sacó un link privado de la agenda.")
     profesionales: list[Profesional]
@@ -368,6 +372,7 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
         negocio_id=negocio.id, nombre=negocio.nombre, rubro=negocio.rubro, zona=negocio.zona,
         direccion=negocio.direccion, direccion_publica=negocio.direccion_publica, telefono=negocio.telefono,
         email=negocio.email, faltas_de_cada_10=negocio.faltas_de_cada_10, activo=negocio.activo, prueba=negocio.prueba,
+        atiende_feriados=negocio.atiende_feriados,
         mostrador=Mostrador.model_construct(desde=_hhmm(negocio.mostrador_desde), hasta=_hhmm(negocio.mostrador_hasta),
                                             dias=[int(d) for d in negocio.mostrador_dias]),
         mp_conectado=catalogo.mp_conectado(negocio), tiene_link=negocio.agenda_huella is not None,
@@ -395,6 +400,8 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
         setattr(negocio, campo, getattr(datos, campo))
     if datos.prueba is not None:
         negocio.prueba = datos.prueba
+    if datos.atiende_feriados is not None:
+        negocio.atiende_feriados = datos.atiende_feriados
     if datos.mostrador is not None:
         m = datos.mostrador
         negocio.mostrador_desde, negocio.mostrador_hasta = _minutos(m.desde), _minutos(m.hasta)
@@ -465,7 +472,8 @@ def _el_mismo(s, negocio_id: str, datos: NegocioNuevo, momento: datetime) -> Fic
 
     def lo_cargado(x) -> tuple:
         m = x.mostrador or ficha.mostrador
-        return (*(getattr(x, campo) for campo in _CAMPOS), bool(x.prueba), (m.desde, m.hasta, sorted(m.dias)),
+        return (*(getattr(x, campo) for campo in _CAMPOS), bool(x.prueba), bool(x.atiende_feriados),
+                (m.desde, m.hasta, sorted(m.dias)),
                 [(p.nombre, sorted((t.dia, *t.minutos) for t in p.horario)) for p in x.profesionales],
                 [(v.nombre, v.duracion_minutos, v.precio, v.sena, v.categoria or None) for v in x.servicios],
                 {(c.desde, c.hasta) for c in x.cierres if c.hasta >= hoy})
