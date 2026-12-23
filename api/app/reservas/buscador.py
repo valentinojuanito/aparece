@@ -95,6 +95,10 @@ class Opcion(BaseModel):
                                          "simulada si es de demostración).")
     se_puede_reservar: bool = Field(description="false si el servicio pide seña y el negocio todavía no toma reservas "
                                                 "con seña: no tiene horarios para ofrecer por acá.")
+    sena_simulada: bool = Field(description="true en un negocio de demostración cuya seña es simulada: no se paga "
+                                            "nada y la reserva queda como de prueba.")
+    avisa_por_mail: bool = Field(description="true si a quien deja su email al reservar le llega por mail el código "
+                                             "para ver y cancelar el turno. false: no le prometas ningún mail.")
     horarios: list[HorarioLibre] = Field(description="Los primeros horarios libres que cumplen lo pedido (hasta 3, de "
                                                      "horas distintas), en hora de Argentina. Se reserva con su "
                                                      "horario_id.")
@@ -570,8 +574,9 @@ def _opcion(s, b: _Busqueda, c: _Candidato, anterior: _Candidato | None, fichas:
     negocio, servicio = c.negocio, c.servicio
     if negocio.id not in fichas:  # una vez por negocio, aunque salga con dos servicios
         fichas[negocio.id] = (politica.de(s, negocio.id), ficha.asistencia(s, negocio, b.momento),
-                              catalogo.lista_de_espera(negocio))
-    la_politica, asistencia, espera = fichas[negocio.id]
+                              catalogo.lista_de_espera(negocio), catalogo.sena_simulada(negocio),
+                              catalogo.avisa_por_mail(negocio))
+    la_politica, asistencia, espera, simulada, por_mail = fichas[negocio.id]
     return Opcion(
         negocio_id=negocio.id, nombre=limpiar(negocio.nombre), demo=negocio.demo,
         localidad=listas.nombre_de_la_localidad(negocio.localidad),
@@ -581,6 +586,7 @@ def _opcion(s, b: _Busqueda, c: _Candidato, anterior: _Candidato | None, fichas:
                                     duracion_minutos=servicio.duracion_minutos),
         precio=servicio.precio, sena=servicio.sena, pide_sena=servicio.sena > 0,
         toma_senas=catalogo.toma_senas(negocio), se_puede_reservar=c.se_puede_reservar,
+        sena_simulada=simulada, avisa_por_mail=por_mail,
         horarios=[publicar_horario(h) for h in c.en_franja[:HORARIOS_POR_OPCION]],
         hay_mas_horarios=len(c.en_franja) > HORARIOS_POR_OPCION,
         politica=la_politica.texto, politica_version=la_politica.version,

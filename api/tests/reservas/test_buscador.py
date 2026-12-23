@@ -263,6 +263,9 @@ def test_los_demo_solo_entre_ellos_y_los_de_prueba_y_los_desactivados_nunca(red)
     assert sorted(ids(demos)) == ["consultorio-demo", "dental-demo", "estetica-demo", "sonrisas-demo"]
     assert all(o.demo for o in demos.opciones) and disponibilidad.AVISO_DEMO in demos.avisos
     assert demos.entendido.demo
+    # Lo que hace falta para reservar sin otra llamada: la seña de un demo es simulada, y si no hay mails no se prometen.
+    assert all(o.sena_simulada and not o.avisa_por_mail for o in demos.opciones)
+    assert not reales.opciones[0].sena_simulada and not reales.opciones[0].avisa_por_mail
     # «demo» en el nombre de un negocio real no lo vuelve de demostración, y «prueba» no abre los de prueba.
     assert sorted(ids(buscador.buscar_turnos("limpieza dental demo"))) == ["consultorio-demo", "dental-demo",
                                                                            "sonrisas-demo"]

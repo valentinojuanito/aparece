@@ -521,7 +521,7 @@ function TarjetaDeOpcion({ opcion: o, via }: { opcion: OpcionDeTurno; via: Via }
           {o.precio !== null ? pesos(o.precio) : "No publica el precio"}
         </span>
         <span className={`r-estado ${o.pide_sena ? "r-estado-sena" : "r-estado-neutro"}`}>
-          {o.pide_sena ? `Seña ${pesos(o.sena)}` : "Sin seña"}
+          {o.pide_sena ? `Seña ${pesos(o.sena)}${o.sena_simulada ? " (simulada)" : ""}` : "Sin seña"}
         </span>
       </p>
 
@@ -562,7 +562,7 @@ function TarjetaDeOpcion({ opcion: o, via }: { opcion: OpcionDeTurno; via: Via }
       <details className="mt-2 text-[14px] text-(--r-texto-2)">
         <summary className="r-enlace cursor-pointer text-[14px]">Cancelación y asistencia</summary>
         <p className="mt-2 leading-snug">{o.politica}</p>
-        <p className="mt-2 leading-snug">Asistencia a los turnos: {o.asistencia}.</p>
+        <p className="mt-2 leading-snug">{o.asistencia}</p>
       </details>
     </article>
   );

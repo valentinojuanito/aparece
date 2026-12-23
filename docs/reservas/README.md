@@ -25,6 +25,7 @@
 18. La página `/reservar/?n=negocio` le sirve de **web al negocio**: presentación, horario de atención, servicios con precio, política y hasta 5 preguntas frecuentes, con su título, su descripción y su JSON-LD armados solo con datos reales. Los demos y los negocios de prueba no llevan JSON-LD y no se indexan; el puente entero sigue con `noindex` hasta que llegue a `main`.
 19. Cada negocio tiene su **lista de espera**: si no hay turno, la persona se anota para un servicio y unos días, desde la página («Avisame si se libera») o por un agente (`anotar_espera`), con su nombre y su email, y la confirma con el link que le llega por mail (vale 24 horas; hasta entonces no se le ofrece nada). Cuando un horario queda libre (alguien cancela, una reserva vence sin pagarse, o el dueño libera un horario o abre un día), el sistema se lo guarda 20 minutos al primero de la lista al que le sirve y le manda un mail con el link para tomarlo. Si no lo toma, pasa al siguiente. Con seña, el turno se confirma solo con el pago verificado, como siempre. El dueño ve en la cabecera de su agenda cuántos turnos recuperó, y el panel suma esperas, ofertas, turnos recuperados y pesos de seña. Mientras `RESERVAS_SOLO_DEMO` esté cerrado, solo los demos tienen lista de espera.
 20. Los horarios y los turnos pasan por una **puerta de agendas**: hoy todos los negocios usan la agenda propia del puente, y está listo el lugar para enchufar la de otro sistema (Google Calendar, AgendaPro, DrApp…). Ninguna externa está conectada todavía. Ver [`agendas.md`](agendas.md).
+21. Hay un **buscador entre negocios**: la persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto («limpieza dental cerca de Palermo, el jueves después de las 18, hasta $40.000») y recibe opciones de varios negocios para comparar, cada una con precio, seña, sus tres primeros horarios libres, política de cancelación, matrícula, asistencia y por qué está en ese lugar de la lista. Por un agente es la tool `buscar_turnos`; en la web, `/reservar/buscar`. El orden es fijo (cumple todo, primer horario libre, distancia, precio) y **nadie paga para salir primero**. El buscador no retiene ni reserva nada: se reserva con el camino de siempre. Si no hay nada, dice qué filtro cambiar y qué negocios tienen lista de espera; nunca inventa. Ver [`contrato-mcp.md`](contrato-mcp.md), «buscar_turnos».
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -150,6 +151,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `disponibilidad.py` | Horarios libres: reglas semanales menos excepciones menos bloques ocupados. |
 | `reservas.py` | La máquina de estados (retener, confirmar, cancelar, vencer) y `ocupar_bloques()`. |
 | `catalogo.py` | Buscar negocios y ver sus servicios. |
+| `buscador.py` | El buscador entre negocios (`buscar_turnos`): filtra en la base por categoría, zona y precio, pide los horarios por la puerta de agendas a como mucho 40 negocios, ordena con el orden fijo y explica cada resultado (`por_que`). Sin resultados, sugiere qué filtro cambiar. No retiene ni reserva. |
+| `categorias.py` | Las categorías de los servicios (lista fija) y la tabla de sinónimos que entiende «limpieza», «blanqueamiento» o «depilación láser». El negocio no la puede tocar. |
 | `clientes.py` | Nombre, teléfono y email del cliente, y el canal por el que llegó la reserva. |
 | `accesos.py` | El código para ver y cancelar: solo se guarda su huella. |
 | `pagos/` | La puerta de pagos (ver [`pagos.md`](pagos.md)): `base.py` (la interfaz), `mercadopago.py` (conexión OAuth del negocio, link de pago y firma de los avisos), `flujo.py` (reservar con seña, procesar avisos y buscar pagos) y `proveedores.py` (con cuál se cobra). |
@@ -181,7 +184,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
 | `ajustes.py` | Las variables de entorno del puente. |
-| `semilla.py` | Carga el Consultorio Demo y la Estética Demo (cada uno por su id, sin pisar lo cargado). |
+| `semilla.py` | Carga los negocios de demostración: el Consultorio Demo, la Estética Demo y, para el buscador, Dental Palermo Demo y Sonrisas Belgrano Demo (cada uno por su id, sin pisar lo cargado). |
 
 **Lo demás**
 
@@ -189,10 +192,11 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | --- | --- |
 | `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend, y `pagos_simulado.py` y `agendas_simulada.py` son un proveedor de pagos y una agenda externa que existen solo ahí: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
-| `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
+| `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, el buscador comparando los consultorios de demostración, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
 | `api/scripts/respaldo.py` | Baja una copia de la base a esta computadora, solo lectura, sin mostrar la cadena de conexión. Va a `api/respaldos/`, que no va a git. |
 | `web/app/admin/reservas/alta/` | El alta y la edición de un negocio real, la pantalla «Listo» y, en la misma pantalla, «Ficha y política» (`ficha.tsx`): barrio, ubicación, matrícula, coberturas, política de cancelación y preguntas frecuentes, también de los demos. La clave del panel, solo en la pestaña. |
 | `web/app/reservar/` | La página para reservar (`/reservar/?n=negocio`), que también le sirve de web al negocio: presentación, horario de atención, política de cancelación y preguntas frecuentes antes de los horarios, y la política otra vez antes de pagar. El título, la descripción, el link canónico y el JSON-LD se los da la API (`…/pagina`). |
+| `web/app/reservar/buscar/` | El buscador entre negocios en la web: los mismos filtros que `buscar_turnos`, mobile primero. Muestra las opciones en el orden fijo, con su porqué, y cada horario lleva a `/reservar` del negocio con ese horario elegido. Sin resultados, las sugerencias y «Avisame si se libera». No guarda nada, y lo que se escribe va en el cuerpo del pedido, no en la dirección. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña) o la llave del link del dueño (en `X-Agenda`, leída del `#k=` del link). |
 | `web/app/reservar/avisame.tsx`, `oferta.tsx` | La lista de espera en la página del negocio: el botón «Avisame si se libera» (aparece solo cuando no hay horarios) con su formulario, y la pantalla del turno que se liberó, a la que se llega con el link del mail (`/reservar/?n=negocio#o=…&c=…`): el turno, hasta qué hora está guardado, la política de cancelación y el botón para tomarlo. |
@@ -213,6 +217,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-agenda/` | Capturas de la agenda con la tasa de faltas y con «Recordar», del alta con los campos nuevos, del mail del resumen y de la baja, con datos inventados. |
 | `docs/reservas/capturas-ficha/` | Capturas de la página del negocio (presentación, política y preguntas frecuentes), de la política antes de pagar y de «Ficha y política» en el alta, con datos inventados. |
 | `docs/reservas/capturas-espera/` | Capturas de la lista de espera: «Avisame si se libera», el formulario, confirmar el email, la pantalla del turno que se liberó, la baja y la agenda con los turnos recuperados, con datos inventados. |
+| `docs/reservas/capturas-buscar/` | Capturas del buscador en 390×844: una búsqueda con tres negocios de demostración y una sin resultados, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
 | `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `pagos.md` (la puerta de pagos y cómo se suma un proveedor), `agendas.md` (la puerta de agendas y cómo se suma una), `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |
 

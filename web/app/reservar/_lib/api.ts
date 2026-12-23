@@ -147,6 +147,8 @@ export type OpcionDeTurno = {
   toma_senas: boolean;
   // false: pide seña y el negocio todavía no las toma por acá. Viene sin horarios.
   se_puede_reservar: boolean;
+  sena_simulada: boolean;
+  avisa_por_mail: boolean;
   horarios: HorarioLibre[];
   hay_mas_horarios: boolean;
   politica: string;

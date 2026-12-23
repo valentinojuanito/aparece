@@ -512,6 +512,8 @@
         "pide_sena": true,
         "toma_senas": true,
         "se_puede_reservar": true,
+        "sena_simulada": false,
+        "avisa_por_mail": true,
         "horarios": [
           {
             "horario_id": "h1_WyI1ZTFmMGE3YzJiOTMiLCI3YTBkM2M5ZTQxYjIiLDI5OTY0MjQwXRS3_LA",
@@ -572,6 +574,8 @@
         "pide_sena": false,
         "toma_senas": true,
         "se_puede_reservar": true,
+        "sena_simulada": false,
+        "avisa_por_mail": true,
         "horarios": [
           {
             "horario_id": "h1_b7c8d9e0f1a2b7c8d9e0f1a2b7c8d9e0f1a2b7c8d9e0f1a2",
@@ -612,6 +616,8 @@
         "pide_sena": true,
         "toma_senas": false,
         "se_puede_reservar": false,
+        "sena_simulada": false,
+        "avisa_por_mail": true,
         "horarios": [],
         "hay_mas_horarios": false,
         "politica": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática.",

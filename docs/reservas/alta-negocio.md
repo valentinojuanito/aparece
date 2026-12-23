@@ -97,7 +97,7 @@ En el alta (`/admin/reservas/alta`), al lado de cada negocio está «Ficha y pol
 
 Un negocio real que pide seña **tiene que tener la política cargada** antes de cobrar: si no, la persona lee «el negocio todavía no cargó su política» justo antes de pagar, y la lista de habilitación lo marca.
 
-La misma pantalla tiene, abajo, las fichas de los dos negocios de demostración, para probar.
+La misma pantalla tiene, abajo, las fichas de los cuatro negocios de demostración, para probar.
 
 ## Antes de la primera seña de un negocio real
 

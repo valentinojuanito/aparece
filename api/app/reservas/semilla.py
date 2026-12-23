@@ -7,7 +7,8 @@ Se cargan con:  cd api && python -m app.reservas.semilla
 
 from dataclasses import dataclass
 
-from ..db import sesion
+from ..db import _ahora, sesion
+from . import politica
 from .modelos import Negocio, Recurso, Regla, Servicio
 
 # Ids fijos y fáciles de escribir a mano en el inspector de MCP o en el navegador.
@@ -40,6 +41,9 @@ class Demo:
     barrio: str | None = None
     lat: float | None = None
     lng: float | None = None
+    # La política de cancelación con la que nace: (horas de aviso, la seña se descuenta, minutos de tolerancia). Solo
+    # los demos del buscador: comparar negocios es también comparar políticas. Se cambia desde el panel, como cualquiera.
+    politica: tuple | None = None
 
 
 DEMOS = (
@@ -63,12 +67,12 @@ DEMOS = (
           ("dental-consulta", "Consulta", 30, 0, 20000),
           ("dental-blanqueamiento", "Blanqueamiento", 60, 10000, 120000)),
          ((range(0, 5), 10 * 60, 20 * 60),),  # lunes a viernes de 10 a 20
-         localidad="caba", barrio="palermo", lat=-34.588, lng=-58.430),
+         localidad="caba", barrio="palermo", lat=-34.588, lng=-58.430, politica=(24, True, 10)),
     Demo(SONRISAS_ID, "Sonrisas Belgrano Demo", "odontologia", "CABA", (("sonrisas-dr-martin", "Dr. Martín Demo"),),
          (("sonrisas-limpieza", "Limpieza dental", 45, 5000, 28000),
           ("sonrisas-consulta", "Consulta", 30, 0, 18000)),
          ((range(0, 5), 12 * 60, 20 * 60), ([5], 9 * 60, 13 * 60)),  # lunes a viernes de 12 a 20 y sábados de 9 a 13
-         localidad="caba", barrio="belgrano", lat=-34.562, lng=-58.456),
+         localidad="caba", barrio="belgrano", lat=-34.562, lng=-58.456, politica=(48, True, 15)),
 )
 # Los demos que simulan la seña siempre, aunque RESERVAS_DEMO_COBRA=1 (que es para cobrar de verdad con el consultorio).
 SIEMPRE_SIMULADA = (ESTETICA_ID, DENTAL_ID, SONRISAS_ID)
@@ -90,6 +94,11 @@ def _crear(s, demo: Demo) -> Negocio:
             for dia in dias:
                 s.add(Regla(recurso_id=recurso_id, dia=dia, desde=desde, hasta=hasta))
     s.flush()
+    if demo.politica:
+        horas, descuenta, tolerancia = demo.politica
+        politica.guardar(s, negocio.id, politica.DatosDePolitica(horas_aviso=horas, sena_descuenta=descuenta,
+                                                                 tolerancia_minutos=tolerancia),
+                         _ahora())
     return negocio
 
 

@@ -1,6 +1,6 @@
 # Mostrar el puente: demo en vivo y video
 
-Cómo mostrar «te encuentran y te reservan» en una charla, una reunión o un video. Todo con los dos negocios inventados: el **Consultorio Demo** (`consultorio-demo`) y la **Estética Demo** (`estetica-demo`). Siempre se dice que son de demostración; la pantalla lo dice arriba, todo el tiempo.
+Cómo mostrar «te encuentran y te reservan» en una charla, una reunión o un video. Todo con negocios inventados: el **Consultorio Demo** (`consultorio-demo`) y la **Estética Demo** (`estetica-demo`) y, para el buscador entre negocios, **Dental Palermo Demo** (`dental-demo`) y **Sonrisas Belgrano Demo** (`sonrisas-demo`). Siempre se dice que son de demostración; la pantalla lo dice arriba, todo el tiempo.
 
 Lo que no se dice nunca: que la IA va a nombrar o recomendar al negocio. Lo que se muestra es que, **cuando alguien le pide un turno a un asistente que tiene el puente conectado**, el asistente reserva con los horarios reales del negocio, y que el negocio lo ve en su agenda.
 
@@ -41,6 +41,24 @@ En el celular: la cámara, para el QR.
 - **Claude pide el motivo de la consulta, síntomas o algún dato de salud.** Respondé: *«No hace falta, reservá solo con mi nombre y teléfono»*. Y decí: «El sistema no guarda datos de salud: no tiene dónde. Solo nombre y teléfono».
 - **Claude no encuentra el consultorio.** Que diga «Consultorio Demo» con la palabra «demo»: los negocios de demostración salen solo así, para no mezclarse con los reales.
 - **El QR no abre en el celular.** Copiá el link común de la página para compartir y abrilo en la compu: es la misma página.
+
+## El buscador entre negocios: 1 minuto, 3 pasos
+
+Para mostrar que la persona no tiene que conocer el negocio: le dice al asistente qué quiere y compara. Con los tres consultorios de demostración (Consultorio Demo, Dental Palermo Demo y Sonrisas Belgrano Demo). La palabra «demo» va en el pedido: sin ella el buscador mira solo negocios reales, y hoy no hay ninguno habilitado.
+
+**1. Buscar sin nombrar un negocio (20 s).** En Claude, con el conector prendido: *«Buscame una limpieza dental demo en la ciudad de Buenos Aires para mañana a la tarde, hasta $40.000.»*
+> «No le digo a qué consultorio quiero ir. Le digo qué necesito, dónde, cuándo y cuánto quiero gastar, y busca en todos los negocios que usan Aparecé.»
+
+**2. Comparar (20 s).** Claude muestra las opciones con precio, seña, horarios y política de cancelación. Preguntale: *«¿Por qué me mostrás primero ese?»*
+> «Cada opción dice por qué está donde está: primero las que cumplen todo lo que pedí, después la que tiene turno antes, la más cercana y la más barata. Ningún negocio paga para salir primero, y no hay reseñas inventadas.»
+
+**3. Reservar la que elija (20 s).** *«Reservame en el más barato, en el primer horario. Me llamo Juana Prueba, mi teléfono es 221 555-0101.»* Claude lee la política de cancelación de ese consultorio y reserva.
+> «Y reserva ahí mismo, con el horario real de ese consultorio. Si pide seña, me da el link para pagarla con el Mercado Pago del negocio.»
+
+Lo mismo en la web, sin asistente: `https://aparece-reservas-web.onrender.com/reservar/buscar/`, con «limpieza dental demo» en «¿Qué buscás?».
+
+- **Claude busca un negocio por el nombre en vez de comparar.** Decile: *«No conozco ninguno: buscame turnos en los que haya»*.
+- **No aparece nada.** Fijate que el pedido diga «demo» y que el día tenga atención: los tres atienden de lunes a viernes; el sábado a la tarde y el domingo no hay turnos, y el buscador lo dice y sugiere el lunes.
 
 ## Antes: grabar el pago real (una sola vez)
 

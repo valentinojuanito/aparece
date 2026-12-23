@@ -88,6 +88,7 @@ Un profesional, un sillón, una cancha (`tipo`). Cada recurso tiene su agenda. `
 | `buffer_minutos` | Tiempo libre después de cada turno (limpiar, preparar). No se le muestra al cliente. |
 | `precio` | En pesos. Vacío = el negocio no lo publica. |
 | `sena` | En pesos. 0 = se reserva sin pagar. |
+| `categoria` | *(Rama `puente-buscar`.)* De una lista fija: `odontologia`, `estetica`, `kinesiologia`, `nutricion`, `peluqueria`, `barberia`, `veterinaria` u `otro`. Vacía = vale el rubro del negocio. Es para el buscador entre negocios (`buscar_turnos`). Columna nueva: la agrega `db._migrar_reservas` en una base que ya existía. |
 | `activo`, `orden` | Como en los recursos. |
 
 Hoy todos los recursos activos del negocio hacen todos sus servicios.
@@ -255,7 +256,7 @@ Una fila por día, negocio, canal, via y paso, con cuántas veces pasó. **Nada 
 | `negocio_id` | De qué negocio. |
 | `canal` | El de `res_reservas.origen`: `web` para las visitas, el del agente para las búsquedas. |
 | `via` | En las visitas, la de la dirección de `/reservar` (`qr`, `instagram`, `whatsapp_link`, `google`, `link` u `otro`). En las búsquedas, vacía (`''`, nunca NULL). |
-| `paso` | `visita` (la página `/reservar` cargó los servicios del negocio) o `busqueda` (un agente pidió `ver_horarios`). |
+| `paso` | `visita` (la página `/reservar` cargó los servicios del negocio), `busqueda` (un agente pidió `ver_horarios`) o `busqueda_red` (el negocio salió como opción en una búsqueda entre negocios, `buscar_turnos` o `/reservar/buscar`: una vez por búsqueda, con el canal del agente o `web`; nada de lo que se escribió). |
 | `cantidad` | Cuántas veces. Siempre mayor que cero. |
 
 UNIQUE (`uq_res_contadores_clave`) en todo menos `cantidad`: así cada combinación tiene una sola fila, y se suma con `INSERT … ON CONFLICT DO UPDATE SET cantidad = cantidad + 1`, sin leer antes (20 pedidos a la vez dan 20). Por eso `via` es texto vacío y nunca NULL: con NULL, el UNIQUE de Postgres dejaría pasar filas repetidas. Si la tabla falla, la página y la búsqueda siguen igual. Se leen en `GET /api/reservas/admin/metricas`.

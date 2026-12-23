@@ -169,3 +169,23 @@ def test_una_base_que_ya_tenia_el_consultorio_suma_la_estetica():
         s.commit()
         assert s.get(Negocio, "estetica-demo") is not None
         assert s.scalar(select(func.count()).select_from(Servicio).where(Servicio.negocio_id == "estetica-demo")) == 3
+
+
+def test_los_demos_del_buscador_nacen_con_politica_y_sembrar_de_nuevo_no_pisa_la_que_se_cambio():
+    """Comparar negocios es también comparar políticas: los dos consultorios del buscador traen una. Los demos de
+    antes siguen sin política, como estaban; y la semilla no vuelve a escribir la de uno que ya existe."""
+    from app.reservas import politica
+
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        assert (politica.de(s, semilla.DENTAL_ID).horas_aviso, politica.de(s, semilla.SONRISAS_ID).horas_aviso) == (24, 48)
+        assert politica.de(s, semilla.DENTAL_ID).version == 1
+        assert not politica.de(s, semilla.NEGOCIO_ID).cargada and not politica.de(s, semilla.ESTETICA_ID).cargada
+
+        politica.guardar(s, semilla.DENTAL_ID, politica.DatosDePolitica(horas_aviso=12, sena_descuenta=False,
+                                                                        tolerancia_minutos=None), AHORA)
+        s.commit()
+        semilla.sembrar(s)
+        s.commit()
+        assert (politica.de(s, semilla.DENTAL_ID).version, politica.de(s, semilla.DENTAL_ID).horas_aviso) == (2, 12)
