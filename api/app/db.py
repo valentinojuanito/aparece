@@ -177,6 +177,12 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_reservas", "politica_texto", ""),
     # La lista de espera (mejora 3): de qué espera nació la reserva. La tabla res_espera es nueva y se crea sola.
     ("res_reservas", "espera_id", ""),
+    # La puerta de pagos: con qué proveedor se cobra. Todo lo que ya estaba es de Mercado Pago.
+    ("res_reservas", "proveedor_pago", ""),
+    ("res_reservas", "id_externo", ""),
+    ("res_reservas", "clave_idempotencia", ""),
+    ("res_conexiones_mp", "proveedor", "NOT NULL DEFAULT 'mercadopago'"),
+    ("res_eventos_mp", "proveedor", "NOT NULL DEFAULT 'mercadopago'"),
 )
 # Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
 _INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),)

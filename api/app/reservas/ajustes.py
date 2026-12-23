@@ -74,6 +74,12 @@ def solo_demo() -> bool:
     return _texto("RESERVAS_SOLO_DEMO") != "0"
 
 
+def proveedor_de_pagos() -> str:
+    """Con qué proveedor se cobran las señas nuevas (RESERVAS_PAGOS_PROVEEDOR). Vacío: el de siempre, Mercado Pago. Los
+    nombres que valen están en pagos/proveedores.py; con otro, la app no arranca."""
+    return _texto("RESERVAS_PAGOS_PROVEEDOR").lower()
+
+
 @dataclass(frozen=True)
 class AjustesMP:
     """Mercado Pago de los negocios (la seña). Los secretos no salen en el repr: así no terminan en un log."""

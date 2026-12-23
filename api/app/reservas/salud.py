@@ -12,10 +12,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from ..db import sesion
-from . import avisos, catalogo, mail, pagos_mp, semilla
+from . import avisos, catalogo, mail, semilla
 from .ajustes import ajustes_mp, faltan_para_cobrar, solo_demo
 from .habilitacion import Punto, puntos
 from .modelos import Negocio
+from .pagos import flujo
 
 
 class Salud(BaseModel):
@@ -54,10 +55,10 @@ def _base_y_demo() -> tuple[bool, bool]:
 def salud(*, ahora: datetime | None = None) -> Salud:
     base_responde, demo_conectado = _base_y_demo()
     mails = mail.configurado()
-    ultima = pagos_mp.ultima_busqueda_de_pagos()
+    ultima = flujo.ultima_busqueda_de_pagos()
     minutos = None
     if ultima is not None:
-        minutos = max(0, int(((ahora or pagos_mp._ahora()) - ultima).total_seconds() // 60))
+        minutos = max(0, int(((ahora or flujo._ahora()) - ultima).total_seconds() // 60))
     return Salud(commit=_commit(), base_responde=base_responde, solo_demo=solo_demo(), mails_configurados=mails,
                  remitente_de_prueba=avisos.remitente_de_prueba() if mails else None,
                  mp_configurado=not faltan_para_cobrar(), demo_cobra=ajustes_mp().demo_cobra,

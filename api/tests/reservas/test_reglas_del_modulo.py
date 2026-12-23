@@ -102,7 +102,10 @@ TEXTOS = {
                      # con tres datos (politica.frases): no lo escribe el negocio ni la persona.
                      "politica_texto",
                      # Mejora 3: el id de la espera de la que salió el turno (lista de espera). Un id, no texto.
-                     "espera_id"},
+                     "espera_id",
+                     # Puerta de pagos: con qué proveedor se creó el cobro de la seña (un código de pagos/proveedores.py), su
+                     # id allá y la clave con la que se pidió (la arma el código con el id de la reserva).
+                     "proveedor_pago", "id_externo", "clave_idempotencia"},
     # Mejora 3: la lista de espera. De la persona, lo mismo que en una reserva (nombre, email y teléfono) y nada más:
     # casilla es el email normalizado (para el tope de 3), estado y origen son códigos de listas fijas y baja_llave la
     # genera el código. No hay dónde escribir para qué quiere el turno.
@@ -113,9 +116,10 @@ TEXTOS = {
     # anotar el nombre ni el teléfono de quien reservó por fuera.
     "res_bloqueos": {"id", "negocio_id", "recurso_id", "rotulo"},
     "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
-    "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado"},
+    "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado",
+                       "proveedor"},  # puerta de pagos: quién lo mandó, un código fijo
     # Día 3: el id es el nonce del link de conexión; resultado y tipo son códigos fijos. Ningún texto libre.
-    "res_conexiones_mp": {"id", "negocio_id", "resultado"},
+    "res_conexiones_mp": {"id", "negocio_id", "resultado", "proveedor"},  # proveedor: puerta de pagos, un código fijo
     "res_avisos": {"id", "negocio_id", "tipo", "reserva_id", "mp_payment_id"},
     # Día 4: la huella (sha256) del código para ver y cancelar, nunca el código; origen es web o mail.
     "res_accesos": {"id", "reserva_id", "negocio_id", "huella", "origen"},
@@ -206,6 +210,31 @@ def test_cancelar_sin_codigo_solo_desde_el_panel():
     _solo_panel_o_dueno(funciones, "cancelar_por_el_negocio")
     for otro in ("pagos_mp.py", "avisos.py", "accesos.py", "catalogo.py"):
         assert not [ll for ll in _llamadas(otro) if _nombre(ll) == "cancelar_por_el_negocio"], otro
+    for otro in (CARPETA / "pagos").glob("*.py"):
+        assert not [ll for ll in _llamadas(f"pagos/{otro.name}") if _nombre(ll) == "cancelar_por_el_negocio"], otro
+
+
+def test_regla_1_un_solo_lugar_confirma_con_un_pago():
+    """En todo el módulo, registrar_pago lo llama solo flujo._aplicar_pago, una vez, y confirmar() nadie: ningún adaptador
+    de pago confirma por su cuenta."""
+    llamadas = [(archivo.relative_to(CARPETA).as_posix(), funcion.name, _nombre(nodo))
+                for archivo in CARPETA.rglob("*.py")
+                for funcion in ast.walk(ast.parse(archivo.read_text(encoding="utf-8")))
+                if isinstance(funcion, ast.FunctionDef)
+                for nodo in ast.walk(funcion)
+                if isinstance(nodo, ast.Call) and _nombre(nodo) in ("registrar_pago", "confirmar")]
+    assert llamadas == [("pagos/flujo.py", "_aplicar_pago", "registrar_pago")]
+
+
+def test_la_interfaz_de_pagos_no_sabe_de_ningun_proveedor():
+    """base.py no importa nada de Mercado Pago (ni flujo.py, que habla solo por la interfaz)."""
+    for archivo in ("pagos/base.py", "pagos/flujo.py"):
+        importa = {n.module for n in ast.walk(ast.parse((CARPETA / archivo).read_text(encoding="utf-8")))
+                   if isinstance(n, ast.ImportFrom)}
+        nombres = {a.name for n in ast.walk(ast.parse((CARPETA / archivo).read_text(encoding="utf-8")))
+                   if isinstance(n, ast.ImportFrom) for a in n.names}
+        assert not {m for m in importa if "mercadopago" in m or m.endswith("mp_api")}, archivo
+        assert not nombres & {"mercadopago", "mp_api", "ajustes_mp", "ConexionMP"}, archivo
 
 
 

@@ -265,6 +265,17 @@ class Reserva(Base):
     # Sin clave foránea: es una columna agregada a una tabla que ya existía (db._migrar) y SQLite no deja sacar una
     # columna que la tenga. El índice va en __table_args__ y, para las bases de antes, en db._INDICES_NUEVOS_RESERVAS.
     espera_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # El cobro de la seña (pagos/): con qué proveedor se creó, su id allá y la clave con la que se pidió (la misma clave
+    # no crea dos cobros). Los escribe reservas.guardar_link junto con el Pago. None si no tiene cobro (sin seña, seña
+    # simulada) y en las de antes de guardarlo, que son todas de Mercado Pago.
+    proveedor_pago: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    id_externo: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    clave_idempotencia: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    @property
+    def proveedor_del_cobro(self) -> str:
+        """Con qué proveedor se creó su cobro. Las que tienen uno de antes de guardarlo son de Mercado Pago."""
+        return self.proveedor_pago or "mercadopago"
 
     def nombre_del(self, servicio: "Servicio") -> str:
         """El nombre del servicio como estaba al reservar."""
@@ -450,6 +461,8 @@ class EventoMP(Base):
     mp_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     procesado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     resultado: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Quién mandó el aviso (pagos/): dice con qué adaptador se procesa.
+    proveedor: Mapped[str] = mapped_column(String(20), default="mercadopago", server_default="mercadopago")
 
 
 class ConexionMP(Base):
@@ -467,6 +480,8 @@ class ConexionMP(Base):
     # Si el link se pidió con PKCE: la vuelta manda el code_verifier solo si el link llevó el desafío (aunque
     # MP_RESERVAS_PKCE cambie en el medio).
     pkce: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Con qué proveedor de pagos (pagos/). Los tokens de Mercado Pago siguen en res_negocios.mp_*.
+    proveedor: Mapped[str] = mapped_column(String(20), default="mercadopago", server_default="mercadopago")
     # conectada | rechazada (el dueño no aceptó, o esa cuenta no se puede conectar) | error (Mercado Pago no canjeó
     # el code) | reemplazada (se pidió otro)
     resultado: Mapped[str | None] = mapped_column(String(20), nullable=True)

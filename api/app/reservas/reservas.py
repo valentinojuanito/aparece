@@ -7,7 +7,7 @@ Estados: retenida → confirmada | vencida | cancelada; confirmada → cancelada
 - cancelar: suelta los bloques.
 - vencer_retenidas: pasa a «vencida» las retenidas cuyo plazo ya pasó y suelta sus bloques. No hace falta que corra
   para que el horario se libere: el motor de horarios y ocupar_bloques ya no cuentan una retenida vencida.
-- registrar_pago: lo llama el aviso de Mercado Pago (pagos_mp) con un pago ya verificado. Confirma la reserva, o anota
+- registrar_pago: lo llama el aviso de Mercado Pago (pagos/flujo.py) con un pago ya verificado. Confirma la reserva, o anota
   pago_sin_turno o pago_doble para que el negocio lo devuelva (la plata es suya: Aparecé no devuelve nada).
 
 - tomar_oferta: la persona de la lista de espera (espera.py) toma el turno que se le guardó. Con seña no confirma
@@ -397,7 +397,8 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     # cambió la clave, o el permiso vence antes de que se pueda comprobar este pago y no hay con qué renovarlo), un
     # pago en ese link no confirmaría el turno: el link no se entrega y se avisa que no lo pague.
     sin_cobro = link is not None and not catalogo.puede_consultar_pagos(
-        negocio, ahora=momento, hasta=reserva.vence + catalogo.MARGEN_PARA_CONSULTAR)
+        negocio, ahora=momento, hasta=reserva.vence + catalogo.MARGEN_PARA_CONSULTAR,
+        proveedor=reserva.proveedor_del_cobro)
     if sin_cobro:
         link = None
     pago_hasta = hasta if link else None
@@ -843,7 +844,7 @@ def tomar_oferta(reserva_id: object, codigo: object, telefono: object = None, *,
     """Lo que hace la persona de la lista de espera con el link del mail: tomar el turno que se le guardó. Solo con el
     código de esa oferta (el mismo NoExiste si no es, o si esa reserva no es una oferta).
 
-    - Con seña no confirma nada: devuelve la oferta como está, para que pagos_mp le sume el link de pago. La confirma
+    - Con seña no confirma nada: devuelve la oferta como está, para que pagos/flujo.py le sume el link de pago. La confirma
       solo el pago verificado (registrar_pago), como a cualquier reserva con seña.
     - Sin seña, la reserva se hace con retener (el camino de cualquier reserva sin seña) y la oferta le deja el lugar.
       Repetirlo devuelve esa misma reserva (ya_existia).
@@ -1132,11 +1133,11 @@ def codigo_vale(reserva_id: str, codigo: object, *, ahora: datetime | None = Non
         return reserva is not None and accesos.verificar(s, reserva, codigo, momento) == "ok"
 
 
-# --- La seña (lo usa pagos_mp; ninguna tool ni ruta pública llama a esto directo) ---
+# --- La seña (lo usa pagos/; ninguna tool ni ruta pública llama a esto directo) ---
 
 
 def publicar_por_id(reserva_id: str, *, ahora: datetime | None = None, ya_existia: bool = False) -> ReservaPublica:
-    """La reserva como la ve quien la hizo, sin pedir el teléfono: solo para pagos_mp, después de retener (que ya
+    """La reserva como la ve quien la hizo, sin pedir el teléfono: solo para pagos/flujo.py, después de retener (que ya
     validó el teléfono) y de guardar el link de pago."""
     momento = ahora or _ahora()
     with _transaccion(escribe=False) as s:
@@ -1153,15 +1154,33 @@ def link_guardado(reserva_id: str) -> str | None:
                                                      Pago.link_pago.is_not(None)).order_by(Pago.creado).limit(1))
 
 
-def guardar_link(reserva_id: str, *, preference_id: str, link: str) -> bool:
-    """Guarda la preferencia de la seña como Pago «pendiente». Devuelve False si no la guardó: la reserva ya no está
-    retenida, o ya tenía un pago (otro pedido igual llegó primero; vale el de ese)."""
+def clave_de_cobro(reserva_id: str) -> str:
+    """La clave de idempotencia del cobro de la seña: una por reserva, siempre la misma."""
+    return f"sena-{reserva_id}"
+
+
+def cobro_guardado(clave: str) -> tuple[str, str] | None:
+    """(id en el proveedor, link) del cobro que ya se creó con esa clave de idempotencia. None si no hay."""
+    with _transaccion(escribe=False) as s:
+        fila = s.execute(select(Reserva.id_externo, Pago.link_pago).join(Pago, Pago.reserva_id == Reserva.id).where(
+            Reserva.id == clave.removeprefix("sena-"), Reserva.clave_idempotencia == clave,
+            Reserva.id_externo.is_not(None), Pago.link_pago.is_not(None)).order_by(Pago.creado).limit(1)).first()
+        return (fila[0], fila[1]) if fila else None
+
+
+def guardar_link(reserva_id: str, *, preference_id: str, link: str, proveedor: str = "mercadopago",
+                 clave: str | None = None) -> bool:
+    """Guarda el cobro de la seña como Pago «pendiente», y en la reserva con qué proveedor se creó, su id allá
+    (preference_id: en Mercado Pago, la preferencia) y la clave de idempotencia. Devuelve False si no lo guardó: la
+    reserva ya no está retenida, o ya tenía un pago (otro pedido igual llegó primero; vale el de ese)."""
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None or reserva.estado != "retenida":
             return False
         if s.scalar(select(Pago.id).where(Pago.reserva_id == reserva.id).limit(1)) is not None:
             return False
+        reserva.proveedor_pago, reserva.id_externo = proveedor, preference_id
+        reserva.clave_idempotencia = clave or clave_de_cobro(reserva.id)
         s.add(Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id, monto=reserva.sena, estado="pendiente",
                    mp_preference_id=preference_id, link_pago=link))
         s.commit()
@@ -1219,7 +1238,7 @@ def _volcar_pago(s) -> None:
 
 def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: datetime,
                    ahora: datetime | None = None) -> str:
-    """Anota un pago de la seña que pagos_mp ya verificó con Mercado Pago (aprobado, de esta reserva, por el monto y
+    """Anota un pago de la seña que pagos/flujo.py ya verificó con el proveedor (aprobado, de esta reserva, por el monto y
     la moneda de la seña, cobrado por la cuenta del negocio). Devuelve qué pasó:
 
     - «confirmada»: la reserva quedó confirmada (también si había vencido y su horario seguía libre: pago tardío).
