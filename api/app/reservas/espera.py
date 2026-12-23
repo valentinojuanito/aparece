@@ -337,17 +337,14 @@ def dar_de_baja(espera_id: object, llave: object, *, ahora: datetime | None = No
     la de esa espera (exista o no). Repetirlo no es un error. Si tiene una oferta en curso, sigue su plazo: lo que no
     le llega son ofertas nuevas."""
     with _transaccion() as s:
-        e = s.get(Espera, espera_id) if es_id(espera_id) else None
+        # Con la fila tomada: si se está confirmando en este instante, espera y la saca igual.
+        e = s.scalars(select(Espera).where(Espera.id == espera_id).with_for_update()).first() \
+            if es_id(espera_id) else None
         if e is None or not e.baja_llave or not isinstance(llave, str) or not secrets.compare_digest(
                 e.baja_llave.encode(), llave.encode("utf-8", "surrogatepass")):
             raise NoExiste(_LINK_QUE_NO_ES)
-        s.execute(update(Espera).where(Espera.id == e.id, Espera.estado.in_(EN_LA_LISTA)).values(estado="baja")
-                  .execution_options(synchronize_session=False))
-        # Sin confirmar, el email puede ser de alguien que nunca se anotó: no se guarda. La llave queda, para que
-        # repetir la baja siga sin ser un error.
-        s.execute(update(Espera).where(Espera.id == e.id, Espera.estado == "pendiente")
-                  .values(estado="baja", **{campo: "" for campo in _SIN_DATOS if campo != "baja_llave"})
-                  .execution_options(synchronize_session=False))
+        if e.estado in ("pendiente", *EN_LA_LISTA):
+            e.estado = "baja"  # si no había confirmado, sus datos los borra tarea_periodica a las 24 horas del mail
         s.commit()
     return Baja(en_la_lista=False)
 
@@ -522,13 +519,19 @@ def tarea_periodica(*, ahora: datetime | None = None) -> dict[str, int]:
     with _transaccion() as s:
         vencidas = s.execute(update(Espera).where(Espera.estado == "activa", Espera.hasta <= momento)
                              .values(estado="vencida").execution_options(synchronize_session=False)).rowcount
-        # Una que nadie confirmó puede tener el email de otra persona: sus datos se borran acá, no a los 12 meses. La
-        # huella del código queda, para poder decirle «venció» a quien toque el link tarde.
+        # Una que nadie confirmó puede tener el email de otra persona: sus datos se borran acá, no a los 12 meses. Recién
+        # a las 24 horas del último mail, aunque los días pedidos hayan pasado antes: el tope de mails por dirección
+        # cuenta con ese email, y borrarlo antes lo volvería a cero. La huella del código queda, para poder decirle
+        # «venció» a quien toque el link tarde.
         vencidas += s.execute(
-            update(Espera).where(Espera.estado == "pendiente",
-                                 or_(Espera.pendiente_hasta <= momento, Espera.hasta <= momento))
+            update(Espera).where(Espera.estado == "pendiente", Espera.pendiente_hasta <= momento)
             .values(estado="vencida", datos_borrados=momento, **_SIN_DATOS)
             .execution_options(synchronize_session=False)).rowcount
+        # Lo mismo si salió de la lista sin haber confirmado. La llave queda: repetir la baja no es un error.
+        s.execute(update(Espera).where(Espera.estado == "baja", Espera.confirmada.is_(None),
+                                       Espera.pendiente_hasta <= momento, Espera.email != "")
+                  .values({campo: "" for campo in _SIN_DATOS if campo != "baja_llave"})
+                  .execution_options(synchronize_session=False))
         s.commit()
     with sesion() as s:
         negocios = s.scalars(select(Espera.negocio_id).where(Espera.estado.in_(EN_LA_LISTA)).distinct()

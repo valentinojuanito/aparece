@@ -843,18 +843,25 @@ def _espera_cumplida(s, reserva: Reserva, momento: datetime) -> bool:
     dos. Devuelve si soltó alguno: quien llama lo ofrece a la siguiente con se_libero, después de su commit."""
     if not reserva.espera_id:
         return False
-    otras = s.scalars(select(Reserva).where(
-        Reserva.espera_id == reserva.espera_id, Reserva.id != reserva.id, Reserva.estado == "retenida",
-        Reserva.vence > momento).order_by(Reserva.id).with_for_update(key_share=True)
-        .execution_options(populate_existing=True)).all()
-    for otra in otras:
-        otra.estado = "vencida"
-    if otras:
-        s.flush()
-        s.execute(delete(Bloque).where(Bloque.reserva_id.in_([otra.id for otra in otras])))
+
+    def soltar(**candado) -> bool:
+        otras = s.scalars(select(Reserva).where(
+            Reserva.espera_id == reserva.espera_id, Reserva.id != reserva.id, Reserva.estado == "retenida",
+            Reserva.vence > momento).order_by(Reserva.id).with_for_update(key_share=True, **candado)
+            .execution_options(populate_existing=True)).all()
+        for otra in otras:
+            otra.estado = "vencida"
+        if otras:
+            s.flush()
+            s.execute(delete(Bloque).where(Bloque.reserva_id.in_([otra.id for otra in otras])))
+        return bool(otras)
+
+    solto = soltar()
     s.execute(update(Espera).where(Espera.id == reserva.espera_id, Espera.estado.in_(("activa", "ofrecida")))
               .values(estado="reservo").execution_options(synchronize_session=False))
-    return bool(otras)
+    # Otra vez: si en ese instante se le estaba ofreciendo otro turno, el UPDATE de arriba esperó a que se guardara y
+    # recién ahora se ve. Ya con la fila de la espera tomada no se espera por una reserva (sería el orden al revés).
+    return soltar(skip_locked=True) or solto
 
 
 def tomar_oferta(reserva_id: object, codigo: object, telefono: object = None, *,

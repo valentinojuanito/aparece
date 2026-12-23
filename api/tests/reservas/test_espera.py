@@ -918,8 +918,6 @@ def test_por_la_pagina_se_anota_y_el_link_para_darse_de_baja_llega_por_mail(c, c
     hecha = cliente.post(baja, json={"llave": encontrado.group(2)})
     assert hecha.status_code == 200 and hecha.json() == {"en_la_lista": False}
     assert estado(espera_id) == "baja"
-    with sesion() as s:  # nunca confirmó: el email podía ser de otra persona
-        assert s.get(Espera, espera_id).email == ""
     assert cliente.post(baja, json={"llave": encontrado.group(2)}).status_code == 200  # repetirlo no es un error
 
 

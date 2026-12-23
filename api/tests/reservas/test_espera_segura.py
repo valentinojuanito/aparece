@@ -10,6 +10,7 @@
 
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
@@ -19,7 +20,7 @@ from sqlalchemy import func, select
 from app.db import sesion
 from app.reservas import avisos, catalogo, espera, metricas, pagos_mp, reservas, retencion
 from app.reservas.disponibilidad import NoExiste
-from app.reservas.modelos import Bloque, CodigoDeEspera, Envio, Espera, Negocio, Reserva
+from app.reservas.modelos import ZONA_HORARIA, Bloque, CodigoDeEspera, Envio, Espera, Negocio, Reserva
 from app.reservas.reservas import CodigoVencido
 
 from . import ayudas as A
@@ -548,6 +549,97 @@ def test_dos_pagos_a_la_vez_de_las_dos_ofertas_no_se_traban(c):
             duenos = {b.reserva_id for b in s.scalars(select(Bloque).where(Bloque.inicio == bsas(LUNES, hora)))}
             assert len(vivos) == 1 and duenos == {vivos[0].id}
     assert estado(ana.espera_id) == "reservo"
+
+
+def test_una_oferta_que_se_esta_armando_durante_el_pago_tardio_tambien_se_suelta(c, monkeypatch):
+    """Ana paga tarde la de las 9 justo cuando se le está guardando la de las 9:30 (todavía sin commit)."""
+    ana = anotar(c, servicio="consulta")
+    cancelar(c, c.nueve)
+    avisos.despachar(ahora=AHORA)
+    tomar(c)
+    [de_las_9] = ofertas()
+    vencio = AHORA + OFERTA + timedelta(seconds=1)
+    espera.tarea_periodica(ahora=vencio)
+    armada, seguir = threading.Event(), threading.Event()
+    de_verdad = avisos.anotar_oferta
+
+    def despacio(*a, **k):
+        armada.set()
+        seguir.wait(10)
+        return de_verdad(*a, **k)
+
+    monkeypatch.setattr(avisos, "anotar_oferta", despacio)
+    with ThreadPoolExecutor(2) as hilos:
+        libera = hilos.submit(cancelar, c, c.nueve_y_media, vencio)
+        assert armada.wait(10)
+        paga = hilos.submit(reservas.registrar_pago, de_las_9.id, "pago-tarde", monto=5000, pagado=vencio, ahora=vencio)
+        time.sleep(0.5)
+        seguir.set()
+        libera.result()
+        assert paga.result() == "confirmada"
+    assert estado(ana.espera_id) == "reservo"
+    assert sorted(o.estado for o in ofertas(ana.espera_id)) == ["confirmada", "vencida"]
+    with sesion() as s:
+        assert {b.reserva_id for b in s.scalars(select(Bloque).where(Bloque.reserva_id.is_not(None),
+                                                                    Bloque.inicio == bsas(LUNES, "9:30")))} == set()
+
+
+def test_salir_justo_cuando_se_confirma_igual_saca_de_la_lista(c, monkeypatch):
+    pedir(c)
+    avisos.despachar(ahora=AHORA)
+    espera_id, codigo = link_del_mail(mails(c, ANA[1])[0])
+    llave = filas()[0].baja_llave
+    confirmando, seguir = threading.Event(), threading.Event()
+    de_verdad = espera._dias
+
+    def despacio(*a):
+        confirmando.set()
+        seguir.wait(10)
+        return de_verdad(*a)
+
+    monkeypatch.setattr(espera, "_dias", despacio)
+    with ThreadPoolExecutor(2) as hilos:
+        confirma = hilos.submit(espera.confirmar_email, espera_id, codigo, ahora=AHORA)
+        assert confirmando.wait(10)
+        sale = hilos.submit(espera.dar_de_baja, espera_id, llave, ahora=AHORA)
+        time.sleep(0.5)
+        seguir.set()
+        confirma.result()
+        assert sale.result().en_la_lista is False
+    assert estado(espera_id) == "baja"
+
+
+def test_el_tope_por_direccion_no_vuelve_a_cero_a_medianoche_ni_con_la_baja(c):
+    """El tope cuenta con el email de la espera: no se borra antes de que pasen 24 horas del mail."""
+    hoy = AHORA.astimezone(ZONA_HORARIA).date()
+    pedir(c, desde=hoy, hasta=hoy)
+    avisos.despachar(ahora=AHORA)
+    pedir(c)
+    avisos.despachar(ahora=AHORA)
+    [de_hoy, de_lunes] = filas()
+    espera.dar_de_baja(de_lunes.id, de_lunes.baja_llave, ahora=AHORA)
+    medianoche = de_hoy.hasta + MINUTO
+    assert medianoche < AHORA + UN_DIA
+    espera.tarea_periodica(ahora=medianoche)
+    with sesion() as s:
+        assert len([d for _, d in avisos._a_personas_en_un_dia(s, medianoche) if d == ANA[1]]) == 2
+    espera.tarea_periodica(ahora=AHORA + UN_DIA)
+    assert [(f.estado, f.nombre, f.email, f.casilla, f.telefono) for f in filas()] == [
+        ("vencida", "", "", "", ""), ("baja", "", "", "", "")]
+    # La llave queda: repetir la baja no es un error.
+    assert espera.dar_de_baja(de_lunes.id, de_lunes.baja_llave, ahora=AHORA + UN_DIA).en_la_lista is False
+
+
+def test_los_mails_para_confirmar_no_gastan_el_tope_del_dia_de_los_turnos(c, monkeypatch):
+    monkeypatch.setenv("RESERVAS_MAIL_TOPE_DIARIO", "4")
+    for n in range(4):
+        pedir(c, (f"Persona {'abcd'[n]}", f"inventada{n}@correo.com.ar", None))
+    avisos.despachar(ahora=AHORA)
+    with sesion() as s:
+        estados = sorted((e.estado, e.error) for e in s.scalars(select(Envio).where(Envio.tipo == avisos.CONFIRMAR)))
+        assert [e for e, _ in estados] == ["enviado", "enviado", "pendiente", "pendiente"]
+        assert estados[-1][1] == "tope_del_dia"
+        assert avisos.con_cupo(s, AHORA)(BEA[1])  # las ofertas y los turnos siguen teniendo lugar
 
 
 def test_sin_otra_oferta_el_pago_no_mueve_nada_mas(c):

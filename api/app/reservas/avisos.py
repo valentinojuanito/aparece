@@ -120,6 +120,12 @@ def tope_diario() -> int:
     return _entero("RESERVAS_MAIL_TOPE_DIARIO", 60, 0, 100_000)
 
 
+def _tope_diario_de_la_lista() -> int:
+    """De los del día, cuántos pueden ser de DE_LA_LISTA: la mitad. Anotarse no ocupa ningún horario: sin esto, con
+    muchos emails inventados se dejaría sin mails a los turnos confirmados y a las ofertas."""
+    return (tope_diario() + 1) // 2
+
+
 def _ahora() -> datetime:
     from . import disponibilidad  # el mismo reloj que el resto del módulo (los tests lo cambian en un solo lugar)
 
@@ -357,7 +363,10 @@ def _tope_alcanzado(s, para: str, momento: datetime, tipo: str = "") -> str | No
     if len(a_esa) >= TOPE_POR_DIRECCION or (
             tipo in DE_LA_LISTA and sum(1 for t in a_esa if t in DE_LA_LISTA) >= TOPE_DE_LA_LISTA):
         return "tope_direccion"
-    return "tope_del_dia" if len(mandados) >= tope_diario() else None
+    if len(mandados) >= tope_diario() or (tipo in DE_LA_LISTA and sum(
+            1 for t, _ in mandados if t in DE_LA_LISTA) >= _tope_diario_de_la_lista()):
+        return "tope_del_dia"
+    return None
 
 
 def _a_personas_en_un_dia(s, momento: datetime) -> list[tuple[str, str | None]]:
