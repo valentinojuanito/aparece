@@ -83,6 +83,15 @@ const FRANJAS = [
   { id: "noche", nombre: "Después de las 18" },
 ];
 
+// El precio máximo, en pesos enteros: sin signos ni puntos, y sin los centavos de un precio pegado («$ 40.000,00» son
+// 40000, no 4000000). Como mucho 9 dígitos, que es el máximo de la API.
+const soloPesos = (texto: string) =>
+  texto
+    .trim()
+    .replace(/[.,]\d{1,2}$/, "")
+    .replace(/\D/g, "")
+    .slice(0, 9);
+
 type Punto = { lat: number; lng: number };
 
 // La ubicación del teléfono, redondeada a tres decimales (unos 100 metros): alcanza para calcular la distancia a cada
@@ -368,10 +377,9 @@ function Buscar() {
             name="precio"
             inputMode="numeric"
             pattern="[0-9]*"
-            maxLength={9}
             value={f.precio}
             placeholder="40000"
-            onChange={(e) => cambiar({ precio: e.target.value.replace(/\D/g, "") })}
+            onChange={(e) => cambiar({ precio: soloPesos(e.target.value) })}
           />
           <span className={AYUDA}>En pesos. Es el precio del servicio que publica cada negocio.</span>
         </label>

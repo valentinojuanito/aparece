@@ -286,7 +286,8 @@ def _politica_a_la_vista(cliente: httpx.Client, api: str, web: str | None,
 
 def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str, web: str) -> list[Resultado]:
     salida = []
-    for camino in (f"/reservar/?n={DEMO}", "/turnos/", "/reservar/compartir/", f"/reservar/agenda/?n={DEMO}"):
+    for camino in (f"/reservar/?n={DEMO}", "/turnos/", "/reservar/compartir/", f"/reservar/agenda/?n={DEMO}",
+                   "/reservar/buscar/"):
         respuesta = _pedir(cliente_web, "GET", f"{web}{camino}")
         if not isinstance(respuesta, str) and respuesta.status_code == 200:
             salida.append(_bien(f"La web carga {camino}"))

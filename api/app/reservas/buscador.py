@@ -66,6 +66,9 @@ CON_SUGERENCIAS = "Cada sugerencia dice qué filtro cambiar para encontrar, y sa
 SIN_SUGERENCIAS = "Tampoco aparecen cambiando uno solo de los filtros: probá con otra zona, otros días u otro servicio."
 HAY_MAS_NEGOCIOS = ("Hay más negocios que coinciden de los que se pueden mirar en una búsqueda: para verlos, sumá un "
                     "barrio o una ubicación, o achicá las fechas.")
+SUJETO_A_CONFIRMACION = ("Alguna opción es de un negocio cuyos horarios están sujetos a confirmación: se vuelven a mirar "
+                         "en su agenda justo antes de confirmar el turno. Si se paga la seña y el horario ya no está, no "
+                         "hay turno y la seña la devuelve el negocio. ver_negocio y ver_horarios dicen cuál es.")
 NO_TOMA_SENAS = ("Alguna opción pide seña y su negocio todavía no toma reservas con seña: se muestra sin horarios y no "
                  "se puede reservar por acá.")
 
@@ -675,6 +678,8 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                       "horarios. Probá de nuevo en unos minutos.")
     if any(not opcion.se_puede_reservar for opcion in opciones):
         avisos.append(NO_TOMA_SENAS)
+    if any(flujo.sujeto_a_confirmacion(c.negocio) for c in elegidas if c.en_franja):
+        avisos.append(SUJETO_A_CONFIRMACION)  # lo mismo que avisa ver_horarios de ese negocio
     if quedaron_afuera:
         avisos.append(HAY_MAS_NEGOCIOS)
 

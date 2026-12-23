@@ -2234,6 +2234,14 @@ prueba("el buscador compara negocios, explica el orden y lleva a /reservar con e
   await pagina.getByLabel("¿Qué servicio buscás?").fill("limpieza dental");
   await pagina.getByLabel("Dónde").selectOption({ label: "Palermo" });
   await pagina.getByRole("button", { name: "Después de las 18" }).click();
+  // El precio se limpia antes de contar: lo pegado con símbolos no se corta por la mitad, los centavos no son pesos y
+  // son 9 dígitos como mucho.
+  const precio = pagina.getByLabel("Precio máximo (opcional)");
+  for (const [pegado, queda] of [["ARS 1.250.000,00", "1250000"], ["$ 40.000,00", "40000"], ["40.000", "40000"],
+    ["12345678901234", "123456789"]]) {
+    await precio.fill(pegado);
+    controlar((await precio.inputValue()) === queda, `«${pegado}» quedó ${await precio.inputValue()}`);
+  }
   await pagina.getByLabel("Precio máximo (opcional)").fill("$ 40.000");
   await pagina.getByRole("button", { name: "Buscar turnos" }).click();
   await pagina.getByRole("heading", { name: "2 opciones con turnos libres" }).waitFor();

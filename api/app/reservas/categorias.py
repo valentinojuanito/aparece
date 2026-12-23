@@ -31,11 +31,14 @@ _MANERAS_DE_LA_CATEGORIA = {
     "odontologia": ("odontolog", "dentist", "dental", "dientes", "muela"),
     "estetica": ("estetic", "cosmet", "cosmiatr", "belleza"),
     "kinesiologia": ("kinesio", "fisioterap", "fisiatr"),
-    "nutricion": ("nutri",),
+    "nutricion": ("nutricion", "nutrision", "nutriolog"),  # no «nutri»: «baño nutritivo» es de peluquería
     "peluqueria": ("peluquer",),
     "barberia": ("barber",),
     "veterinaria": ("veterinari", "mascota"),
 }
+
+# Las que valen solo como palabra entera: «la nutri» es la nutricionista, pero «nutritivo» no nombra la categoría.
+_PALABRAS_DE_LA_CATEGORIA = {"nutricion": ("nutri", "nutris")}
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,9 @@ SERVICIOS_CONOCIDOS = (
                      tambien=("barberia",)),
     ServicioConocido("color", "peluqueria", ("tintura", "color", "mechas", "reflejos"),
                      ("tintura", "color", "mechas", "reflejos")),
+    ServicioConocido("tratamiento-capilar", "peluqueria",
+                     ("nutricion capilar", "tratamiento capilar", "bano de crema"),
+                     ("capilar", "bano de crema"), tambien=("estetica", "barberia")),
     ServicioConocido("barba", "barberia", ("arreglo de barba", "barba", "afeitado"), ("barba", "afeitado"),
                      tambien=("peluqueria",)),
     ServicioConocido("sesion-de-kinesiologia", "kinesiologia",
@@ -119,7 +125,8 @@ def de_la_lista(categoria: object) -> str | None:
 def _categoria_nombrada(palabras: list[str]) -> tuple[str | None, list[str]]:
     """La categoría que nombran esas palabras, y las palabras que quedan sin las que la nombraron."""
     for categoria, maneras in _MANERAS_DE_LA_CATEGORIA.items():
-        suyas = [p for p in palabras if p == categoria or any(p.startswith(manera) for manera in maneras)]
+        suyas = [p for p in palabras if p == categoria or p in _PALABRAS_DE_LA_CATEGORIA.get(categoria, ())
+                 or any(p.startswith(manera) for manera in maneras)]
         if suyas:
             return categoria, [p for p in palabras if p not in suyas]
     return None, palabras

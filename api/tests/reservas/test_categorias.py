@@ -84,6 +84,23 @@ def test_un_servicio_conocido_puede_ofrecerse_en_mas_de_una_categoria():
         assert conocido.categoria not in conocido.tambien and set(conocido.tambien) <= set(categorias.CATEGORIAS)
 
 
+def test_nutricion_capilar_es_de_peluqueria_y_no_de_nutricionistas():
+    capilar = interpretar("nutrición capilar")
+    assert (capilar.categoria, capilar.conocido.clave) == ("peluqueria", "tratamiento-capilar")
+    assert capilar.le_sirve("Nutrición capilar") and capilar.le_sirve("Baño de crema")
+    assert not capilar.le_sirve("Asesoría de nutrición")  # la de una estética no es un tratamiento capilar
+    assert interpretar("baño nutritivo").categoria is None  # «nutri…» solo ya no nombra la categoría
+    assert interpretar("turno con la nutricionista").categoria == "nutricion"
+    # «la nutri», como dice la gente, sigue siendo la nutricionista (la palabra entera, no el comienzo de otra).
+    for texto in ("turno con la nutri", "nutris", "una nutrisionista"):
+        assert (interpretar(texto).categoria, interpretar(texto).palabras) == ("nutricion", ()), texto
+    assert categorias.de_la_lista("nutri") == "nutricion"
+    # Un tratamiento capilar también lo hacen estéticas y barberías.
+    assert interpretar("tratamiento capilar").tambien == ("estetica", "barberia")
+    assert interpretar("consulta nutricional").conocido.clave == "consulta-nutricional"
+    assert categorias.de_la_lista("nutricionista") == "nutricion" and categorias.de_la_lista("Nutrición") == "nutricion"
+
+
 def test_demo_no_es_una_palabra_del_servicio():
     pedido = interpretar("limpieza dental demo")
     assert pedido.demo and pedido.conocido.clave == "limpieza-dental"
