@@ -19,7 +19,7 @@ Los cuatro están completos, como un negocio de verdad. Todo es inventado y las 
 Además, los cuatro:
 
 - Tienen **3 preguntas frecuentes**: cómo llegar, si atienden con obra social y qué llevar.
-- Tienen **2 o 3 turnos ya tomados por día**, de hoy a 14 días más. Son horarios ocupados por el negocio, sin datos de nadie: no son reservas ni cuentan en los números. Se suman solos, un día más cada día; no hay que correr nada. En la agenda salen como «Ocupado».
+- Tienen **2 o 3 turnos ya tomados por día**, de hoy a 14 días más. Son horarios ocupados por el negocio, sin datos de nadie: no son reservas ni cuentan en los números. Un día al que ya le queda poco lugar no se toca. Se suman solos, un día más cada día; no hay que correr nada. En la agenda salen como «Ocupado».
 - **No atienden los feriados nacionales:** el 25/12 y el 1/1 no ofrecen nada.
 
 Todo esto lo carga la semilla en cada publicación. Completa lo que falta y no pisa lo que alguien cambió desde el panel, con una sola excepción: una seña de $500 (la del video del pago real) vuelve a $5.000, salvo que `RESERVAS_DEMO_COBRA` esté prendida.

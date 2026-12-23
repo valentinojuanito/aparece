@@ -1250,6 +1250,7 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **El Consultorio Demo no se sumó a los de seña siempre simulada.** Su seña es simulada mientras `RESERVAS_DEMO_COBRA` no esté; así se puede volver a grabar un pago, y el ítem «demo con seña real» de la lista de habilitación sigue diciendo lo mismo.
 - **Los turnos ya tomados son bloqueos del dueño, sin rótulo.** No son reservas: no tienen nombre ni teléfono, no suman en las métricas ni en las faltas. Se toman con `ocupar_bloques`, en horarios que el motor da libres.
 - **Se cargan 15 días, contando hoy,** y la tarea periódica suma uno por día. Es más que la semana que muestra `ver_horarios` sin fechas, y más que los 14 días del buscador.
+- **Un día con menos de 8 horarios libres no se ocupa** (contando los del servicio más corto): si se publica a última hora, lo poco que queda de hoy es para quien quiera reservar.
 - **No se duplican porque el id sale del negocio, el día y un número.** Si alguien libera uno, ese día no se vuelve a llenar mientras quede otro.
 - **Si cargarlos falla, la API arranca igual.** Es para que se vea mejor: no puede tirar el servicio.
 - **Las preguntas frecuentes de «cómo llego» nombran el barrio y el transporte, no una dirección.**

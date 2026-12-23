@@ -12,6 +12,7 @@ En Render corre sola en cada publicación. Solo toca negocios con demo = true, y
 
 import logging
 import random
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -119,6 +120,9 @@ SIEMPRE_SIMULADA = (ESTETICA_ID, DENTAL_ID, SONRISAS_ID)
 SENA_DEL_VIDEO = 500
 # Para cuántos días, contando hoy, hay turnos ya tomados en los demos.
 DIAS_OCUPADOS = 15
+# Con menos horarios libres que estos (del servicio más corto), un día queda como está: hoy a última hora, lo poco que
+# queda es para quien quiera reservar. Alcanza para un sábado de media jornada con un solo profesional.
+MINIMO_LIBRES = 8
 
 
 def _crear(s, demo: Demo) -> Negocio:
@@ -170,9 +174,13 @@ def _completar(s, demo: Demo, negocio: Negocio) -> None:
 def sembrar(s) -> Negocio:
     """Crea los negocios de demostración que falten y devuelve el Consultorio Demo. Mira cada uno por su id: si ya
     está, solo completa lo que le falta (_completar), así que correrla dos veces no duplica ni pisa lo que se cambió a
-    mano. Un negocio con ese id que no sea demo no se toca."""
+    mano. Un negocio con ese id que no sea demo no se toca.
+
+    Toma la fila de cada negocio (FOR UPDATE), como el panel al guardar la ficha: así no escriben los dos la misma versión
+    de la política. Un choque acá frenaría el arranque de la API."""
+    s.flush()
     for demo in DEMOS:
-        negocio = s.get(Negocio, demo.id)
+        negocio = s.scalars(select(Negocio).where(Negocio.id == demo.id).with_for_update()).first()
         if negocio is None:
             negocio = _crear(s, demo)
         if negocio.demo:
@@ -192,7 +200,8 @@ def ocupar_demos(*, ahora: datetime | None = None) -> int:
 
     Son bloqueos, como los que el dueño ocupa desde su agenda: sin datos de nadie, no son reservas ni cuentan en las
     métricas. Van en horarios que el motor da libres (así no caen en un feriado, en un día cerrado ni sobre una reserva)
-    y los toma reservas.ocupar_bloques, como siempre: si alguien se adelantó, gana quien ya estaba.
+    y los toma reservas.ocupar_bloques, como siempre: si alguien se adelantó, gana quien ya estaba. Un día con pocos
+    horarios libres (MINIMO_LIBRES) no se toca.
 
     Correrla otra vez no duplica: el id sale del negocio, el día y el número, y un día que ya tiene alguno no se vuelve a
     tocar, aunque después se libere uno. Cada demo usa siempre la misma suerte para cada día."""
@@ -208,13 +217,25 @@ def ocupar_demos(*, ahora: datetime | None = None) -> int:
             listos = set(s.scalars(select(Bloqueo.id).where(
                 Bloqueo.negocio_id == demo.id, Bloqueo.inicio >= disponibilidad._instante(hoy, 0),
                 Bloqueo.id.startswith(f"{demo.id}-", autoescape=True))))
-            for dia in dias:
-                if any(_id_del_tomado(demo.id, dia, numero) in listos for numero in range(3)):
-                    continue
+            faltan = [dia for dia in dias
+                      if not any(_id_del_tomado(demo.id, dia, numero) in listos for numero in range(3))]
+            for dia in _con_lugar(s, demo, faltan, momento):
                 suerte = random.Random(f"{demo.id} {dia}")
                 for numero in range(suerte.choice((2, 3))):
                     sumados += _tomar_uno(s, demo, dia, numero, suerte, momento)
     return sumados
+
+
+def _con_lugar(s, demo: Demo, dias: list[date], momento: datetime) -> list[date]:
+    """De esos días, los que tienen horarios de sobra. Pregunta una sola vez por demo: esto corre en cada arranque y los
+    domingos y los feriados siempre faltan, porque nunca tienen nada que ocupar."""
+    servicio = s.scalars(select(Servicio).where(Servicio.negocio_id == demo.id, Servicio.activo.is_(True))
+                         .order_by(Servicio.duracion_minutos + Servicio.buffer_minutos, Servicio.id).limit(1)).first()
+    if servicio is None or not dias:
+        return []
+    libres = Counter(h.inicio.astimezone(ZONA_HORARIA).date()
+                     for h in disponibilidad.horarios_libres(s, servicio, dias[0], dias[-1], ahora=momento))
+    return [dia for dia in dias if libres[dia] >= MINIMO_LIBRES]
 
 
 def _tomar_uno(s, demo: Demo, dia: date, numero: int, suerte: random.Random, momento: datetime) -> bool:

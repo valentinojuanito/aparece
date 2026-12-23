@@ -358,6 +358,48 @@ def test_los_turnos_tomados_no_pisan_una_reserva_ni_vuelven_si_alguien_libera_un
         assert len(_tomados(s)[(semilla.DENTAL_ID, MIERCOLES)]) == len(del_dia) - 1
 
 
+def test_los_turnos_tomados_no_se_llevan_los_ultimos_horarios_de_hoy():
+    """Publicado un miércoles a las 15:30: a los demos les queda poco lugar hoy, y ese lugar es para quien reserva."""
+    tarde = A.bsas(MIERCOLES, "15:30")
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        consulta = s.get(Servicio, "demo-consulta")
+        antes = horarios_libres(s, consulta, MIERCOLES, MIERCOLES, ahora=tarde)
+        assert 0 < len(antes) < semilla.MINIMO_LIBRES
+        semilla.ocupar_demos(ahora=tarde)
+        assert horarios_libres(s, consulta, MIERCOLES, MIERCOLES, ahora=tarde) == antes
+        assert (semilla.NEGOCIO_ID, MIERCOLES + timedelta(days=1)) in _tomados(s)
+
+
+def test_volver_a_correrla_mira_los_horarios_una_sola_vez_por_demo(monkeypatch):
+    """Corre en cada arranque, antes de que la API atienda: los domingos y feriados no se recalculan de a uno."""
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+    semilla.ocupar_demos(ahora=AHORA)
+    miradas, motor = [], semilla.disponibilidad.horarios_libres
+    monkeypatch.setattr(semilla.disponibilidad, "horarios_libres", lambda *a, **k: miradas.append(a) or motor(*a, **k))
+    assert semilla.ocupar_demos(ahora=AHORA) == 0
+    assert len(miradas) <= len(semilla.DEMOS)
+
+
+def test_sembrar_toma_la_fila_de_cada_demo_antes_de_completarlo():
+    """Como el panel (ficha.guardar): si no, las dos escriben la versión 1 de la política y la API no arranca."""
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
+
+    with sesion() as s:
+        semilla.sembrar(s)
+        s.commit()
+        pedidas = []
+        event.listen(s, "do_orm_execute", lambda e: pedidas.append(
+            str(e.statement.compile(dialect=postgresql.dialect()))) if e.is_select else None)
+        semilla.sembrar(s)
+        tomadas = [p for p in pedidas if "FROM res_negocios" in p and "FOR UPDATE" in p]
+        assert len(tomadas) == len(semilla.DEMOS)
+
+
 def test_la_tarea_corre_una_vez_por_dia(monkeypatch):
     vueltas = []
     monkeypatch.setattr(semilla, "_ultimo_dia", None)
