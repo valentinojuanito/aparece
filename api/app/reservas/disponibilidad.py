@@ -1,4 +1,4 @@
-"""Horarios libres de un servicio = reglas semanales - excepciones - bloques ocupados.
+"""Horarios libres de un servicio = reglas semanales - feriados que no atiende - excepciones - bloques ocupados.
 
 Solo lee: mirar horarios no cambia nada en la base. Lo usan igual la tool MCP ver_horarios y la API REST.
 """
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
 from ..db import _ahora, sesion
+from . import feriados
 from .ajustes import ajustes
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
 from .textos import limpiar
@@ -104,7 +105,7 @@ def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: d
     """Los horarios en que se puede reservar el servicio entre dos días de Buenos Aires (los dos incluidos), por recurso.
 
     Un horario se ofrece si arranca sobre la grilla del negocio, el turno entra entero en el horario del recurso,
-    no lo pisa una excepción, respeta la anticipación mínima y el tope de días, y ninguno de sus bloques de
+    no cae en un feriado que el negocio no atiende (feriados.py), no lo pisa una excepción, respeta la anticipación mínima y el tope de días, y ninguno de sus bloques de
     5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan como ocupados.
     """
     return [horario for _, del_dia in _dia_por_dia(s, servicio, desde, hasta, ahora=ahora) for horario in del_dia]
@@ -151,8 +152,10 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
         )
     )}
 
-    # Lo que cierra a cada recurso: las excepciones de todo el negocio y las suyas.
-    cerrado = {r.id: [(d, h) for r_id, d, h in excepciones if r_id is None or r_id == r.id] for r in recursos}
+    # Lo que cierra a cada recurso: los feriados que el negocio no atiende, las excepciones de todo el negocio y las suyas.
+    no_atiende = [(_instante(dia, 0), _instante(dia, 24 * 60))
+                  for dia in sorted(feriados.cerrados(s, servicio.negocio_id, primer_dia, ultimo_dia))]
+    cerrado = {r.id: no_atiende + [(d, h) for r_id, d, h in excepciones if r_id is None or r_id == r.id] for r in recursos}
 
     for n in range((ultimo_dia - primer_dia).days + 1):
         dia = primer_dia + timedelta(days=n)

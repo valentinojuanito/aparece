@@ -92,7 +92,7 @@ def test_ver_horarios_devuelve_los_horarios_del_consultorio_demo(demo, modo):
     assert resultado.is_error is False
     datos = resultado.structured_content
     assert datos["negocio"] == {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": True}
-    assert datos["servicio"] == {"id": "demo-consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": None,
+    assert datos["servicio"] == {"id": "demo-consulta", "nombre": "Consulta", "duracion_minutos": 30, "precio": 25000,
                                  "sena": 5000}
     assert datos["zona_horaria"] == "America/Argentina/Buenos_Aires" and datos["hoy"] == "2026-12-15"
     assert datos["avisos"] == ["Negocio de demostración: los datos y los horarios son inventados, para probar."]

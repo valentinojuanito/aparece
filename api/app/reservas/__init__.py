@@ -54,7 +54,8 @@ def registrar(app) -> None:
 async def ciclo():
     """Para el lifespan de la app: deja andando el servidor MCP (entra a session_manager.run()), la tarea periódica
     de Mercado Pago (renovar tokens, reintentar avisos, buscar pagos sin aviso), el envío de los avisos por mail y,
-    una vez por día, el borrado de los datos de las personas de hace más de 12 meses, mientras la app vive."""
+    una vez por día, el borrado de los datos de las personas de hace más de 12 meses y los turnos ya tomados de los
+    demos, mientras la app vive."""
     from . import avisos
     from .mcp_server import montaje
 
@@ -71,7 +72,7 @@ async def ciclo():
 
 
 async def _periodica() -> None:
-    from . import avisos, espera, retencion
+    from . import avisos, espera, retencion, semilla
     from .agendas import flujo as agendas
     from .ajustes import ajustes_mp
     from .pagos import flujo
@@ -111,3 +112,8 @@ async def _periodica() -> None:
         except Exception as error:  # noqa: BLE001
             logging.getLogger(__name__).warning("Reservas: falló el borrado de datos viejos (%s)",
                                                 type(error).__name__)
+        # Una vez por día: los turnos ya tomados de los negocios de demostración (semilla.py). A los reales no los toca.
+        try:
+            await asyncio.to_thread(semilla.tarea_diaria)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: fallaron los turnos de los demos (%s)", type(error).__name__)

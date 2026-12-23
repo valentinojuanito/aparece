@@ -577,6 +577,17 @@ def abrir_dias_desde_la_agenda(negocio_id: str, cierre_id: str, x_agenda: str | 
         raise _http(falla) from None
 
 
+@router.post("/negocios/{negocio_id}/agenda/feriados/{dia}/apertura", response_model=bloqueos.Hecho,
+             dependencies=[Depends(_limite_escritura)])
+def abrir_feriado_desde_la_agenda(negocio_id: str, dia: date, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño que no atiende los feriados abre uno puntual. Para volver a cerrarlo, cierra el día como cualquier otro."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return bloqueos.abrir_feriado(negocio_id, dia)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
 @router.post("/negocios/{negocio_id}/agenda/link", response_model=llave_agenda.LinkDeLaAgenda,
              dependencies=[Depends(_limite_escritura)])
 def cambiar_mi_link(negocio_id: str, response: Response, x_agenda: str | None = Header(None, alias="X-Agenda")):

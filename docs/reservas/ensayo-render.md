@@ -180,7 +180,7 @@ Tres pasos, cuando no haya señas en curso (los mismos de [`demo.md`](demo.md), 
 
 1. **Desconectar la cuenta.** En `/docs` de la API, **DELETE** `/api/reservas/admin/negocios/consultorio-demo/mercadopago` con la `ADMIN_CLAVE`. Tiene que decir `"conectado": false`. Si el `aviso` dice que quedó una seña con el link abierto, esperar hasta la hora que dice.
 2. **Sacar `RESERVAS_DEMO_COBRA`** en Render, servicio `aparece-reservas-api`, *Environment*; *Save and deploy*.
-3. **Volver la seña a $5.000.** En Neon, *SQL Editor*: `UPDATE res_servicios SET sena = 5000 WHERE id = 'demo-consulta';`
+3. **Volver la seña a $5.000.** Desde la rama `puente-pulido-demo` se hace sola: al arrancar sin `RESERVAS_DEMO_COBRA`, la semilla repone una seña de $500. Para comprobarlo o si quedó otro monto, en Neon, *SQL Editor*: `UPDATE res_servicios SET sena = 5000 WHERE id = 'demo-consulta';`
 
 Para comprobarlo: el chequeo tiene que decir «El demo cobra de verdad: no» y la página para reservar, «seña $5.000 (simulada)».
 

@@ -31,7 +31,7 @@ def test_horarios_del_consultorio_demo(demo):
     assert respuesta.status_code == 200
     datos = respuesta.json()
     assert datos["negocio"] == {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": True}
-    assert datos["servicio"]["sena"] == 5000 and datos["servicio"]["precio"] is None
+    assert datos["servicio"]["sena"] == 5000 and datos["servicio"]["precio"] == 25000
     assert len(datos["horarios"]) == 36
     assert datos["horarios"][0]["inicio"] == "2026-12-16T09:00:00-03:00"
     assert datos["horarios"][0]["recurso"] == {"id": "demo-dra-ana", "nombre": "Dra. Ana Demo"}

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text,
-    UniqueConstraint, event, inspect,
+    UniqueConstraint, event, false, inspect,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -82,6 +82,9 @@ class Negocio(Base):
     # Negocio real que está probando (por ejemplo, el de un amigo antes de pagar): anda igual que cualquiera, pero sus
     # números quedan afuera de las métricas, como los del demo (día 6). Se marca a mano, con SQL.
     prueba: Mapped[bool] = mapped_column(Boolean, default=False)
+    # «Atiende los feriados»: con false (lo de siempre) no se ofrecen turnos en los feriados nacionales (feriados.py),
+    # salvo los que el dueño abra de a uno desde su agenda (FeriadoAbierto).
+    atiende_feriados: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Mercado Pago del negocio, conectado por OAuth.
     mp_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     mp_access_token_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -209,6 +212,19 @@ class Excepcion(Base):
     tipo: Mapped[str] = mapped_column(String(20), default="feriado")  # feriado | vacaciones | cierre
     desde: Mapped[datetime] = mapped_column(FechaUTC)
     hasta: Mapped[datetime] = mapped_column(FechaUTC)
+
+
+class FeriadoAbierto(Base):
+    """Un feriado nacional en que un negocio que no atiende los feriados sí atiende: lo abrió el dueño desde su agenda.
+
+    Va aparte de Excepcion porque es lo contrario: una excepción siempre cierra, y todo lo que la lee cuenta con eso."""
+    __tablename__ = "res_feriados_abiertos"
+    __table_args__ = (UniqueConstraint("negocio_id", "dia", name="uq_res_feriados_abiertos_negocio_dia"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
+    dia: Mapped[date] = mapped_column(Date)  # el día en hora de Argentina
 
 
 class Reserva(Base):

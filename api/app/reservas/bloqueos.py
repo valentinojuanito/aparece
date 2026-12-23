@@ -6,7 +6,9 @@ que no atiende.
 - Nunca pisa una reserva del puente. Si alguien está pagando la seña de ese horario, gana esa retención: ya estaba.
 - Es un bloqueo, no una reserva: no guarda nada de la persona y no cuenta en las métricas. El rótulo sale de una lista
   fija y no es texto libre, para que nadie anote ahí un nombre ni un motivo de consulta (regla 3).
-- Cerrar días es una Excepcion, la misma de los feriados. Los turnos que ya estaban siguen en pie: se avisa cuántos.
+- Cerrar días es una Excepcion. Los turnos que ya estaban siguen en pie: se avisa cuántos.
+- Los feriados nacionales están cerrados solos para el que no los atiende (feriados.py). Desde acá se abre uno puntual;
+  para volver a cerrarlo está «Cerrar el día», el mismo de cualquier otro.
 - Cerrar y reservar se esperan: cerrar toma la fila del negocio (FOR UPDATE) y reservas.retener la toma compartida
   antes de mirar las excepciones. Así una reserva no entra en un día que se está cerrando sin que el dueño la vea.
 
@@ -18,15 +20,19 @@ from datetime import date, datetime, timedelta
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
-from . import disponibilidad
+from . import disponibilidad, feriados
 from .disponibilidad import DatoInvalido, NoExiste, _instante, es_id
-from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Bloqueo, Excepcion, Negocio, Recurso, Reserva, Servicio
+from .modelos import (
+    MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Bloqueo, Excepcion, FeriadoAbierto, Negocio, Recurso, Reserva, Servicio,
+)
 from .reservas import HorarioOcupado, _transaccion, _viva, ocupar_bloques, se_libero
 from .textos import limpiar
 
 ROTULOS = ("whatsapp", "telefono", "mostrador")
 MAXIMO_MINUTOS = 720
 DIAS_ADELANTE = 366
+# Hasta cuándo se le muestran los feriados al dueño en su agenda.
+DIAS_DE_FERIADOS = 90
 _NO_EXISTE = "No existe ese negocio."
 
 
@@ -47,6 +53,13 @@ class CierreDeLaAgenda(BaseModel):
     hasta: date = Field(description="El último día cerrado.")
     recurso_id: str | None = Field(description="null = todo el negocio.")
     profesional: str | None = Field(description="null = todo el negocio.")
+
+
+class FeriadoDeLaAgenda(BaseModel):
+    dia: str = Field(description="AAAA-MM-DD, Argentina.")
+    nombre: str
+    atiende: bool = Field(description="true si ese día se ofrecen turnos: el negocio atiende los feriados o abrió ese, y "
+                                      "no cerró el día.")
 
 
 class CierreHecho(BaseModel):
@@ -253,6 +266,39 @@ def abrir(cierre_id: object, *, negocio_id: str) -> Hecho:
         s.commit()
     se_libero(negocio_id)  # los días que vuelven a abrir, también
     return Hecho()
+
+
+def _cerrado_a_mano(s, negocio_id: str, dia: date) -> bool:
+    return s.scalar(select(Excepcion.id).where(
+        Excepcion.negocio_id == negocio_id, Excepcion.recurso_id.is_(None), Excepcion.desde <= _instante(dia, 0),
+        Excepcion.hasta >= _instante(dia, 24 * 60)).limit(1)) is not None
+
+
+def abrir_feriado(negocio_id: object, dia: date, *, ahora: datetime | None = None) -> Hecho:
+    """El dueño atiende ese feriado nacional: ese día vuelve a ofrecerse, solo ese. Abrirlo dos veces no cambia nada."""
+    momento = ahora or disponibilidad._ahora()
+    _dia_valido(dia, momento.astimezone(ZONA_HORARIA).date())
+    if feriados.nombre(dia) is None:
+        raise DatoInvalido("Ese día no es un feriado nacional.")
+    with _transaccion() as s:
+        negocio = _para_cerrar(s, negocio_id)  # con la fila tomada: dos toques a la vez van de a uno
+        if _cerrado_a_mano(s, negocio.id, dia):
+            raise DatoInvalido("Ese feriado además está cerrado por vos: abrilo desde «Días cerrados».")
+        if dia in feriados.cerrados(s, negocio.id, dia, dia):
+            s.add(FeriadoAbierto(negocio_id=negocio.id, dia=dia, creado=momento))
+        s.commit()
+        nid = negocio.id
+    se_libero(nid)  # un día que abre se ofrece a la lista de espera
+    return Hecho()
+
+
+def feriados_proximos(s, negocio: Negocio, hoy: date) -> list[FeriadoDeLaAgenda]:
+    """Los feriados nacionales de los próximos DIAS_DE_FERIADOS días y si ese día el negocio atiende."""
+    hasta = hoy + timedelta(days=DIAS_DE_FERIADOS)
+    no_atiende = feriados.cerrados(s, negocio.id, hoy, hasta)
+    return [FeriadoDeLaAgenda(dia=dia.isoformat(), nombre=feriados.nombre(dia),
+                              atiende=dia not in no_atiende and not _cerrado_a_mano(s, negocio.id, dia))
+            for dia in feriados.entre(hoy, hasta)]
 
 
 def proximos(s, negocio: Negocio, desde: datetime, *, con_clave: bool, tope: int = 200):

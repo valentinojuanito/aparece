@@ -155,6 +155,17 @@ def test_se_marca_de_prueba_y_solo_cambia_si_se_manda(panel):
         assert r.status_code == 200 and r.json()["prueba"] is queda, r.text
 
 
+def test_atiende_los_feriados_nace_en_no_y_solo_cambia_si_se_manda(panel):
+    ficha = _crear(panel, id="sin-feriados")
+    assert ficha["atiende_feriados"] is False
+    for cambio, queda in (({}, False), ({"atiende_feriados": True}, True), ({}, True), ({"atiende_feriados": False}, False)):
+        r = panel.put(f"{BASE}/sin-feriados", json=_para_editar(ficha, **cambio), headers=PANEL)
+        assert r.status_code == 200 and r.json()["atiende_feriados"] is queda, r.text
+    assert _crear(panel, id="con-feriados", atiende_feriados=True)["atiende_feriados"] is True
+    # Mandar el mismo id con la casilla cambiada no es un reintento: es otro pedido.
+    assert panel.post(BASE, json=datos(id="con-feriados", atiende_feriados=False), headers=PANEL).status_code == 409
+
+
 def test_de_prueba_no_abre_los_cobros(panel, monkeypatch):
     monkeypatch.setenv("RESERVAS_SOLO_DEMO", "1")
     rutas = [f"{BASE}/{_crear(panel, id=i, prueba=p)['negocio_id']}/mercadopago/conexion"

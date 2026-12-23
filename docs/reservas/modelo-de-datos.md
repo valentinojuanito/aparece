@@ -6,6 +6,7 @@ Las tablas viven en `api/app/reservas/modelos.py`, todas empiezan con `res_` y s
 res_negocios ─┬─ res_recursos ──── res_reglas
               ├─ res_servicios ─── res_agenda_vinculos (qué es ese servicio en la agenda externa)
               ├─ res_excepciones (de todo el negocio o de un recurso)
+              ├─ res_feriados_abiertos (los feriados nacionales que sí atiende)
               ├─ res_reservas ─┬─ res_bloques   (5 minutos de un recurso)
               │                ├─ res_pagos
               │                └─ res_accesos   (huellas de los códigos para ver y cancelar)
@@ -57,6 +58,7 @@ res_eventos_mp (avisos de Mercado Pago)
 | `activo` | Si está dado de baja, no se muestra. |
 | `demo` | Negocio inventado para probar. Se avisa en cada respuesta. |
 | `prueba` | (Día 6.) Negocio real que está probando (por ejemplo, el de un amigo antes de pagar). Anda igual que cualquiera; sus números quedan afuera de las métricas, como los del demo, salvo que se pidan con `incluir_demo=1`. `false` por defecto; se marca a mano: `UPDATE res_negocios SET prueba = true WHERE id = '…';`. |
+| `atiende_feriados` | «Atiende los feriados». `false` por defecto: no se ofrecen turnos en los feriados nacionales, salvo los que estén en `res_feriados_abiertos`. Se cambia desde el alta y la edición. |
 | `mp_user_id` | La cuenta de Mercado Pago del negocio (su número de usuario). Se guarda al conectar y es el cobrador que tiene que figurar en cada pago para confirmar una reserva. Desconectar no la borra: sirve para reconocer pagos que entren después. |
 | `mp_access_token_cifrado`, `mp_refresh_token_cifrado` | El permiso del negocio (OAuth), cifrado con `RESERVAS_CLAVE_CIFRADO` (Fernet, con una clave derivada para este uso). Sin `RESERVAS_CLAVE_CIFRADO` no se puede guardar ni leer. Nunca salen en logs ni en respuestas. Desconectar, o que Mercado Pago no renueve el permiso cuando el token ya venció, los borra. Si Mercado Pago no deja renovar pero el access token todavía vale, se borra solo el refresh (queda vacío) y se sigue cobrando hasta `mp_token_vence`: el negocio tiene que volver a conectar antes. Para cobrar alcanza con el access token y el `mp_user_id`; además tiene que poder leerse con la `RESERVAS_CLAVE_CIFRADO` de ahora y no estar vencido. |
 | `mp_token_vence` | Cuándo vence el access token (Mercado Pago lo da por 180 días). Se renueva solo cuando le quedan menos de 30. |
@@ -99,7 +101,17 @@ Hoy todos los recursos activos del negocio hacen todos sus servicios.
 
 ### res_excepciones: cuándo no se atiende
 
-Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negocio (feriado, cierre); con `recurso_id`, de ese recurso (vacaciones). Un día entero va de medianoche a medianoche de Buenos Aires. `tipo`: `feriado`, `vacaciones` o `cierre`. La base no acepta una excepción que termina antes de empezar.
+Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negocio (feriado, cierre); con `recurso_id`, de ese recurso (vacaciones). Un día entero va de medianoche a medianoche de Buenos Aires. `tipo`: `feriado`, `vacaciones` o `cierre`. La base no acepta una excepción que termina antes de empezar. Los feriados nacionales **no** van acá: están en el código.
+
+### Los feriados nacionales y res_feriados_abiertos
+
+La lista de feriados nacionales de 2026 y 2027 es fija y está en el código (`feriados.py`, con sus fuentes); no hay una tabla. Los días no laborables turísticos están anotados aparte y apagados. Antes de que termine 2027 hay que cargar 2028.
+
+`res_feriados_abiertos` guarda los que un negocio que no atiende los feriados sí atiende: `negocio_id` y `dia` (en hora de Argentina), con `UNIQUE(negocio_id, dia)`. Lo abre el dueño desde su agenda. Para volver a cerrarlo se usa el «Cerrar el día» de siempre, que es una excepción y gana.
+
+Un turno que ya estaba en un feriado no cambia: no hay ninguna marca guardada, la agenda la calcula al mostrarlo.
+
+**Al publicar:** la tabla y la columna las crea `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
 
 ### res_reservas: los turnos
 
@@ -138,7 +150,7 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 
 ### res_bloqueos: los horarios que el dueño dio por fuera
 
-`negocio_id`, `recurso_id`, `inicio`, `fin` y `rotulo` (`whatsapp`, `telefono`, `mostrador` o vacío: una lista fija, no un texto libre). No es una reserva: no tiene nombre, teléfono, seña ni estado, y no cuenta en las métricas. Ocupa sus `res_bloques` con el mismo `reservas.ocupar_bloques()` y en la misma transacción que lo crea. Liberarlo borra la fila y sus bloques. Los días cerrados no van acá: son `res_excepciones` de todo el negocio.
+`negocio_id`, `recurso_id`, `inicio`, `fin` y `rotulo` (`whatsapp`, `telefono`, `mostrador` o vacío: una lista fija, no un texto libre). No es una reserva: no tiene nombre, teléfono, seña ni estado, y no cuenta en las métricas. Ocupa sus `res_bloques` con el mismo `reservas.ocupar_bloques()` y en la misma transacción que lo crea. Liberarlo borra la fila y sus bloques. Los días cerrados no van acá: son `res_excepciones` de todo el negocio. En los demos, `semilla.py` carga con esta tabla los turnos ya tomados: su `id` es el del negocio, el día y un número (`consultorio-demo-20261228-0`).
 
 ### res_espera: la lista de espera
 

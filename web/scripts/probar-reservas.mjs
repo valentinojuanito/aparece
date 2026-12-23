@@ -1387,7 +1387,7 @@ const CLAVE_PANEL = "clave-larga-del-panel-de-reservas-0001";
 const hoyAr = iso(ahora).slice(0, 10);
 const mananaAr = iso(ahora + 24 * 60 * MINUTO).slice(0, 10);
 
-function agendaDe({ demo = true, conClave = false, turnos = [], bloqueos = [], cierres = [] } = {}) {
+function agendaDe({ demo = true, conClave = false, turnos = [], bloqueos = [], cierres = [], feriados } = {}) {
   return {
     negocio_id: demo ? "consultorio-demo" : "estetica-real",
     negocio: demo ? "Consultorio Demo" : "Estética Real",
@@ -1401,6 +1401,7 @@ function agendaDe({ demo = true, conClave = false, turnos = [], bloqueos = [], c
     despues: turnos.filter((t) => t.dia > mananaAr),
     bloqueos,
     cierres,
+    feriados, // sin mandarlos, como la API de antes: la pantalla tiene que andar igual
     para_ocupar: conClave ? {
       grilla_minutos: 30,
       profesionales: [{ id: "ana", nombre: "Dra. Ana Demo",
@@ -1691,6 +1692,51 @@ prueba("agenda del dueño: ocupar sobre una reserva lo dice y no hace nada; cerr
   controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
 });
 
+prueba("agenda con el link del dueño: un feriado se abre y se vuelve a cerrar, y avisa del turno que ya estaba", async ({ contexto, base }) => {
+  const LLAVE = "Ag5_".repeat(10) + "abc";
+  let atiende = false;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith(`/feriados/${mananaAr}/apertura`)) {
+      atiende = true;
+      return [200, { ok: true }];
+    }
+    if (p.ruta.endsWith("/cierres")) {
+      atiende = false;
+      return [201, { cierre: { id: "c9", desde: mananaAr, hasta: mananaAr, recurso_id: null, profesional: null }, turnos_en_pie: 0 }];
+    }
+    return [200, agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: "a".repeat(32), es_feriado: !atiende })],
+      feriados: [{ dia: mananaAr, nombre: "Navidad", atiende }] })];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const feriados = pagina.getByRole("region", { name: "Feriados", exact: true });
+  await feriados.getByText(/Navidad · cerrado/).waitFor();
+  await pagina.locator("li", { hasText: "Limpieza" }).getByText("Es feriado").waitFor();
+  await pagina.getByText("Cerrado", { exact: true }).waitFor();
+  await capturar(pagina, "46-agenda-feriado.png");
+  // Para ocupar, un feriado cerrado es un día cerrado.
+  await pagina.getByRole("button", { name: "Ocupar horario" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  await pagina.getByText("Ese día está cerrado: no se ofrecen turnos.").waitFor();
+  await pagina.getByRole("button", { name: "Volver a la agenda" }).click();
+  await feriados.getByRole("button", { name: "Abrir ese día" }).click();
+  await feriados.getByText(/Navidad · atendés/).waitFor();
+  controlar(!(await pagina.getByText("Es feriado").count()), "sigue avisando que es feriado");
+  await feriados.getByRole("button", { name: "Cerrar ese día" }).click();
+  await feriados.getByText(/Navidad · cerrado/).waitFor();
+  const posts = pedidos.filter((p) => p.metodo === "POST");
+  controlar(posts.length === 2 && JSON.stringify(posts[1].cuerpo) === JSON.stringify({ desde: mananaAr }), JSON.stringify(posts));
+  controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
+});
+
+prueba("agenda sin el link del dueño: los feriados se ven y no se pueden abrir", async ({ contexto, base }) => {
+  await conAgenda(contexto, async () => [200, agendaDe({ feriados: [{ dia: mananaAr, nombre: "Navidad", atiende: false }] })]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
+  await pagina.getByText(/Navidad · cerrado/).waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /Abrir ese día|Cerrar ese día/ }).count()), "deja abrir sin el link");
+});
+
 prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada para ocupar", async ({ contexto, base }) => {
   await conAgenda(contexto, async () => [200, agendaDe({
     bloqueos: [{ id: null, dia: mananaAr, hora: "10:00", hora_fin: "10:30", recurso_id: null, profesional: "Dra. Ana Demo", rotulo: null }] })]);
@@ -1940,6 +1986,7 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   await pagina.getByLabel("Seña", { exact: true }).fill("$ 5.000");
   await boton("Seguir").click();
   await boton("Arrancar con lunes a viernes, 9 a 13 y 15 a 19").click();
+  controlar(!(await pagina.getByLabel("Atiende los feriados").isChecked()), "el alta nace atendiendo los feriados");
   await boton("Dar de alta").click();
   await pagina.getByText("No pudimos completar el pedido.", { exact: false }).waitFor();
   // Va y vuelve hasta el paso 1: el id no se propone de nuevo.
@@ -1951,7 +1998,7 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   await pagina.getByText("Todavía no toma turnos: todos sus servicios llevan seña.", { exact: false }).waitFor();
   const altas = pedidos.filter((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).map((p) => p.cuerpo);
   controlar(altas.length === 2 && JSON.stringify(altas[0]) === JSON.stringify(altas[1]), "el reintento no mandó lo mismo");
-  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000 && altas[0].prueba === true, `mandó ${JSON.stringify(altas[0])}`);
+  controlar(altas[0].id === "consultorio-peres" && altas[0].servicios[0].sena === 5000 && altas[0].prueba === true && altas[0].atiende_feriados === false, `mandó ${JSON.stringify(altas[0])}`);
   // Quien atiende solo se llama como el negocio: al corregir el nombre, se corrige también.
   await boton("Volver a los negocios").click();
   await boton("Editar").click();
@@ -2135,6 +2182,8 @@ async function deAltaAAgenda(contexto, base) {
   for (const dia of ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]) {
     await pagina.getByRole("checkbox", { name: new RegExp(`^${dia}`) }).check();
   }
+  // Y también los feriados: si no, la víspera de Navidad esta prueba no tendría horarios para mañana.
+  await pagina.getByRole("checkbox", { name: "Atiende los feriados" }).check();
   // El mostrador abre también los sábados, hasta las 20: es solo para el resumen semanal.
   await pagina.getByRole("checkbox", { name: "Mostrador: sábado" }).check();
   await pagina.getByLabel("Cierra", { exact: true }).fill("20:00");
@@ -2159,6 +2208,7 @@ async function deAltaAAgenda(contexto, base) {
   await pagina.getByRole("button", { name: "Seguir" }).click();
   controlar(await pagina.getByLabel("Cierra", { exact: true }).inputValue() === "20:00" &&
     await pagina.getByRole("checkbox", { name: "Mostrador: sábado" }).isChecked(), "no guardó el horario del mostrador");
+  controlar(await pagina.getByRole("checkbox", { name: "Atiende los feriados" }).isChecked(), "no guardó que atiende los feriados");
 
   // La agenda, con el link privado: ocupa las 10 de mañana «por WhatsApp».
   const agenda = await contexto.newPage();

@@ -26,6 +26,8 @@ export type ParaOcupar = {
   profesionales: { id: string; nombre: string; atencion: { dia: number; desde: number; hasta: number }[] }[];
   servicios: { id: string; nombre: string; duracion_minutos: number }[];
 };
+// Un feriado nacional que viene y si el negocio atiende ese día.
+export type Feriado = { dia: string; nombre: string; atiende: boolean };
 // Un rato ya tomado en la agenda de alguien, por un turno o por un bloqueo.
 export type Tomado = { dia: string; hora: string; hora_fin: string; profesional: string };
 
@@ -237,7 +239,7 @@ export function PanelOcupar({
           </div>
         ) : (
           <p className="mt-2 text-[15px] text-(--r-texto-2)">
-            {cerrado ? "Ese día está cerrado." : "No queda ninguna hora libre de tu horario ese día."}
+            {cerrado ? "Ese día está cerrado: no se ofrecen turnos." : "No queda ninguna hora libre de tu horario ese día."}
           </p>
         )}
         <form

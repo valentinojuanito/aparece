@@ -4,6 +4,26 @@ Cómo mostrar «te encuentran y te reservan» en una charla, una reunión o un v
 
 Lo que no se dice nunca: que la IA va a nombrar o recomendar al negocio. Lo que se muestra es que, **cuando alguien le pide un turno a un asistente que tiene el puente conectado**, el asistente reserva con los horarios reales del negocio, y que el negocio lo ve en su agenda.
 
+## Qué tiene cada demo
+
+Los cuatro están completos, como un negocio de verdad. Todo es inventado y las pantallas y las tools lo dicen. Ninguno tiene dirección, teléfono ni matrícula: podrían ser de alguien.
+
+| | Consultorio Demo | Estética Demo | Dental Palermo Demo | Sonrisas Belgrano Demo |
+| --- | --- | --- | --- | --- |
+| Dónde | Palermo, CABA | Centro, La Plata | Palermo, CABA | Belgrano, CABA |
+| Servicios y precios | Consulta $25.000 (seña $5.000), Limpieza $35.000, Blanqueamiento $120.000 | Limpieza facial $35.000, Perfilado de cejas $18.000, Depilación láser $40.000 (seña $5.000) | Limpieza dental $35.000, Consulta $20.000, Blanqueamiento $120.000 (seña $10.000) | Limpieza dental $28.000 (seña $5.000), Consulta $18.000 |
+| Se devuelve la seña avisando | 24 horas antes | 48 horas antes | 24 horas antes | 48 horas antes |
+| Tolerancia | 10 minutos | 10 minutos | 10 minutos | 15 minutos |
+| Coberturas | Particular, OSDE, Swiss Medical, Galeno | Particular, OSDE, IOMA | Particular, OSDE, Omint, Medifé | Particular, Swiss Medical, IOMA |
+
+Además, los cuatro:
+
+- Tienen **3 preguntas frecuentes**: cómo llegar, si atienden con obra social y qué llevar.
+- Tienen **2 o 3 turnos ya tomados por día**, de hoy a 14 días más. Son horarios ocupados por el negocio, sin datos de nadie: no son reservas ni cuentan en los números. Un día al que ya le queda poco lugar no se toca. Se suman solos, un día más cada día; no hay que correr nada. En la agenda salen como «Ocupado».
+- **No atienden los feriados nacionales:** el 25/12 y el 1/1 no ofrecen nada.
+
+Todo esto lo carga la semilla en cada publicación. Completa lo que falta y no pisa lo que alguien cambió desde el panel, con una sola excepción: una seña de $500 (la del video del pago real) vuelve a $5.000, salvo que `RESERVAS_DEMO_COBRA` esté prendida.
+
 ## Demo en vivo: 2 minutos, 4 pasos
 
 Las frases entre comillas son para decir en voz alta. Sin palabras técnicas.
@@ -32,7 +52,7 @@ En la compu, cada cosa en su pestaña:
 
 En el celular: la cámara, para el QR.
 
-**Dos minutos antes**, recargá la agenda: eso despierta a la API (en el plan gratis se duerme y tarda un minuto en despertar). Fijate también que haya horarios hoy o mañana: la agenda muestra solo esos dos días. El consultorio atiende de lunes a viernes de 9 a 18 y los sábados de 9 a 13. El sábado a la tarde, y el domingo hasta la noche, pedí el turno «para el lunes» y avisá que la agenda lo va a mostrar ese día; o usá la Estética Demo (martes a viernes de 10 a 19 y sábados de 9 a 14).
+**Dos minutos antes**, recargá la agenda: eso despierta a la API (en el plan gratis se duerme y tarda un minuto en despertar). Fijate también que haya horarios hoy o mañana: la agenda muestra solo esos dos días. El consultorio atiende de lunes a viernes de 9 a 18 y los sábados de 9 a 13. El sábado a la tarde, y el domingo hasta la noche, pedí el turno «para el lunes» y avisá que la agenda lo va a mostrar ese día; o usá la Estética Demo (martes a viernes de 10 a 19 y sábados de 9 a 14). **Los feriados nacionales no hay turnos en ningún demo:** si hoy o mañana es feriado, pedilo para el día hábil que sigue.
 
 ### Si algo sale mal
 
@@ -58,7 +78,7 @@ Para mostrar que la persona no tiene que conocer el negocio: le dice al asistent
 Lo mismo en la web, sin asistente: `https://aparece-reservas-web.onrender.com/reservar/buscar/`, con «limpieza dental demo» en «¿Qué buscás?».
 
 - **Claude busca un negocio por el nombre en vez de comparar.** Decile: *«No conozco ninguno: buscame turnos en los que haya»*.
-- **No aparece nada.** Fijate que el pedido diga «demo» y que el día tenga atención: los tres atienden de lunes a viernes; el sábado a la tarde y el domingo no hay turnos, y el buscador lo dice y sugiere el lunes.
+- **No aparece nada.** Fijate que el pedido diga «demo» y que el día tenga atención: los tres atienden de lunes a viernes; el sábado a la tarde, el domingo y los feriados no hay turnos, y el buscador lo dice y sugiere otro día.
 
 ## Antes: grabar el pago real (una sola vez)
 
@@ -75,7 +95,7 @@ Después de grabar el pago, para que nadie pague de verdad en una demo:
 
 1. **Desconectá el Mercado Pago del Consultorio Demo** cuando no haya señas en curso: en `/docs`, **DELETE `/api/reservas/admin/negocios/consultorio-demo/mercadopago`** con la `ADMIN_CLAVE` (deploy.md, paso 5). Si la respuesta dice que quedaron links abiertos, esperá a la hora que dice.
 2. **En Render, sacá `RESERVAS_DEMO_COBRA`** del servicio `aparece-reservas-api` (y `MP_RESERVAS_TOKENS_DE_PRUEBA`, si estaba). *Save and deploy*.
-3. **Si bajaste la seña**, volvé a ponerla en Neon: `UPDATE res_servicios SET sena = 5000 WHERE id = 'demo-consulta';`.
+3. **Si bajaste la seña a $500**, vuelve sola a $5.000 al publicar el paso 2 (lo hace la semilla cuando `RESERVAS_DEMO_COBRA` no está). Si la bajaste a otro monto, en Neon: `UPDATE res_servicios SET sena = 5000 WHERE id = 'demo-consulta';`.
 4. **Comprobalo:** `python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com` tiene que decir «El demo cobra de verdad: no». En la página para reservar, la *Consulta* dice «seña $5.000 (simulada)».
 
 La **Estética Demo** no cobra nunca, aunque `RESERVAS_DEMO_COBRA` esté prendida o alguien le conecte un Mercado Pago: sirve para mostrar la seña simulada sin tocar nada.

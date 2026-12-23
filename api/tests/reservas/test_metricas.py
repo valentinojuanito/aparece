@@ -83,7 +83,7 @@ def test_via_no_es_un_permiso_ni_cambia_precio_ni_limites(demo):
     assert [r.status_code for r in respuestas] == [201, 201, 201, 409]  # el 4.º con seña del mismo teléfono: tope
     datos = [r.json() for r in respuestas[:3]]
     assert {d["estado"] for d in datos} == {"retenida"}
-    assert {(d["servicio"]["sena"], d["servicio"]["precio"]) for d in datos} == {(5000, None)}
+    assert {(d["servicio"]["sena"], d["servicio"]["precio"]) for d in datos} == {(5000, 25000)}
     assert {d["vence"] for d in datos} == {"2026-12-15T10:15:00-03:00"}
     assert "via" not in datos[0]  # la respuesta no cambió
     assert "Ese teléfono ya tiene 3 reservas" in respuestas[3].json()["detail"]
