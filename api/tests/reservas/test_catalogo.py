@@ -165,7 +165,7 @@ def test_ver_servicios_del_consultorio_demo(guia):
         ("demo-limpieza", 45, 0, False),
         ("demo-blanqueamiento", 60, 0, False),
     ]
-    assert all(s.precio is None for s in respuesta.servicios)  # la semilla no publica precios: no se inventan
+    assert [s.precio for s in respuesta.servicios] == [25000, 35000, 120000]
     assert AVISO_DEMO in respuesta.avisos
     # Sin RESERVAS_DEMO_COBRA, la seña del demo es simulada y la respuesta lo dice (la página no promete Mercado Pago).
     assert respuesta.toma_senas is True and respuesta.sena_simulada is True

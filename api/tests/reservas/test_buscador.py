@@ -529,9 +529,9 @@ def test_la_tool_y_la_ruta_devuelven_exactamente_lo_mismo(demo, cliente):
     assert not por_mcp.is_error
     por_rest = cliente.get("/api/reservas/buscar", params=ARGUMENTOS)
     assert por_rest.status_code == 200 and por_rest.json() == por_mcp.structured_content
-    # Los tres a las 12:00 y sin ubicación: decide el precio, y el que no lo publica va último.
-    assert [o["negocio_id"] for o in por_rest.json()["opciones"]] == ["sonrisas-demo", "dental-demo", "consultorio-demo"]
-    assert [o["precio"] for o in por_rest.json()["opciones"]] == [28000, 35000, None]
+    # Los tres a las 12:00 y sin ubicación: decide el precio y, a igual precio, el nombre.
+    assert [o["negocio_id"] for o in por_rest.json()["opciones"]] == ["sonrisas-demo", "consultorio-demo", "dental-demo"]
+    assert [o["precio"] for o in por_rest.json()["opciones"]] == [28000, 35000, 35000]
     assert por_rest.json()["opciones"][0]["horarios"][0]["horario_id"].startswith("h1_")
 
 
