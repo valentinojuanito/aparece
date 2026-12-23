@@ -15,8 +15,9 @@ from sqlalchemy import func, select
 from app.db import sesion
 from app.reservas import bloqueos, buscador, disponibilidad, reservas
 from app.reservas.agendas import flujo, fuentes, panel
+from app.reservas.ajustes import ajustes
 from app.reservas.disponibilidad import DatoInvalido
-from app.reservas.modelos import Bloque, Contador, Negocio, Reserva
+from app.reservas.modelos import ZONA_HORARIA, Bloque, Contador, Negocio, Reserva
 from app.reservas.semilla import sembrar
 
 from . import ayudas as A
@@ -218,6 +219,21 @@ def test_la_categoria_y_los_sinonimos(red):
         "franja": None, "demo": False}
     with pytest.raises(DatoInvalido, match="no es una categoría"):
         buscar(None, categoria="ferretería")
+
+
+def test_corte_de_pelo_encuentra_peluquerias_y_barberias(red):
+    with sesion() as s:
+        peluqueria = consultorio(s, "Peluquería Uno", rubro="peluqueria", servicios=(("Corte", 30, 9000, 0),))
+        barberia = consultorio(s, "Barbería Dos", rubro="barberia",
+                               servicios=(("Corte", 30, 8000, 0), ("Arreglo de barba", 30, 5000, 0)))
+        consultorio(s, "Consultorio Tres")
+        estetica = consultorio(s, "Estética Cuatro", rubro="estetica", servicios=(("Uñas esculpidas", 60, 20000, 0),))
+        s.commit()
+    assert ids(buscar("corte de pelo")) == [barberia.id, peluqueria.id]  # a igual horario, la más barata
+    assert ids(buscar("corte de pelo", categoria="barberia")) == [barberia.id]
+    assert [(o.negocio_id, o.servicio.nombre) for o in buscar("barba").opciones] == [(barberia.id, "Arreglo de barba")]
+    assert buscar("corte de pelo").entendido.categoria == "peluqueria"
+    assert ids(buscar("uñas")) == [estetica.id]
 
 
 # --- Qué negocios entran ---
@@ -446,6 +462,12 @@ def test_sin_resultados_dice_que_negocios_tienen_lista_de_espera(red):
     assert "franja" in [sugerencia.filtro for sugerencia in a_la_manana.sugerencias]
     assert not any("lista de espera" in aviso for aviso in a_la_manana.avisos)
     assert any("1 negocio que coincide" in aviso and "tiene lista de espera" in aviso for aviso in solo_uno.avisos)
+    # Para días en los que anotar_espera no anota (ya pasaron, o todavía no se pueden reservar) no se ofrece ninguna.
+    hoy = AHORA.astimezone(ZONA_HORARIA).date()
+    for dia in (hoy - timedelta(days=1), hoy + timedelta(days=ajustes().dias_adelante + 1)):
+        fuera = buscador.buscar_turnos("limpieza dental demo", desde=dia.isoformat(), hasta=dia.isoformat())
+        assert fuera.sin_resultados and fuera.lista_de_espera == []
+        assert not any("lista de espera" in aviso for aviso in fuera.avisos)
     assert [sugerencia.filtro for sugerencia in r.sugerencias] == ["fechas"]
     assert r.sugerencias[0].texto == "Hay turnos el lunes 21/12."
 

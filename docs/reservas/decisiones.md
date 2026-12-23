@@ -1167,6 +1167,9 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 
 - **La categoría va en el servicio y, si está vacía, vale el rubro del negocio.** Así los negocios que ya estaban cargados entran sin tocarlos. Los valores son los del pedido; `otro` es todo lo demás. `gastronomia`, que es un rubro de `buscar_negocios`, no es una categoría de turnos.
 - **La tabla de sinónimos está en el código (`categorias.py`) y el negocio no la puede tocar.** Cada fila dice qué servicio es, de qué categoría y qué palabras tiene que tener el nombre del servicio para contar. Así «limpieza» en un consultorio no trae una limpieza facial.
+- **Un renglón de la tabla puede valer en más de una categoría** (`tambien`): «corte de pelo» busca en peluquerías y en barberías; «barba», en barberías y peluquerías; «masajes», en estéticas y kinesiología; «depilación», «cejas» y «manos», en estéticas y peluquerías. Salió de la revisión del PR: con una sola categoría por renglón, «corte de pelo» nunca encontraba una barbería. `entendido.categoria` sigue diciendo la principal. Con `categoria` pasada a mano se busca solo en esa.
+- **«uñas», con eñe, no es el artículo «unas».** Sin tildes quedan iguales, y «unas» está entre las palabras que no dicen nada: «uñas» sola daba error. Si el texto la trae con eñe se busca en el nombre del servicio; sin eñe sigue siendo el artículo («unas mechas»).
+- **Editar un negocio sin mandar la categoría de un servicio no la cambia.** El panel todavía no la muestra y manda cada servicio sin ese campo: la que estaba cargada queda. Se vacía solo con `"categoria": null` a propósito (vuelve a valer el rubro).
 - **Lo que no está en la tabla se busca por palabras en el nombre del servicio,** todas, sin tildes ni mayúsculas. No se busca en la descripción.
 - **Con la palabra «demo» en «qué» se busca solo entre los demos,** igual que en `buscar_negocios`. Los de prueba y los desactivados no salen nunca.
 - **Sin índice nuevo en la base.** Con cientos de negocios la búsqueda de 200 tarda 0,3 segundos en Postgres local; se suma cuando haga falta.
@@ -1197,7 +1200,7 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 
 - **Cada sugerencia sale de mirar las agendas de verdad** con un solo filtro cambiado: sin la franja, en los 7 días siguientes, con más precio, con más radio (hasta 15 km) o en otros barrios de la misma localidad. Dice qué se encuentra («Hay turnos el viernes 25/12») y trae en `probar_con` qué cambiar. Si no hay ninguna, lo dice: no se inventa una alternativa.
 - **Cada sugerencia mira hasta 15 negocios,** para que una búsqueda sin resultados no cueste cinco búsquedas enteras.
-- **La lista de espera se ofrece solo si ese servicio no tiene ningún horario libre esos días,** a ninguna hora: es lo mismo que acepta `anotar_espera`. Si hay horarios a otra hora, lo dice la sugerencia de la franja.
+- **La lista de espera se ofrece solo si ese servicio no tiene ningún horario libre esos días,** a ninguna hora: es lo mismo que acepta `anotar_espera`. Si hay horarios a otra hora, lo dice la sugerencia de la franja. Tampoco se ofrece si los días pedidos ya pasaron o van más allá de lo que se puede reservar: `anotar_espera` los rechaza.
 
 ### Agenda externa caída
 

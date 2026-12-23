@@ -8,6 +8,7 @@ Sumar una categoría o una manera de pedir un servicio es agregar un renglón ac
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from .clientes import _sin_tildes
@@ -40,11 +41,15 @@ _MANERAS_DE_LA_CATEGORIA = {
 @dataclass(frozen=True)
 class ServicioConocido:
     """Un servicio que la gente pide por su nombre: en qué categoría está, de qué maneras lo piden y qué palabras lo
-    reconocen en el nombre que le puso el negocio (cualquiera de ellas alcanza)."""
+    reconocen en el nombre que le puso el negocio (cualquiera de ellas alcanza).
+
+    «tambien»: otras categorías donde se ofrece lo mismo. Un corte de pelo lo hace una peluquería y también una
+    barbería: quien pide «corte de pelo» encuentra a las dos."""
     clave: str
     categoria: str
     maneras: tuple[str, ...]
     en_el_nombre: tuple[str, ...]
+    tambien: tuple[str, ...] = ()
 
 
 # La tabla de sinónimos. Chica a propósito: lo que no está acá se busca por las palabras del nombre del servicio. Las
@@ -63,15 +68,18 @@ SERVICIOS_CONOCIDOS = (
                      ("limpieza", "facial", "cutis")),
     ServicioConocido("depilacion-laser", "estetica",
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva")),
-    ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",)),
-    ServicioConocido("cejas", "estetica", ("perfilado de cejas", "cejas"), ("cejas",)),
+    ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
+                     tambien=("peluqueria",)),
+    ServicioConocido("cejas", "estetica", ("perfilado de cejas", "cejas"), ("cejas",), tambien=("peluqueria",)),
     ServicioConocido("manos", "estetica", ("manicura", "manicuria", "esmaltado", "unas esculpidas", "unas de gel"),
-                     ("manicur", "unas", "esmaltado")),
-    ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",)),
-    ServicioConocido("corte-de-pelo", "peluqueria", ("corte de pelo", "cortarme el pelo", "corte"), ("corte",)),
+                     ("manicur", "unas", "esmaltado"), tambien=("peluqueria",)),
+    ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
+    ServicioConocido("corte-de-pelo", "peluqueria", ("corte de pelo", "cortarme el pelo", "corte"), ("corte",),
+                     tambien=("barberia",)),
     ServicioConocido("color", "peluqueria", ("tintura", "color", "mechas", "reflejos"),
                      ("tintura", "color", "mechas", "reflejos")),
-    ServicioConocido("barba", "barberia", ("arreglo de barba", "barba", "afeitado"), ("barba", "afeitado")),
+    ServicioConocido("barba", "barberia", ("arreglo de barba", "barba", "afeitado"), ("barba", "afeitado"),
+                     tambien=("peluqueria",)),
     ServicioConocido("sesion-de-kinesiologia", "kinesiologia",
                      ("sesion de kinesiologia", "sesion de kinesio", "rehabilitacion"), ("sesion", "rehabilitacion")),
     ServicioConocido("consulta-nutricional", "nutricion",
@@ -90,6 +98,8 @@ _MANERAS = sorted(((manera, conocido) for conocido in SERVICIOS_CONOCIDOS for ma
 _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos", "unas", "en", "con", "para", "por", "y",
                       "o", "a", "al", "que", "me", "mi", "turno", "turnos", "quiero", "necesito", "busco", "sacar",
                       "reservar", "cerca", "hoy", "manana"))
+# Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
+_CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
 
 
@@ -127,6 +137,7 @@ def del_servicio(categoria_guardada: str | None, rubro_del_negocio: str | None) 
 class Pedido:
     """Lo que se entendió de «qué»: solo valores de las listas de este archivo y palabras sueltas para comparar."""
     categoria: str | None = None  # en qué categoría buscar; None: en todas
+    tambien: tuple[str, ...] = ()  # otras categorías donde también se ofrece el servicio conocido
     conocido: ServicioConocido | None = None  # el renglón de la tabla de sinónimos que coincidió
     palabras: tuple[str, ...] = ()  # sin renglón: todas tienen que estar en el nombre del servicio
     demo: bool = False  # el texto dice «demo»: se busca solo entre los negocios de demostración
@@ -143,17 +154,27 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
     """Qué se busca, a partir del texto de la persona y, si vino, de la categoría (ya de la lista).
 
     1. «demo» saca la búsqueda a los negocios de demostración y no cuenta como palabra.
-    2. Si el texto usa una manera conocida de pedir un servicio, vale ese renglón: su categoría (salvo que se haya pedido
-       otra a mano) y sus palabras para reconocerlo. «limpieza dental» no trae una «Limpieza facial».
+    2. Si el texto usa una manera conocida de pedir un servicio, vale ese renglón: su categoría y las otras donde
+       también se ofrece (con una categoría pedida a mano, solo esa, si es una de las del renglón) y sus palabras para
+       reconocerlo. «limpieza dental» no trae una «Limpieza facial»; «corte de pelo» trae peluquerías y barberías.
     3. Si no, la categoría que nombre el texto («dentista») y, con las palabras que queden, el nombre del servicio.
     """
     palabras = normal(que).split()
+    con_enie = _escritas_con_enie(que)
     demo = "demo" in palabras
     palabras = [p for p in palabras if p != "demo"]
     texto = " ".join(palabras)
     for manera, conocido in _MANERAS:
-        if (not categoria or conocido.categoria == categoria) and re.search(rf"\b{re.escape(manera)}\b", texto):
-            return Pedido(categoria=conocido.categoria, conocido=conocido, demo=demo)
+        if (not categoria or categoria in (conocido.categoria, *conocido.tambien)) \
+                and re.search(rf"\b{re.escape(manera)}\b", texto):
+            return Pedido(categoria=categoria or conocido.categoria, tambien=() if categoria else conocido.tambien,
+                          conocido=conocido, demo=demo)
     nombrada, resto = _categoria_nombrada(palabras)
     return Pedido(categoria=categoria or nombrada, demo=demo,
-                  palabras=tuple(p for p in resto if p not in _SUELTAS and len(p) > 1))
+                  palabras=tuple(p for p in resto if (p not in _SUELTAS or p in con_enie) and len(p) > 1))
+
+
+def _escritas_con_enie(que: str | None) -> set[str]:
+    """Las palabras de _CON_ENIE_SON_OTRA que el texto trae con eñe («uñas»), como quedan sin tildes («unas»)."""
+    crudas = re.findall(r"\w+", unicodedata.normalize("NFC", que or "").casefold())
+    return {normal(palabra) for palabra in crudas if "ñ" in palabra} & _CON_ENIE_SON_OTRA

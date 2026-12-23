@@ -341,6 +341,30 @@ def test_cambiar_el_horario_cambia_lo_que_se_ofrece(panel):
     assert _horas(panel, ficha["negocio_id"], ficha["servicios"][0]["id"], LUNES) == ["10:00", "10:30"]
 
 
+def test_editar_sin_mandar_la_categoria_no_la_borra(panel):
+    """El panel no muestra la categoría de los servicios: los manda sin ese campo, y la que estaba cargada queda."""
+    ficha = _crear(panel, servicios=[
+        {"nombre": "Corte", "duracion_minutos": 30, "precio": 9000, "sena": 0, "categoria": "peluqueria"},
+        {"nombre": "Limpieza", "duracion_minutos": 30, "precio": None, "sena": 0}])
+    nid = ficha["negocio_id"]
+    assert [x["categoria"] for x in ficha["servicios"]] == ["peluqueria", None]
+    como_el_panel = [{campo: valor for campo, valor in x.items() if campo != "categoria"} for x in ficha["servicios"]]
+    r = panel.put(f"{BASE}/{nid}", headers=PANEL,
+                  json=_para_editar(ficha, telefono="221 555-0000", servicios=como_el_panel))
+    assert r.status_code == 200, r.text
+    assert [x["categoria"] for x in r.json()["servicios"]] == ["peluqueria", None]
+    # Con un null a propósito se vacía (vuelve a valer el rubro del negocio) y con otra de la lista se cambia.
+    r = panel.put(f"{BASE}/{nid}", headers=PANEL, json=_para_editar(ficha, servicios=[
+        {**como_el_panel[0], "categoria": None}, {**como_el_panel[1], "categoria": "estetica"}]))
+    assert r.status_code == 200, r.text
+    assert [x["categoria"] for x in r.json()["servicios"]] == [None, "estetica"]
+    # Un servicio nuevo sin categoría nace con la del rubro.
+    r = panel.put(f"{BASE}/{nid}", headers=PANEL, json=_para_editar(ficha, servicios=[
+        *como_el_panel, {"nombre": "Consulta", "duracion_minutos": 30, "precio": None, "sena": 0}]))
+    assert r.status_code == 200, r.text
+    assert [x["categoria"] for x in r.json()["servicios"]] == [None, "estetica", None]
+
+
 def test_no_se_editan_cosas_de_otro_negocio(panel):
     una, otra = _crear(panel), _crear(panel, cierres=[{"desde": MARTES.isoformat(), "hasta": MARTES.isoformat()}])
     ruta = f"{BASE}/{una['negocio_id']}"

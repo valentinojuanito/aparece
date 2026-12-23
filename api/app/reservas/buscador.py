@@ -340,7 +340,7 @@ def _candidatos(s, b: _Busqueda, *, lugares=None, radio: float | None = None, ma
                 .where(Negocio.activo.is_(True), Negocio.prueba.is_(False), Negocio.demo.is_(b.pedido.demo),
                        Servicio.activo.is_(True)))
     if b.pedido.categoria:
-        consulta = consulta.where(_de_la_categoria(b.pedido.categoria))
+        consulta = consulta.where(or_(*(_de_la_categoria(c) for c in (b.pedido.categoria, *b.pedido.tambien))))
     if lugares:
         consulta = consulta.where(or_(*(
             and_(Negocio.localidad == localidad, *(() if barrio is None else (Negocio.barrio == barrio,)))
@@ -645,19 +645,20 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
     sin_resultados = not any(c.en_franja for c in elegidas)
     sugerencias = _sugerencias(b, mirados) if sin_resultados else []
 
+    reservable_hasta = b.hoy + timedelta(days=ajustes().dias_adelante)
     with reservas.errores_de_la_base(), sesion() as s:
         fichas: dict[str, tuple] = {}
         opciones = [_opcion(s, b, c, elegidas[n - 1] if n else None, fichas) for n, c in enumerate(elegidas)]
         esperan: dict[str, _Candidato] = {}
-        if sin_resultados:
+        # Como anotar_espera: solo para días en los que se puede anotar (ni pasados ni más allá de lo que se reserva)...
+        if sin_resultados and b.hoy <= b.hasta <= reservable_hasta:
             for c in mirados:
-                # Como anotar_espera: solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.
+                # ...y solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.
                 if c.se_puede_reservar and not c.horarios and c.negocio.id not in esperan \
                         and catalogo.lista_de_espera(c.negocio):
                     esperan[c.negocio.id] = c
 
     avisos = [AVISO_DEMO] if b.pedido.demo else []
-    reservable_hasta = b.hoy + timedelta(days=ajustes().dias_adelante)
     if b.hasta < b.hoy:
         avisos.append(f"Ese rango ya pasó: hoy es {b.hoy.isoformat()}.")
     elif b.desde > reservable_hasta:

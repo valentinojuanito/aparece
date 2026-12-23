@@ -433,7 +433,9 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
             raise NoExiste("Ese servicio no es de este negocio: volvé a abrir la edición.")
         servicio.nombre, servicio.duracion_minutos = dato.nombre, dato.duracion_minutos
         servicio.precio, servicio.sena, servicio.orden, servicio.activo = dato.precio, dato.sena, orden, True
-        servicio.categoria = dato.categoria or ""
+        # Quien edita sin mandar el campo (el panel no lo muestra) no la cambia: se vacía solo con un null a propósito.
+        if dato.id is None or "categoria" in dato.model_fields_set:
+            servicio.categoria = dato.categoria or ""
         s.flush()
         quedan.add(servicio.id)
     for servicio in servicios.values():

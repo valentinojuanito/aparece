@@ -58,6 +58,32 @@ def test_sin_sinonimo_se_busca_por_las_palabras_del_nombre_y_la_categoria_que_no
     assert interpretar("dentista").palabras == ()  # solo la categoría: sirve cualquier servicio de esa categoría
 
 
+def test_unias_con_enie_no_es_el_articulo_unas():
+    assert interpretar("uñas").palabras == ("unas",) and interpretar("uñas").le_sirve("Uñas esculpidas")
+    assert interpretar("UÑAS semipermanentes").palabras == ("unas", "semipermanentes")
+    assert interpretar("un\u0303as").palabras == ("unas",)  # la eñe escrita en dos partes
+    assert interpretar("uñas esculpidas").conocido.clave == "manos"  # la manera conocida sigue valiendo
+    # Sin eñe es el artículo, y no se busca en el nombre. «mañana» tampoco: no dice qué servicio es.
+    assert interpretar("quiero unas extensiones").palabras == ("extensiones",)
+    assert interpretar("unas mechas").conocido.clave == "color"
+    assert interpretar("turno mañana para un implante").palabras == ("implante",)
+
+
+def test_un_servicio_conocido_puede_ofrecerse_en_mas_de_una_categoria():
+    corte = interpretar("corte de pelo")
+    assert (corte.categoria, corte.tambien) == ("peluqueria", ("barberia",))
+    assert interpretar("barba").tambien == ("peluqueria",) and interpretar("limpieza dental").tambien == ()
+    # Con la categoría pedida a mano, solo esa, si es una de las del renglón.
+    en_barberia = interpretar("corte de pelo", "barberia")
+    assert (en_barberia.categoria, en_barberia.tambien, en_barberia.conocido.clave) == ("barberia", (), "corte-de-pelo")
+    assert en_barberia.le_sirve("Corte")
+    # Si no es de las del renglón, se busca por las palabras del nombre, como cualquier texto.
+    en_otra = interpretar("corte de pelo", "veterinaria")
+    assert (en_otra.categoria, en_otra.conocido, en_otra.palabras) == ("veterinaria", None, ("corte", "pelo"))
+    for conocido in categorias.SERVICIOS_CONOCIDOS:
+        assert conocido.categoria not in conocido.tambien and set(conocido.tambien) <= set(categorias.CATEGORIAS)
+
+
 def test_demo_no_es_una_palabra_del_servicio():
     pedido = interpretar("limpieza dental demo")
     assert pedido.demo and pedido.conocido.clave == "limpieza-dental"
