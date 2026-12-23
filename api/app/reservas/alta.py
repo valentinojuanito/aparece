@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from . import avisos, bloqueos, catalogo, disponibilidad
+from . import avisos, bloqueos, catalogo, categorias, disponibilidad
 from .clientes import _sin_tildes
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
@@ -137,11 +137,23 @@ class ServicioDelAlta(_Datos):
     duracion_minutos: int = Field(gt=0, le=720, multiple_of=MINUTOS_BLOQUE)
     precio: int | None = Field(ge=0, le=PRECIO_MAXIMO, description="En pesos. null si no lo publica.")
     sena: int = Field(ge=0, le=PRECIO_MAXIMO, description="En pesos. 0 = sin seña.")
+    categoria: str | None = Field(None, max_length=20, description="En qué categoría lo encuentra el buscador entre "
+                                                                    "negocios: una de la lista fija (odontologia, "
+                                                                    "estetica, kinesiologia, nutricion, peluqueria, "
+                                                                    "barberia, veterinaria, otro). null: la del rubro "
+                                                                    "del negocio.")
 
     @field_validator("nombre")
     @classmethod
     def _nombre(cls, valor: str) -> str:
         return _una_linea(valor, "el nombre del servicio")
+
+    @field_validator("categoria")
+    @classmethod
+    def _categoria(cls, valor: str | None) -> str | None:
+        if valor is not None and valor not in categorias.CATEGORIAS:
+            raise ValueError("no es una categoría de la lista")
+        return valor
 
     @model_validator(mode="after")
     def _sena_menor_al_precio(self) -> Self:
@@ -363,7 +375,8 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
             Tramo.model_construct(dia=g.dia, desde=_hhmm(g.desde), hasta=_hhmm(g.hasta))
             for g in reglas if g.recurso_id == r.id]) for r in recursos],
         servicios=[ServicioDelAlta.model_construct(id=sv.id, nombre=sv.nombre, duracion_minutos=sv.duracion_minutos,
-                                                   precio=sv.precio, sena=sv.sena) for sv in servicios],
+                                                   precio=sv.precio, sena=sv.sena, categoria=sv.categoria or None)
+                   for sv in servicios],
         cierres=[Cierre(id=e.id, desde=dias[0], hasta=dias[1]) for e in excepciones
                  if (dias := bloqueos.dias_enteros(e)) is not None],
         avisos=avisos_ or [])
@@ -420,6 +433,7 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
             raise NoExiste("Ese servicio no es de este negocio: volvé a abrir la edición.")
         servicio.nombre, servicio.duracion_minutos = dato.nombre, dato.duracion_minutos
         servicio.precio, servicio.sena, servicio.orden, servicio.activo = dato.precio, dato.sena, orden, True
+        servicio.categoria = dato.categoria or ""
         s.flush()
         quedan.add(servicio.id)
     for servicio in servicios.values():
@@ -451,7 +465,7 @@ def _el_mismo(s, negocio_id: str, datos: NegocioNuevo, momento: datetime) -> Fic
         m = x.mostrador or ficha.mostrador
         return (*(getattr(x, campo) for campo in _CAMPOS), bool(x.prueba), (m.desde, m.hasta, sorted(m.dias)),
                 [(p.nombre, sorted((t.dia, *t.minutos) for t in p.horario)) for p in x.profesionales],
-                [(v.nombre, v.duracion_minutos, v.precio, v.sena) for v in x.servicios],
+                [(v.nombre, v.duracion_minutos, v.precio, v.sena, v.categoria or None) for v in x.servicios],
                 {(c.desde, c.hasta) for c in x.cierres if c.hasta >= hoy})
     return ficha if lo_cargado(ficha) == lo_cargado(datos) else None
 
