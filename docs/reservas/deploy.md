@@ -491,6 +491,7 @@ En [Google Cloud](https://console.cloud.google.com), *Google Auth Platform*:
 
 ### H. Lo que queda por actualizar, sin apuro
 
+- **La portada:** en `aparece-web`, si `RESERVAS_WEB_URL` ya está cargada, poné también `https://reservas.aparece.com.ar` (*Save, rebuild and deploy*). De ahí salen su botón del consultorio de demostración y su link a la política de privacidad. Mientras tanto anda igual: la vieja redirige.
 - **Claude:** el conector cargado con la dirección vieja sigue andando. Para uno nuevo: `https://api.reservas.aparece.com.ar/mcp`.
 - **El monitor** (paso 15): cambiá la URL por la de `api.reservas.aparece.com.ar`, así también avisa si se cae el dominio.
 - **Los QR y carteles ya impresos** con la dirección vieja sirven mientras existan los servicios de Render. Los nuevos, sacalos de la página para compartir.

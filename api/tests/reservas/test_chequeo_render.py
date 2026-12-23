@@ -236,5 +236,5 @@ def test_el_chequeo_no_lee_el_env():
     """Lo dice su encabezado: no necesita ninguna clave. Importarlo no puede cargar api/.env."""
     codigo = "import sys; import chequeo_render; print('dotenv' in sys.modules)"
     corrida = subprocess.run([sys.executable, "-c", codigo], cwd=Path(chequeo.__file__).parent, capture_output=True, text=True,
-                             timeout=60)
+                             encoding="utf-8", timeout=60)
     assert corrida.stdout.strip() == "False", corrida.stderr
