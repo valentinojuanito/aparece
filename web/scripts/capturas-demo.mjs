@@ -451,6 +451,24 @@ async function losErrores(contexto, llaveVieja) {
   await p.close();
 }
 
+async function comoNueva(llave) {
+  const r = await fetch(`${API}/api/reservas/negocios/${DEMO}/agenda/demo/reinicio`, { method: "POST", headers: { "X-Agenda": llave } });
+  if (!r.ok) throw new Error(`No se pudo dejar la demo como nueva: ${r.status}`);
+}
+
+async function reiniciar(contexto, llave) {
+  const p = await contexto.newPage();
+  p.on("dialog", (d) => void d.accept());
+  await p.goto(`${WEB}/reservar/agenda/?n=${DEMO}#k=${llave}`);
+  const seccion = p.getByRole("region", { name: "Reiniciar la demo" });
+  await seccion.waitFor();
+  await capturar(p, "50-agenda-boton-dejar-como-nueva", { demo: true, ver: seccion });
+  await boton(p, "Dejar la demo como nueva").click();
+  await p.getByText("Listo: la demo quedó como nueva.").waitFor();
+  await capturar(p, "51-agenda-como-nueva", { demo: true });
+  await p.close();
+}
+
 async function main() {
   const salud = await fetch(`${API}/api/reservas/salud`).catch((e) => ({ ok: false, status: e.message }));
   if (!salud.ok) throw new Error(`No responde la API en ${API} (${salud.status}). ¿Corriste uvicorn y la semilla?`);
@@ -473,6 +491,7 @@ async function main() {
   contexto.setDefaultTimeout(10_000);
   try {
     // Un día con movimiento: de Instagram, de Google, por Claude y uno que espera la seña.
+    await comoNueva(await llaveNueva()); // si ya se había corrido, sin lo de la vez pasada
     await reservar("demo-limpieza", "Martín Prueba", "instagram");
     await reservarPorClaude("demo-limpieza", "Carla Prueba", 4);
     await reservar("demo-blanqueamiento", "Rocío Prueba", "google", 6);
@@ -487,6 +506,7 @@ async function main() {
       losErrores(contexto, llaveVieja),
       laAgenda(contexto, llave).then(() => listaDeEspera(contexto, llave)),
     ]);
+    await reiniciar(contexto, llave); // al final: borra todo lo de recién
   } catch (e) {
     for (const [i, p] of contexto.pages().entries()) {
       await p.screenshot({ path: path.join(CAPTURAS, `falla-${i}.png`), fullPage: true }).catch(() => {});

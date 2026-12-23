@@ -1295,3 +1295,20 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 - **Un link de reservas mal copiado tiene su propia página** («Este link de reservas no abre») con el buscador. Antes hablaba del informe.
 - **El aviso rojo de «dirección de prueba» del alta no se tocó.** Es una decisión de antes: un QR impreso con esa dirección no sirve. Se va solo cuando la web tenga su dominio.
 - **La agenda sigue mostrando solo la inicial,** aunque con el nombre la demo luciría más.
+
+### «Dejar la demo como nueva»
+
+- **Es una excepción a «nada se borra: se da de baja» (día 1),** pedida para las charlas de venta. En un demo las reservas son inventadas. `demo_nueva.py` es lo único del módulo que borra reservas, y mira `demo` con la fila tomada, no solo en la ruta.
+- **403 si no es demo, también en uno marcado de prueba.** Antes de eso se pide la llave de ese negocio (401): así nadie averigua qué ids existen.
+- **La abre solo el link privado del demo.** El demo se ve sin clave, pero con el botón a la vista cualquiera podría borrar la charla de otro. La clave del panel tampoco alcanza, como para ocupar o cerrar.
+- **También saca los días cerrados y los feriados abiertos.** El pedido hablaba de bloqueos, pero un día cerrado en la charla anterior deja la demo sin horarios.
+- **Los turnos tomados de la semilla se quedan, y se reponen los que alguien liberó.** El horario puede no ser el mismo: sale de los que estén libres.
+- **No borra una reserva con un pago de Mercado Pago ni una anotada en una agenda externa.** Con `RESERVAS_DEMO_COBRA=1` puede haber plata de verdad y el aviso puede llegar después. Devuelve cuántas quedaron.
+- **No toca los contadores.** «Veces que te miraron hoy» sigue sumando entre charlas.
+- **No carga reservas de ejemplo.** La agenda queda sin turnos hasta que alguien reserve. Llenarla con pacientes inventados mezclaría reservas falsas con los números; quedó anotado, sin hacer.
+
+### Capturas y guion
+
+- **`capturas-demo.mjs` no corre en la CI.** Necesita la API y la web andando y tarda casi un minuto. Los textos y los toques que controla ya los cubre en parte `probar-reservas.mjs`.
+- **`probar-reservas.mjs` acepta `PARTE=1/3`,** para correrla en tres terminales a la vez. En la CI corre entera, como siempre.
+- **La demo reserva *Limpieza* para mostrar un turno entrando,** porque la seña simulada de la *Consulta* vence a los 15 minutos y el turno desaparece de la agenda.

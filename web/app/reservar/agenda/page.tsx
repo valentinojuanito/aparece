@@ -395,7 +395,8 @@ function Agenda() {
       const { cierre: c, turnos_en_pie: n } = r as { cierre: Cierre; turnos_en_pie: number };
       const quedan =
         n === 1 ? " Queda 1 turno en pie: si no lo atendés, cancelalo." : ` Quedan ${n} turnos en pie: si no los atendés, cancelalos.`;
-      setAviso(`Listo, cerrado: ${rangoDeDias(c)}.${n ? quedan : ""}`);
+      const dias = rangoDeDias(c);
+      setAviso(`Listo, cerrado: ${dias[0].toLowerCase()}${dias.slice(1)}.${n ? quedan : ""}`);
       if (c.id) setDeshacer({ texto: "Volver a abrir", ruta: `${rutaAgenda}/cierres/${c.id}/apertura`, listo: ABIERTO });
     });
 
@@ -417,6 +418,28 @@ function Agenda() {
       setAviso((e as Error).message);
     } finally {
       cambiandoLink.current = false;
+      setOcupado(null);
+    }
+  }
+
+  // Entre una charla y otra: solo en un negocio de demostración y con el link del dueño (en otro, la API responde 403).
+  async function dejarComoNueva() {
+    if (!window.confirm("¿Dejar la demo como nueva? Se borran las reservas de prueba, la lista de espera y lo que ocupaste o cerraste."))
+      return;
+    setOcupado("demo");
+    setAviso(null);
+    setDeshacer(null);
+    setPanel(null);
+    try {
+      const { quedan } = (await (await pedir(`${rutaAgenda}/demo/reinicio`, { llave, clave }, "POST")).json()) as { quedan: number };
+      const resto = quedan === 1 ? " Quedó 1 turno con un pago de verdad: ese no se borra." : ` Quedaron ${quedan} turnos con un pago de verdad: esos no se borran.`;
+      setAviso(`Listo: la demo quedó como nueva.${quedan ? resto : ""}`);
+      setVerAnteriores(false);
+      await cargar();
+      window.scrollTo({ top: 0 }); // el botón está al final y el aviso, arriba
+    } catch (e) {
+      setAviso((e as Error).message);
+    } finally {
       setOcupado(null);
     }
   }
@@ -809,6 +832,23 @@ function Agenda() {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {datos.demo && llave && (
+        <section className="r-tarjeta mt-8 px-5 py-4" aria-label="Reiniciar la demo">
+          <h2 className="text-[18px] font-bold">Para la próxima charla</h2>
+          <p className="mt-1 mb-3 text-[15px] leading-snug text-(--r-texto-2)">
+            Borra las reservas de prueba, la lista de espera y lo que ocupaste o cerraste en este negocio de demostración.
+          </p>
+          <button
+            type="button"
+            className={BOTON_SECUNDARIO}
+            disabled={ocupado !== null}
+            onClick={() => void dejarComoNueva()}
+          >
+            {ocupado === "demo" ? "Limpiando…" : "Dejar la demo como nueva"}
+          </button>
         </section>
       )}
 

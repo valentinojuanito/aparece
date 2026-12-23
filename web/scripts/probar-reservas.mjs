@@ -1743,6 +1743,42 @@ prueba("agenda sin el link del dueño: los feriados se ven y no se pueden abrir"
   controlar(!(await pagina.getByRole("button", { name: /Abrir ese día|Cerrar ese día/ }).count()), "deja abrir sin el link");
 });
 
+prueba("dejar la demo como nueva: solo en un demo y con el link del dueño, pide confirmación y muestra la agenda limpia", async ({ contexto, base }) => {
+  const LLAVE = "Ag6_".repeat(10) + "abc";
+  let limpia = false;
+  const boton = { name: "Dejar la demo como nueva" };
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/agenda/demo/reinicio")) {
+      limpia = true;
+      return [200, { ok: true, reservas: 1, quedan: 0 }];
+    }
+    const demo = p.ruta.includes("/consultorio-demo/");
+    return [200, agendaDe({ demo, conClave: p.llave !== null, turnos: limpia ? [] : [turnoDe({ reserva_id: "a".repeat(32) })] })];
+  });
+  const pagina = await contexto.newPage();
+  // En un negocio real no está, ni en el demo sin el link.
+  for (const direccion of [`estetica-real#k=${LLAVE}`, "consultorio-demo"]) {
+    await pagina.goto("about:blank");
+    await pagina.goto(`${base}/reservar/agenda/?n=${direccion}`);
+    await pagina.getByText(/^Actualizada a las/).waitFor();
+    controlar(!(await pagina.getByRole("button", boton).count()), `ofrece reiniciar en ${direccion}`);
+  }
+  await pagina.goto("about:blank");
+  await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo#k=${LLAVE}`);
+  await pagina.locator("li", { hasText: "Limpieza" }).waitFor();
+  pagina.once("dialog", (d) => void d.dismiss());
+  await pagina.getByRole("button", boton).click();
+  controlar(!pedidos.some((p) => p.metodo === "POST"), "borró sin confirmar");
+  pagina.once("dialog", (d) => void d.accept());
+  await pagina.getByRole("button", boton).click();
+  await pagina.getByText("Listo: la demo quedó como nueva.", { exact: true }).waitFor();
+  controlar(!(await pagina.locator("li", { hasText: "Limpieza" }).count()), "la agenda sigue con el turno");
+  await pagina.waitForFunction(() => window.scrollY === 0);
+  const posts = pedidos.filter((p) => p.metodo === "POST");
+  controlar(posts.length === 1 && posts[0].ruta === "/api/reservas/negocios/consultorio-demo/agenda/demo/reinicio" &&
+    posts[0].llave === LLAVE && posts[0].clave === null, JSON.stringify(posts));
+});
+
 prueba("agenda del demo sin clave: los bloqueos se ven sin rótulo y no hay nada para ocupar", async ({ contexto, base }) => {
   await conAgenda(contexto, async () => [200, agendaDe({
     bloqueos: [{ id: null, dia: mananaAr, hora: "10:00", hora_fin: "10:30", recurso_id: null, profesional: "Dra. Ana Demo", rotulo: null }] })]);

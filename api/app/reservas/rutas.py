@@ -29,8 +29,8 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    agenda, alta, avisos, bloqueos, buscador, catalogo, espera, ficha, limites, listas, llave_agenda, metricas, pagina,
-    recordar, reservas, resumen, salud,
+    agenda, alta, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas, llave_agenda,
+    metricas, pagina, recordar, reservas, resumen, salud,
 )
 from .agendas import flujo as agendas, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
@@ -145,6 +145,8 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(410, str(error))
     if isinstance(error, NoExiste):
         return HTTPException(404, str(error))
+    if isinstance(error, demo_nueva.NoEsDemo):
+        return HTTPException(403, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
     if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado,
@@ -573,6 +575,18 @@ def abrir_dias_desde_la_agenda(negocio_id: str, cierre_id: str, x_agenda: str | 
     try:
         _solo_el_dueno(negocio_id, x_agenda)
         return bloqueos.abrir(cierre_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/demo/reinicio", response_model=demo_nueva.DemoNueva,
+             dependencies=[Depends(_limite_escritura)])
+def dejar_la_demo_como_nueva(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Entre una charla y otra: borra las reservas de prueba, la lista de espera y lo ocupado o cerrado a mano en un
+    negocio de demostración. Con su llave en X-Agenda. Uno que no es de demostración da 403 y no se toca."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return demo_nueva.dejar_como_nueva(negocio_id)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 
