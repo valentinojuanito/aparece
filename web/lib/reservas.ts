@@ -1,0 +1,42 @@
+// «Reservas con IA (beta)» en la portada. Las reservas viven en otro servicio (el puente): acá solo se enlaza.
+
+/** Dirección pública del puente, fija al compilar (next.config.ts): RESERVAS_WEB_URL, la misma variable que en sus dos
+ * servicios. Si falta o no es https, la portada no muestra los links que dependen de ella. */
+function direccion(): string | null {
+  try {
+    const url = new URL((process.env.RESERVAS_WEB_URL ?? "").trim());
+    return url.protocol === "https:" ? `${url.origin}${url.pathname.replace(/\/+$/, "")}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A dónde lleva «Pedí una demo»: un mailto: o un link https (por ejemplo, de WhatsApp) que se carga en Render. No hay
+ * número ni mail escrito acá: si falta o es otra cosa, el botón no sale. */
+function destinoDeLaDemo(): string | null {
+  const destino = (process.env.NEXT_PUBLIC_DEMO_URL ?? "").trim();
+  return /^(mailto:[^\s@]+@[^\s@]+|https:\/\/[^\s/]+\S*)$/i.test(destino) ? destino : null;
+}
+
+const WEB = direccion();
+export const LINK_CONSULTORIO_DEMO = WEB && `${WEB}/reservar/?n=consultorio-demo`;
+export const LINK_PRIVACIDAD_RESERVAS = WEB && `${WEB}/reservar/privacidad/`;
+export const LINK_PEDIR_DEMO = destinoDeLaDemo();
+
+/** Hasta cuándo es gratis la beta. */
+export const BETA_GRATIS_HASTA = "31/3/2027";
+
+export const PASOS_RESERVAS = [
+  {
+    titulo: "Tus pacientes reservan desde Claude, un link o un QR.",
+    detalle: "Ven tus horarios libres y eligen uno. En Claude, con el conector de Aparecé.",
+  },
+  {
+    titulo: "Vos ves todo en tu agenda.",
+    detalle: "La abrís en el celular con un link privado. Ahí también ocupás horarios y cerrás días.",
+  },
+  {
+    titulo: "La seña va a tu Mercado Pago.",
+    detalle: "Decidís qué servicios piden seña. La plata nunca pasa por Aparecé.",
+  },
+];

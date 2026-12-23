@@ -54,3 +54,8 @@ services:
         sync: false
       - key: NEXT_PUBLIC_WHATSAPP_NUMERO
         value: "5492216065005"
+      # «Reservas con IA (beta)» en la portada. Se cargan a mano en el panel (docs/deploy.md).
+      - key: RESERVAS_WEB_URL
+        sync: false
+      - key: NEXT_PUBLIC_DEMO_URL
+        sync: false

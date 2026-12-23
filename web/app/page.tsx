@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LinkDiagnostico } from "@/components/LinkDiagnostico";
 import { LogoAparece, LogoOblicua } from "@/components/Logo";
+import { ReservasBeta } from "@/components/ReservasBeta";
 import { telefonoLegible } from "@/lib/api";
 import { planes, precioPrimerMes } from "@/lib/informe";
 import {
@@ -167,6 +168,8 @@ export default function Portada() {
             </ol>
           </div>
         </section>
+
+        <ReservasBeta />
 
         <section aria-labelledby="planes" className="bg-marca text-white">
           <div className="mx-auto max-w-[1040px] px-4 py-14 sm:px-6 sm:py-16">
