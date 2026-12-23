@@ -14,8 +14,8 @@ import {
 import { AvisoLento, AYUDA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, ETIQUETA, Falla } from "./_lib/ui";
 
 // La lista de espera, cuando no hay horarios: «Avisame si se libera». No es una reserva. La persona deja su nombre y
-// su email (es el único aviso que hay) y, si quiere, su teléfono; si en esos días se libera un turno, le llega un mail
-// con el link para tomarlo. Solo se muestra si la API dice que el negocio tiene lista de espera.
+// su email (es el único aviso que hay) y, si quiere, su teléfono; le llega un mail para confirmar y, ya confirmada, si en
+// esos días se libera un turno le llega otro con el link para tomarlo. Solo se muestra si la API dice que el negocio tiene lista de espera.
 
 // Los días sin horarios que la persona está mirando: desde la primera tanda vacía seguida hasta la última. Es lo que
 // acepta la API (solo anota si en esos días no hay ningún horario libre). null si la última tanda trajo horarios.
@@ -27,9 +27,6 @@ export function diasSinHorarios(tandas: HorariosLibres[]): { desde: string; hast
   const hasta = ultima.hasta < ultima.reservable_hasta ? ultima.hasta : ultima.reservable_hasta;
   return desde <= hasta ? { desde, hasta } : null;
 }
-
-// El link para salir de la lista lo arma la API con la web configurada. Se muestra como link solo si tiene esa forma.
-const LINK_DE_BAJA = /^https?:\/\/[^\s"'<>]+\/reservar\/espera\/\?e=[A-Za-z0-9_-]{1,32}#k=[A-Za-z0-9_-]{32}$/;
 
 export type DatosDeContacto = { nombre: string; telefono: string; email: string };
 
@@ -77,31 +74,32 @@ export function AvisameSiSeLibera({
       );
       setAnotada(r);
     } catch (err) {
-      // Repetir el pedido no anota dos veces: la API devuelve la misma espera.
-      setFalla(err instanceof ErrorApi ? err.message : "No sabemos si quedaste en la lista: tocá el botón de nuevo. No te anota dos veces.");
+      // Repetir el pedido no anota dos veces: la API responde lo mismo y reenvía el mail.
+      setFalla(err instanceof ErrorApi ? err.message : "No sabemos si llegó tu pedido: tocá el botón de nuevo. No te anota dos veces.");
     } finally {
       setEnviando(false);
     }
   }
 
   if (anotada) {
-    const link = anotada.link_baja && LINK_DE_BAJA.test(anotada.link_baja) ? anotada.link_baja : null;
     return (
       <div role="status" data-espera={anotada.estado} className="r-aviso r-aparecer mt-4 bg-(--r-marca-suave)">
-        <p className="font-bold">{anotada.ya_estaba ? "Ya estabas en la lista de espera" : "Listo: quedaste en la lista de espera"}</p>
+        <p className="font-bold">
+          {anotada.avisa ? "Te mandamos un mail para confirmar" : "Lista de espera de prueba: recibimos el pedido"}
+        </p>
         <p className="mt-1">
           {servicio.nombre}, {rango}. No es una reserva: todavía no tenés turno.
         </p>
         <p className="mt-1">
           {anotada.avisa
-            ? `Si se libera un turno, te avisamos a ${anotada.email} y te lo guardamos ${anotada.minutos_para_tomarlo} minutos: lo tomás desde el link del mail. Puede que no se libere ninguno.`
-            : "Es una lista de espera de prueba, en un negocio de demostración: no te llega ningún mail."}
+            ? `Fue a ${anotada.email}: tocá el botón de ese mail (vale ${anotada.horas_para_confirmar} horas). Hasta que no confirmes, no estás en la lista. Si no lo ves, mirá en correo no deseado.`
+            : "Es un negocio de demostración: no te llega ningún mail. En uno real, acá te llega un mail para confirmar."}
         </p>
-        {link && (
-          <p className="mt-2">
-            <a className="r-enlace" href={link} rel="noreferrer">
-              Salir de la lista de espera
-            </a>
+        {anotada.avisa && (
+          <p className="mt-1">
+            Ya en la lista, si se libera un turno te llega otro mail y te lo guardamos {anotada.minutos_para_tomarlo} minutos.
+            Puede que no se libere ninguno. Cada mail trae el link para salir de la lista. Si ya te habías anotado para esto
+            mismo, el mail va a la dirección que dejaste esa vez.
           </p>
         )}
       </div>
@@ -114,7 +112,9 @@ export function AvisameSiSeLibera({
         <button type="button" className={`${BOTON_SECUNDARIO} sm:w-full`} onClick={() => setAbierto(true)}>
           Avisame si se libera
         </button>
-        <p className={AYUDA}>Te anotás en la lista de espera y te avisamos por mail si se libera un turno esos días.</p>
+        <p className={AYUDA}>
+          Te anotás en la lista de espera, confirmás tu email y te avisamos por mail si se libera un turno esos días.
+        </p>
       </div>
     );
   }
@@ -126,8 +126,8 @@ export function AvisameSiSeLibera({
           Avisame si se libera
         </h3>
         <p className="mt-1 text-[15px] leading-snug text-(--r-texto-2)">
-          Lista de espera de {servicio.nombre}, {rango}. Si se libera un turno te llega un mail y te lo guardamos unos
-          minutos: lo tomás desde el link del mail
+          Lista de espera de {servicio.nombre}, {rango}. Te mandamos un mail para confirmar. Después, si se libera un turno te
+          llega otro y te lo guardamos unos minutos: lo tomás desde el link del mail
           {servicio.pide_sena && !demo ? `, pagando la seña de ${pesos(servicio.sena)} con Mercado Pago` : ""}. No es una
           reserva y puede que no se libere ninguno.
         </p>
@@ -160,7 +160,7 @@ export function AvisameSiSeLibera({
         <span className={AYUDA}>
           {demo
             ? "En el negocio de demostración la lista de espera es de prueba: los avisos le llegan solo al equipo de Aparecé."
-            : "Hace falta: el aviso llega solo por mail."}
+            : "Hace falta: ahí te llega el mail para confirmar y el aviso si se libera un turno."}
         </span>
       </label>
       <label className={ETIQUETA}>

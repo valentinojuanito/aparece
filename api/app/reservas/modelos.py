@@ -333,8 +333,10 @@ class Espera(Base):
 
     De la persona, lo mismo que en una reserva y nada más: nombre, email (obligatorio: es por donde se le avisa) y, si
     lo deja, teléfono. No hay campos de texto libre (regla 3). El origen lo pone el código (el canal: claude, web…).
-    Estados: activa → ofrecida (se le retuvo un turno: la reserva con este espera_id) → reservo; activa → vencida
-    (terminó la ventana) | baja (se dio de baja con su link). Una ofrecida que no tomó el turno vuelve a activa.
+    Estados: pendiente (todavía no confirmó con el link del mail que ese email es suyo: no recibe ofertas) → activa →
+    ofrecida (se le retuvo un turno: la reserva con este espera_id) → reservo; pendiente → vencida (no confirmó a
+    tiempo); activa → vencida (terminó la ventana) | baja (se dio de baja con su link). Una ofrecida que no tomó el
+    turno vuelve a activa.
     """
     __tablename__ = "res_espera"
     __table_args__ = (
@@ -343,7 +345,8 @@ class Espera(Base):
         Index("ix_res_espera_casilla", "casilla", "estado"),
         Index("ix_res_espera_telefono", "telefono", "estado"),
         CheckConstraint("desde < hasta", name="ck_res_espera_ventana"),
-        CheckConstraint("estado IN ('activa', 'ofrecida', 'reservo', 'vencida', 'baja')", name="ck_res_espera_estado"),
+        CheckConstraint("estado IN ('pendiente', 'activa', 'ofrecida', 'reservo', 'vencida', 'baja')",
+                        name="ck_res_espera_estado"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -360,14 +363,31 @@ class Espera(Base):
     # contar el tope de esperas por persona. Sale del email: no es un dato más.
     casilla: Mapped[str] = mapped_column(String(200))
     telefono: Mapped[str] = mapped_column(String(40), default="")  # '' si no lo dejó
-    estado: Mapped[str] = mapped_column(String(20), default="activa")
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")
+    # Hasta cuándo puede confirmar. NULL en las que se anotaron antes de que hubiera que confirmar.
+    pendiente_hasta: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    confirmada: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # cuándo tocó el link del mail
     orden: Mapped[int] = mapped_column(Integer)  # el orden de llegada en el negocio: 1, 2, 3…
     origen: Mapped[str] = mapped_column(String(40), default="")  # canal: claude, chatgpt, gemini, web u otro
-    # Para el link de baja. Se guarda tal cual, como la del resumen semanal: el mail de cada oferta la repite y solo
-    # sirve para salir de la lista (no ve datos ni toma turnos).
+    # Para el link de baja. Se guarda tal cual, como la del resumen semanal: cada mail la repite y solo sirve para salir
+    # de la lista (no ve datos ni toma turnos). Viaja solo por mail: ninguna respuesta de la API ni de una tool la trae.
     baja_llave: Mapped[str] = mapped_column(String(64))
     # Cuándo se borraron nombre, email y teléfono (12 meses después de la ventana, ver retencion.py).
     datos_borrados: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+
+
+class CodigoDeEspera(Base):
+    """El código del link para confirmar una espera: acá va solo su huella, como en res_accesos. Uno por cada mail que
+    se intentó mandar (el código de un intento anterior no se puede volver a escribir), y valen todos hasta que vencen.
+    """
+    __tablename__ = "res_espera_codigos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    # Sin clave foránea, como res_reservas.espera_id: SQLite tiene que rearmar res_espera para cambiarle un CHECK.
+    espera_id: Mapped[str] = mapped_column(String(32), index=True)
+    huella: Mapped[str] = mapped_column(String(64))  # sha256 en hexadecimal de «res_espera|espera|código»
+    vence: Mapped[datetime] = mapped_column(FechaUTC)
 
 
 class Bloqueo(Base):
@@ -550,6 +570,9 @@ class Envio(Base):
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True, index=True)
     aviso_id: Mapped[str | None] = mapped_column(ForeignKey("res_avisos.id"), nullable=True)
+    # Los de la lista de espera que no son de un turno (confirmar, link de baja): de qué espera. Sin clave foránea, como
+    # res_reservas.espera_id.
+    espera_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     # pendiente | enviando | enviado | fallido (no se reintenta más) | sin_destino (no hay dirección) | caducado (ya no
     # sirve: empezó el turno, o pasaron 7 días de un aviso al negocio) | sin_efecto (la reserva ya no está como decía
     # el aviso). Uno que pasó el tope de mails queda pendiente, con error tope_direccion o tope_del_dia (ver

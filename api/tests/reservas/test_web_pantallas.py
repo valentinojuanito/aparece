@@ -170,16 +170,22 @@ def test_anotarse_en_la_lista_de_espera_no_tiene_campos_libres_ni_guarda_los_dat
     assert "<textarea" not in avisame and "dangerouslySetInnerHTML" not in avisame
     assert not [p for p in ("Storage", "document.cookie", "fetch(", "window.location") if p in avisame]
     assert avisame.count("apiReservas.anotarEspera(") == 1
-    # El link para salir se muestra solo si tiene la forma del que arma la API.
-    assert "LINK_DE_BAJA.test(" in avisame
+    # Dice que falta confirmar y no muestra nada de una espera que ya estaba (ni el link para salir: va por mail).
+    assert "Te mandamos un mail para confirmar" in avisame and "Hasta que no confirmes, no estás en la lista" in avisame
+    assert not [p for p in ("link_baja", "ya_estaba", "espera_id") if p in avisame]
 
 
-def test_salir_de_la_lista_de_espera_no_guarda_la_llave_y_pide_un_toque():
+def test_los_links_de_la_lista_de_espera_no_guardan_nada_y_piden_un_toque():
     pagina = _codigo(PANTALLAS / "reservar" / "espera" / "page.tsx")
-    assert pagina.count("window.location.hash") == 1 and "/^#k=([A-Za-z0-9_-]{32})$/" in pagina
+    assert pagina.count("window.location.hash") == 1 and "/^#([ck])=([A-Za-z0-9_-]{32})$/" in pagina
     assert not [p for p in ("Storage", "document.cookie", "fetch(", "location.href") if p in pagina]
     assert pagina.count("apiReservas.salirDeLaEspera(") == 1 and pagina.count("onClick={() => void salir()}") == 1
-    assert "salir(" not in pagina.split("useEffect(")[1].split(";")[0]
+    assert pagina.count("apiReservas.confirmarEspera(") == 1
+    assert pagina.count("onClick={() => void confirmar()}") == 1
+    # Abrir el link no hace nada solo: el único efecto lee lo que va después de «#».
+    [efecto] = pagina.split("useEffect(")[1:]
+    efecto = efecto.split("\n  }, [")[0]
+    assert "salir(" not in efecto and "confirmar" not in efecto and "apiReservas" not in efecto
     layout = _codigo(PANTALLAS / "reservar" / "espera" / "layout.tsx")
     assert "index: false" in layout and 'referrer: "no-referrer"' in layout
 

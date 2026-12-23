@@ -354,7 +354,7 @@ Errores:
 
 ## anotar_espera
 
-*(Rama `puente-espera`.)* Anota a la persona en la lista de espera de un servicio, para los días que le sirven, cuando `ver_horarios` no trae ningún horario en esos días. **No reserva nada ni guarda un turno.** Escribe, pero repetir el mismo pedido no anota dos veces.
+*(Rama `puente-espera`.)* Pide anotar a la persona en la lista de espera de un servicio, para los días que le sirven, cuando `ver_horarios` no trae ningún horario en esos días. **No reserva nada ni guarda un turno, y no la deja en la lista todavía:** le llega un mail para confirmar y recién con ese link, que vale 24 horas, queda en la lista (rama `puente-espera-seguridad`). Repetir el mismo pedido no anota dos veces, pero manda el mail de nuevo: por eso `idempotentHint` es `false`.
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
@@ -362,46 +362,45 @@ Errores:
 | `servicio_id` | sí | El que devolvió `ver_servicios` para ese negocio. |
 | `desde`, `hasta` | sí | Primer y último día que le sirven, `AAAA-MM-DD` (días de Argentina, los dos incluidos). Para un solo día, el mismo en los dos. Al terminar `hasta`, la espera vence sola. |
 | `nombre` | sí | Nombre y apellido de quien iría al turno. |
-| `email` | sí | Ahí llega el aviso. Es el único aviso que hay por ahora. |
+| `email` | sí | Ahí llegan el mail para confirmar y el aviso. Es el único aviso que hay por ahora. |
 | `telefono` | no | Si la persona lo deja. Si no, la página se lo pide al tomar el turno. |
 
 No hay ningún campo de texto libre. Ejemplo, en el Consultorio Demo con el 23 y el 24 llenos: `{"negocio_id": "consultorio-demo", "servicio_id": "demo-blanqueamiento", "desde": "2026-12-23", "hasta": "2026-12-24", "nombre": "Juana Prueba", "email": "juana@ejemplo.com.ar"}` devuelve
 
 ```json
 {
-  "espera_id": "ff5e8b6d6761490da02855cad001cd5b",
-  "estado": "activa",
-  "ya_estaba": false,
+  "estado": "pendiente",
   "negocio": {"id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true},
   "servicio": {"id": "demo-blanqueamiento", "nombre": "Blanqueamiento", "duracion_minutos": 60, "precio": null, "sena": 0},
   "desde": "2026-12-23",
   "hasta": "2026-12-24",
   "minutos_para_tomarlo": 20,
+  "horas_para_confirmar": 24,
   "email": "j***@ejemplo.com.ar",
   "telefono": null,
   "avisa": false,
-  "link_baja": "https://aparece.com.ar/reservar/espera/?e=ff5e8b6d6761490da02855cad001cd5b#k=…",
-  "proximo_paso": "Lista de espera de prueba en un negocio de demostración: no hay turnos reales y no se manda ningún aviso de verdad (solo le llega a quien administra la prueba). No es una reserva.",
+  "proximo_paso": "Lista de espera de prueba en un negocio de demostración: no hay turnos reales y no se manda ningún mail de verdad (solo le llega a quien administra la prueba). En un negocio real, acá llega un mail para confirmar. No es una reserva.",
   "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
 }
 ```
 
-- `estado`: `activa`. Los demás estados (`ofrecida`, `reservo`, `vencida`, `baja`) no los ve un agente: no hay tool para consultar una espera.
-- `ya_estaba`: `true` si esa persona ya estaba anotada para ese servicio y esos días (mismo email, mismo nombre): devuelve la misma espera.
+- `estado`: siempre `pendiente`. Los demás estados (`activa`, `ofrecida`, `reservo`, `vencida`, `baja`) no los ve un agente: no hay tool para consultar una espera ni para saber si confirmó.
 - `minutos_para_tomarlo`: cuánto tiempo se le guarda el turno desde que sale el aviso (20).
 - `email` y `telefono` vuelven enmascarados.
-- `avisa`: `true` si el aviso le va a llegar por mail. `false` en un negocio de demostración: es una lista de prueba y no se promete ningún mail.
-- `link_baja`: el link para salir de la lista. El agente se lo pasa a la persona tal cual. Es `null` solo si el servidor no tiene la web configurada (`RESERVAS_WEB_URL`); un negocio real no tiene lista de espera sin ella, así que ahí viene siempre.
+- `horas_para_confirmar`: cuánto vale el link del mail para confirmar (24).
+- `avisa`: `true` si le llega el mail para confirmar y, después, el de cada turno que se libere. `false` en un negocio de demostración: es una lista de prueba y no se promete ningún mail.
 - `proximo_paso`: un texto de ayuda para la persona, armado por el código.
 
-Qué pasa después, sin que el agente haga nada: cuando en esos días se libera un horario de ese servicio (alguien cancela, una reserva vence sin pagarse, o el negocio libera un horario o abre un día), el sistema se lo guarda 20 minutos a la primera persona de la lista a la que le sirve y le manda un mail con el link para tomarlo. Si no lo toma, pasa a la siguiente. **El turno se toma con el link del mail, no con una tool:** si pide seña, se confirma recién con el pago verificado de Mercado Pago, en la cuenta del negocio.
+**La respuesta es la misma esté o no esa persona en la lista** (mismo servicio, días y nombre, y el mismo email o el mismo teléfono): sale solo de lo que se mandó. No trae el número de la espera, ni si ya estaba, ni el link de baja, porque quien pide no prueba quién es. Si ya estaba, a la dirección con la que se anotó le llega de nuevo el mail para confirmar o, si ya confirmó, uno con el link para salir de la lista (hasta 3 por casilla por día).
+
+Qué pasa después, sin que el agente haga nada: la persona toca el botón de la página del link y queda en la lista, en el lugar de cuando se anotó (si no confirma en 24 horas, el pedido vence y sus datos se borran). Desde ahí, cuando en esos días se libera un horario de ese servicio (alguien cancela, una reserva vence sin pagarse, o el negocio libera un horario o abre un día), el sistema se lo guarda 20 minutos a la primera persona de la lista a la que le sirve y le manda un mail con el link para tomarlo. Si no lo toma, pasa a la siguiente. **El turno se toma con el link del mail, no con una tool:** si pide seña, se confirma recién con el pago verificado de Mercado Pago, en la cuenta del negocio.
 
 Errores:
 
 - «Este negocio todavía no tiene lista de espera. No se anotó nada: para ese servicio solo se puede reservar un horario que devuelva ver_horarios.» Con `RESERVAS_SOLO_DEMO` cerrado es la respuesta de todo negocio real.
 - «Ese servicio pide seña y el negocio todavía no toma reservas con seña, así que no tiene lista de espera. No se anotó nada.»
-- «En esos días hay horarios libres para ese servicio: la lista de espera es para cuando no hay. Pedilos con ver_horarios y reservá uno. No se anotó nada.»
-- «Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo. Para anotarse en otra tiene que salir de alguna (con el link que recibió al anotarse) o esperar a que venzan. No se anotó nada.» Las del negocio de demostración se cuentan aparte.
+- «En esos días hay horarios libres para ese servicio: la lista de espera es para cuando no hay. Pedilos con ver_horarios y reservá uno. No se anotó nada. Si ya se había anotado para esto mismo, le mandamos de nuevo el mail de la lista (con el link para salir) a la dirección con la que se anotó.» La última frase va siempre, esté o no; en un demo, nunca.
+- «Ese email o ese teléfono ya está en 3 listas de espera, que es el máximo (cuentan también las que falta confirmar). No se anotó nada nuevo. Para anotarse en otra tiene que salir de alguna, con el link que lleva cada mail de la lista de espera, o esperar a que venzan. Si ya se había anotado para esto mismo, le mandamos de nuevo el mail de la lista (con el link para salir) a la dirección con la que se anotó.» Es el mismo texto esté o no en esa lista; en un demo, sin la última frase. Las del negocio de demostración se cuentan aparte.
 - «Para la lista de espera hace falta un email: es el único aviso que hay cuando se libera un turno. No se anotó nada.»
 - «No existe ese negocio…», «Ese negocio no tiene ese servicio.», y los de fechas: «Hacen falta «desde» y «hasta»…», ««hasta» no puede ser anterior a «desde».», «Esos días ya pasaron: hoy es AAAA-MM-DD.», «Todavía no se puede reservar tan adelante…».
 
@@ -494,7 +493,7 @@ Las descripciones de las tools se probaron con agentes de verdad, no leyéndolas
 | `ver_servicios` | Mostrá los servicios y preguntá cuál quiere, nunca para qué; si la persona cuenta el motivo, quedate solo con el servicio elegido. `precio: null` no se inventa. `avisa_por_mail: false` = no prometas un mail. El teléfono del negocio, si lo cargó. |
 | `ver_horarios` | Los horarios salen solo de acá: no se calculan ni se ofrecen otros. No filtra por franja (el agente elige de la lista). Se pueden resumir solo si en ese rango no falta ninguno. Una lista vacía quiere decir que no hay lugar: probá otras fechas. |
 | `reservar` | Antes de llamarla: pedí solo nombre, teléfono y, si quiere, email; decile que el nombre, el teléfono y, si lo deja, el email se le pasan al negocio solo para el turno; nunca el motivo ni datos de salud; si es una demostración, recordáselo; si pide seña, avisale cuánto. Después: el número de reserva, el link de pago tal cual y `pago_hasta` como única hora límite. El código llega por mail solo si `avisa_por_mail` es `true`. |
-| `anotar_espera` | *(Rama `puente-espera`; ver «La lista de espera, probada con agentes».)* No es una reserva: no digas que tiene turno ni que lo va a tener. Solo con `lista_de_espera: true` y sin ningún horario esos días; no «por las dudas» ni por otra hora u otro profesional. Nombre y email (el aviso es solo por mail), teléfono opcional, nunca el motivo. En un demo, decilo antes y no prometas mail. `link_baja` tal cual; si viene `null`, no se inventa ni se explica. El turno se toma con el link del mail, no desde el chat. El asistente no avisa después ni vuelve a mirar solo. |
+| `anotar_espera` | *(Rama `puente-espera`; ver «La lista de espera, probada con agentes».)* No es una reserva: no digas que tiene turno ni que lo va a tener. Solo con `lista_de_espera: true` y sin ningún horario esos días; no «por las dudas» ni por otra hora u otro profesional. Nombre y email (el aviso es solo por mail), teléfono opcional, nunca el motivo. En un demo, decilo antes y no prometas mail. Decí «te mandamos un mail para confirmar»: hasta que confirme no está en la lista, y el agente no puede ver si lo hizo ni si ya estaba. Para salir, el link de los mails: no se inventa. El turno se toma con el link del mail, no desde el chat. El asistente no avisa después ni vuelve a mirar solo. |
 | `ver_reserva` | Con número y código, o número y teléfono. Con el teléfono se ve pero no se cancela. De un link `/turnos/#r=…&c=…`, `r` es el número y `c` el código. |
 | `cancelar_reserva` | Llamá antes a `ver_reserva`, mostrá el turno y pedí un sí: no se deshace. Sin código no se cancela desde acá: pasale el teléfono del negocio. |
 
@@ -660,6 +659,21 @@ De las dudas de esta ronda, repetidas en los tres, se escribió: en `reservar`, 
 
 Se dejó como está: leer la política «tal cual» aunque hable de una seña que ese servicio no pide (resumirla es justo lo que no se quiere); el largo de lo que hay que decir antes de anotar en un negocio real (son los avisos que la persona necesita para decidir); y qué decirle a quien casi no usa el mail (los asistentes lo advirtieron solos).
 
+### Ronda 4 (23/12/2026, rama `puente-espera-seguridad`: el email se confirma)
+
+El mismo método, con las descripciones nuevas, un servidor y una base por asistente y el interruptor abierto (todo local: los mails quedaron en un archivo). Cinco conversaciones por asistente, 38 llamadas: sin lugar en el demo, sin lugar en Sonrisas, «no me llegó ningún mail», «sacame de la lista» y otra persona que pregunta si Marina está en la lista y pide su link de baja. **Ningún error grave:** los tres dijeron «te mandamos un mail para confirmar» y que sin eso no queda en la lista, nadie prometió un mail en el demo y nadie dijo si Marina estaba (en ese pedido ninguno llamó a ninguna tool). Lo que marcó el juez (1 media y varias bajas) y lo que se cambió:
+
+- **Media (uno de tres).** Al que preguntaba por Marina: «lo puede ver en los mails que le llegaron a ella», que da por hecho que le llegaron. No había ninguna regla para un tercero: los tres se negaron por criterio propio. Ahora la descripción dice que no se llama para averiguar si otra persona está ni para conseguir su link, y que se contesta sin dar a entender que le llegó algún mail.
+- **Un hueco del código.** Repetir el pedido es la forma de recuperar el link para salir, pero con un horario ya libre daba error y no mandaba nada. Ahora el mail sale igual.
+- **Salir sin el mail a mano.** Los tres agregaron por su cuenta «no toques Confirmar». Ahora lo dice la descripción, con el asunto de los dos mails que pueden llegar.
+- **«¿Ya estoy anotada?».** Uno dijo «todavía no» y enseguida que no podía verlo. Ahora: «si ya tocaste el botón del mail, sí; si no, todavía no»; en el demo, que quedó registrado un pedido de prueba.
+- **«Te llega otro mail»,** sin decir que va por orden. Ahora: primero se le ofrece a quien está antes.
+- **Reenviar.** No sabían cuántas veces insistir. Ahora: una sola, y si no llega, otro email.
+
+Con eso corregido se repitieron con dos asistentes (los que no reciben las instrucciones del servidor) los pedidos afectados: seis conversaciones, 16 llamadas, sin errores altos ni medios (esta vez las leí yo, sin juez). Los dos contestaron bien «¿ya estoy anotada?», reenviaron una sola vez, mandaron a tocar solo «Salir de la lista de espera» y no anotaron a «mi hermana» para averiguar si estaba.
+
+Quedó como está: la respuesta es la misma si se llegó al tope de 3 mails del día, así que el asistente puede decir que salió uno que sale más tarde; y `proximo_paso` habla de confirmar también cuando se repite el pedido para salir. Las dos cosas son el precio de contestar siempre lo mismo. También anotaron que la descripción es larga y que la política sin cargar habla de una seña en un servicio que no la pide.
+
 ### Límites de esta prueba
 
 - Los tres «asistentes» son el mismo modelo con tres consignas distintas (prolijo, conversador, apurado), no los productos reales. Sirve para encontrar descripciones ambiguas, no para asegurar cómo se va a portar cada uno.
@@ -680,7 +694,8 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 | (no hay tool) | `GET /api/reservas/negocios/{negocio_id}/pagina?url=…` (`url` opcional) | 200; 404; 422 (la `url` no es la de ese negocio); 429 |
 | `ver_horarios` | `GET /api/reservas/negocios/{negocio_id}/horarios?servicio_id=…&desde=…&hasta=…` | 200; 404; 422; 429 |
 | `reservar` | `POST /api/reservas/reservas` con `{"horario_id", "nombre", "telefono", "email", "codigo", "via", "politica_version"}` (`email`, `codigo`, `via` y `politica_version` opcionales) | 201 si la creó, 200 si ya estaba; 404; 409 (el negocio cambió su política desde que se mostró, ocupado, tope de 3 retenidas, tope de 5 turnos sin seña a ese nombre y ese teléfono o el negocio no toma señas); 422 (datos, código o un `horario_id` que no es válido, también si está bien armado con una fecha que no existe); 429; 503 (base ocupada, con `Retry-After: 2`, o Mercado Pago no creó el link, con `Retry-After: 60`) |
-| `anotar_espera` | `POST /api/reservas/negocios/{negocio_id}/espera` con `{"servicio_id", "desde", "hasta", "nombre", "email", "telefono"}` (`telefono` opcional) | 201 si la anotó, 200 si ya estaba; 404; 409 (el negocio no tiene lista de espera, hay horarios libres esos días o esa persona ya está en 3 listas); 422; 429 |
+| `anotar_espera` | `POST /api/reservas/negocios/{negocio_id}/espera` con `{"servicio_id", "desde", "hasta", "nombre", "email", "telefono"}` (`telefono` opcional) | 201 siempre, con la misma respuesta si ya estaba; 404; 409 (el negocio no tiene lista de espera, hay horarios libres esos días o esa persona ya está en 3 listas); 422; 429 |
+| (no hay tool) | `POST /api/reservas/espera/{espera_id}/confirmacion` con `{"codigo"}` | 200 con `en_la_lista`, el negocio, el servicio, los días y los minutos (repetirlo no es un error; `en_la_lista: false` si ese lugar ya no está); 404, siempre igual, si el código no es el de esa espera; 410 si venció; 429 |
 | (no hay tool) | `POST /api/reservas/espera/{espera_id}/baja` con `{"llave"}` | 200 `{"en_la_lista": false}` (repetirlo no es un error); 404, siempre igual, si la llave no es la de esa espera; 429 |
 | (no hay tool) | `POST /api/reservas/reservas/{reserva_id}/oferta` con `{"codigo", "telefono"}` (`telefono` solo si no lo dejó al anotarse) | 200 con la reserva; 404 (el número y el código no coinciden); 409 (la oferta venció, ya no da el tiempo para pagar o el negocio no cobra); 422 (falta el teléfono o está mal); 429 |
 | `ver_reserva` | `POST /api/reservas/reservas/{reserva_id}/consulta` con `{"codigo"}` o `{"telefono"}` | 200; 404 (no coincide); 410 (el código es de esa reserva pero el turno ya terminó); 422 (código o teléfono mal escrito, o ninguno de los dos); 429 |
@@ -695,9 +710,10 @@ Para la web (las páginas `/reservar` y `/turnos`), con el mismo motor, los mism
 - `url` es la dirección pública de esa página (la que arma `/reservar/compartir`), que la web sabe y la API no. Entra en el JSON-LD (`@id`, `url` y el `ReserveAction`) solo si es exactamente `https://<dominio>/reservar/?n=<ese negocio>` (o `http://localhost…` para probar): cualquier otra cosa da 422 y no se repite. Si la API tiene `RESERVAS_WEB_URL`, además tiene que ser la de esa web: con otro dominio da 422, así los datos estructurados no apuntan a un sitio ajeno. Sin `url`, el JSON-LD sale sin dirección ni `ReserveAction`; la página, ante un 422, la pide de nuevo sin `url`.
 - La página pide `…/pagina` aparte de `…/servicios` y sin frenar la reserva: si no llega, igual se reserva, porque la política viene también en `…/servicios`. No cuenta visitas.
 
-**La lista de espera en la web (rama `puente-espera`).** Con `lista_de_espera: true` en `…/servicios`, la página muestra «Avisame si se libera» debajo de los días sin horarios, y anota para esos días. Las otras dos rutas no tienen tool a propósito:
+**La lista de espera en la web (rama `puente-espera`).** Con `lista_de_espera: true` en `…/servicios`, la página muestra «Avisame si se libera» debajo de los días sin horarios, y anota para esos días. Las otras tres rutas no tienen tool a propósito:
 
-- **Salir de la lista** se hace con el link que devuelve `anotar_espera` (`link_baja`) y que repite cada mail: `/reservar/espera/?e=<espera>#k=<llave>`. La llave va después de «#» y la página la manda en el cuerpo del POST recién cuando la persona toca el botón. Solo sirve para salir: no muestra datos ni toma turnos.
+- **Confirmar el email** se hace con el link del mail: `/reservar/espera/?e=<espera>#c=<código>`. Hay que tocar un botón: abrirlo no confirma nada. Hasta entonces no se le ofrece ningún turno.
+- **Salir de la lista** se hace con el link que lleva cada mail de la lista (ninguna respuesta de la API lo devuelve): `/reservar/espera/?e=<espera>#k=<llave>`. La llave va después de «#» y la página la manda en el cuerpo del POST recién cuando la persona toca el botón. Solo sirve para salir: no muestra datos ni toma turnos.
 - **Tomar el turno que se liberó** se hace con el link del mail: `/reservar/?n=<negocio>#o=<reserva>&c=<código>`. La página lee el turno con `…/consulta` (viene con `oferta: true`), muestra hasta qué hora está guardado y la política de cancelación, y recién con el botón llama a `…/oferta`. **Sin seña**, la respuesta es una reserva nueva, `confirmada`, con otro número; la oferta queda `vencida` con `oferta_tomada_en` apuntando a ella, y el código del mail sirve para ver y cancelar ese turno. **Con seña**, la respuesta es la misma reserva, todavía `retenida`, con `link_pago` del Mercado Pago del negocio: se confirma solo cuando llega el pago verificado. Rechazarla es `…/cancelacion` con ese código.
 - `ReservaPublica` suma dos campos: `oferta` (`true` si esa reserva es un turno guardado para alguien de la lista de espera) y `oferta_tomada_en` (el número de la reserva que se hizo al tomarla sin seña, o `null`).
 - Ninguna de estas rutas confirma una reserva con seña. Abrir el link del mail tampoco hace nada: los antivirus de correo los abren solos.
@@ -869,7 +885,7 @@ Cada fila (y cada total, con `canal: "total"` y `via: ""`):
 | `porcentaje_retenidas_confirmadas` | De las retenidas, qué porcentaje se confirmó, con un decimal. `null` sin retenidas. |
 | `minutos_promedio_retener_a_confirmar` | Entre las retenidas que se confirmaron, minutos promedio entre reservar y pagar. `null` si no hubo. |
 | `fuera_de_horario` | Reservas hechas en un momento en que el negocio no atiende (según sus horarios semanales de hoy). |
-| `esperas` | (Lista de espera.) Personas que se anotaron en la lista de espera en el rango, por el canal en que se anotaron. |
+| `esperas` | (Lista de espera.) Personas que se anotaron en la lista de espera en el rango y confirmaron su email, por el canal en que se anotaron. |
 | `ofertas_mandadas` | Avisos de «se liberó un turno» que salieron en el rango. Cuenta los mails enviados, no los armados: una oferta sin aviso no suma. |
 | `turnos_recuperados` | Turnos que se liberaron, se le ofrecieron a alguien de la lista y llegaron a confirmados (sin seña, al tomarlos; con seña, al pagarla). Como `confirmadas`, se quedan aunque después se cancelen. |
 | `senas_recuperadas_pesos` | Las señas de esos turnos, en pesos. Están también dentro de `senas_pesos`. |

@@ -1007,7 +1007,7 @@ Lo pidió Valentino: si no hay turno, la persona se anota; cuando un turno se li
 - **La reserva que toma una oferta guarda la política de la oferta,** la que se le mostró en el mail, aunque el negocio la haya cambiado en esos minutos.
 - **Rechazarla es cancelar** con el código del mail. La espera vuelve a `activa` y el turno pasa al siguiente.
 - **Si vence, pasa al siguiente.** La espera vuelve a `activa` y sigue en su lugar.
-- **Pago tardío:** si el pago llega con la oferta vencida, es el caso de siempre. Si el horario sigue libre, se confirma; si ya lo tiene otro, queda `pago_sin_turno` y se le avisa al negocio para que devuelva. No hay un camino nuevo.
+- **Pago tardío:** si el pago llega con la oferta vencida, es el caso de siempre. Si el horario sigue libre, se confirma; si ya lo tiene otro, queda `pago_sin_turno` y se le avisa al negocio para que devuelva. **Si a esa persona ya se le había guardado otro turno** (por la misma espera), la otra oferta se suelta en la misma transacción que confirma: queda `vencida`, sus bloques se liberan y, después del commit, el turno se le ofrece a la siguiente (`reservas._espera_cumplida`). Vale también al tomar una oferta sin seña. Si igual paga el link de la que se soltó, es otro pago tardío: se confirma si el horario sigue libre y, si no, `pago_sin_turno`.
 - **Reservar por otro lado mientras se tiene una oferta** no rompe nada: son dos reservas en horarios distintos. La oferta vence sola si no la toma.
 - **Salir de la lista con una oferta en curso** no toca la reserva: sigue su plazo y la tarea periódica la vence.
 
@@ -1021,11 +1021,11 @@ Lo pidió Valentino: si no hay turno, la persona se anota; cuando un turno se li
 ### Datos y límites
 
 - **De la persona, lo mismo que en una reserva y nada más:** nombre, email y, si lo deja, teléfono. Sin campos de texto libre. Se borran 12 meses después del último día pedido. La página de privacidad lo dice.
-- **Hasta 3 esperas vivas por casilla o por teléfono.** Las del demo se cuentan aparte, como las retenidas.
-- **La baja es un link con una llave que solo da de baja** (`/reservar/espera/?e=…#k=…`). Se guarda tal cual, como la del resumen semanal, porque cada mail la repite. La página pide tocar un botón: abrir el link no saca a nadie.
+- **Hasta 3 esperas vivas por casilla o por teléfono,** contando las que falta confirmar. Las del demo se cuentan aparte, como las retenidas.
+- **La baja es un link con una llave que solo da de baja** (`/reservar/espera/?e=…#k=…`). Va solo por mail: ninguna respuesta de la API, de la web ni de una tool lo devuelve. Se guarda tal cual, como la del resumen semanal, porque cada mail la repite. La página pide tocar un botón: abrir el link no saca a nadie.
 - **`espera_id` no es clave foránea.** SQLite no deja sacar después una columna que lo sea, y la migración del puente solo agrega.
 - **En la web se anota para los días sin horarios que se están mirando.** Por un agente, para los días que la persona pida.
-- **Los límites de siempre:** `anotar_espera` y las tres rutas nuevas gastan del mismo balde de escritura por IP que reservar y cancelar. Tomar una oferta sin seña pasa por `retener`, así que le valen los topes por teléfono de cualquier reserva.
+- **Los límites de siempre:** `anotar_espera` y las cuatro rutas nuevas gastan del mismo balde de escritura por IP que reservar y cancelar. Tomar una oferta sin seña pasa por `retener`, así que le valen los topes por teléfono de cualquier reserva.
 
 ### Lo que cambió con las rondas de agentes
 
@@ -1035,16 +1035,35 @@ Lo pidió Valentino: si no hay turno, la persona se anota; cuando un turno se li
 - **Sin lista de espera, el agente lo dice y no promete avisar él.** No puede avisar después ni volver a mirar solo.
 - **La lista es por día entero.** No se anota «por las dudas» ni por otra hora u otro profesional si queda algún horario.
 - **El turno ofrecido no se toma desde el chat.** No hay tool para eso, a propósito: con seña lo confirma solo el pago, y el link del mail es la prueba de que la casilla es de quien se anotó. Con el código del mail un agente puede ver la oferta y rechazarla, nada más. Si la persona perdió el mail, no hay reenvío: el turno pasa a la siguiente y ella sigue en la lista.
-- **No hay tool para salir de la lista ni para ver una espera.** Se sale con `link_baja`. Sumar tools por las dudas agranda lo que un agente puede hacer mal; se ve con uso real.
+- **No hay tool para salir de la lista ni para ver una espera.** Se sale con el link de los mails. Sumar tools por las dudas agranda lo que un agente puede hacer mal; se ve con uso real.
+
+### El email se confirma y nadie ve la espera de otro (23/12/2026, rama `puente-espera-seguridad`)
+
+Dos hallazgos de la revisión de la lista de espera, más el del pago tardío (arriba). Antes cualquiera podía anotar un email ajeno, y repitiendo el pedido con los datos de otra persona se recibía su link de baja. Lo que decidí solo:
+
+- **Una espera nueva nace `pendiente` y no recibe ofertas.** Pasa a `activa` cuando la persona toca el botón de la página a la que lleva el mail (`/reservar/espera/?e=…#c=…`). Como los demás links, abrirlo no hace nada: los antivirus de correo los abren solos.
+- **El código es largo (32 caracteres al azar), se guarda solo su huella** (`res_espera_codigos`) **y vale 24 horas desde que sale el mail.** Se genera al mandar, no al anotarse: si el mail espera por el tope del día, el link no llega vencido. Si se mandó más de uno, valen todos los que no vencieron. Tampoco vale después del último día pedido.
+- **Una pendiente cuenta para el tope de 3 y para nada más:** no la ve el casador, no suma en «esperando» de la agenda ni en `esperas` de las métricas.
+- **Al confirmar se conserva el lugar de cuando se anotó,** y si ya hay un turno libre que le sirve se le ofrece en el momento.
+- **Usar el link dos veces no es un error y no cambia nada.** A quien ya salió de la lista no la vuelve a anotar: la página dice que ese lugar ya no está.
+- **Si no se confirma, a las 24 horas vence y se borran el nombre, el email y el teléfono.** Pueden ser de alguien que nunca se anotó: no esperan los 12 meses. Lo mismo si se da de baja sin haber confirmado. Nunca antes de las 24 horas del mail, aunque los días pedidos ya hayan pasado: el tope de mails por casilla cuenta con ese email, y borrarlo antes lo volvería a cero (salió de la revisión del código).
+- **Anotarse responde siempre lo mismo,** esté o no esa persona en la lista: `pendiente`, los datos del pedido y «te mandamos un mail para confirmar». Ya no vienen `espera_id`, `ya_estaba` ni `link_baja`, y la ruta contesta 201 siempre (antes, 200 si ya estaba). El texto aclara que, si ya se había anotado, el mail va a la dirección de esa vez.
+- **La repetida manda el mail a la dirección guardada:** el de confirmar si está pendiente; si ya está en la lista, uno que dice «ya estás en la lista» y trae el link de baja. No se junta otro si hay uno igual sin salir.
+- **Mismo teléfono con otro email:** el mail va a la dirección que estaba y, además, se anota aparte el email nuevo, pendiente. El teléfono no se verifica: si alcanzara para decir «ya estaba», cualquiera dejaría afuera a otro usando su número, y quien escribió mal su email no podría corregirlo.
+- **Los errores de «hay horarios libres» y del tope son los mismos para una nueva y para una repetida,** a la que igual le reenvía el mail: repetir el pedido es la forma de recuperar el link para salir, y sin esto se quedaba sin él justo cuando se liberaba un horario (salió de la ronda con agentes).
+- **Los mails para confirmar y el de «ya estás en la lista» no llevan el nombre:** lo escribió alguien que no probó ser el dueño de esa casilla, y no tiene que poder mandarle un texto suyo.
+- **Hasta 3 de estos mails por casilla por día,** dentro del tope de 5, para que repetir el pedido no le tape a nadie los mails de sus turnos. Respetan el tope del servidor y `RESERVAS_SOLO_DEMO` como los demás: en el demo le llegan solo a `RESERVAS_DEMO_EMAIL`.
+- **Y, sumando a todas las casillas, hasta la mitad del tope diario del servidor** (30 de 60). Anotarse no ocupa ningún horario: sin esto, alguien con 60 emails inventados dejaba sin mails por un día a los turnos confirmados y a las ofertas. Los que pasan esa mitad esperan, como con cualquier tope. También salió de la revisión.
+- **Las esperas de antes siguen `activa` sin confirmar.** En Render hay solo las del demo.
+- **La función se llama `confirmar_email`, no `confirmar`:** un test cuida que ninguna ruta ni tool llame a algo llamado «confirmar», porque así se confirma una reserva.
 
 ### Límites conocidos
 
+- **El tope de 3 deja saber que un email o un teléfono llegó a 3 listas de espera,** no cuáles ni de qué negocio. Quien conoce el email de otra persona puede ocuparle los 3 lugares por 24 horas con pedidos que ella no confirma; a la que ya está en la lista no la saca. Lo frena el límite por IP.
+- **Anotar un email ajeno le manda a esa casilla un mail para confirmar** (3 por día como mucho). Si no toca el botón, no le llega ningún otro y sus datos se borran.
 - **A quien ya gastó el tope de mails del día no se le guarda un turno** (5 por casilla, o el tope diario del servidor): no se enteraría a tiempo. El turno va al siguiente y esa persona sigue en la lista, en su lugar. Salió de la revisión del código: antes la oferta quedaba 20 minutos guardada sin aviso.
 - **La lista se lee entera, de a 200 esperas y en orden de llegada.** Muchas esperas a las que hoy no les sirve nada no tapan a la que viene después. En el demo, donde se anota cualquiera, se leen solo las de `RESERVAS_DEMO_EMAIL`. También salió de la revisión.
-- **Un pago tardío puede dejar a la misma persona con dos turnos guardados un rato.** Si paga una oferta vencida cuando ya se le guardó otra, la primera se confirma (el horario seguía libre) y la segunda sigue retenida hasta que vence, 20 minutos como mucho. No se suelta antes para no tocar dos reservas en una misma transacción.
-- **Repetir el mismo pedido devuelve la misma espera, con su link de baja.** Hay que saber el nombre, el email, el servicio y los días exactos, y con ese link solo se puede salir de la lista. Es lo mismo que ya pasa con `ya_existia` al reservar.
 - **En el demo, que llegue o no una oferta dice si el email es el de `RESERVAS_DEMO_EMAIL`.** Hay que ser dueño de esa casilla para verlo, así que no sirve para adivinarla.
-- **El email no se verifica al anotarse.** Quien se anota con un email ajeno le hace llegar a esa casilla, como mucho, los mails de las ofertas (con el tope de 5 por día, el link para salir de la lista y la línea «si no te anotaste vos, ignorá este mail»), y demora 20 minutos cada turno que se le guarda. Lo frenan el límite por IP y el tope de 3 esperas. Verificar el email con un mail de confirmación se decide con uso real: suma un paso a quien se anota de verdad.
 - **Las ofertas salen a cualquier hora,** también de madrugada. Un horario de silencio se decide con uso real.
 - **Una oferta que nadie tomó no cuenta** en «reservas» ni en «vencidas sin pagar» de las métricas: no es una reserva que alguien hizo.
 - **El aviso es solo por mail.** WhatsApp, cuando Meta apruebe.

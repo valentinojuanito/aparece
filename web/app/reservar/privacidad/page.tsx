@@ -56,9 +56,10 @@ export default function Privacidad() {
           consulta.
         </p>
         <p>
-          Se usan para avisarte por mail si se libera un turno esos días. El negocio no ve tus datos mientras esperás:
+          Se usan para mandarte un mail en el que confirmás que ese email es tuyo y, después, para avisarte si se libera un
+          turno esos días. Si no confirmás en 24 horas no quedás en la lista, y esos datos se borran. El negocio no ve tus datos mientras esperás:
           le llegan recién si tomás un turno, y solo para ese turno. Podés salir de la lista cuando quieras, con el
-          link que te damos al anotarte y que va en cada aviso.
+          link que va en cada mail de la lista.
         </p>
       </Seccion>
 
@@ -107,7 +108,8 @@ export default function Privacidad() {
           dato tuyo, para que el negocio sepa cuántos turnos tuvo.
         </p>
         <p>
-          Lo que dejaste en una lista de espera se borra igual: 12 meses después del último día que habías pedido.
+          Lo que dejaste en una lista de espera se borra igual: 12 meses después del último día que habías pedido. Si no
+          confirmaste tu email, se borra al vencer ese link, a las 24 horas.
         </p>
         <p>
           Si dejaste email, los mails del turno los manda un proveedor de mails (Resend), que guarda una copia de cada

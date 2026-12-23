@@ -20,7 +20,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import avisos, bloqueos, disponibilidad, espera, metricas, pagos_mp, reservas, retencion, semilla
+from app.reservas import (accesos, avisos, bloqueos, disponibilidad, espera, mensajes, metricas, pagos_mp, reservas,
+                          retencion, semilla)
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id
 from app.reservas.modelos import Bloque, Envio, Espera, Negocio, Pago, Reserva, Servicio
 
@@ -63,11 +64,25 @@ def llenar(c, hora, nombre, telefono, servicio="control", dia=LUNES, ahora=AHORA
     return reservas.retener(horario, nombre, telefono, canal="web", ahora=ahora).reserva_id
 
 
-def anotar(c, quien=ANA, servicio="control", desde=LUNES, hasta=LUNES, ahora=AHORA, canal="claude", negocio=None):
+def anotar(c, quien=ANA, servicio="control", desde=LUNES, hasta=LUNES, ahora=AHORA, canal="claude"):
+    """Se anota y confirma con su código, sin gastar un mail. Devuelve la espera guardada (con su id y su llave)."""
     nombre, email, telefono = quien
-    return espera.anotar(negocio or c.id, getattr(c, servicio) if isinstance(servicio, str) and hasattr(c, servicio)
-                         else servicio, desde.isoformat(), hasta.isoformat(), nombre, email, telefono, canal=canal,
-                         ahora=ahora)
+    return anotar_en(c.id, getattr(c, servicio, servicio), nombre, email, telefono, desde, hasta, ahora=ahora,
+                     canal=canal)
+
+
+def anotar_en(negocio_id, servicio_id, nombre, email, telefono=None, desde=LUNES, hasta=LUNES, ahora=AHORA,
+              canal="claude"):
+    espera.anotar(negocio_id, servicio_id, desde.isoformat(), hasta.isoformat(), nombre, email, telefono, canal=canal,
+                  ahora=ahora)
+    codigo = accesos.nuevo()
+    with sesion() as s:
+        e = s.scalars(select(Espera).where(Espera.casilla == avisos.buzon(email), Espera.servicio_id == servicio_id)
+                      .order_by(Espera.orden.desc()).limit(1)).one()
+        accesos.guardar_de_espera(s, e.id, codigo, ahora + avisos.PLAZO_PARA_CONFIRMAR)
+        s.commit()
+    espera.confirmar_email(e.id, codigo, ahora=ahora)
+    return SimpleNamespace(espera_id=e.id, llave=e.baja_llave, link_baja=mensajes.link_de_baja_de_espera(e.id, e.baja_llave))
 
 
 def cancelar(c, reserva_id, ahora=AHORA):
@@ -98,27 +113,32 @@ def codigo_del_mail(entregado):
 # --- Anotarse ---
 
 
-def test_anotarse_guarda_solo_lo_que_hace_falta_y_devuelve_el_link_de_baja(c):
-    anotada = anotar(c)
-    assert anotada.estado == "activa" and not anotada.ya_estaba
+def test_anotarse_guarda_solo_lo_que_hace_falta_y_no_devuelve_nada_de_lo_guardado(c):
+    anotada = espera.anotar(c.id, c.control, LUNES.isoformat(), LUNES.isoformat(), *ANA, canal="claude", ahora=AHORA)
+    assert set(anotada.model_dump()) == {
+        "estado", "negocio", "servicio", "desde", "hasta", "minutos_para_tomarlo", "horas_para_confirmar", "email",
+        "telefono", "avisa", "proximo_paso", "avisos"}
+    assert anotada.estado == "pendiente" and anotada.horas_para_confirmar == 24
     assert anotada.desde == LUNES and anotada.hasta == LUNES
     assert anotada.email == "a***@correo.com.ar" and anotada.telefono.endswith("0001")
     assert anotada.minutos_para_tomarlo == 20
-    assert anotada.link_baja.startswith(f"{WEB}/reservar/espera/?e={anotada.espera_id}#k=")
     with sesion() as s:
-        fila = s.get(Espera, anotada.espera_id)
+        [fila] = s.scalars(select(Espera)).all()
+        assert (fila.estado, fila.pendiente_hasta) == ("pendiente", AHORA + timedelta(hours=24))
         assert (fila.negocio_id, fila.servicio_id, fila.origen) == (c.id, c.control, "claude")
         assert fila.desde == bsas(LUNES) and fila.hasta == bsas(MARTES)
         assert fila.nombre == "Ana Pérez" and fila.email == ANA[1] and fila.telefono == "+5491155550001"
         # Sin campos de texto libre: lo único que escribe la persona es nombre, email y teléfono.
         columnas = {columna.name for columna in Espera.__table__.columns}
         assert columnas == {"id", "creado", "negocio_id", "servicio_id", "desde", "hasta", "nombre", "email", "casilla",
-                            "telefono", "estado", "orden", "origen", "baja_llave", "datos_borrados"}
+                            "telefono", "estado", "pendiente_hasta", "confirmada", "orden", "origen", "baja_llave",
+                            "datos_borrados"}
 
 
 def test_el_email_es_obligatorio_y_el_telefono_no(c):
     sin_telefono = anotar(c, CARO)
-    assert sin_telefono.telefono is None
+    with sesion() as s:
+        assert s.get(Espera, sin_telefono.espera_id).telefono == ""
     with pytest.raises(DatoInvalido, match="email"):
         anotar(c, ("Ana Pérez", None, "11 5555-0001"))
     with pytest.raises(DatoInvalido, match="email"):
@@ -146,7 +166,7 @@ def test_la_ventana_tiene_que_ser_de_dias_que_se_pueden_reservar(c, desde, hasta
 def test_el_pedido_repetido_no_anota_dos_veces(c):
     primera = anotar(c)
     otra_vez = anotar(c)
-    assert otra_vez.ya_estaba and otra_vez.espera_id == primera.espera_id and otra_vez.link_baja == primera.link_baja
+    assert otra_vez.espera_id == primera.espera_id  # la única que hay (qué se responde: test_espera_segura.py)
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(Espera)) == 1
 
@@ -293,7 +313,7 @@ def test_otro_servicio_no_recibe_la_oferta(c):
     with sesion() as s:
         largo = A.servicio(s, s.get(Negocio, c.id), "Tratamiento largo", 60).id
         s.commit()
-    anotada = espera.anotar(c.id, largo, LUNES.isoformat(), LUNES.isoformat(), *ANA, canal="web", ahora=AHORA)
+    anotada = anotar_en(c.id, largo, *ANA)
     cancelar(c, c.nueve)  # se liberan 30 minutos: el de 60 no entra
     assert ofertas() == [] and estado(anotada.espera_id) == "activa"
     cancelar(c, c.nueve_y_media)  # ahora sí hay una hora entera
@@ -695,6 +715,9 @@ def test_en_el_demo_la_oferta_sale_solo_al_mail_de_quien_prueba(demo):
                           "otra@correo.com.ar", None, canal="claude", ahora=AHORA)
     mia = espera.anotar(demo.id, demo.servicio, demo.dia.isoformat(), demo.dia.isoformat(), "Valen Prueba", DEMO_EMAIL,
                         None, canal="claude", ahora=AHORA + timedelta(minutes=1))
+    anotar_en(demo.id, demo.servicio, "Otra Persona", "otra@correo.com.ar", desde=demo.dia, hasta=demo.dia)
+    probador = anotar_en(demo.id, demo.servicio, "Valen Prueba", DEMO_EMAIL, desde=demo.dia, hasta=demo.dia,
+                         ahora=AHORA + timedelta(minutes=1))
     # La respuesta es la misma con cualquier email: dice que es una prueba y no promete el mail.
     assert ajena.avisa is False and mia.avisa is False
     assert ajena.proximo_paso == mia.proximo_paso and "demostración" in mia.proximo_paso
@@ -704,7 +727,7 @@ def test_en_el_demo_la_oferta_sale_solo_al_mail_de_quien_prueba(demo):
     avisos.despachar(ahora=AHORA + timedelta(minutes=2))
     # A la otra no se le retiene nada (el mail no le llegaría): la oferta va a quien prueba aunque llegó después.
     [oferta] = ofertas()
-    assert oferta.espera_id == mia.espera_id
+    assert oferta.espera_id == probador.espera_id
     [mail] = [m for m in demo.resend.entregados if "liberó" in m.asunto]
     assert mail.para == DEMO_EMAIL and mail.asunto.startswith("[Prueba]")
 
@@ -713,10 +736,9 @@ def test_en_el_demo_las_esperas_de_otros_no_tapan_a_la_de_quien_prueba(demo, mon
     """En el demo se anota cualquiera: por muchas que haya antes, la de RESERVAS_DEMO_EMAIL recibe su oferta."""
     monkeypatch.setattr(espera, "ESPERAS_POR_TANDA", 2)
     for n in range(5):
-        espera.anotar(demo.id, demo.servicio, demo.dia.isoformat(), demo.dia.isoformat(), "Otra Persona",
-                      f"otra{n}@correo.com.ar", None, canal="web", ahora=AHORA)
-    mia = espera.anotar(demo.id, demo.servicio, demo.dia.isoformat(), demo.dia.isoformat(), "Valen Prueba",
-                        DEMO_EMAIL.upper(), None, canal="claude", ahora=AHORA + timedelta(minutes=1))
+        anotar_en(demo.id, demo.servicio, "Otra Persona", f"otra{n}@correo.com.ar", desde=demo.dia, hasta=demo.dia)
+    mia = anotar_en(demo.id, demo.servicio, "Valen Prueba", DEMO_EMAIL.upper(), desde=demo.dia, hasta=demo.dia,
+                    ahora=AHORA + timedelta(minutes=1))
     reservas.cancelar_por_el_negocio(demo.reservas[0], negocio_id=demo.id, ahora=AHORA + timedelta(minutes=2))
     [oferta] = ofertas()
     assert oferta.espera_id == mia.espera_id
@@ -870,33 +892,32 @@ def _pedido(c, quien=ANA, servicio="control", desde=LUNES, hasta=LUNES, **cambio
     return cuerpo | cambios
 
 
-def test_por_la_pagina_se_anota_con_el_link_para_darse_de_baja(c, cliente):
+def test_por_la_pagina_se_anota_y_el_link_para_darse_de_baja_llega_por_mail(c, cliente):
     respuesta = cliente.post(f"/api/reservas/negocios/{c.id}/espera", json=_pedido(c))
     assert respuesta.status_code == 201, respuesta.text
     datos = respuesta.json()
-    assert datos["estado"] == "activa" and datos["ya_estaba"] is False and datos["avisa"] is True
+    assert datos["estado"] == "pendiente" and datos["avisa"] is True
     assert datos["minutos_para_tomarlo"] == 20
     assert datos["email"] != ANA[1] and "@" in datos["email"]  # enmascarado
-    encontrado = re.fullmatch(rf"{WEB}/reservar/espera/\?e=([0-9a-f]{{32}})#k=([\w-]{{20,}})", datos["link_baja"])
-    assert encontrado and encontrado.group(1) == datos["espera_id"]
+    assert "#k=" not in respuesta.text
+    avisos.despachar(ahora=AHORA)
+    [mail] = [m for m in c.resend.entregados if m.para == ANA[1]]
+    encontrado = re.search(rf"{WEB}/reservar/espera/\?e=([0-9a-f]{{32}})#k=([\w-]{{20,}})", mail.texto)
+    assert encontrado
+    espera_id = encontrado.group(1)
     with sesion() as s:
-        guardada = s.get(Espera, datos["espera_id"])
-        assert guardada.origen == "web"  # lo pone el código, no el pedido
-
-    # El mismo pedido de nuevo no la anota dos veces.
-    repetida = cliente.post(f"/api/reservas/negocios/{c.id}/espera", json=_pedido(c))
-    assert repetida.status_code == 200 and repetida.json()["ya_estaba"] is True
-    assert repetida.json()["espera_id"] == datos["espera_id"]
+        [guardada] = s.scalars(select(Espera)).all()
+        assert guardada.id == espera_id and guardada.origen == "web"  # lo pone el código, no el pedido
 
     # La baja: con otra llave, 404 (igual que si no existiera); con la del link, sale. Es un POST: abrir el link no alcanza.
-    baja = f"/api/reservas/espera/{datos['espera_id']}/baja"
+    baja = f"/api/reservas/espera/{espera_id}/baja"
     assert cliente.get(baja).status_code == 405
     assert cliente.post(baja, json={"llave": "x" * 32}).status_code == 404
     assert cliente.post(f"/api/reservas/espera/{'0' * 32}/baja", json={"llave": encontrado.group(2)}).status_code == 404
-    assert estado(datos["espera_id"]) == "activa"
+    assert estado(espera_id) == "pendiente"
     hecha = cliente.post(baja, json={"llave": encontrado.group(2)})
     assert hecha.status_code == 200 and hecha.json() == {"en_la_lista": False}
-    assert estado(datos["espera_id"]) == "baja"
+    assert estado(espera_id) == "baja"
     assert cliente.post(baja, json={"llave": encontrado.group(2)}).status_code == 200  # repetirlo no es un error
 
 
@@ -1012,9 +1033,10 @@ def test_anotar_espera_por_mcp_anota_con_el_canal_del_agente_y_sin_campos_de_mas
     assert r["con_horarios"].is_error and "hay horarios libres" in r["con_horarios"].content[0].text
     assert r["anotada"].is_error is False, r["anotada"].content[0].text
     datos = r["anotada"].structured_content
-    assert datos["estado"] == "activa" and datos["link_baja"].startswith(f"{WEB}/reservar/espera/?e=")
+    assert datos["estado"] == "pendiente" and datos["horas_para_confirmar"] == 24
+    assert "#k=" not in r["anotada"].content[0].text and "#c=" not in r["anotada"].content[0].text
     assert datos["telefono"] is None and email not in r["anotada"].content[0].text
-    assert r["repetida"].structured_content["ya_estaba"] is True
+    assert r["repetida"].structured_content == datos and not r["repetida"].is_error  # no dice que ya estaba
     with sesion() as s:
         [guardada] = s.scalars(select(Espera)).all()
         assert guardada.origen == "claude" and guardada.telefono == ""

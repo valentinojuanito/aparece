@@ -11,7 +11,7 @@ se ve en la notificación del teléfono sin abrir el mail.
 
 import html
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from .ajustes import _texto
@@ -82,6 +82,12 @@ def link_de_baja_de_espera(espera_id: str, llave: str) -> str | None:
     """La página para salir de la lista de espera. La llave va después del «#» y solo sirve para eso."""
     base = web_url()
     return f"{base}/reservar/espera/?e={espera_id}#k={llave}" if base and llave else None
+
+
+def link_para_confirmar_espera(espera_id: str, codigo: str) -> str | None:
+    """La misma página, para confirmar que el email es de quien se anotó. El código va después del «#»."""
+    base = web_url()
+    return f"{base}/reservar/espera/?e={espera_id}#c={codigo}" if base else None
 
 
 @dataclass(frozen=True)
@@ -226,6 +232,63 @@ def a_la_persona_confirmada(t: Turno, *, codigo: str, responder_a: str | None) -
 
 _NO_TE_ANOTASTE = ("Si no te anotaste vos en esta lista de espera, ignorá este mail: el turno se libera solo y tu "
                    "dirección quedó solo en esa lista.")
+_NO_RESPONDE = "Este mail no recibe respuestas."
+
+
+def _que_espera(e, *, negocio, servicio) -> list[tuple[str, str]]:
+    """Qué se está esperando: lo que cargó el negocio y los días. Sin el nombre ni el teléfono que escribió quien se
+    anotó: mientras nadie confirme, el mail le puede estar llegando a otra persona."""
+    primero = e.desde.astimezone(ZONA_HORARIA)
+    ultimo = (e.hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA)
+    dia = f"{DIAS_SEMANA[primero.weekday()]} {primero:%d/%m}"
+    if ultimo.date() != primero.date():
+        dia = f"del {dia} al {DIAS_SEMANA[ultimo.weekday()]} {ultimo:%d/%m}"
+    return [("Negocio", _sin_links(negocio.nombre)), ("Servicio", _sin_links(servicio.nombre)), ("Días", dia)]
+
+
+def _datos_de_espera(filas: list[tuple[str, str]], link: str) -> dict[str, str]:
+    campos = dict(filas)
+    return {"negocio": campos["Negocio"], "servicio": campos["Servicio"], "dia": campos["Días"], "link": link}
+
+
+def a_la_persona_confirmar_espera(e, *, negocio, servicio, codigo: str, hasta: datetime,
+                                  link_baja: str | None) -> Mensaje | None:
+    """El link para confirmar que quien se anotó en la lista de espera recibe este mail. None si no hay web."""
+    link = link_para_confirmar_espera(e.id, codigo)
+    if link is None:
+        return None
+    filas = _que_espera(e, negocio=negocio, servicio=servicio)
+    limite = hasta.astimezone(ZONA_HORARIA)
+    parrafos = [
+        f"Hola. Alguien pidió anotarse con este email en la lista de espera de {filas[0][1]}. Si fuiste vos, confirmalo "
+        "con el botón de abajo: hasta que no lo confirmes no te guardamos ningún turno.",
+        f"El link vale 24 horas como mucho: hasta las {limite.hour}:{limite:%M} (hora de Argentina) del {limite:%d/%m}.",
+        "No es una reserva: todavía no hay turno. Si se libera uno para esos días y te toca, te llega otro mail con el "
+        "link para tomarlo. Puede que no se libere ninguno."]
+    return _armar(asunto=f"Confirmá tu lugar en la lista de espera de {filas[0][1]}",
+                  titulo="Confirmá que querés estar en la lista de espera", filas=filas, parrafos=parrafos,
+                  boton=("Confirmar y quedar en la lista", link),
+                  pie=[_NO_RESPONDE, "Si no fuiste vos, ignorá este mail: sin tu confirmación, el pedido se borra solo.",
+                       _ENVIA],
+                  demo=negocio.demo, datos=_datos_de_espera(filas, link),
+                  link_del_pie=("Salir de la lista de espera", link_baja) if link_baja else None)
+
+
+def a_la_persona_ya_en_la_lista(e, *, negocio, servicio, link_baja: str | None) -> Mensaje | None:
+    """Alguien repitió el pedido de una espera ya confirmada: se le dice a su dirección (nunca a quien lo repitió), con
+    el link para salir. None si no hay web."""
+    if link_baja is None:
+        return None
+    filas = _que_espera(e, negocio=negocio, servicio=servicio)
+    parrafos = [
+        f"Hola. Alguien pidió de nuevo anotarte en la lista de espera de {filas[0][1]}. Ya estás en la lista para esos días y "
+        "seguís en el mismo lugar: no hace falta que hagas nada.",
+        "No es una reserva: todavía no hay turno. Si se libera uno y te toca, te llega otro mail con el link para tomarlo.",
+        "Si ya no querés esperar, salí de la lista con el botón de abajo."]
+    return _armar(asunto=f"Ya estás en la lista de espera de {filas[0][1]}", titulo="Ya estás en la lista de espera",
+                  filas=filas, parrafos=parrafos, boton=("Salir de la lista de espera", link_baja),
+                  pie=[_NO_RESPONDE, "Si no fuiste vos quien lo pidió de nuevo, ignorá este mail: no cambió nada.", _ENVIA],
+                  demo=negocio.demo, datos=_datos_de_espera(filas, link_baja))
 
 
 def a_la_persona_oferta(t: Turno, *, codigo: str, hasta: datetime, politica: str | None, link_baja: str | None,

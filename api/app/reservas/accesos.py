@@ -8,6 +8,8 @@
   así anda aunque falte RESERVAS_CLAVE_CIFRADO (un negocio sin seña no la necesita).
 - Vence cuando termina el turno. Una reserva puede tener varios códigos vivos: el que generó la web al reservar y el
   de cada mail de confirmación.
+- El link para confirmar una espera de la lista (espera.confirmar) usa un código igual, con su huella en
+  res_espera_codigos: solo sirve para eso.
 - Quién lo genera: el navegador de la persona, en la web (lo manda al reservar y la API guarda solo la huella), y el
   envío del mail de confirmación (lo arma, guarda la huella y recién después manda el mail). Nunca un agente por MCP.
 """
@@ -21,7 +23,7 @@ from datetime import datetime
 from sqlalchemy import select
 
 from .disponibilidad import DatoInvalido
-from .modelos import Acceso, Reserva
+from .modelos import Acceso, CodigoDeEspera, Reserva
 
 LARGO = 32
 _FORMA = re.compile(r"[A-Za-z0-9_-]{%d}" % LARGO)
@@ -88,6 +90,31 @@ def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:
     buscada = huella(reserva.negocio_id, reserva.id, codigo).encode()
     resultado = "no"
     for guardada, vence in s.execute(select(Acceso.huella, Acceso.vence).where(Acceso.reserva_id == reserva.id)):
+        if hmac.compare_digest(guardada.encode(), buscada):
+            if vence > momento:
+                return "ok"
+            resultado = "vencido"
+    return resultado
+
+
+# --- El código para confirmar una espera de la lista ---
+
+
+def _huella_de_espera(espera_id: str, codigo: str) -> str:
+    return hashlib.sha256(f"res_espera|{espera_id}|{codigo}".encode()).hexdigest()
+
+
+def guardar_de_espera(s, espera_id: str, codigo: str, vence: datetime) -> None:
+    """Anota la huella del código que lleva el mail para confirmar una espera, en la transacción de quien llama."""
+    s.add(CodigoDeEspera(espera_id=espera_id, huella=_huella_de_espera(espera_id, codigo), vence=vence))
+
+
+def verificar_de_espera(s, espera_id: str, codigo: str, momento: datetime) -> str:
+    """Como verificar: «ok», «vencido» o «no», para el código de una espera."""
+    buscada = _huella_de_espera(espera_id, codigo).encode()
+    resultado = "no"
+    for guardada, vence in s.execute(select(CodigoDeEspera.huella, CodigoDeEspera.vence)
+                                     .where(CodigoDeEspera.espera_id == espera_id)):
         if hmac.compare_digest(guardada.encode(), buscada):
             if vence > momento:
                 return "ok"

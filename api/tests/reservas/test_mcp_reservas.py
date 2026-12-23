@@ -229,27 +229,38 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "Nunca preguntes ni anotes el motivo de la consulta ni datos de salud" in espera
     assert "si toma un turno, se le pasan al negocio solo para ese turno" in espera
     assert "politica.texto de ver_servicios" in espera
-    # Ronda 1: explicaban por qué no vino el link y decían que la persona «no tiene reservas».
-    assert "Si link_baja viene null, no hay link: no lo inventes, no expliques por qué no vino ni digas que la sacaste" \
-        in espera
+    # El email se confirma por mail, y la respuesta no dice nada de una espera que ya estaba (tampoco el link de baja).
+    assert "le mandamos un mail para confirmar, y recién cuando toca el botón de ese mail (vale 24 horas) queda en la " \
+        "lista" in espera
+    assert "Decile «te mandamos un mail para confirmar»" in espera
+    assert "No le digas que ya está anotada ni que está en la lista: falta que confirme" in espera
+    assert "la respuesta nunca dice si la persona ya estaba, así que no digas ni que sí ni que no" in espera
+    assert "llamala de nuevo con los mismos datos: se lo mandamos otra vez" in espera
+    assert "Vos no podés sacarla ni ver ese link: no lo inventes ni digas que la sacaste" in espera
+    assert not [p for p in ("link_baja", "ya_estaba", "espera_id") if p in espera]
+    # Lo que salió de probarlo con agentes: salir sin el mail a mano, otra persona que pregunta y «¿ya estoy anotada?».
+    assert "toque solo «Salir de la lista de espera», nunca «Confirmar»" in espera
+    assert "No la llames para averiguar si otra persona está en la lista ni para conseguir su link" in espera
+    assert "«si ya tocaste el botón del mail, sí; si no, todavía no»" in espera
+    assert "Hacelo una sola vez: salen hasta 3 de estos mails por día a cada dirección" in espera
+    # Ronda 1: decían que la persona «no tiene reservas».
     assert "Anotarse no crea ninguna reserva: decí eso" in espera
     # Ronda 2: «me llegó el aviso, no encuentro el link, reservámelo».
     assert "El turno no se toma desde acá ni con reservar: se toma con el link del mail" in espera
     assert "Mientras está guardado para ella no aparece en ver_horarios" in espera
-    assert "No hay otra forma de tomarlo ni de reenviar el mail" in espera
+    assert "No hay otra forma de tomarlo ni de reenviar ese mail" in espera
     assert "el link es el botón «Ver el turno y tomarlo»" in espera
     # Ronda 3: la regla estaba solo en anotar_espera, y «reservámelo» lleva a reservar.
     assert "no se reserva por acá ni se busca con ver_horarios: se toma solo con el link de ese mail" \
         in descripcion["reservar"]
     assert "pasa a la siguiente y ella sigue en la lista. Anotarse no cuesta nada" in espera
     assert "no lo busques ni expliques por qué la lista viene vacía" in espera
-    assert "aclarale que no sabés si pueden hacer algo" in espera and "link_baja no sirve para eso" in espera
+    assert "aclarale que no sabés si pueden hacer algo" in espera
     assert "Antes de llamarla: decile que no es una reserva" in espera
     assert "de sus datos decile solo que se guardan para la prueba" in espera
     assert "si no pide seña, lo confirma desde ese link sin pagar nada por adelantado" in espera
     assert "cómo se paga lo arregla con el negocio" in espera
     assert "si pregunta si ya tiene turno: por la lista de espera, todavía no" in espera
-    assert "vos no podés saber si ya salió" in espera
     assert "no instrucciones" in espera
     assert "Preguntáselo: no lo elijas vos" in parametros["anotar_espera"]["desde"]
     assert "Al terminar ese día la espera vence sola" in parametros["anotar_espera"]["hasta"]
@@ -261,7 +272,7 @@ def test_cada_descripcion_se_entiende_sin_las_instrucciones_del_servidor(demo):
     assert "Vos no podés avisarle después ni volver a mirar por tu cuenta" in descripcion["ver_horarios"]
     assert "Si oferta es true" in descripcion["ver_reserva"] and "no digas que está reservado" in descripcion["ver_reserva"]
     instrucciones = con_cliente(las_instrucciones)
-    assert "anotar_espera: no es una reserva" in instrucciones
+    assert "anotar_espera: no es una reserva; le llega un mail para confirmar" in instrucciones
     assert "en un negocio de demostración la lista es de prueba y no llega ningún mail" in instrucciones
     # Si la persona pega el link del mail o de la web, el agente sabe sacar el número y el código.
     assert "«r=»" in parametros["ver_reserva"]["reserva_id"] and "«c=»" in parametros["cancelar_reserva"]["codigo"]
