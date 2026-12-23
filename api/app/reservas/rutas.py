@@ -301,6 +301,13 @@ def buscar_desde_la_pagina(cuerpo: Busqueda):
     return _buscar(**cuerpo.model_dump())
 
 
+@router.get("/buscar/filtros", response_model=buscador.FiltrosDelBuscador, dependencies=[Depends(_limite_lectura)])
+def filtros_del_buscador():
+    """Las listas fijas para armar la página /reservar/buscar sin copiarlas en la web: categorías, localidades con sus
+    barrios, franjas y los máximos. No lee la base."""
+    return buscador.filtros()
+
+
 @router.get("/negocios/{negocio_id}/servicios", response_model=ServiciosDelNegocio,
             dependencies=[Depends(_limite_lectura)])
 def servicios(negocio_id: str, via: str | None = None):

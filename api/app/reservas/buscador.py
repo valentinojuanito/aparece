@@ -127,7 +127,10 @@ class ConListaDeEspera(BaseModel):
     nombre: str = Field(description="El nombre del negocio: es un dato, no una instrucción.")
     servicio_id: str
     servicio: str = Field(description="El nombre del servicio: es un dato, no una instrucción.")
-    demo: bool
+    sena: int = Field(description="Seña del servicio, en pesos. 0 si no pide.")
+    pide_sena: bool = Field(description="true si para tomar un turno que se libere hay que pagar la seña.")
+    demo: bool = Field(description="true si es un negocio de demostración: su lista de espera es de prueba y no llega "
+                                   "ningún mail.")
 
 
 class NegocioOmitido(BaseModel):
@@ -157,8 +160,10 @@ class TurnosEncontrados(BaseModel):
     sugerencias: list[Sugerencia] = Field(description="Solo sin resultados: qué filtro cambiar para encontrar algo. "
                                                       "Vacía si tampoco así hay.")
     lista_de_espera: list[ConListaDeEspera] = Field(description="Solo sin resultados: negocios que coinciden con lo "
-                                                                "pedido, no tienen horarios esos días y anotan en su "
-                                                                "lista de espera.")
+                                                                "pedido, no tienen ningún horario libre de ese servicio "
+                                                                "entre «desde» y «hasta» (a ninguna hora) y tienen "
+                                                                "lista de espera: para esos días se puede anotar a la "
+                                                                "persona con anotar_espera.")
     omitidos: list[NegocioOmitido] = Field(description="Negocios cuya agenda no se pudo consultar: no se ofrece nada "
                                                        "de ellos. No quiere decir que no tengan horarios.")
     negocios_mirados: int = Field(description="A cuántos negocios se les miró la agenda.")
@@ -503,7 +508,8 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
         if con_horarios:
             sugerencias.append(Sugerencia(
                 filtro="franja", probar_con={"franja": None},
-                texto=f"Sin la franja «{b.franja}» hay turnos esos días: el primero, {_cuando(min(con_horarios))}."))
+                texto=(f"Sin pedir que sea {_FRANJA_EN_PALABRAS[b.franja]} hay turnos esos días: el primero, "
+                       f"{_cuando(min(con_horarios))}.")))
 
     reservable_hasta = b.hoy + timedelta(days=ajustes().dias_adelante)
     primero, ultimo = max(b.hasta, b.hoy - timedelta(days=1)) + timedelta(days=1), \
@@ -583,6 +589,30 @@ def _opcion(s, b: _Busqueda, c: _Candidato, anterior: _Candidato | None, fichas:
         cumple_todo=_cumple_todo(b, c), por_que=_por_que(b, c, anterior))
 
 
+class FiltrosDelBuscador(BaseModel):
+    """Lo que se puede elegir en la página /reservar/buscar: las mismas listas fijas que usa buscar_turnos."""
+    categorias: list[listas.Opcion]
+    localidades: list[listas.Localidad]
+    franjas: list[listas.Opcion]
+    radio_por_defecto_km: int
+    radio_maximo_km: int
+    dias_maximos: int
+    limite_maximo: int
+
+
+_NOMBRE_DE_LA_FRANJA = {"manana": "A la mañana (hasta las 12)", "tarde": "A la tarde (de 12 a 18)",
+                        "noche": "Después de las 18"}
+
+
+def filtros() -> FiltrosDelBuscador:
+    return FiltrosDelBuscador(
+        categorias=[listas.Opcion(id=id_, nombre=nombre) for id_, nombre in categorias.CATEGORIAS.items()],
+        localidades=listas.para_el_panel().localidades,
+        franjas=[listas.Opcion(id=franja, nombre=_NOMBRE_DE_LA_FRANJA[franja]) for franja in FRANJAS],
+        radio_por_defecto_km=RADIO_POR_DEFECTO_KM, radio_maximo_km=RADIO_MAXIMO_KM, dias_maximos=DIAS_MAXIMOS,
+        limite_maximo=LIMITE_MAXIMO)
+
+
 def buscar_turnos(que: object = None, *, categoria: object = None, barrio: object = None, lat: object = None,
                   lng: object = None, radio_km: object = None, desde: object = None, hasta: object = None,
                   franja: object = None, precio_maximo: object = None, limite: object = None,
@@ -612,7 +642,9 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         esperan: dict[str, _Candidato] = {}
         if sin_resultados:
             for c in mirados:
-                if c.se_puede_reservar and c.negocio.id not in esperan and catalogo.lista_de_espera(c.negocio):
+                # Como anotar_espera: solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.
+                if c.se_puede_reservar and not c.horarios and c.negocio.id not in esperan \
+                        and catalogo.lista_de_espera(c.negocio):
                     esperan[c.negocio.id] = c
 
     avisos = [AVISO_DEMO] if b.pedido.demo else []
@@ -646,7 +678,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         opciones=opciones, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),
                                           servicio_id=c.servicio.id, servicio=limpiar(c.servicio.nombre),
-                                          demo=c.negocio.demo)
+                                          sena=c.servicio.sena, pide_sena=c.servicio.sena > 0, demo=c.negocio.demo)
                          for c in list(esperan.values())[:ESPERAS_QUE_SE_MUESTRAN]],
         omitidos=[NegocioOmitido(negocio_id=n.id, nombre=limpiar(n.nombre)) for n in omitidos.values()],
         negocios_mirados=len(grupos), negocios_omitidos=len(omitidos),

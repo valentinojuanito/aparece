@@ -387,7 +387,7 @@ def test_sin_resultados_lo_dice_y_sugiere_que_filtro_sacar(red):
     assert r.avisos[0].startswith("No encontramos turnos con todo lo que pediste")
     por_filtro = {sugerencia.filtro: sugerencia for sugerencia in r.sugerencias}
     assert list(por_filtro) == ["franja", "fechas", "precio_maximo", "radio_km"]
-    assert por_filtro["franja"].texto == "Sin la franja «noche» hay turnos esos días: el primero, el jueves 17/12 a las 09:00."
+    assert por_filtro["franja"].texto == "Sin pedir que sea a la noche hay turnos esos días: el primero, el jueves 17/12 a las 09:00."
     assert por_filtro["franja"].probar_con == {"franja": None}
     assert por_filtro["fechas"].texto == "Hay turnos el viernes 18/12 a la noche."
     assert por_filtro["fechas"].probar_con == {"desde": "2026-12-18", "hasta": "2026-12-18"}
@@ -433,7 +433,14 @@ def test_sin_resultados_dice_que_negocios_tienen_lista_de_espera(red):
         ("sonrisas-demo", "sonrisas-limpieza", True)]
     assert any("3 negocios que coinciden" in aviso and "lista de espera" in aviso for aviso in r.avisos)
     solo_uno = buscador.buscar_turnos("limpieza dental demo", barrio="Belgrano", desde=domingo, hasta=domingo)
-    assert [n.negocio_id for n in solo_uno.lista_de_espera] == ["sonrisas-demo"]
+    assert [(n.negocio_id, n.sena, n.pide_sena) for n in solo_uno.lista_de_espera] == [("sonrisas-demo", 5000, True)]
+    # Con horarios ese día a otra hora no hay lista que ofrecer (anotar_espera tampoco anotaría): lo dice la sugerencia.
+    # El jueves, Sonrisas atiende de 12 a 20: a la mañana no hay nada, pero el día tiene horarios.
+    a_la_manana = buscador.buscar_turnos("limpieza dental demo", barrio="Belgrano", desde=JUEVES.isoformat(),
+                                         hasta=JUEVES.isoformat(), franja="manana")
+    assert a_la_manana.sin_resultados and a_la_manana.lista_de_espera == []
+    assert "franja" in [sugerencia.filtro for sugerencia in a_la_manana.sugerencias]
+    assert not any("lista de espera" in aviso for aviso in a_la_manana.avisos)
     assert any("1 negocio que coincide" in aviso and "tiene lista de espera" in aviso for aviso in solo_uno.avisos)
     assert [sugerencia.filtro for sugerencia in r.sugerencias] == ["fechas"]
     assert r.sugerencias[0].texto == "Hay turnos el lunes 21/12."
@@ -508,6 +515,24 @@ def test_la_pagina_busca_por_post_y_lo_que_escribe_la_persona_no_queda_en_la_dir
                                   "1.1", 200), None)
     assert SinCodigoEnElLog().filter(registro)
     assert registro.getMessage() == '203.0.113.9:1 - "GET /api/reservas/buscar?(oculto) HTTP/1.1" 200'
+
+
+def test_los_filtros_de_la_pagina_son_las_listas_fijas(cliente):
+    from app.reservas import categorias, listas
+
+    datos = cliente.get("/api/reservas/buscar/filtros").json()
+    assert [c["id"] for c in datos["categorias"]] == list(categorias.CATEGORIAS)
+    assert {loc["id"]: [b["id"] for b in loc["barrios"]] for loc in datos["localidades"]} == {
+        localidad: list(barrios) for localidad, barrios in listas.BARRIOS.items()}
+    assert [f["id"] for f in datos["franjas"]] == list(buscador.FRANJAS) == ["manana", "tarde", "noche"]
+    assert (datos["radio_por_defecto_km"], datos["radio_maximo_km"], datos["dias_maximos"], datos["limite_maximo"]) == (
+        5, 15, 14, 10)
+    # Como lo manda la página: «Barrio, Localidad» y la localidad sola se entienden tal cual.
+    for localidad in datos["localidades"]:
+        assert buscador.buscar_turnos("limpieza", barrio=localidad["nombre"]).entendido.localidad == localidad["nombre"]
+        for barrio in localidad["barrios"]:
+            entendido = buscador.buscar_turnos("limpieza", barrio=f"{barrio['nombre']}, {localidad['nombre']}").entendido
+            assert (entendido.barrio, entendido.localidad) == (barrio["nombre"], localidad["nombre"])
 
 
 def test_los_errores_le_llegan_claros_al_agente_y_a_la_web(demo, cliente):

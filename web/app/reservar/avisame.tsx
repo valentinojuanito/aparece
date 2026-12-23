@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   apiReservas,
   conDemora,
@@ -40,12 +40,15 @@ export function AvisameSiSeLibera({
 }: {
   negocioId: string;
   demo: boolean;
-  servicio: ServicioOfrecido;
+  // Lo que hace falta del servicio: en /reservar es el servicio elegido; en /reservar/buscar, el que encontró la búsqueda.
+  servicio: Pick<ServicioOfrecido, "servicio_id" | "nombre" | "pide_sena" | "sena">;
   dias: { desde: string; hasta: string };
   // Lo escrito es lo mismo que en el paso de los datos: si después aparece un horario, no hay que escribirlo de nuevo.
   datos: DatosDeContacto;
   alCambiar: (datos: Partial<DatosDeContacto>) => void;
 }) {
+  // En el buscador entre negocios puede haber más de uno en la misma página: cada uno con su título.
+  const tituloId = useId();
   const [abierto, setAbierto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [lento, setLento] = useState(false);
@@ -120,9 +123,9 @@ export function AvisameSiSeLibera({
   }
 
   return (
-    <form method="post" onSubmit={anotar} aria-labelledby="titulo-espera" className="r-tarjeta r-aparecer mt-4 grid gap-4 px-5 py-5">
+    <form method="post" onSubmit={anotar} aria-labelledby={tituloId} className="r-tarjeta r-aparecer mt-4 grid gap-4 px-5 py-5">
       <div>
-        <h3 id="titulo-espera" className="text-[17px] font-bold">
+        <h3 id={tituloId} className="text-[17px] font-bold">
           Avisame si se libera
         </h3>
         <p className="mt-1 text-[15px] leading-snug text-(--r-texto-2)">

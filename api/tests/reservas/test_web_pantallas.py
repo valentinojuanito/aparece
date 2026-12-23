@@ -17,6 +17,7 @@ import pytest
 
 from app.db import sesion
 from app.reservas import catalogo, disponibilidad, pagina
+from app.reservas import buscador
 from app.reservas.catalogo import SIN_SENAS, ServiciosDelNegocio
 from app.reservas.disponibilidad import AVISO_DEMO, HorariosLibres, consultar_horarios
 from app.reservas.ficha import NOTA_DEL_TEXTO
@@ -99,7 +100,10 @@ def test_los_rubros_y_las_vias_de_la_web_son_los_de_la_api():
 
 # Día 6: /reservar también lee «via» (de qué link llegó, de una lista fija: viaDeLaDireccion), solo para contar.
 # Mejora 3: /reservar/espera/ lee «e», el número de la espera de la que se sale (la llave va después de «#»).
-@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}), ("reservar", {"n", "via", "e"})])
+# Mejora 2 (buscador entre negocios): /reservar lee además «s», «h» y «d», el servicio, el horario y el día elegidos en
+# /reservar/buscar. Son ids y una fecha, se leen con una forma fija y nunca llevan lo que escribió la persona.
+@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}),
+                                                      ("reservar", {"n", "via", "e", "s", "h", "d"})])
 def test_de_la_direccion_solo_se_lee_el_numero(pantalla, permitidos):
     for archivo in sorted((PANTALLAS / pantalla).rglob("*.ts*")):
         codigo = _codigo(archivo)
@@ -195,9 +199,20 @@ def test_las_respuestas_de_ejemplo_son_las_de_la_api():
     for clave, modelo in [("servicios", ServiciosDelNegocio), ("servicios_demo", ServiciosDelNegocio),
                           ("servicios_sin_senas", ServiciosDelNegocio), ("horarios", HorariosLibres),
                           ("reserva", ReservaDeLaWeb), ("pagina", PaginaDelNegocio),
-                          ("pagina_demo", PaginaDelNegocio)]:
+                          ("pagina_demo", PaginaDelNegocio), ("buscar", buscador.TurnosEncontrados),
+                          ("buscar_sin_resultados", buscador.TurnosEncontrados),
+                          ("buscar_filtros", buscador.FiltrosDelBuscador)]:
         # Ida y vuelta por el modelo: ni un campo de más ni uno de menos, y con los mismos valores.
         assert modelo.model_validate(ejemplo[clave]).model_dump(mode="json") == ejemplo[clave], clave
+    # El buscador de ejemplo: las listas son las de la API, el orden se explica con su texto y la primera opción es el
+    # negocio de ejemplo con horarios de su lista (el link a /reservar lleva uno de esos, tal cual).
+    assert ejemplo["buscar_filtros"] == buscador.filtros().model_dump(mode="json")
+    assert ejemplo["buscar"]["orden"] == ejemplo["buscar_sin_resultados"]["orden"] == buscador.ORDEN
+    primera = ejemplo["buscar"]["opciones"][0]
+    assert (primera["negocio_id"], primera["servicio"]["id"]) == (ejemplo["servicios"]["negocio"]["id"],
+                                                                 ejemplo["horarios"]["servicio"]["id"])
+    assert all(h in ejemplo["horarios"]["horarios"] for h in primera["horarios"]) and len(primera["horarios"]) == 3
+    assert AVISO_DEMO in ejemplo["buscar_sin_resultados"]["avisos"]
     # El aviso para agentes del ejemplo es, letra por letra, el que manda la API.
     assert ejemplo["servicios_sin_senas"]["avisos"] == [SIN_SENAS]
     assert ejemplo["servicios_demo"]["avisos"] == [AVISO_DEMO]
@@ -216,6 +231,37 @@ def test_las_respuestas_de_ejemplo_son_las_de_la_api():
     # Lo simulado se dice: el demo no se indexa ni lleva datos estructurados.
     assert ejemplo["pagina_demo"]["indexable"] is False and ejemplo["pagina_demo"]["json_ld"] is None
     assert ejemplo["pagina_demo"]["ficha"]["texto_del_negocio"]["nota"] == NOTA_DEL_TEXTO
+
+
+def test_el_buscador_no_reserva_no_guarda_nada_y_lo_que_se_escribe_no_va_en_la_direccion():
+    """Mejora 2. /reservar/buscar muestra lo que devuelve la API y lleva a /reservar del negocio: no retiene, no reserva
+    y no deja en ningún lado lo que escribió la persona ni su ubicación."""
+    pagina = _codigo(PANTALLAS / "reservar" / "buscar" / "page.tsx")
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    # Busca por POST, con los filtros en el cuerpo; de la dirección lee solo «via».
+    assert pagina.count("apiReservas.buscar(") == 1 and 'pedir<TurnosEncontrados>("/buscar", { ...filtros, via })' in api
+    assert set(re.findall(r"""\.get\(\s*["'`]([^"'`]*)["'`]\s*\)""", pagina)) == {"via"}
+    assert not [p for p in ("Storage", "document.cookie", "fetch(", "window.location", "history.", "router.") if p in pagina]
+    assert "<textarea" not in pagina and "dangerouslySetInnerHTML" not in pagina
+    # No reserva ni anota nada por su cuenta: los horarios son links a /reservar, y la lista de espera es la de siempre.
+    assert not [p for p in ("apiReservas.reservar(", "apiReservas.anotarEspera(", "apiReservas.horarios(") if p in pagina]
+    assert pagina.count("<AvisameSiSeLibera") == 1 and "dias={{ desde: r.desde, hasta: r.hasta }}" in pagina
+    # El link lleva solo ids y la fecha del horario, y /reservar los lee con una forma fija.
+    enlace = api.split("export function linkParaReservar(")[1].split("\n}\n")[0]
+    assert "h=${enc(horario.horario_id)}" in enlace and "d=${fechaDe(horario.inicio)}" in enlace
+    assert "que" not in re.findall(r"(\w+)=\$", enlace) and re.findall(r"(\w+)=\$", enlace) == ["n", "s", "h", "d", "via"]
+    reservar = _codigo(PANTALLAS / "reservar" / "page.tsx")
+    for forma in ("FORMA_ID.test(servicioPedido)", "FORMA_HORARIO.test(horarioPedido)", "FORMA_FECHA.test(diaPedido)"):
+        assert forma in reservar, forma
+    # El horario elegido se busca, tal cual, entre los que devuelve la API ahora: nunca se reserva con el de la dirección.
+    assert reservar.count("h.horario_id === horarioId") == 2 and "horario_id: horarioPedido" not in reservar
+    # Cada resultado dice por qué va en ese lugar, lo simulado se dice y el campo libre avisa que no se guarda.
+    assert "{o.por_que}" in pagina and "{r.orden}" in pagina and "Demostración" in pagina
+    assert "lo que escribís acá no se guarda" in pagina and "no se guarda." in pagina.split("tu ubicación")[1][:200]
+    # La ubicación sale redondeada del teléfono (unos 100 metros) y queda solo en la memoria de la página.
+    assert pagina.count("Math.round(p.coords.latitude * 1000) / 1000") == 1
+    layout = _codigo(PANTALLAS / "reservar" / "buscar" / "layout.tsx")
+    assert "index: false" in layout and 'referrer: "no-referrer"' in layout
 
 
 def test_la_pagina_muestra_la_politica_antes_de_pagar_y_manda_su_version():
