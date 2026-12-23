@@ -8,6 +8,7 @@ import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
 import { TasaDeFaltas, type Faltas } from "./faltas";
+import { TurnosRecuperados, type Recuperados } from "./recuperados";
 import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS, type Bloqueo, type Cierre, type ParaOcupar } from "./ocupar";
 
 // Agenda del negocio: /reservar/agenda/?n=ID. Los turnos de hoy y mañana (hora de Argentina) y los números del día,
@@ -47,6 +48,9 @@ type Turno = {
   se_puede_deshacer?: boolean;
   se_puede_recordar?: boolean;
   recordatorio_abierto?: string | null;
+  // El turno salió de la lista de espera. Si además está retenida, todavía no lo tomaron: el horario está guardado
+  // unos minutos para esa persona.
+  de_la_lista_de_espera?: boolean;
   // Solo en un demo: WhatsApp sin número y con un texto de ejemplo.
   ejemplo_de_recordatorio?: string | null;
 };
@@ -64,6 +68,7 @@ type DatosDeLaAgenda = {
   anteriores?: Turno[];
   ayer_sin_marcar?: number | null;
   faltas?: Faltas | null;
+  recuperados?: Recuperados | null;
   bloqueos: Bloqueo[];
   cierres: Cierre[];
   para_ocupar: ParaOcupar | null;
@@ -521,6 +526,7 @@ function Agenda() {
             }}
           />
         )}
+        {datos.recuperados && <TurnosRecuperados recuperados={datos.recuperados} />}
       </header>
 
       <section aria-label="Números de hoy" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -807,7 +813,10 @@ function FilaDeTurno({
   ocupado: string | null;
   actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) => Promise<void>;
 }) {
-  const estado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
+  const delEstado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
+  // Un turno que se le ofreció a la lista de espera y todavía nadie tomó: no es una reserva que espera la seña.
+  const ofrecido = t.estado === "retenida" && !!t.de_la_lista_de_espera;
+  const estado = ofrecido ? { ...delEstado, texto: "Guardado para la lista de espera" } : delEstado;
   const laSena = sena(t);
   const id = t.reserva_id;
   const ruta = id ? rutas + encodeURIComponent(id) : "";
@@ -836,6 +845,7 @@ function FilaDeTurno({
           <span className={`r-estado ${estado.clase}`}>{estado.texto}</span>
           {laSena && <span className={`r-estado ${t.sena_pagada ? "r-estado-ok" : "r-estado-sena"}`}>{laSena}</span>}
           <span className="r-estado r-estado-neutro">{deDonde(t)}</span>
+          {t.de_la_lista_de_espera && !ofrecido && <span className="r-estado r-estado-marca">Lista de espera</span>}
         </div>
         {t.se_puede_deshacer && id && (
           <button

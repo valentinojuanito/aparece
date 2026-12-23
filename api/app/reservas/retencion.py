@@ -3,6 +3,8 @@
 - Se borran nombre, teléfono y email de la reserva (quedan vacíos) y se anota cuándo (datos_borrados). La reserva
   queda, sin datos personales, para las métricas: servicio, día, estado, canal, via, precio y seña.
 - También se borran las huellas de sus códigos para ver y cancelar (res_accesos): ya habían vencido con el turno.
+- Lo mismo con quien se anotó en la lista de espera (res_espera): nombre, email, teléfono y la llave de su link de
+  baja, 12 meses después del último día que pidió.
 - El registro de la seña (res_pagos: monto, fechas y el número de pago de Mercado Pago) se conserva: no tiene datos de
   la persona y hace falta para las cuentas del negocio. Cuánto tiempo, lo define Valentino con el contador.
 - Es idempotente: correrlo de nuevo no cambia nada, y una reserva ya borrada no se vuelve a tocar.
@@ -58,7 +60,14 @@ def borrar_datos_viejos(*, ahora: datetime | None = None, lote: int = 500) -> in
             s.commit()
         total += len(borradas)
         if len(ids) < lote or not borradas:
-            return total
+            break
+    # Lo mismo para la lista de espera: nombre, email y teléfono, 12 meses después de los días que la persona pidió.
+    from . import espera
+
+    with _transaccion() as s:
+        total += espera.borrar_datos_viejos(s, hasta, momento)
+        s.commit()
+    return total
 
 
 def tarea_diaria(*, ahora: datetime | None = None) -> int | None:

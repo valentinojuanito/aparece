@@ -49,6 +49,19 @@ export default function Privacidad() {
         </p>
       </Seccion>
 
+      <Seccion titulo="La lista de espera">
+        <p>
+          Si no hay turno y te anotás en la lista de espera de un negocio, guardamos tu nombre, tu email y, si lo
+          dejás, tu teléfono, junto con el servicio y los días que pediste. Tampoco ahí hay lugar para el motivo de la
+          consulta.
+        </p>
+        <p>
+          Se usan para avisarte por mail si se libera un turno esos días. El negocio no ve tus datos mientras esperás:
+          le llegan recién si tomás un turno, y solo para ese turno. Podés salir de la lista cuando quieras, con el
+          link que te damos al anotarte y que va en cada aviso.
+        </p>
+      </Seccion>
+
       <Seccion titulo="La seña">
         <p>
           Si el servicio pide seña, la pagás en Mercado Pago, en la cuenta del negocio. La plata no pasa por
@@ -92,6 +105,9 @@ export default function Privacidad() {
         <p>
           Tu nombre, tu teléfono y tu email se borran solos 12 meses después del turno. La reserva queda, sin ningún
           dato tuyo, para que el negocio sepa cuántos turnos tuvo.
+        </p>
+        <p>
+          Lo que dejaste en una lista de espera se borra igual: 12 meses después del último día que habías pedido.
         </p>
         <p>
           Si dejaste email, los mails del turno los manda un proveedor de mails (Resend), que guarda una copia de cada

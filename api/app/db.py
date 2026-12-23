@@ -175,7 +175,11 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_negocios", "coberturas", "NOT NULL DEFAULT ''"),
     ("res_reservas", "politica_version", ""),
     ("res_reservas", "politica_texto", ""),
+    # La lista de espera (mejora 3): de qué espera nació la reserva. La tabla res_espera es nueva y se crea sola.
+    ("res_reservas", "espera_id", ""),
 )
+# Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
+_INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),)
 
 
 def _migrar_reservas(motor) -> None:
@@ -188,6 +192,10 @@ def _migrar_reservas(motor) -> None:
         tipo = Base.metadata.tables[tabla].c[columna].type.compile(dialect=motor.dialect)
         with motor.begin() as con:
             con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo} {resto}".rstrip()))
+    for indice, tabla, columna in _INDICES_NUEVOS_RESERVAS:
+        if tabla in tablas:
+            with motor.begin() as con:
+                con.execute(text(f"CREATE INDEX IF NOT EXISTS {indice} ON {tabla} ({columna})"))
 
 
 def _bloques_de_un_bloqueo(motor) -> None:

@@ -29,9 +29,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import bloqueos, disponibilidad, metricas, recordar
+from . import bloqueos, disponibilidad, espera, metricas, recordar
 from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
+from .espera import Recuperados
 from .faltas import Faltas
 from .modelos import ZONA_HORARIA, Negocio, Pago, Recurso, Regla, Reserva, Servicio
 from .reservas import _estado_visible, se_puede_deshacer
@@ -66,6 +67,9 @@ class TurnoDeLaAgenda(BaseModel):
                                                 "mañana y con más de una hora por delante. false sin clave y en un demo.")
     recordatorio_abierto: str | None = Field(description="Cuándo se tocó «Recordar» por última vez (D/M a las HH:MM). No "
                                                          "dice si el mensaje se mandó. null si nunca o sin clave.")
+    de_la_lista_de_espera: bool = Field(False, description="true si el turno salió de la lista de espera: se liberó y "
+                                        "se le ofreció a alguien anotado. Si además está retenida, todavía no lo tomó: "
+                                        "el horario está guardado para esa persona unos minutos.")
     ejemplo_de_recordatorio: str | None = Field(description="Solo en un demo: un link a WhatsApp sin número y con un "
                                                             "texto de ejemplo.")
 
@@ -125,6 +129,8 @@ class Agenda(BaseModel):
                     "pueden deshacer. Vacía sin clave.")
     ayer_sin_marcar: int | None = Field(description="Turnos de ayer sin «vino» ni «faltó». null sin clave.")
     faltas: Faltas | None = Field(description="La tasa de faltas de este negocio, por semana. null sin clave.")
+    recuperados: Recuperados | None = Field(None, description="Los turnos que recuperó la lista de espera en los "
+                                            "últimos días, y cuánta gente espera hoy. null sin clave.")
     bloqueos: list[BloqueoDeLaAgenda] = Field(description="Horarios que ocupó el negocio, desde hoy.")
     cierres: list[CierreDeLaAgenda] = Field(description="Días enteros cerrados, desde hoy.")
     para_ocupar: ParaOcupar | None = Field(description="null sin clave.")
@@ -221,11 +227,13 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
                 se_puede_deshacer=deshacer,
                 se_puede_recordar=con_clave and recordar.se_puede(reserva, negocio, momento),
                 recordatorio_abierto=_fecha_y_hora(reserva.recordatorio_abierto) if con_clave else None,
+                de_la_lista_de_espera=reserva.espera_id is not None,
                 ejemplo_de_recordatorio=recordar.ejemplo(reserva, reserva.nombre_del(servicio), negocio, momento)))
         ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
             ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]
         para_ocupar = _para_ocupar(s, negocio) if con_clave else None
+        recuperados = espera.recuperados(s, negocio.id, momento) if con_clave else None
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)
 
     datos = metricas.calcular(hoy.isoformat(), hoy.isoformat(), negocio_id, incluir_demo=True, ahora=momento,
@@ -238,7 +246,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
         ahora=momento.astimezone(ZONA_HORARIA).strftime("%H:%M"),
         dias=[DiaDeLaAgenda(fecha=dia.isoformat(), nombre=f"{titulo}, {DIAS_SEMANA[dia.weekday()]} {dia.day}/{dia.month}",
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],
-        despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None),
+        despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None), recuperados=recuperados,
         ayer_sin_marcar=sum(t.dia == ayer and t.estado == "confirmada" for t in anteriores) if con_clave else None,
         bloqueos=ocupados, cierres=cierres, para_ocupar=para_ocupar,
         hoy=NumerosDelDia(visitas=total.visitas, busquedas=total.busquedas, reservas=total.reservas,

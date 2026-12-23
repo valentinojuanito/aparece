@@ -182,6 +182,10 @@ def chequear_demo(cliente: httpx.Client, api: str) -> list[Resultado]:
         salida.append(_bien("ver_servicios del demo trae la política de cancelación") if _trae_politica(servicios.json())
                       else _mal("ver_servicios del demo no trae la política de cancelación: ¿el deploy es de este "
                                 "código?"))
+        # La lista de espera (anotar_espera): el demo siempre tiene la de prueba, abierto o cerrado el interruptor.
+        salida.append(_bien("ver_servicios del demo tiene lista de espera (anotar_espera)")
+                      if servicios.json().get("lista_de_espera") is True
+                      else _mal("ver_servicios del demo no tiene lista de espera: ¿el deploy es de este código?"))
     ficha = _pedir(cliente, "GET", f"{api}/api/reservas/negocios/{DEMO}/ficha")
     if isinstance(ficha, str) or ficha.status_code != 200 or not _trae_politica(ficha.json()) \
             or "asistencia" not in ficha.json():

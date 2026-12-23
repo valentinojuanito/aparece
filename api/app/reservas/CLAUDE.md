@@ -47,6 +47,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - alta.py: alta y edición de un negocio real, solo con X-Clave (guía: docs/reservas/alta-negocio.md)
 - bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
 - ficha.py: la ficha de confianza (ver_negocio), la asistencia propia de 90 días y lo que carga el panel
+- espera.py: la lista de espera; anotarse, salir, y a quién se le ofrece un horario que quedó libre (con
+  reservas.ocupar_bloques(), en orden de llegada); la oferta es una reserva retenida con espera_id
 - politica.py: la política de cancelación en datos, por versiones; el texto lo arma el código y cada reserva guarda el que aceptó
 - listas.py: listas fijas de barrios, localidades y obras sociales
 - pagina.py: título, descripción y JSON-LD de la página pública de un negocio, solo con datos reales (null en demo y de prueba)
@@ -65,13 +67,19 @@ res_negocios → res_recursos (profesional, sillón, cancha) → res_servicios (
 buffer, precio, seña) → res_reglas (día, desde, hasta, recurso) → res_excepciones
 (feriados, vacaciones) → res_reservas → res_bloques → res_pagos y res_eventos_mp.
 La ficha suma res_politicas (una fila por versión de la política) y res_preguntas (hasta 5
-preguntas frecuentes por negocio).
+preguntas frecuentes por negocio). La lista de espera suma res_espera (quién espera qué servicio
+y qué días) y res_reservas.espera_id (el turno que se le ofreció).
 
 Estados: retenida → confirmada | vencida | cancelada. confirmada → cancelada | asistio |
 ausente. Una retenida vence a los RESERVAS_MINUTOS_RETENCION (15) y libera sus bloques.
 Reprogramar = cancelar + reserva nueva con reprograma_de.
 Pago tardío: si llega con la reserva vencida y el horario sigue libre, se confirma; si no,
 queda pago_sin_turno y se avisa al negocio para que devuelva (la plata es suya).
+Lista de espera: activa → ofrecida → reservo; activa → vencida | baja. Cuando un horario queda
+libre se le retiene 20 minutos al primero de la lista al que le sirve (una retenida con
+espera_id); si no lo toma, vence y pasa al siguiente. Con seña se confirma solo con el pago
+verificado; sin seña, por el camino de cualquier reserva sin seña. Un negocio real tiene lista
+de espera solo con RESERVAS_SOLO_DEMO en 0.
 Avisos de Mercado Pago: se valida la firma x-signature y se guardan en res_eventos_mp con
 id único; procesar el mismo aviso dos veces no cambia nada.
 

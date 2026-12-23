@@ -208,6 +208,7 @@ class Reserva(Base):
         Index("ix_res_reservas_agenda", "negocio_id", "inicio"),
         # Para el tope de retenidas por teléfono y para encontrar la misma reserva repetida (idempotencia).
         Index("ix_res_reservas_telefono", "cliente_telefono", "estado"),
+        Index("ix_res_reservas_espera_id", "espera_id"),
         CheckConstraint("inicio < fin", name="ck_res_reservas_rango"),
         CheckConstraint(f"buffer_minutos >= 0 AND {_multiplo('buffer_minutos')}", name="ck_res_reservas_buffer"),
         CheckConstraint("sena >= 0 AND (precio IS NULL OR precio >= 0)", name="ck_res_reservas_plata"),
@@ -259,6 +260,11 @@ class Reserva(Base):
     # Con servicio_nombre, precio, sena, inicio y fin, es el registro de lo que la persona tuvo delante.
     politica_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     politica_texto: Mapped[str | None] = mapped_column(String(600), nullable=True)
+    # De qué espera nació (espera.py): el turno se le ofreció a alguien de la lista de espera. Mientras está retenida
+    # es la oferta (20 minutos); si llega a confirmada, es un turno recuperado. None en las reservas de siempre.
+    # Sin clave foránea: es una columna agregada a una tabla que ya existía (db._migrar) y SQLite no deja sacar una
+    # columna que la tenga. El índice va en __table_args__ y, para las bases de antes, en db._INDICES_NUEVOS_RESERVAS.
+    espera_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     def nombre_del(self, servicio: "Servicio") -> str:
         """El nombre del servicio como estaba al reservar."""
@@ -309,6 +315,48 @@ class Pregunta(Base):
     orden: Mapped[int] = mapped_column(Integer)
     pregunta: Mapped[str] = mapped_column(String(120))
     respuesta: Mapped[str] = mapped_column(String(400))
+
+
+class Espera(Base):
+    """Alguien que espera que se libere un turno de un servicio, entre dos momentos (espera.py).
+
+    De la persona, lo mismo que en una reserva y nada más: nombre, email (obligatorio: es por donde se le avisa) y, si
+    lo deja, teléfono. No hay campos de texto libre (regla 3). El origen lo pone el código (el canal: claude, web…).
+    Estados: activa → ofrecida (se le retuvo un turno: la reserva con este espera_id) → reservo; activa → vencida
+    (terminó la ventana) | baja (se dio de baja con su link). Una ofrecida que no tomó el turno vuelve a activa.
+    """
+    __tablename__ = "res_espera"
+    __table_args__ = (
+        # El orden de llegada dentro de cada negocio: no hay dos con el mismo número.
+        UniqueConstraint("negocio_id", "orden", name="uq_res_espera_negocio_orden"),
+        Index("ix_res_espera_casilla", "casilla", "estado"),
+        Index("ix_res_espera_telefono", "telefono", "estado"),
+        CheckConstraint("desde < hasta", name="ck_res_espera_ventana"),
+        CheckConstraint("estado IN ('activa', 'ofrecida', 'reservo', 'vencida', 'baja')", name="ck_res_espera_estado"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
+    servicio_id: Mapped[str] = mapped_column(ForeignKey("res_servicios.id"))
+    # La ventana: le sirve un turno que empiece en [desde, hasta). Días enteros de Buenos Aires. Al llegar «hasta»,
+    # vence sola.
+    desde: Mapped[datetime] = mapped_column(FechaUTC)
+    hasta: Mapped[datetime] = mapped_column(FechaUTC)
+    nombre: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(200))
+    # La casilla a la que llega ese email (avisos.buzon: sin mayúsculas, sin «+algo» y, en Gmail, sin puntos), para
+    # contar el tope de esperas por persona. Sale del email: no es un dato más.
+    casilla: Mapped[str] = mapped_column(String(200))
+    telefono: Mapped[str] = mapped_column(String(40), default="")  # '' si no lo dejó
+    estado: Mapped[str] = mapped_column(String(20), default="activa")
+    orden: Mapped[int] = mapped_column(Integer)  # el orden de llegada en el negocio: 1, 2, 3…
+    origen: Mapped[str] = mapped_column(String(40), default="")  # canal: claude, chatgpt, gemini, web u otro
+    # Para el link de baja. Se guarda tal cual, como la del resumen semanal: el mail de cada oferta la repite y solo
+    # sirve para salir de la lista (no ve datos ni toma turnos).
+    baja_llave: Mapped[str] = mapped_column(String(64))
+    # Cuándo se borraron nombre, email y teléfono (12 meses después de la ventana, ver retencion.py).
+    datos_borrados: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
 
 
 class Bloqueo(Base):

@@ -152,14 +152,19 @@ def test_las_columnas_nuevas_del_dia_6_se_agregan_solas_a_una_base_que_ya_estaba
         neg, ana, sv = _consultorio(s)
         A.reservar(s, sv, ana, bsas(LUNES, "9:00"))
     with db._engine.begin() as con:
+        for indice, _, _ in db._INDICES_NUEVOS_RESERVAS:  # una base de antes tampoco tenía sus índices
+            con.execute(text(f"DROP INDEX {indice}"))
         for tabla, columna, _ in db._COLUMNAS_NUEVAS_RESERVAS:
             con.execute(text(f"ALTER TABLE {tabla} DROP COLUMN {columna}"))
     columnas = lambda tabla: {c["name"] for c in inspect(db._engine).get_columns(tabla)}  # noqa: E731
+    indices = lambda tabla: {i["name"] for i in inspect(db._engine).get_indexes(tabla)}  # noqa: E731
     assert "via" not in columnas("res_reservas") and "prueba" not in columnas("res_negocios")
+    assert "ix_res_reservas_espera_id" not in indices("res_reservas")
 
     for _ in range(2):
         db.iniciar(os.environ["DATABASE_URL"])
-        assert {"via", "confirmada_en"} <= columnas("res_reservas") and "prueba" in columnas("res_negocios")
+        assert {"via", "confirmada_en", "espera_id"} <= columnas("res_reservas") and "prueba" in columnas("res_negocios")
+        assert "ix_res_reservas_espera_id" in indices("res_reservas")
     with sesion() as s:
         (reserva,) = s.scalars(select(Reserva)).all()
         assert (reserva.via, reserva.confirmada_en, s.get(modelos.Negocio, reserva.negocio_id).prueba) == ("", None, False)

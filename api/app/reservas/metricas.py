@@ -8,6 +8,9 @@
   cuántas «busquedas» (un agente pidió ver_horarios, con su canal) hubo por día de Argentina. Solo números: nada de IP,
   teléfono, user agent ni texto del cliente. Se suman con un upsert atómico; si la tabla falla, se anota en el log y
   la página o la búsqueda siguen igual.
+- La lista de espera (espera.py): cuántas personas se anotaron, cuántas ofertas salieron, cuántos turnos se recuperaron
+  (una oferta que terminó en una reserva confirmada) y cuánta seña entró por esos turnos. Una oferta que nadie tomó no
+  es una reserva que alguien hizo: no cuenta en «reservas» ni en «vencidas sin pagar».
 - calcular: las métricas del panel (GET /api/reservas/admin/metricas), por canal y via. El demo y los negocios
   marcados como prueba quedan afuera salvo que se pidan, y aun así van en filas y totales aparte (de_prueba = true).
 
@@ -28,7 +31,7 @@ from ..db import sesion
 from . import disponibilidad, faltas
 from .clientes import CANALES
 from .disponibilidad import DatoInvalido, NoExiste, es_id
-from .modelos import ZONA_HORARIA, Contador, Negocio, Pago, Recurso, Regla, Reserva
+from .modelos import ZONA_HORARIA, Contador, Envio, Espera, Negocio, Pago, Recurso, Regla, Reserva
 
 # De qué link vino una reserva de la web. Lista fija: lo que no está acá se guarda como «otro».
 VIAS = ("qr", "instagram", "google", "whatsapp_link", "link", "otro")
@@ -131,6 +134,15 @@ class FilaDeMetricas(BaseModel):
                     "hubo ninguna.")
     fuera_de_horario: int = Field(description="Reservas hechas en un momento en que el negocio no atiende (según sus "
                                               "horarios semanales de hoy).")
+    esperas: int = Field(0, description="Personas que se anotaron en la lista de espera en el rango (por el canal en "
+                                        "que se anotaron; sin via).")
+    ofertas_mandadas: int = Field(0, description="Avisos de «se liberó un turno» que salieron a alguien de la lista de "
+                                                 "espera.")
+    turnos_recuperados: int = Field(0, description="Turnos que se liberaron, se le ofrecieron a alguien de la lista de "
+                                                   "espera y quedaron confirmados. Ya están contados en «reservas» y "
+                                                   "en «confirmadas».")
+    senas_recuperadas_pesos: int = Field(0, description="Las señas de esos turnos recuperados, en pesos (cobradas en "
+                                                        "la cuenta del negocio). Ya están contadas en senas_pesos.")
 
 
 class NegocioDeLasMetricas(BaseModel):
@@ -183,7 +195,8 @@ class _Suma:
             vencidas_sin_pagar=n["vencidas_sin_pagar"], canceladas=n["canceladas"], asistio=n["asistio"],
             ausente=n["ausente"], senas_cobradas=n["senas_cobradas"], senas_pesos=n["senas_pesos"],
             porcentaje_retenidas_confirmadas=porcentaje, minutos_promedio_retener_a_confirmar=promedio,
-            fuera_de_horario=n["fuera_de_horario"])
+            fuera_de_horario=n["fuera_de_horario"], esperas=n["esperas"], ofertas_mandadas=n["ofertas_mandadas"],
+            turnos_recuperados=n["turnos_recuperados"], senas_recuperadas_pesos=n["senas_recuperadas_pesos"])
 
 
 def _leer_fecha(valor: str | None, nombre: str) -> date | None:
@@ -246,6 +259,7 @@ def calcular(desde: str | None = None, hasta: str | None = None, negocio_id: str
         if ids:
             _contadores(s, filas, ids, de_prueba, primero, ultimo)
             _reservas(s, filas, ids, de_prueba, primero, ultimo, momento)
+            _lista_de_espera(s, filas, ids, de_prueba, primero, ultimo)
         por_negocio = faltas.calcular(s, incluidos, momento) if con_faltas else {}
 
     ordenadas = sorted(filas.items(), key=lambda item: (item[0][0], item[0][1], item[0][2]))
@@ -291,11 +305,18 @@ def _reservas(s, filas, ids, de_prueba, primero: date, ultimo: date, momento: da
         .group_by(Pago.reserva_id))}
     vencida = or_(Reserva.estado == "vencida", and_(Reserva.estado == "retenida", Reserva.vence <= momento))
     consulta = select(Reserva.id, Reserva.negocio_id, Reserva.origen, Reserva.via, Reserva.estado, Reserva.sena,
-                      Reserva.creado, Reserva.confirmada_en, vencida.label("vencida")).where(en_rango)
+                      Reserva.creado, Reserva.confirmada_en, Reserva.espera_id, vencida.label("vencida")).where(en_rango)
     for r in s.execute(consulta):
+        if r.espera_id is not None and r.confirmada_en is None:
+            # Una oferta de la lista de espera que (todavía) nadie tomó: el horario lo retuvo el sistema, no una
+            # persona que reservó. No es una reserva del embudo ni una seña que no se pagó.
+            continue
         suma = filas[(de_prueba[r.negocio_id], r.origen or "", r.via or "")]
         n = suma.n
         n["reservas"] += 1
+        if r.espera_id is not None:
+            n["turnos_recuperados"] += 1
+            n["senas_recuperadas_pesos"] += int(cobradas.get(r.id, (0, 0))[1])
         if r.sena and r.sena > 0:
             n["retenidas"] += 1
             if r.confirmada_en is not None:
@@ -317,6 +338,24 @@ def _reservas(s, filas, ids, de_prueba, primero: date, ultimo: date, momento: da
         if not any(dia == local.weekday() and regla_desde <= minuto < regla_hasta
                    for dia, regla_desde, regla_hasta in atiende[r.negocio_id]):
             n["fuera_de_horario"] += 1
+
+
+def _lista_de_espera(s, filas, ids, de_prueba, primero: date, ultimo: date) -> None:
+    """Las esperas que se anotaron y las ofertas que salieron en el rango, por el canal de la espera. Los turnos
+    recuperados se cuentan con las reservas (_reservas)."""
+    desde, hasta = _a_utc(primero), _a_utc(ultimo + timedelta(days=1))
+    for negocio, canal, cantidad in s.execute(
+            select(Espera.negocio_id, Espera.origen, func.count(Espera.id))
+            .where(Espera.negocio_id.in_(ids), Espera.creado >= desde, Espera.creado < hasta)
+            .group_by(Espera.negocio_id, Espera.origen)):
+        filas[(de_prueba[negocio], canal or "", "")].n["esperas"] += int(cantidad)
+    for negocio, canal, cantidad in s.execute(
+            select(Envio.negocio_id, Reserva.origen, func.count(Envio.id))
+            .join(Reserva, Reserva.id == Envio.reserva_id)
+            .where(Envio.negocio_id.in_(ids), Envio.tipo == "espera_oferta", Envio.estado == "enviado",
+                   Envio.enviado >= desde, Envio.enviado < hasta)
+            .group_by(Envio.negocio_id, Reserva.origen)):
+        filas[(de_prueba[negocio], canal or "", "")].n["ofertas_mandadas"] += int(cantidad)
 
 
 def a_csv(metricas: Metricas, *, para_excel_en_castellano: bool = False) -> str:

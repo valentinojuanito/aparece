@@ -975,3 +975,77 @@ El detalle está en `contrato-mcp.md` («Ronda 2»). Las decisiones que no son s
 ### Lo que se arregló de paso
 
 - **La prueba de punta a punta de la CI elegía mal el día a la noche:** buscaba el botón del día por «23/12», y cuando hoy ya no quedan horarios cada hora lleva esa fecha en su nombre. Ahora busca el botón del día entero.
+
+## La lista de espera (22/12/2026, rama `puente-espera`)
+
+Lo pidió Valentino: si no hay turno, la persona se anota; cuando un turno se libera, se le ofrece al primero de la lista por un rato corto. El valor para el dueño son los turnos recuperados. Nada de esto confirma una reserva sin pago ni cambia cómo se cobra, y `RESERVAS_SOLO_DEMO` no se tocó.
+
+### Dónde el pedido chocaba con este documento
+
+- **Con `RESERVAS_SOLO_DEMO` cerrado, un negocio real no tiene lista de espera.** El pedido dice que los avisos respetan el interruptor igual que los otros mails. Con el interruptor cerrado, un negocio real no manda mails: una lista de espera que no puede avisar le retendría turnos a gente que no se va a enterar. Entonces `lista_de_espera` es `false` en todo negocio real mientras esté cerrado (y también si los mails o la web no están configurados), `anotar_espera` contesta «Este negocio todavía no tiene lista de espera» y la página no muestra el botón. Los demos sí la tienen, para probarla.
+- **En el demo no se promete el mail.** Vale lo del ensayo del 19/12: el demo le escribe solo a `RESERVAS_DEMO_EMAIL`. Quien se anota en el demo recibe `avisa: false` y un texto que dice que es una lista de prueba. La oferta se arma solo si el email de la espera es esa dirección: a los demás no se les retiene nada.
+- **«Retenida vencida» no es un evento.** Una retenida vence sola, sin que nadie la toque: los bloques se liberan la próxima vez que alguien mira ese horario. No hay un momento en el que avisarle a la lista. Lo hace la tarea periódica (`espera.tarea_periodica`, antes de despachar los mails): vence lo que haya que vencer y ofrece lo que quedó libre. Una cancelación o un horario que libera el dueño sí son eventos, y ofrecen en el momento.
+- **El link del mail no es el link de pago.** El pedido dice «el link a /reservar para pagar la seña». El mail lleva a `/reservar/?n=negocio#o=reserva&c=código`, que muestra el turno y la política; el link de Mercado Pago se crea recién cuando la persona toca «Tomar el turno y pagar la seña». Así un antivirus de correo que abre los links no le crea un cobro a nadie, y la preferencia nace con el vencimiento justo. El código va después de «#», como el de ver y cancelar: no viaja en la dirección. La página lo saca de la barra apenas lo lee y lo deja solo en la pestaña.
+- **El email es obligatorio y el teléfono, opcional.** Al revés que al reservar. El mail es el único aviso que hay. Si la persona toma un turno sin seña y no había dejado teléfono, la pantalla se lo pide ahí: una reserva sin teléfono no existe.
+
+### Cómo se ofrece un turno
+
+- **La oferta es una reserva `retenida`, dueña de sus bloques.** No hay un segundo mecanismo: `espera._ofrecer_una` arma la reserva con `espera_id` y llama a `reservas.ocupar_bloques()` en la misma transacción. El UNIQUE de `res_bloques` decide quién se queda con el horario, igual que entre dos reservas. Por eso `res_espera` no guarda ningún turno.
+- **Dura 20 minutos (`MINUTOS_OFERTA`), aparte de los 15 de una retención.** `RESERVAS_MINUTOS_RETENCION` no cambió.
+- **El orden es el de llegada dentro del negocio** (`orden`, con UNIQUE). Se ofrece a la primera espera `activa` a la que le sirve un horario libre: mismo servicio, y el turno empieza dentro de su ventana.
+- **Las ofertas de un negocio se arman de a una**, con un candado por negocio. Dos cancelaciones a la vez no le ofrecen dos turnos a la misma persona ni el mismo turno a dos: la segunda ve lo que dejó la primera.
+- **Un mismo horario no se le ofrece dos veces a la misma espera.** Si no lo tomó, pasa al siguiente. Si no hay siguiente, queda libre para cualquiera.
+- **El horario tiene que empezar después de los 20 minutos más la anticipación mínima.** Un turno que ya no se podría reservar al final de la oferta no se ofrece.
+- **No se ofrece si el aviso no llegaría** (`avisos.le_llegaria`), ni un servicio con seña en un negocio que hoy no puede cobrarla.
+- **El aviso sale después del commit**, por la bandeja de salida de siempre (`res_envios`, tipo `espera_oferta`). Las ofertas salen primero en cada despacho: tienen 20 minutos y los demás mails no.
+- **El mail muestra la política de cancelación** que quedó guardada en la oferta, igual que antes de pagar. El texto lo arma el código, así que va tal cual, sin el filtro de links que se le pasa a lo que escribe el negocio.
+
+### Tomarla, rechazarla o dejarla vencer
+
+- **Con seña:** tomar la oferta crea el link de pago con el Mercado Pago del negocio (`pagos_mp.tomar_oferta`) y la reserva sigue `retenida`. **Se confirma solo con el pago verificado,** por el mismo camino que cualquier seña. Ninguna tool ni ruta nueva llama a `confirmar`: hay un test que lo mira.
+- **Sin seña:** tomar la oferta pasa por `reservas.retener` (con `oferta=`), el mismo camino que una reserva sin seña de hoy. Suelta los bloques de la oferta y crea la reserva nueva en la misma transacción. La oferta queda `vencida` con `oferta_tomada_en` apuntando a la nueva, y el código del mail pasa a servir para ver y cancelar ese turno.
+- **La reserva que toma una oferta guarda la política de la oferta,** la que se le mostró en el mail, aunque el negocio la haya cambiado en esos minutos.
+- **Rechazarla es cancelar** con el código del mail. La espera vuelve a `activa` y el turno pasa al siguiente.
+- **Si vence, pasa al siguiente.** La espera vuelve a `activa` y sigue en su lugar.
+- **Pago tardío:** si el pago llega con la oferta vencida, es el caso de siempre. Si el horario sigue libre, se confirma; si ya lo tiene otro, queda `pago_sin_turno` y se le avisa al negocio para que devuelva. No hay un camino nuevo.
+- **Reservar por otro lado mientras se tiene una oferta** no rompe nada: son dos reservas en horarios distintos. La oferta vence sola si no la toma.
+- **Salir de la lista con una oferta en curso** no toca la reserva: sigue su plazo y la tarea periódica la vence.
+
+### El dueño
+
+- **Un horario que el dueño ocupó o cerró no se ofrece:** no es un horario libre para el motor, así que la lista nunca lo ve. **Uno que libera, o un día que vuelve a abrir, sí,** y en el momento.
+- **Una cancelación del dueño puede dejar el horario retenido 20 minutos para la lista.** Si quiere dar ese horario por fuera, la agenda le dice que está guardado para la lista de espera.
+- **«Turnos recuperados» sale solo con la clave o la llave del dueño,** no en la agenda pública del demo. Cuenta los últimos 30 días y no cuenta los que después se cancelaron. Las métricas del panel sí los cuentan, por `confirmada_en`, igual que `confirmadas`.
+- **La agenda marca el turno** («Lista de espera») y, mientras nadie lo tomó, dice «Guardado para la lista de espera» en vez de «Espera la seña». Sigue mostrando solo la inicial. El link del dueño no ganó ningún permiso: no ve quién espera, solo cuántos.
+
+### Datos y límites
+
+- **De la persona, lo mismo que en una reserva y nada más:** nombre, email y, si lo deja, teléfono. Sin campos de texto libre. Se borran 12 meses después del último día pedido. La página de privacidad lo dice.
+- **Hasta 3 esperas vivas por casilla o por teléfono.** Las del demo se cuentan aparte, como las retenidas.
+- **La baja es un link con una llave que solo da de baja** (`/reservar/espera/?e=…#k=…`). Se guarda tal cual, como la del resumen semanal, porque cada mail la repite. La página pide tocar un botón: abrir el link no saca a nadie.
+- **`espera_id` no es clave foránea.** SQLite no deja sacar después una columna que lo sea, y la migración del puente solo agrega.
+- **En la web se anota para los días sin horarios que se están mirando.** Por un agente, para los días que la persona pida.
+- **Los límites de siempre:** `anotar_espera` y las tres rutas nuevas gastan del mismo balde de escritura por IP que reservar y cancelar. Tomar una oferta sin seña pasa por `retener`, así que le valen los topes por teléfono de cualquier reserva.
+
+### Lo que cambió con las rondas de agentes
+
+`anotar_espera` se probó con los tres asistentes simulados y un juez, en tres rondas (el detalle, en `contrato-mcp.md`, «La lista de espera, probada con agentes»). Ningún error grave en ninguna. Lo que decidí a partir de ahí:
+
+- **En el demo no se promete el mail ni antes ni después de anotar.** La descripción lo dice por `demo = true`, que el agente conoce antes de llamar; `avisa` llega recién en la respuesta.
+- **Sin lista de espera, el agente lo dice y no promete avisar él.** No puede avisar después ni volver a mirar solo.
+- **La lista es por día entero.** No se anota «por las dudas» ni por otra hora u otro profesional si queda algún horario.
+- **El turno ofrecido no se toma desde el chat.** No hay tool para eso, a propósito: con seña lo confirma solo el pago, y el link del mail es la prueba de que la casilla es de quien se anotó. Con el código del mail un agente puede ver la oferta y rechazarla, nada más. Si la persona perdió el mail, no hay reenvío: el turno pasa a la siguiente y ella sigue en la lista.
+- **No hay tool para salir de la lista ni para ver una espera.** Se sale con `link_baja`. Sumar tools por las dudas agranda lo que un agente puede hacer mal; se ve con uso real.
+
+### Límites conocidos
+
+- **A quien ya gastó el tope de mails del día no se le guarda un turno** (5 por casilla, o el tope diario del servidor): no se enteraría a tiempo. El turno va al siguiente y esa persona sigue en la lista, en su lugar. Salió de la revisión del código: antes la oferta quedaba 20 minutos guardada sin aviso.
+- **La lista se lee entera, de a 200 esperas y en orden de llegada.** Muchas esperas a las que hoy no les sirve nada no tapan a la que viene después. En el demo, donde se anota cualquiera, se leen solo las de `RESERVAS_DEMO_EMAIL`. También salió de la revisión.
+- **Un pago tardío puede dejar a la misma persona con dos turnos guardados un rato.** Si paga una oferta vencida cuando ya se le guardó otra, la primera se confirma (el horario seguía libre) y la segunda sigue retenida hasta que vence, 20 minutos como mucho. No se suelta antes para no tocar dos reservas en una misma transacción.
+- **Repetir el mismo pedido devuelve la misma espera, con su link de baja.** Hay que saber el nombre, el email, el servicio y los días exactos, y con ese link solo se puede salir de la lista. Es lo mismo que ya pasa con `ya_existia` al reservar.
+- **En el demo, que llegue o no una oferta dice si el email es el de `RESERVAS_DEMO_EMAIL`.** Hay que ser dueño de esa casilla para verlo, así que no sirve para adivinarla.
+- **El email no se verifica al anotarse.** Quien se anota con un email ajeno le hace llegar a esa casilla, como mucho, los mails de las ofertas (con el tope de 5 por día, el link para salir de la lista y la línea «si no te anotaste vos, ignorá este mail»), y demora 20 minutos cada turno que se le guarda. Lo frenan el límite por IP y el tope de 3 esperas. Verificar el email con un mail de confirmación se decide con uso real: suma un paso a quien se anota de verdad.
+- **Las ofertas salen a cualquier hora,** también de madrugada. Un horario de silencio se decide con uso real.
+- **Una oferta que nadie tomó no cuenta** en «reservas» ni en «vencidas sin pagar» de las métricas: no es una reserva que alguien hizo.
+- **El aviso es solo por mail.** WhatsApp, cuando Meta apruebe.
+- **Esto no devuelve plata.** Si alguien paga una oferta vencida y el horario ya es de otro, devuelve el negocio, como siempre.

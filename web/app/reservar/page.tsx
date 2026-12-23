@@ -19,6 +19,7 @@ import {
   guardarEnLaPestana,
   guardarReserva,
   horaDe,
+  leerOferta,
   limpiarGuardado,
   olvidarPedido,
   pesos,
@@ -33,7 +34,9 @@ import {
   type ServiciosDelNegocio,
   viaDeLaDireccion,
 } from "./_lib/api";
+import { AvisameSiSeLibera, diasSinHorarios, type DatosDeContacto } from "./avisame";
 import { IconoCalendario, IconoPersona, IconoReloj, IconoSeguir, IconoVolver } from "./_lib/iconos";
+import { Oferta } from "./oferta";
 import { destinoDeLosLinks } from "./_lib/compartir";
 import { jsonLd, ponerEnElHead } from "./_lib/jsonld";
 import {
@@ -63,6 +66,10 @@ import {
 //
 // Tres pasos, uno por pantalla: el servicio, el día y el horario, y los datos (con el resumen arriba y el botón fijo
 // abajo). Lo escrito en el paso 3 vive arriba de todo: si el horario se ocupa y se elige otro, no se pierde.
+//
+// La lista de espera (mejora 3): si no hay horarios y el negocio la tiene, en el paso 2 aparece «Avisame si se libera»
+// (avisame.tsx). Y si la dirección trae «#o=NUMERO&c=CODIGO» (el link del mail de un turno que se liberó), en lugar de
+// los pasos se muestra ese turno para tomarlo (oferta.tsx).
 export default function Pagina() {
   return (
     <Suspense fallback={<Cargando texto="Cargando los turnos…" />}>
@@ -107,6 +114,23 @@ function Reservar() {
   // empezar) se descarta, para que nunca queden horarios de un servicio bajo el nombre de otro.
   const pedidoHorarios = useRef(0);
   const arriba = useRef<HTMLDivElement>(null);
+
+  // El turno que se le ofreció por la lista de espera, si se llegó con el link del mail. undefined: todavía no se miró.
+  const [oferta, setOferta] = useState<{ reserva: string; codigo: string } | null | undefined>(undefined);
+  useEffect(() => {
+    const leida = leerOferta(window.location.hash);
+    if (leida?.delLink && FORMA_ID.test(negocioId)) {
+      guardarEnLaPestana(leida.reserva, leida.codigo);
+      window.history.replaceState(window.history.state, "", `/reservar/?n=${negocioId}#o=${leida.reserva}`);
+    }
+    setOferta(leida);
+  }, [negocioId]);
+
+  // De la oferta a la página de siempre: la barra queda sin el código.
+  function verHorarios() {
+    window.history.replaceState(window.history.state, "", `/reservar/?n=${negocioId}`);
+    setOferta(null);
+  }
 
   useEffect(() => {
     limpiarGuardado();
@@ -332,6 +356,10 @@ function Reservar() {
     }
   }
 
+  if (oferta === undefined) return <Cargando texto="Cargando los turnos…" />;
+  if (oferta && FORMA_ID.test(negocioId)) {
+    return <Oferta reserva={oferta.reserva} codigo={oferta.codigo} alVerHorarios={verHorarios} />;
+  }
   if (fallaFicha) {
     return (
       <Mensaje titulo="No pudimos abrir la página" texto={fallaFicha} tono="error">
@@ -446,6 +474,20 @@ function Reservar() {
           alElegirQuien={setQuien}
           alElegirHorario={elegirHorario}
           alPedirMas={(desde) => cargarHorarios(servicio, desde)}
+          espera={
+            ficha.lista_de_espera
+              ? {
+                  negocioId,
+                  demo: n.demo,
+                  datos: { nombre, telefono, email },
+                  alCambiar: (d) => {
+                    if (d.nombre !== undefined) setNombre(d.nombre);
+                    if (d.telefono !== undefined) setTelefono(d.telefono);
+                    if (d.email !== undefined) setEmail(d.email);
+                  },
+                }
+              : null
+          }
         />
       )}
 
@@ -694,8 +736,17 @@ function PasoHorario(props: {
   alElegirQuien: (quien: string) => void;
   alElegirHorario: (h: HorarioLibre) => void;
   alPedirMas: (desde?: string) => void;
+  // null si el negocio no tiene lista de espera.
+  espera: {
+    negocioId: string;
+    demo: boolean;
+    datos: DatosDeContacto;
+    alCambiar: (datos: Partial<DatosDeContacto>) => void;
+  } | null;
 }) {
   const { servicio, tandas, cargando, falla } = props;
+  // Los días sin ningún horario que se están mirando: para esos se ofrece la lista de espera.
+  const sinHorarios = cargando ? null : diasSinHorarios(tandas);
   const horarios = tandas.flatMap((t) => t.horarios);
   const ultima = tandas.at(-1);
   const puedeVerMas = !!ultima && ultima.hasta < ultima.reservable_hasta;
@@ -858,6 +909,17 @@ function PasoHorario(props: {
         >
           Ver más días
         </button>
+      )}
+      {props.espera && sinHorarios && !falla && (
+        <AvisameSiSeLibera
+          key={`${servicio.servicio_id}:${sinHorarios.desde}:${sinHorarios.hasta}`}
+          negocioId={props.espera.negocioId}
+          demo={props.espera.demo}
+          servicio={servicio}
+          dias={sinHorarios}
+          datos={props.espera.datos}
+          alCambiar={props.espera.alCambiar}
+        />
       )}
     </section>
   );

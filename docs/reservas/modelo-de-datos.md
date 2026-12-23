@@ -10,12 +10,15 @@ res_negocios ─┬─ res_recursos ──── res_reglas
               │                ├─ res_pagos
               │                └─ res_accesos   (huellas de los códigos para ver y cancelar)
               ├─ res_bloqueos ─── res_bloques   (horarios que el dueño dio por fuera)
+              ├─ res_espera ───── res_reservas  (la lista de espera; el turno que se le ofrece lleva espera_id)
               ├─ res_conexiones_mp (links para conectar su Mercado Pago)
               ├─ res_avisos        (lo que el negocio tiene que saber o hacer)
               ├─ res_envios        (mails para mandar: la bandeja de salida)
               └─ res_contadores    (visitas y búsquedas por día: solo números)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+**Lista de espera (rama `puente-espera`):** `res_espera` es nueva y `create_all` la crea sola. Hay una columna nueva en una tabla que ya existía, `res_reservas.espera_id`, con su índice `ix_res_reservas_espera_id`: los agrega `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. No hay que tocar nada en Neon.
 
 **«Recordar» (rama `puente-recordar`):** una columna nueva, `res_reservas.recordatorio_abierto`. La agrega `db.iniciar()` al arrancar. No hay que tocar nada en Neon.
 
@@ -106,6 +109,7 @@ Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negoc
 | `recordatorio_abierto` | Cuándo tocó el dueño «Recordar» por última vez. Ni el texto ni si lo mandó, que no lo sabemos. Vacía si nunca. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
+| `espera_id` | (Lista de espera.) Si el turno salió de la lista de espera, la espera a la que se le ofreció. Vacía en todas las demás. Una reserva `retenida` con `espera_id` y sin `confirmada_en` es una **oferta**: el horario está guardado 20 minutos para esa persona y todavía no lo tomó. No es clave foránea (SQLite no deja sacar después una columna que lo sea); el número lo pone solo `espera.py`. |
 | `politica_version`, `politica_texto` | (Ficha.) Lo que la persona aceptó al reservar: la versión de la política de cancelación del negocio en ese momento y el **texto exacto** que se le mostró. Se escriben una sola vez, al retener, y **no se editan nunca**: el modelo rechaza cualquier cambio (`before_update`). Versión 0 = el negocio no tenía política cargada, y el texto es la frase fija que se mostró. Vacías (NULL) en las reservas de antes de estas columnas. Junto con `servicio_nombre`, `precio`, `sena`, `inicio` y `fin`, que ya eran copias, son el registro de lo aceptado. |
 
 La base tampoco acepta una reserva que termina antes de empezar, con buffer que no sea múltiplo de 5 o con plata negativa.
@@ -121,6 +125,26 @@ Para que ese UNIQUE alcance, `inicio` tiene que caer siempre justo en un múltip
 ### res_bloqueos: los horarios que el dueño dio por fuera
 
 `negocio_id`, `recurso_id`, `inicio`, `fin` y `rotulo` (`whatsapp`, `telefono`, `mostrador` o vacío: una lista fija, no un texto libre). No es una reserva: no tiene nombre, teléfono, seña ni estado, y no cuenta en las métricas. Ocupa sus `res_bloques` con el mismo `reservas.ocupar_bloques()` y en la misma transacción que lo crea. Liberarlo borra la fila y sus bloques. Los días cerrados no van acá: son `res_excepciones` de todo el negocio.
+
+### res_espera: la lista de espera
+
+Alguien que no encontró turno y quiere que le avisen si se libera uno (`espera.py`). No es una reserva: no ocupa bloques ni guarda un horario.
+
+| Columna | Qué guarda |
+| --- | --- |
+| `negocio_id`, `servicio_id` | Qué espera. |
+| `desde`, `hasta` | La ventana: le sirve un turno que empiece en `[desde, hasta)`. Son días enteros de Buenos Aires, guardados en UTC. Cuando llega `hasta`, la espera vence sola. |
+| `nombre`, `email`, `telefono` | Lo único de la persona. El email es obligatorio (es el único aviso por ahora); el teléfono es opcional y queda vacío (`''`) si no lo dejó. No hay campos de texto libre: nada de motivos ni notas. |
+| `casilla` | El email llevado a su casilla (sin mayúsculas, sin «+algo» y, en Gmail, sin puntos), para contar el tope por persona. Sale del email: no es un dato más. |
+| `estado` | `activa` → `ofrecida` (se le retuvo un turno: la reserva con su `espera_id`) → `reservo` (lo tomó y quedó confirmado). Una `ofrecida` que no tomó el turno, o lo rechazó, vuelve a `activa`. `activa` → `vencida` (terminó la ventana) o `baja` (salió con su link). |
+| `orden` | El orden de llegada dentro del negocio: 1, 2, 3… Con `UNIQUE(negocio_id, orden)`. Las ofertas van siempre a la de menor `orden` a la que le sirve el horario. |
+| `origen` | El canal por donde se anotó, de la misma lista fija que `res_reservas.origen`. Lo pone el código. |
+| `baja_llave` | La llave del link para salir de la lista. Se guarda tal cual (como la del resumen semanal): el mail de cada oferta la repite, y solo sirve para salir de la lista. No muestra datos ni toma turnos. |
+| `datos_borrados` | Cuándo se borraron nombre, email, teléfono y llave: 12 meses después del fin de la ventana (`retencion.py`). La fila queda, sin datos de la persona, para las métricas. |
+
+La base no acepta una ventana al revés (`ck_res_espera_ventana`) ni un estado fuera de la lista (`ck_res_espera_estado`). Una persona puede tener hasta 3 esperas `activa` u `ofrecida` a la vez, contadas por casilla o por teléfono; las del negocio de demostración se cuentan aparte.
+
+La tabla no guarda qué turno se le ofreció: eso está en `res_reservas` (`espera_id`). Así el horario lo cuida el mismo candado de siempre (`res_bloques`) y no hay dos lugares que digan cosas distintas.
 
 ### res_pagos: la seña de una reserva
 
@@ -162,7 +186,7 @@ Un mail que hay que mandar (más adelante, un WhatsApp). Se anota en la misma tr
 | --- | --- |
 | `id` | Un uuid4 en hexadecimal: es también la clave de idempotencia en Resend, y no se puede repetir entre una base de prueba y la de producción que usen la misma cuenta. |
 | `clave` | Qué evento es y para quién, por ejemplo `reserva_confirmada:<reserva>:persona:mail` o `aviso:<aviso>:negocio:mail`. Tiene UNIQUE (`uq_res_envios_clave`): cada aviso sale una sola vez aunque el aviso de Mercado Pago llegue repetido o en paralelo. |
-| `tipo` | `reserva_confirmada`, `reserva_cancelada`, `resumen_semanal` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). La clave del resumen lleva el lunes de la semana (`resumen_semanal:<negocio>:<lunes>:negocio:mail`): por eso sale una sola vez por semana. |
+| `tipo` | `reserva_confirmada`, `reserva_cancelada`, `espera_oferta` (el aviso de la lista de espera: caduca cuando vence la oferta), `resumen_semanal` o el tipo del aviso al negocio (`pago_sin_turno`, `mp_corte`…). La clave del resumen lleva el lunes de la semana (`resumen_semanal:<negocio>:<lunes>:negocio:mail`): por eso sale una sola vez por semana. |
 | `destinatario`, `canal` | `negocio` o `persona`; `mail`. **La dirección no se guarda acá:** se lee al mandar, del negocio o de la reserva. |
 | `negocio_id`, `reserva_id`, `aviso_id` | De qué es. |
 | `estado` | `pendiente`, `enviando` (lo tomó un envío en curso), `enviado`, `fallido` (no se reintenta más), `sin_destino` (no hay dirección), `caducado` (ya no servía: empezó el turno, o pasaron 7 días de un aviso al negocio) o `sin_efecto` (la reserva ya no estaba como decía el aviso; o, en un `sena_devuelta`, el turno ya había empezado). Un mail que pasó el tope de mails queda `pendiente`, con `error` `tope_direccion` o `tope_del_dia`. |

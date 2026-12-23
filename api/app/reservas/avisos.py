@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, exists, insert, or_, select, update
+from sqlalchemy import and_, case, event, exists, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,7 +38,7 @@ from .ajustes import _entero, _texto, solo_demo
 from .canales import Canal, FallaDeEnvio
 from .clientes import _EMAIL, LARGO_EMAIL
 from .mail import CanalMail, ajustes_mail
-from .modelos import ZONA_HORARIA, Aviso, Envio, Negocio, Pago, Recurso, Reserva, Servicio
+from .modelos import ZONA_HORARIA, Aviso, Envio, Espera, Negocio, Pago, Recurso, Reserva, Servicio
 
 registro = logging.getLogger(__name__)
 
@@ -71,6 +71,8 @@ TEXTOS = {
 AVISOS_DE_PLATA = ("pago_sin_turno", "pago_doble", "sena_devuelta", "pago_no_coincide")
 # Los de una reserva: van al negocio y a la persona. No quedan en res_avisos (no hay nada que hacer: es informativo).
 TIPOS_DE_RESERVA = ("reserva_confirmada", "reserva_cancelada")
+# A quien estaba en la lista de espera (espera.py): se liberó un turno y lo tiene guardado un rato. Va solo a la persona.
+OFERTA = "espera_oferta"
 
 # Los canales andando. Para sumar WhatsApp: su canal acá (ver canales.Canal). reservas.py no cambia.
 CANALES: dict[str, Canal] = {"mail": CanalMail()}
@@ -148,6 +150,16 @@ def anotar_reserva(s, reserva: Reserva, tipo: str, *, ahora: datetime | None = N
             s.add(Envio(clave=f"{tipo}:{reserva.id}:{destinatario}:{canal}", tipo=tipo, destinatario=destinatario,
                         canal=canal, negocio_id=reserva.negocio_id, reserva_id=reserva.id, proximo=momento,
                         caduca=reserva.inicio))
+    _despertar_despues_del_commit(s)
+
+
+def anotar_oferta(s, reserva: Reserva, *, ahora: datetime | None = None) -> None:
+    """A alguien de la lista de espera se le acaba de retener un turno (espera.py): anota el aviso, en la transacción
+    de quien llama. Sale después del commit, como todos, y deja de intentarse cuando vence la oferta."""
+    momento = ahora or _ahora()
+    for canal in CANALES:
+        s.add(Envio(clave=f"{OFERTA}:{reserva.id}:persona:{canal}", tipo=OFERTA, destinatario="persona", canal=canal,
+                    negocio_id=reserva.negocio_id, reserva_id=reserva.id, proximo=momento, caduca=reserva.vence))
     _despertar_despues_del_commit(s)
 
 
@@ -271,6 +283,21 @@ def avisa_por_mail(negocio: Negocio) -> bool:
             and CANALES["mail"].configurado())
 
 
+def le_llegaria(negocio: Negocio, email: str) -> bool:
+    """¿Saldría hoy un mail de este negocio a esa dirección? Las mismas reglas que _direccion, para saberlo antes de
+    anotar el envío: la lista de espera no le retiene un turno a quien no se va a enterar. El de demostración le
+    escribe solo a RESERVAS_DEMO_EMAIL; los demás, a nadie con RESERVAS_SOLO_DEMO cerrado y, con el remitente de
+    prueba, solo a esa misma dirección. Hace falta también la web: el mail lleva el link para tomar el turno."""
+    if not CANALES["mail"].configurado() or mensajes.web_url() is None or not email:
+        return False
+    de_quien_prueba = bool(_email_del_demo()) and email.lower() == _email_del_demo()
+    if negocio.demo:
+        return de_quien_prueba
+    if solo_demo():
+        return False
+    return de_quien_prueba or not remitente_de_prueba()
+
+
 def recibe_codigo(reserva: Reserva, negocio: Negocio) -> bool:
     """¿Le va a llegar a la persona el código para ver y cancelar cuando el turno quede confirmado? Si dejó email y
     hay un canal andando que le escribe (hoy, el mail). Lo que dice reservar al agente sale de acá: nunca promete un
@@ -294,15 +321,33 @@ def buzon(email: str) -> str:
 def _tope_alcanzado(s, para: str, momento: datetime) -> str | None:
     """¿Pasa el tope de mails a personas? Devuelve cuál (tope_direccion o tope_del_dia), o None. Solo cuenta los que
     salieron en las últimas 24 horas (como mucho el tope del día: se comparan en Python, con la casilla)."""
-    desde = momento - timedelta(days=1)
-    direcciones = s.scalars(select(Reserva.cliente_email).select_from(Envio)
-                            .join(Reserva, Reserva.id == Envio.reserva_id)
-                            .where(Envio.destinatario == "persona", Envio.estado == "enviado",
-                                   Envio.enviado > desde)).all()
+    direcciones = _a_personas_en_un_dia(s, momento)
     casilla = buzon(para)
     if sum(1 for d in direcciones if d and buzon(d) == casilla) >= TOPE_POR_DIRECCION:
         return "tope_direccion"
     return "tope_del_dia" if len(direcciones) >= tope_diario() else None
+
+
+def _a_personas_en_un_dia(s, momento: datetime) -> list[str]:
+    """Las direcciones de los mails a personas que salieron en las últimas 24 horas (una por mail)."""
+    return list(s.scalars(select(Reserva.cliente_email).select_from(Envio)
+                          .join(Reserva, Reserva.id == Envio.reserva_id)
+                          .where(Envio.destinatario == "persona", Envio.estado == "enviado",
+                                 Envio.enviado > momento - timedelta(days=1))).all())
+
+
+def con_cupo(s, momento: datetime):
+    """Para la lista de espera: una función que dice si a esa dirección todavía le puede salir un mail hoy (no pasó
+    el tope por dirección ni se gastó el del día). Lee los envíos una sola vez. A quien ya no le puede salir no se le
+    retiene un turno: no se enteraría hasta que el tope afloje, con la oferta ya vencida."""
+    direcciones = _a_personas_en_un_dia(s, momento)
+    if len(direcciones) >= tope_diario():
+        return lambda email: False
+    por_casilla: dict[str, int] = {}
+    for direccion in direcciones:
+        if direccion:
+            por_casilla[buzon(direccion)] = por_casilla.get(buzon(direccion), 0) + 1
+    return lambda email: por_casilla.get(buzon(email), 0) < TOPE_POR_DIRECCION
 
 
 # --- Despachar (después del commit) ---
@@ -333,8 +378,11 @@ def _despachar(listos: list[str], ahora: datetime | None) -> dict[str, int]:
     momento = reloj()
     try:
         with sesion() as s:
+            # Primero las ofertas de la lista de espera: son las únicas con los minutos contados (el turno se guarda
+            # un rato y el mail es la única forma de enterarse). Después, del más viejo al más nuevo.
             ids = s.scalars(select(Envio.id).where(Envio.canal.in_(listos), _para_tomar(momento))
-                            .order_by(Envio.creado, Envio.id).limit(POR_VUELTA)).all()
+                            .order_by(case((Envio.tipo == OFERTA, 0), else_=1), Envio.creado, Envio.id)
+                            .limit(POR_VUELTA)).all()
     except Exception as error:  # noqa: BLE001  la base no responde: la vuelta que viene
         registro.warning("Reservas: no se pudieron leer los envíos pendientes (%s)", type(error).__name__)
         return {}
@@ -410,6 +458,10 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, momento
     volvió a conectar."""
     if envio.tipo == "reserva_confirmada":
         return reserva is not None and reserva.estado == "confirmada"
+    if envio.tipo == OFERTA:
+        # «Te lo guardamos hasta…» vale mientras la oferta siga retenida y no haya vencido.
+        return reserva is not None and reserva.estado == "retenida" and reserva.vence is not None \
+            and reserva.vence > momento
     if envio.tipo == RESUMEN:
         return resumen.encendido() and negocio.activo and negocio.resumen_baja is None and bool(negocio.resumen_llave)
     if envio.tipo == "sena_devuelta":
@@ -450,7 +502,7 @@ def _preparar(s, envio: Envio, momento: datetime):
     negocio = s.get(Negocio, envio.negocio_id)
     reserva = s.get(Reserva, envio.reserva_id) if envio.reserva_id else None
     canal = CANALES.get(envio.canal)
-    if canal is None or negocio is None or (envio.tipo in TIPOS_DE_RESERVA and reserva is None):
+    if canal is None or negocio is None or (envio.tipo in (*TIPOS_DE_RESERVA, OFERTA) and reserva is None):
         return "sin_destino"
     if not _vigente(s, envio, negocio, reserva, momento):
         return "sin_efecto"
@@ -479,6 +531,18 @@ def _preparar(s, envio: Envio, momento: datetime):
         return mensajes.a_la_persona_confirmada(turno, codigo=codigo, responder_a=responder_a), para
     if envio.tipo == "reserva_cancelada" and envio.destinatario == "persona":
         return mensajes.a_la_persona_cancelada(turno, responder_a=responder_a), para
+    if envio.tipo == OFERTA:
+        # El código largo para tomar el turno: como el de la confirmación, uno nuevo por intento y en la base solo su
+        # huella. La llave de la baja sale de la espera (solo sirve para salir de la lista).
+        llave = s.scalar(select(Espera.baja_llave).where(Espera.id == reserva.espera_id)) if reserva.espera_id else None
+        codigo = accesos.nuevo()
+        mensaje = mensajes.a_la_persona_oferta(
+            turno, codigo=codigo, hasta=reserva.vence, politica=reserva.politica_texto, responder_a=responder_a,
+            link_baja=mensajes.link_de_baja_de_espera(reserva.espera_id, llave) if llave else None)
+        if mensaje is None:
+            return "sin_destino"
+        accesos.guardar(s, reserva, codigo, "mail")
+        return mensaje, para
     if envio.tipo in TIPOS_DE_RESERVA:
         return mensajes.al_negocio_reserva(turno, envio.tipo), para
     aviso = s.get(Aviso, envio.aviso_id) if envio.aviso_id else None

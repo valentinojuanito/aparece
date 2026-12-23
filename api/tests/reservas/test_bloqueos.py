@@ -4,6 +4,7 @@ Lo central: ocupar usa los mismos bloques que una reserva, así que nunca pisa u
 ocupado; y la carrera entre los dos la decide la base.
 """
 
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -361,7 +362,8 @@ def test_los_bloqueos_y_cierres_se_ven_en_la_agenda_con_lo_que_hace_falta_para_o
 def test_la_agenda_no_muestra_nombre_entero_telefono_ni_email(base):
     pedido = _pedido(VIERNES, "12:00") | {"email": "juana@example.com"}
     assert base.post("/api/reservas/reservas", json=pedido).status_code == 201
-    texto = str(_agenda(base, _llave()))
+    # Sin los números de reserva: son al azar y cada tanto traen «1234» o «5555» por casualidad.
+    texto = re.sub(r"\b[0-9a-f]{32}\b", "", str(_agenda(base, _llave())))
     for dato in ("Juana", "Prueba", "5555", "1234", "juana@"):
         assert dato not in texto
 

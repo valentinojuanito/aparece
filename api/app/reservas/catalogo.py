@@ -89,6 +89,9 @@ class ServiciosDelNegocio(BaseModel):
     avisa_por_mail: bool = Field(description="true si a quien deja su email al reservar le llega por mail la "
                                              "confirmación con el código para ver y cancelar. false en el negocio de "
                                              "demostración o si los mails no están andando: no lo prometas.")
+    lista_de_espera: bool = Field(False, description="true si, cuando no hay horarios libres, se puede anotar a la "
+                                                     "persona en la lista de espera del negocio (anotar_espera). false: "
+                                                     "no la ofrezcas.")
     politica: PoliticaPublica = Field(description="La política de cancelación del negocio, armada por el sistema con "
                                                   "los datos que cargó. Leele «texto» a la persona antes de reservar "
                                                   "y de pagar una seña, tal cual; si cargada es false, decile que el "
@@ -316,7 +319,8 @@ def ver_servicios(negocio_id: object) -> ServiciosDelNegocio:
         avisos.append(SIN_SENAS)
     return ServiciosDelNegocio(
         negocio=ficha_del(negocio), toma_senas=senas, sena_simulada=sena_simulada(negocio), servicios=ofrecidos,
-        avisa_por_mail=avisa_por_mail(negocio), politica=de_cancelacion, avisos=avisos)
+        avisa_por_mail=avisa_por_mail(negocio), lista_de_espera=lista_de_espera(negocio), politica=de_cancelacion,
+        avisos=avisos)
 
 
 def sena_simulada(negocio: Negocio) -> bool:
@@ -328,3 +332,17 @@ def avisa_por_mail(negocio: Negocio) -> bool:
     from . import avisos  # avisos importa este módulo: se importa recién acá
 
     return avisos.avisa_por_mail(negocio)
+
+
+def lista_de_espera(negocio: Negocio) -> bool:
+    """¿Este negocio anota gente en su lista de espera (espera.py)? Solo si el aviso de un turno liberado puede salir:
+    los mails andando, con remitente propio y RESERVAS_SOLO_DEMO abierto (avisa_por_mail), y la web configurada (el mail
+    lleva el link para tomar el turno). Cerrado, en un negocio real o de prueba no pasa nada de todo esto.
+
+    El de demostración anota siempre: es para probar, y lo dice. Sus ofertas salen solo para quien se anotó con
+    RESERVAS_DEMO_EMAIL (espera._candidata)."""
+    from . import mensajes  # como avisos: se importa recién acá
+
+    if not negocio.activo:
+        return False
+    return bool(negocio.demo) or (avisa_por_mail(negocio) and mensajes.web_url() is not None)

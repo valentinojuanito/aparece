@@ -65,7 +65,7 @@ async def ciclo():
 
 
 async def _periodica() -> None:
-    from . import avisos, pagos_mp, retencion
+    from . import avisos, espera, pagos_mp, retencion
     from .ajustes import ajustes_mp
 
     while True:
@@ -80,6 +80,12 @@ async def _periodica() -> None:
             await asyncio.to_thread(avisos.anotar_resumenes)
         except Exception as error:  # noqa: BLE001
             logging.getLogger(__name__).warning("Reservas: falló el resumen semanal (%s)", type(error).__name__)
+        # La lista de espera: las esperas y las ofertas que vencieron, y lo que quedó libre sin que nadie avise (una
+        # retención que no se pagó). Antes de los avisos, así los de las ofertas nuevas salen en esta misma vuelta.
+        try:
+            await asyncio.to_thread(espera.tarea_periodica)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: falló la lista de espera (%s)", type(error).__name__)
         # Los avisos que no salieron enseguida (el proveedor caído, la cuota del día, un reintento que tocaba).
         try:
             await asyncio.to_thread(avisos.despachar)

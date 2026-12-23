@@ -54,6 +54,9 @@ export type ServiciosDelNegocio = {
   servicios: ServicioOfrecido[];
   // Si a quien deja su email le llega la confirmación con el link: si es false, la página no lo promete.
   avisa_por_mail: boolean;
+  // Si el negocio anota gente en su lista de espera cuando no hay horarios. La web y la API se publican por separado:
+  // una API de antes no lo manda, y entonces no se ofrece.
+  lista_de_espera?: boolean;
   politica: PoliticaPublica;
   avisos: string[];
 };
@@ -149,6 +152,29 @@ export type ReservaPublica = {
   proximo_paso: string;
   // null en las reservas de antes de que se guardara.
   politica: PoliticaAceptada | null;
+  // true si es un turno que se le ofreció a alguien de la lista de espera y todavía no lo tomó.
+  oferta?: boolean;
+  // Si la oferta (sin seña) ya se tomó: el número de la reserva que quedó hecha.
+  oferta_tomada_en?: string | null;
+  avisos: string[];
+};
+
+// La lista de espera (POST /negocios/{id}/espera): no es una reserva.
+export type EsperaPublica = {
+  espera_id: string;
+  estado: "activa" | "ofrecida" | "reservo" | "vencida" | "baja";
+  ya_estaba: boolean;
+  negocio: { id: string; nombre: string; demo: boolean };
+  servicio: { id: string; nombre: string; duracion_minutos: number; precio: number | null; sena: number };
+  desde: string;
+  hasta: string;
+  minutos_para_tomarlo: number;
+  email: string;
+  telefono: string | null;
+  // false en el negocio de demostración: no se le promete el mail.
+  avisa: boolean;
+  link_baja: string | null;
+  proximo_paso: string;
   avisos: string[];
 };
 
@@ -230,6 +256,16 @@ export const apiReservas = {
   // El mail de los lunes al dueño: dejar de recibirlo, o volver. La llave es la del link del mail y solo sirve para eso.
   resumenPorMail: (negocio: string, llave: string, recibir: boolean) =>
     pedir<{ recibir: boolean }>(`/negocios/${enc(negocio)}/resumen`, { llave, recibir }),
+  // La lista de espera: anotarse cuando no hay horarios (el email es obligatorio: es el único aviso), salir con la
+  // llave del link y tomar el turno que se ofreció, con el número y el código del link del mail.
+  anotarEspera: (
+    negocio: string,
+    pedido: { servicio_id: string; desde: string; hasta: string; nombre: string; email: string; telefono?: string },
+  ) => pedir<EsperaPublica>(`/negocios/${enc(negocio)}/espera`, pedido),
+  salirDeLaEspera: (espera: string, llave: string) =>
+    pedir<{ en_la_lista: boolean }>(`/espera/${enc(espera)}/baja`, { llave }),
+  tomarOferta: (reserva: string, codigo: string, telefono?: string) =>
+    pedir<ReservaPublica>(`/reservas/${enc(reserva)}/oferta`, telefono ? { codigo, telefono } : { codigo }),
 };
 
 // Un pedido que tarda: el plan gratis de Render tarda cerca de un minuto en despertar. A los 3 segundos se avisa.
@@ -283,6 +319,16 @@ export function linkDelTurno(reserva: string, codigo: string): string {
 export function leerFragmento(fragmento: string): { reserva: string; codigo: string } | null {
   const m = /^#r=([A-Za-z0-9_-]{1,32})&c=([A-Za-z0-9_-]{32})$/.exec(fragmento);
   return m ? { reserva: m[1], codigo: m[2] } : null;
+}
+
+// Lee «#o=…&c=…»: el link del mail de la lista de espera (/reservar/?n=ID#o=NUMERO&c=CODIGO). Nada más. El código
+// pasa a la pestaña y la barra queda en «#o=NUMERO» (así se lee al recargar): no queda en el historial.
+export function leerOferta(fragmento: string): { reserva: string; codigo: string; delLink: boolean } | null {
+  const m = /^#o=([A-Za-z0-9_-]{1,32})&c=([A-Za-z0-9_-]{32})$/.exec(fragmento);
+  if (m) return { reserva: m[1], codigo: m[2], delLink: true };
+  const sinCodigo = /^#o=([A-Za-z0-9_-]{1,32})$/.exec(fragmento);
+  const guardado = sinCodigo ? codigoDeLaPestana(sinCodigo[1]) : null;
+  return sinCodigo && guardado ? { reserva: sinCodigo[1], codigo: guardado, delLink: false } : null;
 }
 
 // --- Lo que guarda el navegador ---
