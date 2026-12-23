@@ -682,8 +682,11 @@
         "nombre": "Consultorio Demo",
         "servicio_id": "9a7c5e3b1d28",
         "servicio": "Consulta",
+        "barrio": "Palermo",
+        "precio": null,
         "sena": 0,
         "pide_sena": false,
+        "sena_simulada": true,
         "demo": true
       }
     ],

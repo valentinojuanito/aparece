@@ -436,7 +436,8 @@ def test_sin_resultados_dice_que_negocios_tienen_lista_de_espera(red):
         ("sonrisas-demo", "sonrisas-limpieza", True)]
     assert any("3 negocios que coinciden" in aviso and "lista de espera" in aviso for aviso in r.avisos)
     solo_uno = buscador.buscar_turnos("limpieza dental demo", barrio="Belgrano", desde=domingo, hasta=domingo)
-    assert [(n.negocio_id, n.sena, n.pide_sena) for n in solo_uno.lista_de_espera] == [("sonrisas-demo", 5000, True)]
+    assert [(n.negocio_id, n.barrio, n.precio, n.sena, n.pide_sena, n.sena_simulada)
+            for n in solo_uno.lista_de_espera] == [("sonrisas-demo", "Belgrano", 28000, 5000, True, True)]
     # Con horarios ese día a otra hora no hay lista que ofrecer (anotar_espera tampoco anotaría): lo dice la sugerencia.
     # El jueves, Sonrisas atiende de 12 a 20: a la mañana no hay nada, pero el día tiene horarios.
     a_la_manana = buscador.buscar_turnos("limpieza dental demo", barrio="Belgrano", desde=JUEVES.isoformat(),

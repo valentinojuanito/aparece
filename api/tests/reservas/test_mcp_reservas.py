@@ -303,7 +303,7 @@ def test_buscar_turnos_se_entiende_sola_y_las_demas_tools_mandan_a_ella(demo):
     assert "Nunca preguntes ni pases el motivo de la consulta ni síntomas" in buscar
     assert "vaya a una guardia" in buscar
     assert "«Después de las 18» es noche" in parametros["franja"]
-    assert "preguntale el barrio en vez de adivinar" in parametros["lat"]
+    assert "preguntale el barrio o la ciudad en vez de adivinar" in parametros["lat"]
     assert "«esta semana» es de hoy al domingo" in parametros["desde"]
     assert "máximo 15" in parametros["radio_km"] and "de 1 a 10" in parametros["limite"]
     # El orden: fijo, explicado, y sin recomendar.
@@ -324,12 +324,19 @@ def test_buscar_turnos_se_entiende_sola_y_las_demas_tools_mandan_a_ella(demo):
     assert "no reserves lo más parecido" in buscar
     assert "leésela cuando eligió, antes de reservar" in buscar
     assert "decíselo antes de reservar, no después" in buscar
-    assert "si sena_simulada es true, decí que es simulada" in buscar
+    assert "podés buscar de nuevo con lo que pidió" in buscar
+    assert "no la repitas antes de contársela" in buscar
+    assert "la más barata entre las que publican el precio" in buscar
+    assert "preguntale si quiere reservar igual" in buscar
+    assert "hay_mas = true: coinciden más negocios" in buscar
+    assert "puede venir aunque sin_resultados sea true" in buscar
+    assert "o si el negocio vino en la lista_de_espera de buscar_turnos" in tools["anotar_espera"].description
+    assert "si pide seña y sena_simulada es true, decí que es simulada" in buscar
     assert "buscar_turnos" in tools["reservar"].description
     assert "buscar_turnos" in tools["reservar"].input_schema["properties"]["horario_id"]["description"]
     assert "buscar_turnos" in tools["reservar"].input_schema["properties"]["politica_version"]["description"]
     # Sin resultados: lo que vino, y nada más.
-    assert "Si sin_resultados es true, decilo claro" in buscar
+    assert "Si sin_resultados es true, no hay ningún horario para ofrecer: decilo claro" in buscar
     assert "cambiando solo lo que dice probar_con" in buscar
     assert "no inventes una alternativa" in buscar
     assert "no hay ninguna lista de espera donde anotarse" in buscar

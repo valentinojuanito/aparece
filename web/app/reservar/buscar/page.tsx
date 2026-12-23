@@ -638,7 +638,9 @@ function EnListaDeEspera({
       {n.demo && <span className="r-estado r-estado-sena">Demostración</span>}
       <p className={`text-[17px] font-bold ${n.demo ? "mt-2" : ""}`}>{n.nombre}</p>
       <p className="mt-1 text-[15px] leading-snug text-(--r-texto-2)">
-        {n.servicio}. No tiene turnos libres esos días, pero tiene lista de espera.
+        {n.barrio ? `${n.barrio} · ` : ""}
+        {n.servicio}
+        {n.precio != null ? `, ${pesos(n.precio)}` : ""}. No tiene turnos libres esos días, pero tiene lista de espera.
       </p>
       <AvisameSiSeLibera
         negocioId={n.negocio_id}

@@ -170,8 +170,11 @@ export type ConListaDeEspera = {
   nombre: string;
   servicio_id: string;
   servicio: string;
+  barrio: string | null;
+  precio: number | null;
   sena: number;
   pide_sena: boolean;
+  sena_simulada: boolean;
   demo: boolean;
 };
 
