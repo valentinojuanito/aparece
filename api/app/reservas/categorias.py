@@ -83,7 +83,7 @@ SERVICIOS_CONOCIDOS = (
                      ("tintura", "color", "mechas", "reflejos")),
     ServicioConocido("tratamiento-capilar", "peluqueria",
                      ("nutricion capilar", "tratamiento capilar", "bano de crema"),
-                     ("nutricion", "capilar", "bano de crema"), tambien=("estetica", "barberia")),
+                     ("capilar", "bano de crema"), tambien=("estetica", "barberia")),
     ServicioConocido("barba", "barberia", ("arreglo de barba", "barba", "afeitado"), ("barba", "afeitado"),
                      tambien=("peluqueria",)),
     ServicioConocido("sesion-de-kinesiologia", "kinesiologia",

@@ -88,6 +88,7 @@ def test_nutricion_capilar_es_de_peluqueria_y_no_de_nutricionistas():
     capilar = interpretar("nutrición capilar")
     assert (capilar.categoria, capilar.conocido.clave) == ("peluqueria", "tratamiento-capilar")
     assert capilar.le_sirve("Nutrición capilar") and capilar.le_sirve("Baño de crema")
+    assert not capilar.le_sirve("Asesoría de nutrición")  # la de una estética no es un tratamiento capilar
     assert interpretar("baño nutritivo").categoria is None  # «nutri…» solo ya no nombra la categoría
     assert interpretar("turno con la nutricionista").categoria == "nutricion"
     # «la nutri», como dice la gente, sigue siendo la nutricionista (la palabra entera, no el comienzo de otra).
