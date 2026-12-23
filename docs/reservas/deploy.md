@@ -410,7 +410,7 @@ Para que el dueño vea `reservas.aparece.com.ar` y no una dirección de `onrende
 
 **Los links viejos no se rompen.** Las direcciones de `onrender.com` siguen andando, y lo que se abra ahí pasa solo a la misma página de la nueva. Por eso los servicios de Render **no se renombran ni se borran**, y sus variables viejas se quedan como están.
 
-Respetá el orden: si cambiás la variable (paso F) antes de que la API tenga su dominio (paso C), los avisos de pago van a una dirección que no existe. En ningún paso hace falta copiar una clave.
+Respetá el orden: si cambiás la variable (paso F) antes de que la API tenga su dominio (paso C), los avisos de pago van a una dirección que no existe. En ningún paso hace falta copiar una clave. Hacelo en un momento en que **ningún dueño esté conectando su Mercado Pago**: un link de conexión pedido antes del paso F no sirve después. Si quedó uno sin usar, pedí otro (paso 5).
 
 ### A. Agregar los dos dominios en Render
 
@@ -500,7 +500,7 @@ En [Google Cloud](https://console.cloud.google.com), *Google Auth Platform*:
 Si algo del paso F no anda, se vuelve en unos minutos. **Al revés: primero la web, después la API.**
 
 1. En `aparece-reservas-web`: borrá `RESERVAS_WEB_URL`. *Save, rebuild and deploy*, y esperá a que termine. La dirección vieja deja de redirigir.
-2. En `aparece-reservas-api`: `RESERVAS_WEB_URL` = `https://aparece-reservas-web.onrender.com`, y en `CORS_ORIGINS` sumá la nueva después de una coma: `https://aparece-reservas-web.onrender.com,https://reservas.aparece.com.ar`. Así los links que ya se mandaron con la dirección nueva siguen abriendo. *Save and deploy*.
+2. En `aparece-reservas-api`: `RESERVAS_WEB_URL` = `https://aparece-reservas-web.onrender.com`, y en `CORS_ORIGINS` sumá la nueva después de una coma: `https://aparece-reservas-web.onrender.com,https://reservas.aparece.com.ar`. Así los links que ya se mandaron con la dirección nueva siguen abriendo. Si cargaste un conector de Claude con la dirección nueva, sumá también `api.reservas.aparece.com.ar` a `RESERVAS_MCP_HOSTS`, después de una coma. *Save and deploy*.
 3. En Mercado Pago, la URL de Webhooks vuelve a `https://aparece-reservas-api.onrender.com/api/reservas/mp/avisos` y, si habías cambiado la de redireccionamiento, esa también.
 4. **No borres los dominios en Render ni los registros DNS:** hay links y avisos de pago que ya salieron con ellos.
 
@@ -510,7 +510,7 @@ Si algo del paso F no anda, se vuelve en unos minutos. **Al revés: primero la w
 | --- | --- |
 | La página nueva dice «No pudimos cargar los turnos» | La API duerme (esperá un minuto), o su `RESERVAS_WEB_URL` no es exactamente `https://reservas.aparece.com.ar`. |
 | El navegador dice que el sitio no es seguro o no existe | Falta el certificado o el DNS (pasos B y C). |
-| El chequeo dice «RESERVAS_WEB_URL no es la misma en la API y en la web» | Falta cargarla en uno de los dos, o la web no se volvió a armar. |
+| El chequeo dice «RESERVAS_WEB_URL no es la misma en la API y en la web» | Falta cargarla en uno de los dos, o la web no se volvió a armar. Lo mismo si dice «La web no tiene RESERVAS_WEB_URL» con ✘. |
 | El chequeo dice «La API no responde en https://api.reservas…» | Falta el dominio de la API. Los pagos se confirman igual por la búsqueda de cada 2 minutos, pero arreglalo o volvé atrás. |
 | Mercado Pago dice que la URL de redirección no coincide | Falta la nueva en *Configuración avanzada* (paso E). |
 

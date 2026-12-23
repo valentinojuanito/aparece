@@ -8,14 +8,13 @@ variable al compilar (web/next.config.ts) para los QR y los links de compartir.
 
 Con una dirección de prueba (onrender.com, la compu) no se deduce nada: la API está donde dicen MP_RESERVAS_REDIRECT_URI y
 RESERVAS_MCP_HOSTS, como siempre. Los pasos para cambiarla y para volver atrás: docs/reservas/deploy.md.
+
+No lee api/.env (lo hacen config.py y ajustes.py): scripts/chequeo_render.py importa este archivo y no tiene que ver
+ninguna clave.
 """
 
 import os
 from urllib.parse import urlsplit
-
-from dotenv import load_dotenv
-
-load_dotenv()
 
 VARIABLE = "RESERVAS_WEB_URL"
 DOMINIO = "aparece.com.ar"

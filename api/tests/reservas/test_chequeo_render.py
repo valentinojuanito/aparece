@@ -6,6 +6,8 @@ espera salen del código (mcp_server.py), no de una lista escrita a mano.
 
 import asyncio
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -195,9 +197,9 @@ class _Api:
         return httpx.Response(self.nueva)
 
 
-def _comparar(cliente, publica, nueva=200):
+def _comparar(cliente, publica, nueva=200, web=WEB):
     api = _Api(cliente, nueva)
-    resultados = chequeo._misma_direccion(_web_armada_con(publica), api, API, WEB)
+    resultados = chequeo._misma_direccion(_web_armada_con(publica), api, API, web)
     return [(r.marca, r.texto) for r in resultados], api.pedidas
 
 
@@ -208,7 +210,15 @@ def test_la_api_y_la_web_tienen_que_tener_la_misma_direccion(publicada, monkeypa
     assert marca == "·" and "no tiene RESERVAS_WEB_URL" in texto and not pedidas
     [(marca, _)], pedidas = _comparar(publicada, "https://aparece-reservas-web.onrender.com")
     assert marca == "✔" and not pedidas
+    # Se cambió en la API y no en la web: se ve con la dirección vieja y con la nueva.
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://reservas.aparece.com.ar")
+    [(marca, texto)], _ = _comparar(publicada, "", web="https://aparece-reservas-web.onrender.com")
+    assert marca == "✘" and "la web no la tiene" in texto
+    resultados, pedidas = _comparar(publicada, "", web="https://reservas.aparece.com.ar")
+    assert [m for m, _ in resultados] == ["✘", "✔"] and "La web no tiene RESERVAS_WEB_URL" in resultados[0][1]
+    assert pedidas  # los avisos de pago ya van a la dirección nueva de la API: se mira igual
     # Se cambió en la web y no en la API.
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://aparece-reservas-web.onrender.com")
     resultados, _ = _comparar(publicada, "https://reservas.aparece.com.ar")
     assert resultados[0][0] == "✘" and "cargá la misma en los dos servicios" in resultados[0][1]
 
@@ -220,3 +230,11 @@ def test_con_dominio_propio_mira_que_la_direccion_nueva_de_la_api_responda(publi
     resultados, pedidas = _comparar(publicada, "https://reservas.aparece.com.ar", nueva)
     assert [m for m, _ in resultados] == ["✔", marca]
     assert pedidas == ["https://api.reservas.aparece.com.ar/api/reservas/salud"]
+
+
+def test_el_chequeo_no_lee_el_env():
+    """Lo dice su encabezado: no necesita ninguna clave. Importarlo no puede cargar api/.env."""
+    codigo = "import sys; import chequeo_render; print('dotenv' in sys.modules)"
+    corrida = subprocess.run([sys.executable, "-c", codigo], cwd=Path(chequeo.__file__).parent, capture_output=True, text=True,
+                             timeout=60)
+    assert corrida.stdout.strip() == "False", corrida.stderr

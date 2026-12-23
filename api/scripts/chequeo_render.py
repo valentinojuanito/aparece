@@ -308,7 +308,8 @@ def chequear_web(cliente_web: httpx.Client, cliente_api: httpx.Client, api: str,
 
 
 PUNTOS = {"webhook": "el webhook de Mercado Pago", "remitente": "el remitente propio", "dominio": "el dominio propio",
-          "dominio_aparece": "que la dirección pública sea de aparece.com.ar", "plan_render": "el plan de Render", "respaldo_reciente": "un respaldo de menos de 7 días",
+          "dominio_aparece": "que la dirección pública sea de aparece.com.ar", "plan_render": "el plan de Render",
+          "respaldo_reciente": "un respaldo de menos de 7 días",
           "respaldo_restaurado": "restaurar un respaldo", "politica": "la política de cancelación antes de pagar",
           "demo_simulado": "que el demo no cobre de verdad"}
 
@@ -332,15 +333,20 @@ def _misma_direccion(cliente_web: httpx.Client, cliente_api: httpx.Client, api: 
     rechaza (422) la dirección de una página que no sea de ahí. Y con un dominio propio, los avisos de Mercado Pago van a la
     dirección nueva de la API: tiene que responder."""
     publica = _meta_de_compartir(cliente_web, web, "direccion-publica", r"https?://[^\"\s]+")
-    if not publica:
-        return [_dato("La web no tiene RESERVAS_WEB_URL: los links y los QR de compartir usan la dirección donde está abierta")]
+    declarada = bool(publica)
+    publica = publica or web  # sin la variable, la web usa la dirección donde está abierta
     pagina = _pedir(cliente_api, "GET", f"{api}/api/reservas/negocios/{DEMO}/pagina",
                     params={"url": f"{publica}/reservar/?n={DEMO}"})
     estado = pagina if isinstance(pagina, str) else pagina.status_code
-    if estado == 200:
+    if estado == 200 and not declarada and not direccion.es_de_prueba(web):
+        salida = [_mal("La web no tiene RESERVAS_WEB_URL: los QR siguen siendo de prueba y los links viejos no pasan a "
+                       f"{web}. Cargá la misma que en la API y volvé a armar la web")]
+    elif estado == 200 and not declarada:
+        salida = [_dato("La web no tiene RESERVAS_WEB_URL: los links y los QR de compartir usan la dirección donde está abierta")]
+    elif estado == 200:
         salida = [_bien(f"La API acepta la dirección pública de la web ({publica})")]
     elif estado == 422:
-        salida = [_mal(f"RESERVAS_WEB_URL no es la misma en la API y en la web (la web dice {publica}): cargá la misma en los "
+        salida = [_mal(f"RESERVAS_WEB_URL no es la misma en la API y en la web ({'la web dice' if declarada else 'la web no la tiene y está en'} {publica}): cargá la misma en los "
                        "dos servicios")]
     else:
         salida = [_mal(f"No se pudo comparar la dirección pública de la API y de la web ({estado})")]
