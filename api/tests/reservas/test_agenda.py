@@ -84,7 +84,7 @@ def test_el_demo_se_ve_sin_clave_con_la_reserva_de_la_web(demo):
     datos = respuesta.json()
     assert datos["demo"] is True and datos["con_clave"] is False
     assert any("demostración" in aviso for aviso in datos["avisos"])
-    assert [d["nombre"] for d in datos["dias"]] == ["Hoy, martes 15/12", "Mañana, miércoles 16/12"]
+    assert [d["nombre"] for d in datos["dias"]] == ["Hoy, martes 15 de diciembre", "Mañana, miércoles 16 de diciembre"]
     [turno] = _turnos(datos)
     assert turno == {
         "reserva_id": None, "dia": "2026-12-16", "hora": "09:00", "hora_fin": "09:45", "servicio": "Limpieza",

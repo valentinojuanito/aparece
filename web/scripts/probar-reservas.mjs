@@ -10,6 +10,7 @@
 // solo por lo que contesta la API.
 //
 // Con SOLO=texto, solo las pruebas cuyo nombre lo incluye.
+// Con PARTE=1/3 (2/3, 3/3), una parte de las pruebas: así se corren todas a la vez, en varias terminales.
 // Con DETALLE=1, cada falla sale con el error entero.
 // Con API_LOCAL=http://localhost:8000 y CLAVE_PANEL=(la ADMIN_CLAVE de esa API), corre además la prueba de punta a punta
 // del alta contra la API local de verdad (nada interceptado): da de alta un negocio de prueba, ocupa un horario desde su
@@ -399,7 +400,7 @@ prueba("si el horario se ocupa, se elige otro sin perder lo escrito", async ({ c
     if (p.ruta.endsWith("/horarios")) return [200, EJEMPLO.horarios];
     if (p.ruta.endsWith("/reservas")) {
       reservados.push(p.cuerpo);
-      if (reservados.length === 1) return [409, { detail: "Ese horario se acaba de ocupar. Elegí otro." }];
+      if (reservados.length === 1) return [409, { detail: "Ese horario ya no está libre: pedí los horarios de nuevo y elegí otro." }];
       return [200, { ...reservaEn("retenida"), codigo_vale: true }];
     }
     return [200, reservaEn("retenida")];
@@ -413,6 +414,7 @@ prueba("si el horario se ocupa, se elige otro sin perder lo escrito", async ({ c
   await pagina.getByLabel("Email (opcional)").fill("ana@ejemplo.com");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
   await pagina.getByText("Ese horario se acaba de ocupar").waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /^Reservar/ }).count()), "sigue ofreciendo reservar el horario ocupado");
   // El error y su acción quedan a la vista, al lado del botón que se tocó (no abajo del formulario, tapados).
   const otro = pagina.getByRole("button", { name: "Elegir otro horario" });
   const caja = await otro.boundingBox();
@@ -1209,7 +1211,7 @@ prueba("la pantalla de la reserva dice «Con este link…» y el bloque del link
   await capturar(pagina, "27-turno-con-el-link.png");
 });
 
-prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no cambia", async ({ contexto, base }) => {
+prueba("el 404 de /turnos/NÚMERO/ habla del turno y el de /reservar/ALGO/, del link; el del resto del sitio no cambia", async ({ contexto, base }) => {
   const pagina = await contexto.newPage();
   const respuesta = await pagina.goto(`${base}/turnos/${EJEMPLO.reserva.reserva_id}/`);
   controlar(respuesta.status() === 404, `no respondió 404: ${respuesta.status()}`);
@@ -1219,6 +1221,10 @@ prueba("el 404 de /turnos/NÚMERO/ habla del turno; el del resto del sitio no ca
   controlar(!/informe|diagn[oó]stico/i.test(texto), "habla del informe o del diagnóstico");
   controlar(!(await pagina.locator('a[href*="wa.me"], a[href*="whatsapp"]').count()), "manda al WhatsApp de Aparecé");
   await capturar(pagina, "28-turno-404.png");
+  await pagina.goto(`${base}/reservar/consultorio-demo/`);
+  await pagina.getByText("Este link de reservas no abre").waitFor();
+  controlar(!/informe|diagn[oó]stico/i.test(await pagina.locator("body").innerText()), "un link de reservas habla del informe");
+  controlar(await pagina.getByRole("link", { name: "Buscar un turno" }).getAttribute("href") === "/reservar/buscar/", "no lleva al buscador");
   await pagina.goto(`${base}/no-existe/`);
   await pagina.getByText("Esta página no existe").waitFor();
   controlar((await pagina.locator("body").innerText()).includes("informe"), "el 404 del resto del sitio cambió");
@@ -1395,8 +1401,8 @@ function agendaDe({ demo = true, conClave = false, turnos = [], bloqueos = [], c
     con_clave: conClave,
     ahora: iso(ahora).slice(11, 16),
     dias: [
-      { fecha: hoyAr, nombre: "Hoy, martes 15/12", turnos: turnos.filter((t) => t.dia === hoyAr) },
-      { fecha: mananaAr, nombre: "Mañana, miércoles 16/12", turnos: turnos.filter((t) => t.dia === mananaAr) },
+      { fecha: hoyAr, nombre: "Hoy, martes 15 de diciembre", turnos: turnos.filter((t) => t.dia === hoyAr) },
+      { fecha: mananaAr, nombre: "Mañana, miércoles 16 de diciembre", turnos: turnos.filter((t) => t.dia === mananaAr) },
     ],
     despues: turnos.filter((t) => t.dia > mananaAr),
     bloqueos,
@@ -1441,7 +1447,7 @@ prueba("agenda del demo: sin clave, y una reserva nueva aparece sola en menos de
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
   await pagina.getByText("Negocio de demostración", { exact: false }).first().waitFor();
-  await pagina.getByText("Sin turnos.").first().waitFor();
+  await pagina.getByText("Todavía no hay turnos.", { exact: false }).first().waitFor();
   conReserva = true;
   const desde = Date.now();
   await pagina.locator("li").filter({ hasText: "Limpieza" }).filter({ hasText: "J." }).waitFor({ timeout: 20000 });
@@ -1454,7 +1460,7 @@ prueba("agenda del demo: sin clave, y una reserva nueva aparece sola en menos de
   await pagina.waitForTimeout(2300);
   controlar(!(await tarjeta.evaluate((e) => e.classList.contains("r-nuevo"))), "el resaltado no se va a los 2 s");
   controlar((await tarjeta.boundingBox()).height === alto, "la fila cambió de tamaño al resaltarse");
-  controlar(await pagina.getByText("Web · QR").isVisible(), "no dice de dónde vino");
+  controlar(await pagina.getByText("Por el QR", { exact: true }).isVisible(), "no dice de dónde vino");
   controlar(pedidos.every((p) => p.clave === null), "mandó una clave sin tenerla");
   controlar(!(await pagina.getByRole("button", { name: "Cancelar" }).count()), "ofrece cancelar sin clave");
   // El aviso de demostración se ve siempre: también al bajar.
@@ -1486,20 +1492,20 @@ prueba("agenda de un negocio real: pide la clave, la guarda solo en la pestaña 
   await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
   await pagina.getByRole("button", { name: "Entrar" }).click();
   await pagina.getByText("Seña $3.000 paga").waitFor();
-  controlar(await pagina.getByText("Claude", { exact: true }).isVisible(), "no dice que vino de Claude");
+  controlar(await pagina.getByText("Por Claude", { exact: true }).isVisible(), "no dice que vino de Claude");
   const guardada = await pagina.evaluate(() => [sessionStorage.getItem("aparece-agenda-clave"), JSON.stringify(localStorage)]);
   controlar(guardada[0] === CLAVE_PANEL && !guardada[1].includes(CLAVE_PANEL), "la clave no quedó solo en la pestaña");
   // Las acciones de cada turno están plegadas: se abren las del turno que hace falta.
-  await pagina.locator("li", { hasText: "08:00" }).getByText("Acciones").click();
+  await pagina.locator("li", { hasText: "08:00" }).getByText("¿Vino o faltó?").click();
   await pagina.getByRole("button", { name: "Vino" }).click();
   await pagina.getByText("Listo: quedó que vino.").waitFor();
-  await pagina.locator("li", { hasText: "11:00" }).getByText("Acciones").click();
+  await pagina.locator("li", { hasText: "11:00" }).getByText("Más opciones").click();
   pagina.once("dialog", (d) => d.accept());
   await pagina.getByRole("button", { name: "Cancelar" }).click();
   await pagina.getByText("Turno cancelado.").waitFor();
   await pagina.getByText("Bajar la agenda o salir").click();
   const descarga = pagina.waitForEvent("download");
-  await pagina.getByRole("button", { name: "CSV para Excel" }).click();
+  await pagina.getByRole("button", { name: "Bajar para Excel" }).click();
   controlar((await descarga).suggestedFilename().endsWith("-excel.csv"), "el CSV para Excel no se bajó");
   const acciones = pedidos.filter((p) => p.metodo === "POST").map((p) => [p.ruta, JSON.stringify(p.cuerpo), p.clave]);
   controlar(JSON.stringify(acciones) === JSON.stringify([
@@ -1525,7 +1531,7 @@ prueba("agenda con el link del dueño: entra sin escribir nada, actúa solo en s
   });
   const pagina = await contexto.newPage();
   await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
-  await pagina.locator("li", { hasText: "08:00" }).getByText("Acciones").click();
+  await pagina.locator("li", { hasText: "08:00" }).getByText("¿Vino o faltó?").click();
   await pagina.getByRole("button", { name: "Vino" }).click();
   await pagina.getByText("Listo: quedó que vino.").waitFor();
   await pagina.getByText("Bajar la agenda o cambiar mi link").click();
@@ -1578,19 +1584,19 @@ prueba("agenda del dueño: marca «Vino» en un turno de ayer, ve la tasa en la 
   controlar((await cabecera.innerText()).includes("3 de cada 10"), "no muestra lo que dijo el negocio");
   controlar((await cabecera.innerText()).includes("sin datos suficientes (9 de 10 marcados)"), "con 9 marcados no lo dice");
   await capturar(pagina, "36-agenda-faltas-sin-datos.png");
-  await cabecera.getByRole("button", { name: "Marcar ahora" }).click();
+  await pagina.getByRole("button", { name: "Marcar ahora" }).click();
   const deAyer = pagina.locator("li", { hasText: "10:00" });
-  await deAyer.getByText("Acciones").click();
+  await deAyer.getByText("¿Vino o faltó?").click();
   await deAyer.getByRole("button", { name: "Vino" }).click();
   await pagina.getByText("Listo: quedó que vino.").waitFor();
   await cabecera.getByText("20%", { exact: true }).waitFor();
   controlar((await cabecera.innerText()).includes("de faltas, esta semana (2 de 10 turnos marcados)"),
     `la cabecera dice: ${await cabecera.innerText()}`);
-  controlar(!(await cabecera.getByText("sin marcar").count()), "sigue diciendo que quedó uno sin marcar");
+  controlar(!(await pagina.getByText("sin marcar").count()), "sigue diciendo que quedó uno sin marcar");
   await capturar(pagina, "37-agenda-faltas.png");
   await pagina.getByRole("status").getByRole("button", { name: "Deshacer" }).click();
   await pagina.getByText("Listo: el turno quedó sin marcar.").waitFor();
-  await cabecera.getByText("Ayer quedó 1 turno sin marcar.").waitFor();
+  await pagina.getByText("Ayer quedó 1 turno sin marcar.").waitFor();
   const ruta = `/api/reservas/negocios/estetica-real/agenda/reservas/${id}/asistencia`;
   const posts = pedidos.filter((p) => p.metodo === "POST").map((p) => p.ruta);
   controlar(JSON.stringify(posts) === JSON.stringify([ruta, `${ruta}/deshacer`]), `acciones: ${posts}`);
@@ -1635,7 +1641,7 @@ prueba("agenda del dueño: «Recordar» abre WhatsApp en otra pestaña y la agen
   const panel = await contexto.newPage();
   await panel.addInitScript((c) => sessionStorage.setItem("aparece-agenda-clave", c), CLAVE_PANEL);
   await panel.goto(`${base}/reservar/agenda/?n=estetica-real`);
-  await panel.getByText("Acciones").first().waitFor();
+  await panel.getByText("Más opciones").first().waitFor();
   controlar(!(await panel.getByText("Recordar").count()), "ofrece recordar con la clave del panel");
 });
 
@@ -1776,7 +1782,7 @@ prueba("resumen semanal: la baja pide un toque, y desde ahí mismo se puede volv
     await ruta.abort();
   });
   await pagina.getByRole("button", { name: "No recibirlo más" }).click();
-  await pagina.getByText(/Está tardando más de lo normal/).waitFor();
+  await pagina.getByText(/Está tardando un poco más de lo normal/).waitFor();
   await pagina.getByText("No sabemos si quedó guardado: tocá el botón de nuevo.").waitFor();
   controlar(!(await pagina.getByText("Listo:").count()), "dice que quedó sin respuesta de la API");
   await pagina.goto(`${base}/reservar/resumen/?n=estetica-real`);
@@ -1893,7 +1899,7 @@ prueba("agenda del dueño: marca el conflicto y el turno para revisar", async ({
   await pagina.getByText("Seña $5.000 pagada, sin turno").waitFor();
   controlar(!(await pagina.getByText(/sin pagar/).count()), "dice que la seña del conflicto no se pagó");
   controlar((await pagina.getByText("Revisá tu agenda").count()) === 1, "no marca el turno para revisar, o marca otro");
-  controlar((await pagina.getByText("Acciones", { exact: true }).count()) === 1, "ofrece acciones sobre el conflicto");
+  controlar((await pagina.getByText("Más opciones", { exact: true }).count()) === 1, "ofrece acciones sobre el conflicto");
   await capturar(pagina, "72-agenda-conflicto.png");
 });
 
@@ -1907,8 +1913,8 @@ prueba("agenda del dueño: una seña paga que espera a su agenda no figura impag
   await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${"Ab3-_".repeat(8)}xyz`);
   await pagina.getByText("Falta confirmar", { exact: true }).waitFor();
   await pagina.getByText("Seña $5.000 paga", { exact: true }).waitFor();
-  controlar((await pagina.getByText("Espera la seña", { exact: true }).count()) === 1, "la paga dice que espera la seña, o la impaga no");
-  controlar((await pagina.getByText("Seña $5.000 sin pagar", { exact: true }).count()) === 1, "no distingue la paga de la impaga");
+  controlar((await pagina.getByText(/^Espera la seña/).count()) === 1, "la paga dice que espera la seña, o la impaga no");
+  controlar((await pagina.getByText("Espera la seña de $5.000", { exact: true }).count()) === 1, "no dice cuánto falta pagar");
 });
 
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
@@ -2196,6 +2202,11 @@ async function deAltaAAgenda(contexto, base) {
   controlar(new RegExp(`/reservar/agenda/\\?n=${elId}#k=[A-Za-z0-9_-]{43}$`).test(linkAgenda), "el link de la agenda no tiene la forma esperada");
   controlar(await pagina.getByText(`?n=${elId}&via=google`, { exact: false }).isVisible(), "falta el link para Google");
   controlar(await pagina.getByRole("button", { name: /^Copiar / }).count() >= 4, "faltan botones de copiar");
+  // Los primeros pasos: lo marcado queda en el navegador, y nada más que eso.
+  await pagina.getByRole("checkbox", { name: /^Imprimir el QR/ }).check();
+  await pagina.getByText("1 de 5 hechos.", { exact: false }).waitFor();
+  const guardado = await pagina.evaluate(() => JSON.stringify({ ...localStorage }));
+  controlar(guardado === JSON.stringify({ [`aparece-primeros-pasos-${elId}`]: '["qr"]' }), `guardó otra cosa: ${guardado}`);
   await capturar(pagina, "43-alta-listo.png");
   // Volver a la lista y editar: el formulario viene cargado y el id no se toca.
   await pagina.getByRole("button", { name: "Volver a los negocios" }).click();
@@ -2422,7 +2433,11 @@ const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath:
 const celular = devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 let fallas = 0;
 // SOLO=texto corre solo las pruebas cuyo nombre lo incluye.
-const elegidas = pruebas.filter((p) => !process.env.SOLO || p.nombre.includes(process.env.SOLO));
+// PARTE=1/3 corre una de cada tres: con tres terminales (1/3, 2/3 y 3/3) corren todas a la vez, y ninguna dos veces.
+const [parte, partes] = (process.env.PARTE ?? "1/1").split("/").map(Number);
+const elegidas = pruebas
+  .filter((p) => !process.env.SOLO || p.nombre.includes(process.env.SOLO))
+  .filter((_, i) => i % partes === parte - 1);
 for (const { nombre, fn } of elegidas) {
   const contexto = await navegador.newContext({ ...celular, locale: "es-AR" });
   contexto.setDefaultTimeout(15000);

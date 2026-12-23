@@ -365,7 +365,7 @@ async function laAgenda(contexto, llave) {
   await p.reload();
   const terminado = p.locator("li").filter({ hasText: "09:00" }).filter({ hasText: "Confirmado" }).first();
   await terminado.waitFor();
-  const acciones = terminado.getByText("Acciones", { exact: true });
+  const acciones = terminado.getByText("¿Vino o faltó?", { exact: true });
   if (await acciones.count()) await acciones.click();
   await capturar(p, "27-agenda-vino-o-falto", { demo: true, ver: terminado });
   await terminado.getByRole("button", { name: "Vino", exact: true }).click();
@@ -434,12 +434,14 @@ async function losErrores(contexto, llaveVieja) {
     await capturar(p, nombre);
   }
   await p.unrouteAll({ behavior: "ignoreErrors" });
-  // Sin respuesta (la API caída).
-  await p.route(`${API}/api/reservas/**`, (ruta) => ruta.abort());
-  await p.goto(`${WEB}/reservar/agenda/?n=${DEMO}`);
-  await p.getByText("No pudimos abrir la agenda").waitFor();
-  await capturar(p, "34-error-sin-conexion");
-  await p.unrouteAll({ behavior: "ignoreErrors" });
+  // El celular sin señal: con señal, la agenda sigue esperando un rato antes de decir que falló.
+  const sinSenal = await contexto.newPage();
+  await sinSenal.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+  await sinSenal.route(`${API}/api/reservas/**`, (ruta) => ruta.abort());
+  await sinSenal.goto(`${WEB}/reservar/agenda/?n=${DEMO}`);
+  await sinSenal.getByText("No pudimos abrir la agenda").waitFor();
+  await capturar(sinSenal, "34-error-sin-conexion");
+  await sinSenal.close();
   await p.goto(`${WEB}/reservar/consultorio-demo/`);
   await p.getByRole("heading", { level: 1 }).waitFor();
   await capturar(p, "35-error-pagina-que-no-existe");

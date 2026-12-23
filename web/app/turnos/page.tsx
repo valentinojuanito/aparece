@@ -259,7 +259,7 @@ function Turno() {
       return <ConTelefono reservaId={reservaId} avisoPaso={avisoPaso} falla={falla} alBuscar={(t) => setTelefono(t)} />;
     }
     return (
-      <Cargando texto="Buscando tu turno…" filas={1} lento={lento}>
+      <Cargando texto="Buscando tu turno…" filas={1} lento={lento} que="tu turno">
         <Falla texto={falla} />
       </Cargando>
     );
@@ -488,8 +488,12 @@ function PantallaDelTurno({
         <Dato nombre="A nombre de" valor={d.cliente.nombre} />
         {d.servicio.precio !== null && <Dato nombre="Precio" valor={pesos(d.servicio.precio)} />}
         {sena > 0 && <Dato nombre="Seña" valor={`${pesos(sena)}${d.sena_pagada ? " (pagada)" : ""}`} />}
-        <Dato nombre="Número de reserva" valor={d.reserva_id} />
       </dl>
+      {/* Hace falta solo si se pierde el link: plegado, no llena la pantalla de letras y números. */}
+      <details className="r-tarjeta mt-4 px-5 py-1">
+        <summary className="r-enlace cursor-pointer text-[15px]">Número de reserva, por si perdés el link</summary>
+        <p className="pb-4 text-[15px] leading-snug break-all select-all">{d.reserva_id}</p>
+      </details>
 
       {/* La política que la persona tuvo delante al reservar: vale esa, aunque el negocio después cambie la suya. */}
       {d.politica && (

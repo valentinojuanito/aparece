@@ -162,6 +162,10 @@ def _fecha_y_hora(momento: datetime | None) -> str | None:
     return f"{local.day}/{local.month} a las {local:%H:%M}"
 
 
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+         "diciembre")
+
+
 def _inicial(nombre: str) -> str:
     limpio = limpiar(nombre or "", 120).strip()
     return f"{limpio[0].upper()}." if limpio else "—"
@@ -258,7 +262,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
     return Agenda(
         negocio_id=negocio_id, negocio=nombre, demo=demo, con_clave=con_clave,
         ahora=momento.astimezone(ZONA_HORARIA).strftime("%H:%M"),
-        dias=[DiaDeLaAgenda(fecha=dia.isoformat(), nombre=f"{titulo}, {DIAS_SEMANA[dia.weekday()]} {dia.day}/{dia.month}",
+        dias=[DiaDeLaAgenda(fecha=dia.isoformat(), nombre=f"{titulo}, {DIAS_SEMANA[dia.weekday()]} {dia.day} de {MESES[dia.month - 1]}",
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],
         despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None), recuperados=recuperados,
         ayer_sin_marcar=sum(t.dia == ayer and t.estado == "confirmada" for t in anteriores) if con_clave else None,

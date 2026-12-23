@@ -7,7 +7,7 @@ import {
   apiReservas,
   conDemora,
   cuando,
-  diaCorto,
+  entreDias,
   duracion,
   ErrorApi,
   linkParaReservar,
@@ -378,7 +378,7 @@ function Buscar() {
             inputMode="numeric"
             pattern="[0-9]*"
             value={f.precio}
-            placeholder="40000"
+            placeholder="40.000"
             onChange={(e) => cambiar({ precio: soloPesos(e.target.value) })}
           />
           <span className={AYUDA}>En pesos. Es el precio del servicio que publica cada negocio.</span>
@@ -436,7 +436,7 @@ function Resultados({
   alCambiarDatos: (datos: Partial<DatosDeContacto>) => void;
   alProbar: (sugerencia: Sugerencia) => void;
 }) {
-  const dias = r.desde === r.hasta ? `el ${diaCorto(r.desde)}` : `del ${diaCorto(r.desde)} al ${diaCorto(r.hasta)}`;
+  const dias = entreDias(r.desde, r.hasta);
   const conHorarios = r.opciones.filter((o) => o.horarios.length).length;
   return (
     <section aria-labelledby="titulo-resultados" className="r-aparecer mt-6">

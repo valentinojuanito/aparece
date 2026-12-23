@@ -6,7 +6,7 @@ import { API_RESERVAS, conMayuscula, FORMA_ID, pesos } from "../_lib/api";
 import { destinoDeLosLinks } from "../_lib/compartir";
 import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
-import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
+import { Avisos, bajarA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
 import { TasaDeFaltas, type Faltas } from "./faltas";
 import { TurnosRecuperados, type Recuperados } from "./recuperados";
 import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS } from "./ocupar";
@@ -92,6 +92,9 @@ type DatosDeLaAgenda = {
 };
 
 const CADA_MS = 15_000;
+// Al abrir, si el servidor está arrancando puede contestar mal o cortar: se espera un rato antes de decir que falló.
+const ARRANCANDO_MS = 40_000;
+const REINTENTO_MS = 4_000;
 const GUARDADA = "aparece-agenda-clave";
 
 class FallaDeLaAgenda extends Error {
@@ -162,21 +165,20 @@ function guardarClave(clave: string) {
 
 // --- Textos ---
 
+// De dónde vino el turno, como lo diría el dueño: por un asistente o por cuál de sus links.
 const CANALES: Record<string, string> = {
-  claude: "Claude",
-  chatgpt: "ChatGPT",
-  gemini: "Gemini",
-  web: "Web",
-  whatsapp: "WhatsApp",
-  otro: "Otro",
+  claude: "Por Claude",
+  chatgpt: "Por ChatGPT",
+  gemini: "Por Gemini",
+  web: "Por la web",
+  whatsapp: "Por WhatsApp",
 };
 const VIAS: Record<string, string> = {
-  qr: "QR",
-  instagram: "Instagram",
-  google: "Google",
-  whatsapp_link: "link de WhatsApp",
-  link: "link",
-  otro: "otro link",
+  qr: "Por el QR",
+  instagram: "Por Instagram",
+  google: "Por Google",
+  whatsapp_link: "Por WhatsApp",
+  link: "Por tu link",
 };
 const ESTADOS: Record<Turno["estado"], { texto: string; clase: string; punto: string }> = {
   retenida: { texto: "Espera la seña", clase: "r-estado-sena", punto: "bg-(--r-sena)" },
@@ -193,14 +195,24 @@ function claveDelTurno(t: Turno): string {
 }
 
 function deDonde(t: Turno): string {
-  const canal = CANALES[t.canal] ?? "Otro";
-  return t.canal === "web" && t.via ? `${canal} · ${VIAS[t.via] ?? "otro link"}` : canal;
+  return (t.canal === "web" && VIAS[t.via]) || CANALES[t.canal] || "Por otro asistente";
 }
 
 function sena(t: Turno): string | null {
-  if (!t.sena) return null;
+  // La que falta pagar la dice el estado («Espera la seña de $5.000»): no se repite.
+  if (!t.sena || (!t.sena_pagada && t.estado !== "conflicto")) return null;
   if (t.estado === "conflicto") return `Seña ${pesos(t.sena)} pagada, sin turno`;
-  return t.sena_pagada ? `Seña ${pesos(t.sena)} paga` : `Seña ${pesos(t.sena)} sin pagar`;
+  return `Seña ${pesos(t.sena)} paga`;
+}
+
+// Lo primero que se lee: cuántos turnos quedan hoy y a qué hora es el próximo.
+function comoVieneHoy(turnos: Turno[], ahora: string): string {
+  const enPie = turnos.filter((t) => ["retenida", "confirmada", "asistio", "ausente"].includes(t.estado));
+  if (!enPie.length) return "Hoy no tenés turnos";
+  const cuantos = enPie.length === 1 ? "Hoy tenés 1 turno" : `Hoy tenés ${enPie.length} turnos`;
+  const proximo = enPie.map((t) => t.hora).filter((h) => h >= ahora).sort()[0];
+  if (!proximo) return cuantos;
+  return enPie.length === 1 ? `${cuantos}, a las ${proximo}` : `${cuantos}. El próximo, a las ${proximo}`;
 }
 
 const DESHECHO = "Listo: el turno quedó sin marcar.";
@@ -235,6 +247,7 @@ function Agenda() {
   const vistos = useRef<Set<string> | null>(null);
   const [nuevos, setNuevos] = useState<Set<string>>(new Set());
   const [lento, setLento] = useState(false);
+  const abierta = useRef(0);
 
   useEffect(() => {
     setClave(claveGuardada());
@@ -284,6 +297,16 @@ function Agenda() {
       } else if (f.estado === 404) {
         setDatos(null);
         setFalla("No encontramos ese negocio. Revisá que el link esté completo.");
+      } else if (
+        !vistos.current &&
+        [0, 502, 503, 504].includes(f.estado) &&
+        navigator.onLine &&
+        Date.now() - abierta.current < ARRANCANDO_MS
+      ) {
+        setLento(true);
+        window.setTimeout(() => {
+          if (este === ultimo.current) void cargar();
+        }, REINTENTO_MS);
       } else {
         // Si ya había una agenda, queda la anterior con el aviso: el próximo intento puede andar.
         setFalla(f.message);
@@ -308,6 +331,7 @@ function Agenda() {
       setFalla("Al link le falta el negocio.");
       return;
     }
+    abierta.current ||= Date.now();
     void cargar();
     const intervalo = window.setInterval(() => {
       if (!document.hidden) void cargar();
@@ -456,7 +480,7 @@ function Agenda() {
         )}
       </Mensaje>
     ) : (
-      <Cargando texto="Cargando la agenda…" lento={lento} filas={2} />
+      <Cargando texto="Cargando la agenda…" lento={lento} que="la agenda" filas={2} />
     );
   }
 
@@ -503,10 +527,26 @@ function Agenda() {
           ),
         })),
     ].sort((a, b) => a.hora.localeCompare(b.hora) || a.orden - b.orden);
-    if (!filas.length) return <p className="r-tarjeta mt-2 px-5 py-4 text-[15px] text-(--r-texto-2)">Sin turnos.</p>;
+    if (!filas.length) {
+      const cerrado = cerradoEl(fecha) || feriadoEl(fecha)?.atiende === false;
+      return (
+        <div className="r-tarjeta mt-2 px-5 py-4 text-[15px] leading-snug text-(--r-texto-2)">
+          <p>
+            {cerrado
+              ? "Está cerrado: no se ofrecen turnos."
+              : "Todavía no hay turnos. Compartí tu link o el QR: cuando alguien reserva, aparece acá solo."}
+          </p>
+          {!cerrado && (
+            <a className="r-enlace text-[15px]" href={`/reservar/compartir/?n=${encodeURIComponent(datos.negocio_id)}`}>
+              Compartir mi link
+            </a>
+          )}
+        </div>
+      );
+    }
     return (
       // La hora a la izquierda, un punto del color del estado y la tarjeta.
-      <ol className="relative mt-3 grid gap-3 before:absolute before:top-2 before:bottom-2 before:left-[67px] before:w-0.5 before:bg-(--r-borde)">
+      <ol className="relative mt-3 grid gap-2.5 before:absolute before:top-2 before:bottom-2 before:left-[67px] before:w-0.5 before:bg-(--r-borde)">
         {filas.map((f) => f.fila)}
       </ol>
     );
@@ -531,29 +571,27 @@ function Agenda() {
       <header className="r-tarjeta mb-4 px-5 py-5">
         <p className="r-estado r-estado-marca">Agenda</p>
         <h1 className="titular mt-2 text-[26px] leading-[1.1] font-bold sm:text-[34px]">{datos.negocio}</h1>
-        <p className="mt-2 flex items-center gap-2 text-[14px] text-(--r-texto-2)" aria-live="polite">
+        <p className="mt-2 text-[18px] leading-snug font-semibold">{comoVieneHoy(datos.dias[0]?.turnos ?? [], datos.ahora)}</p>
+        <p className="mt-1.5 flex items-center gap-2 text-[14px] text-(--r-texto-2)" aria-live="polite">
           <span className="size-2.5 rounded-full bg-(--r-ok)" aria-hidden="true" />
           Actualizada a las {datos.ahora} · se actualiza sola
         </p>
-        {datos.faltas && (
-          <TasaDeFaltas
-            faltas={datos.faltas}
-            sinMarcar={datos.ayer_sin_marcar ?? 0}
-            alMarcar={() => {
-              setVerAnteriores(true);
-              refAnteriores.current?.scrollIntoView({ block: "start" });
-            }}
-          />
+        {(datos.ayer_sin_marcar ?? 0) > 0 && (
+          <p className="r-aviso mt-3 bg-(--r-marca-suave)">
+            {datos.ayer_sin_marcar === 1 ? "Ayer quedó 1 turno sin marcar." : `Ayer quedaron ${datos.ayer_sin_marcar} turnos sin marcar.`}{" "}
+            <button
+              type="button"
+              className="r-enlace"
+              onClick={() => {
+                setVerAnteriores(true);
+                bajarA(refAnteriores.current);
+              }}
+            >
+              Marcar ahora
+            </button>
+          </p>
         )}
-        {datos.recuperados && <TurnosRecuperados recuperados={datos.recuperados} />}
       </header>
-
-      <section aria-label="Números de hoy" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Numero valor={n.reservas} texto="reservas hechas hoy" />
-        <Numero valor={n.confirmadas} texto="confirmadas hoy" />
-        <Numero valor={n.senas_cobradas ? pesos(n.senas_pesos) : "—"} texto="en señas cobradas" />
-        <Numero valor={n.visitas + n.busquedas} texto="visitas y consultas de IA" />
-      </section>
 
       <Falla texto={falla} accion={{ texto: "Probar de nuevo", alTocar: () => void cargar() }} />
       {para && (
@@ -636,10 +674,23 @@ function Agenda() {
         </section>
       )}
 
+      {datos.dias.map((dia) => (
+        <section key={dia.fecha} className="mt-7" aria-label={dia.nombre}>
+          <h2 className="flex flex-wrap items-center gap-2 text-[18px] font-bold">
+            {dia.nombre}
+            {feriadoEl(dia.fecha) && <span className="r-estado r-estado-neutro">Feriado</span>}
+            {(cerradoEl(dia.fecha) || feriadoEl(dia.fecha)?.atiende === false) && (
+              <span className="r-estado r-estado-ocupado">Cerrado</span>
+            )}
+          </h2>
+          {lineaDelDia(dia.fecha, dia.turnos)}
+        </section>
+      ))}
+
       {anteriores.length > 0 && (
         <details
           ref={refAnteriores}
-          className="mt-6"
+          className={`mt-7 ${datos.demo ? "scroll-mt-28" : "scroll-mt-4"}`}
           open={verAnteriores}
           onToggle={(e) => setVerAnteriores(e.currentTarget.open)}
         >
@@ -658,33 +709,43 @@ function Agenda() {
         </details>
       )}
 
-      {datos.dias.map((dia) => (
-        <section key={dia.fecha} className="mt-7" aria-label={dia.nombre}>
-          <h2 className="flex flex-wrap items-center gap-2 text-[18px] font-bold">
-            {dia.nombre}
-            {feriadoEl(dia.fecha) && <span className="r-estado r-estado-neutro">Feriado</span>}
-            {(cerradoEl(dia.fecha) || feriadoEl(dia.fecha)?.atiende === false) && (
-              <span className="r-estado r-estado-ocupado">Cerrado</span>
-            )}
-          </h2>
-          {lineaDelDia(dia.fecha, dia.turnos)}
-        </section>
-      ))}
-
       {masAdelante.length > 0 && (
         <section className="mt-7" aria-label="Más adelante">
           <h2 className="text-[18px] font-bold">Más adelante</h2>
-          {masAdelante.map((fecha) => (
-            <div key={fecha} className="mt-4">
-              <h3 className="text-[16px] font-semibold">{conMayuscula(diaConNombre(fecha))}</h3>
-              {lineaDelDia(
-                fecha,
-                datos.despues.filter((t) => t.dia === fecha),
-              )}
-            </div>
-          ))}
+          <div className="mt-3 grid gap-2">
+            {masAdelante.map((fecha) => {
+              const turnos = datos.despues.filter((t) => t.dia === fecha);
+              const ocupados = datos.bloqueos.filter((b) => b.dia === fecha).length;
+              const resumen = [
+                turnos.length && (turnos.length === 1 ? "1 turno" : `${turnos.length} turnos`),
+                ocupados && (ocupados === 1 ? "1 horario ocupado" : `${ocupados} horarios ocupados`),
+              ].filter(Boolean);
+              return (
+                // Un día sin turnos va plegado: lo que se busca al bajar son los turnos.
+                <details key={fecha} className="r-tarjeta px-4 py-1" open={turnos.length > 0}>
+                  <summary className="cursor-pointer py-3 text-[16px] font-semibold">
+                    {conMayuscula(diaConNombre(fecha))}
+                    <span className="block text-[14px] font-normal text-(--r-texto-2)">{resumen.join(" y ")}</span>
+                  </summary>
+                  <div className="pb-3">{lineaDelDia(fecha, turnos)}</div>
+                </details>
+              );
+            })}
+          </div>
         </section>
       )}
+
+      <section className="mt-7" aria-label="Cómo venís">
+        <h2 className="text-[18px] font-bold">Cómo venís</h2>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Numero valor={n.reservas} texto={n.reservas === 1 ? "reserva que entró hoy" : "reservas que entraron hoy"} />
+          <Numero valor={n.confirmadas} texto={n.confirmadas === 1 ? "confirmada hoy" : "confirmadas hoy"} />
+          <Numero valor={pesos(n.senas_pesos)} texto="en señas cobradas hoy" />
+          <Numero valor={n.visitas + n.busquedas} texto="veces que te miraron hoy" />
+        </div>
+        {datos.faltas && <TasaDeFaltas faltas={datos.faltas} />}
+        {datos.recuperados && <TurnosRecuperados recuperados={datos.recuperados} />}
+      </section>
 
       {datos.cierres.length > 0 && (
         <section className="mt-7" aria-label="Días cerrados">
@@ -722,13 +783,12 @@ function Agenda() {
             {feriados.map((f) => (
               <li
                 key={f.dia}
-                className="flex flex-wrap items-center justify-between gap-x-3 rounded-2xl bg-(--r-ocupado-fondo) px-4 py-1"
+                className="flex items-center justify-between gap-x-3 rounded-2xl bg-(--r-ocupado-fondo) px-4 py-1"
               >
-                <span className="py-2.5 text-[16px] font-semibold">
+                <span className="min-w-0 flex-1 py-2.5 text-[16px] font-semibold">
                   {conMayuscula(diaConNombre(f.dia))}
-                  <span className="font-normal text-(--r-texto-2)">
-                    {" "}
-                    · {f.nombre} · {f.atiende ? "atendés" : "cerrado"}
+                  <span className="block text-[15px] font-normal text-(--r-texto-2)">
+                    {f.nombre} · {f.atiende ? "atendés" : "cerrado"}
                   </span>
                 </span>
                 {/* Si además lo cerró a mano, se abre desde «Días cerrados», arriba. */}
@@ -759,13 +819,13 @@ function Agenda() {
               {llave ? "Bajar la agenda o cambiar mi link" : "Bajar la agenda o salir"}
             </summary>
             <div className="grid gap-2 pt-2 pb-4 sm:grid-cols-2">
-              <button type="button" className={BOTON_SECUNDARIO} onClick={() => bajar("csv")}>
-                <IconoDescargar className="size-5" />
-                Bajar CSV
-              </button>
               <button type="button" className={BOTON_SECUNDARIO} onClick={() => bajar("csv_ar")}>
                 <IconoDescargar className="size-5" />
-                CSV para Excel
+                Bajar para Excel
+              </button>
+              <button type="button" className={BOTON_SECUNDARIO} onClick={() => bajar("csv")}>
+                <IconoDescargar className="size-5" />
+                Bajar para Google Sheets
               </button>
               {llave ? (
                 <>
@@ -791,7 +851,7 @@ function Agenda() {
           </details>
         ) : (
           <details className="r-tarjeta px-5 py-1">
-            <summary className="r-enlace cursor-pointer">Marcar quién vino, cancelar o bajar el CSV (con la clave)</summary>
+            <summary className="r-enlace cursor-pointer">Entrar con la clave del equipo de Aparecé</summary>
             <div className="pb-4">
               <FormularioDeClave
                 alEntrar={(c) => {
@@ -881,7 +941,9 @@ function FilaDeTurno({
     ? { ...delEstado, texto: "Falta confirmar" }
     : ofrecido
       ? { ...delEstado, texto: "Guardado para la lista de espera" }
-      : delEstado;
+      : t.estado === "retenida" && t.sena > 0
+        ? { ...delEstado, texto: `Espera la seña de ${pesos(t.sena)}` }
+        : delEstado;
   const laSena = sena(t);
   const id = t.reserva_id;
   const ruta = id ? rutas + encodeURIComponent(id) : "";
@@ -939,7 +1001,7 @@ function FilaDeTurno({
         {(puedeMarcar || puedeCancelar) && (
           // Las acciones, plegadas: la agenda queda limpia y se abren solo para el turno que hace falta.
           <details className="mt-1">
-            <summary className="r-enlace cursor-pointer text-[15px]">Acciones</summary>
+            <summary className="r-enlace cursor-pointer text-[15px]">{puedeMarcar ? "¿Vino o faltó?" : "Más opciones"}</summary>
             <div className="mt-1 flex flex-wrap gap-2 pb-1">
               {puedeMarcar && (
                 <>

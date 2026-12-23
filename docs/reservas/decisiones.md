@@ -1276,3 +1276,22 @@ La persona (o su asistente) dice qué quiere, dónde, cuándo y hasta cuánto, y
 
 - **La lista coincide con la que publicó La Nación el 23/12/2026.** Solo faltaba el Jueves Santo (25/3/2027), que no es feriado sino día no laborable: va en `NO_LABORABLES` (antes `PUENTES`), apagado como los turísticos.
 - **El decreto de 2027 no salió.** Cuando salga hay que confirmar los tres trasladados (21/6, 16/8 y 11/10) y el 20/11, que sigue afuera.
+
+### Lo que se cambió en las pantallas
+
+- **La agenda abre con «Hoy tenés N turnos».** Los números del día, las faltas y los recuperados bajaron al final, en «Cómo venís»: son útiles una vez por semana, los turnos de hoy se miran todo el día.
+- **El aviso de «Ayer quedó 1 turno sin marcar» se quedó arriba,** porque pide hacer algo. Los días anteriores van después de mañana.
+- **«Más adelante» pliega los días sin turnos** y dice cuántos horarios ocupados tienen. En el demo eran 12 días de bloques celestes antes de llegar a los feriados.
+- **De dónde vino el turno se dice entero:** «Por Claude», «Por el QR», «Por Instagram», «Por Google», «Por WhatsApp», «Por tu link», «Por la web».
+- **La seña que falta se dice una vez:** «Espera la seña de $5.000». Antes eran dos carteles que decían lo mismo.
+- **Las acciones siguen plegadas,** como estaba decidido, pero el texto dice qué hay: «¿Vino o faltó?» cuando el turno terminó y «Más opciones» (cancelar) antes.
+- **Nada dice «CSV»:** «Bajar para Excel» y «Bajar para Google Sheets». El archivo es el mismo.
+- **Las fechas con día de semana van con el mes escrito** («miércoles 6 de enero, 10:30»), también el título de cada día, que arma la API. Las píldoras para elegir día siguen con «6/1», porque son botones chicos. Los textos de la API para asistentes y los mails siguen con dd/mm: no son pantallas y sus tests fijan ese formato.
+- **Al abrir la agenda, un error de los primeros 40 segundos se espera en vez de mostrarse.** Render gratis contesta 502 o corta mientras arranca. La página dice «Estamos abriendo la agenda» y prueba sola cada 4 segundos. Sin señal en el celular, el error sale enseguida.
+- **Un horario que se ocupó cambia el botón de abajo a «Elegir otro horario».** El mensaje de la API le hablaba a un asistente («pedí los horarios de nuevo»). Con otro error, como el tope de turnos por teléfono, quedan los dos botones: puede servir corregir los datos.
+- **El número de reserva va plegado** en la pantalla del turno. Es largo y no lo usa nadie que tenga el link.
+- **Los primeros pasos del alta se guardan en `localStorage`,** solo en `primeros-pasos.tsx`: qué casillas se marcaron, por negocio. La clave del panel sigue en `sessionStorage` y un test controla las dos cosas. Mercado Pago conectado se marca solo.
+- **Si Mercado Pago no se puede conectar todavía, «Listo» lo dice en castellano** y deja el detalle con los nombres de las variables plegado, para el equipo. Mientras `RESERVAS_SOLO_DEMO` esté en 1 eso le sale a cualquier negocio real.
+- **Un link de reservas mal copiado tiene su propia página** («Este link de reservas no abre») con el buscador. Antes hablaba del informe.
+- **El aviso rojo de «dirección de prueba» del alta no se tocó.** Es una decisión de antes: un QR impreso con esa dirección no sirve. Se va solo cuando la web tenga su dominio.
+- **La agenda sigue mostrando solo la inicial,** aunque con el nombre la demo luciría más.

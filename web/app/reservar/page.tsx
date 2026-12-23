@@ -12,8 +12,10 @@ import {
   conMayuscula,
   cuando,
   diaCorto,
+  diaLargo,
   diaSiguiente,
   duracion,
+  entreDias,
   ErrorApi,
   fechaDe,
   FORMA_FECHA,
@@ -22,6 +24,7 @@ import {
   guardarEnLaPestana,
   guardarReserva,
   horaDe,
+  horarioRecienOcupado,
   leerOferta,
   limpiarGuardado,
   olvidarPedido,
@@ -59,6 +62,8 @@ import {
   Mensaje,
   TituloDePaso,
 } from "./_lib/ui";
+
+const RECIEN_OCUPADO = "Ese horario se acaba de ocupar. Elegí otro: tus datos quedan escritos.";
 
 // Página pública de reservas de un negocio: /reservar/?n=ID. Se exporta estática y lee todo de la API desde el
 // navegador. Solo ofrece lo que devuelve la API: servicios, días y horarios.
@@ -406,7 +411,7 @@ function Reservar() {
         return;
       }
       if (err instanceof ErrorApi) {
-        setFallaReserva(err.message);
+        setFallaReserva(horarioRecienOcupado(err.message) ? RECIEN_OCUPADO : err.message);
         if (err.estado === 409 || err.estado === 404) {
           olvidarPedido(horario.horario_id);
           setOtroHorario(true);
@@ -440,6 +445,7 @@ function Reservar() {
   const simulada = n.demo && ficha.sena_simulada;
   const pagaAhora = sena > 0 && !simulada;
 
+  const recienOcupado = otroHorario && fallaReserva === RECIEN_OCUPADO;
   let barra: React.ReactNode = null;
   if (paso === 3 && servicio && horario) {
     barra = (
@@ -450,7 +456,7 @@ function Reservar() {
           <div className="mb-2 max-h-[40vh] overflow-y-auto [&>*]:mt-0">
             <Falla
               texto={fallaReserva}
-              accion={otroHorario ? { texto: "Elegir otro horario", alTocar: volverAHorarios } : undefined}
+              accion={otroHorario && !recienOcupado ? { texto: "Elegir otro horario", alTocar: volverAHorarios } : undefined}
             />
           </div>
         )}
@@ -459,16 +465,26 @@ function Reservar() {
             <AvisoLento lento={lento} />
           </div>
         )}
-        <p className="mb-2 text-center text-[14px] leading-snug text-(--r-texto-2)">
-          {pagaAhora
-            ? `Te llevamos a Mercado Pago para pagar ${pesos(sena)} en la cuenta del negocio.`
-            : sena > 0
-              ? "Seña simulada: no se paga nada."
-              : "No se paga nada para reservar."}
-        </p>
-        <button type="submit" form="datos-del-turno" disabled={enviando} className={`${BOTON_PRINCIPAL} sm:w-full`}>
-          {enviando ? "Reservando…" : pagaAhora ? `Reservar y pagar la seña de ${pesos(sena)}` : "Reservar el turno"}
-        </button>
+        {recienOcupado ? (
+          // Ese horario ya no se puede reservar: el botón de siempre pasa a ser el que sirve. Con otra falla (el tope de
+          // turnos por teléfono, por ejemplo) quedan los dos: puede servir corregir los datos.
+          <button type="button" className={`${BOTON_PRINCIPAL} sm:w-full`} onClick={volverAHorarios}>
+            Elegir otro horario
+          </button>
+        ) : (
+          <>
+            <p className="mb-2 text-center text-[14px] leading-snug text-(--r-texto-2)">
+              {pagaAhora
+                ? `Te llevamos a Mercado Pago para pagar ${pesos(sena)} en la cuenta del negocio.`
+                : sena > 0
+                  ? "Seña simulada: no se paga nada."
+                  : "No se paga nada para reservar."}
+            </p>
+            <button type="submit" form="datos-del-turno" disabled={enviando} className={`${BOTON_PRINCIPAL} sm:w-full`}>
+              {enviando ? "Reservando…" : pagaAhora ? `Reservar y pagar la seña de ${pesos(sena)}` : "Reservar el turno"}
+            </button>
+          </>
+        )}
       </>
     );
   }
@@ -581,7 +597,7 @@ function Reservar() {
             {sena > 0 && (
               <p className="r-estado r-estado-sena mt-3">
                 Seña para reservar: {pesos(sena)}
-                {simulada ? " (simulada: no se paga)" : ""}
+                {simulada ? " (simulada)" : ""}
               </p>
             )}
             <div>
@@ -888,7 +904,7 @@ function PasoHorario(props: {
         {diaElegido && (
           <div className="mt-4">
             <h3 className="text-[16px] font-bold">
-              {conMayuscula(delDia[0].dia_semana)} {diaCorto(delDia[0].inicio)}
+              {conMayuscula(delDia[0].dia_semana)} {diaLargo(delDia[0].inicio)}
             </h3>
             {visibles.length ? (
               FRANJAS.map(([franja, entra]) => {
@@ -904,7 +920,7 @@ function PasoHorario(props: {
                           type="button"
                           onClick={() => props.alElegirHorario(h)}
                           aria-pressed={props.horario?.horario_id === h.horario_id}
-                          aria-label={`${horaDe(h.inicio)}, ${h.dia_semana} ${diaCorto(h.inicio)}${conQuien ? `, con ${h.recurso.nombre}` : ""}`}
+                          aria-label={`${horaDe(h.inicio)}, ${h.dia_semana} ${diaLargo(h.inicio)}${conQuien ? `, con ${h.recurso.nombre}` : ""}`}
                           className="r-pildora px-1"
                         >
                           {horaDe(h.inicio)}
@@ -927,14 +943,14 @@ function PasoHorario(props: {
 
         {!cargando && ultima && horarios.length === 0 && (
           <p className="text-[15px] text-(--r-texto-2)">
-            No quedan horarios libres hasta el {diaCorto(ultima.hasta)}.
+            No quedan horarios libres hasta el {diaLargo(ultima.hasta)}.
             {puedeVerMas ? " Probá con los días que siguen." : ""}
           </p>
         )}
         {/* «Ver más días» trajo una semana sin horarios (vacaciones, o todo tomado): sin esto, la pantalla no cambiaba. */}
         {!cargando && ultima && horarios.length > 0 && tandas.length > 1 && ultima.horarios.length === 0 && (
           <p role="status" className="mt-4 text-[15px] text-(--r-texto-2)">
-            No hay horarios libres del {diaCorto(ultima.desde)} al {diaCorto(ultima.hasta)}.
+            No hay horarios libres {entreDias(ultima.desde, ultima.hasta)}.
             {puedeVerMas ? " Probá con los días que siguen." : ""}
           </p>
         )}

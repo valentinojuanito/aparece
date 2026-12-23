@@ -66,8 +66,8 @@ navegador no se ponen negros sobre la página clara.
 | `TituloDePaso` | «Paso 1 de 3», la barrita de tres partes y el título |
 | `Mensaje` | Un recuadro con título, texto y una acción (tono marca, error o neutro) |
 | `Falla` | Un error con `role="alert"` y un botón para seguir («Probar de nuevo», «Elegir otro horario») |
-| `Cargando` / `Esqueleto` | Mientras carga: una línea para lectores de pantalla y bloques grises con la forma de lo que viene |
-| `AvisoLento` | Si la API tarda más de 3 s: «Está tardando más de lo normal…» (la primera vez del día, Render despierta) |
+| `Cargando` / `Esqueleto` | Mientras carga: qué se está cargando, el aviso de demora arriba de todo y bloques grises con la forma de lo que viene |
+| `AvisoLento` | Si la API tarda más de 3 s: al abrir una pantalla, «Estamos abriendo la agenda, tarda unos segundos…»; al tocar un botón, «Está tardando un poco más de lo normal…» |
 | `.r-boton`, `.r-boton-sec`, `.r-boton-peligro` | Botón principal, secundario (borde) y el de cancelar de verdad |
 | `.r-enlace` | Un link de acción secundaria, de 48 px de alto |
 | `.r-pildora` | Lo que se elige (horario, día, profesional): `aria-pressed="true"` es la elegida |
@@ -90,16 +90,20 @@ navegador no se ponen negros sobre la página clara.
 - **`/reservar/compartir`:** el QR primero y grande; después una tarjeta por uso (Instagram, WhatsApp, link común)
   con su botón Copiar; el cartel y la historia con la banda violeta de la marca. El aviso de una dirección de prueba
   nunca es más chico que el resto.
-- **`/reservar/agenda`:** los números del día en tarjetas, los turnos en una línea de tiempo con el estado en color
-  y texto, lo nuevo resaltado 2 s, y las acciones (vino, faltó, cancelar; bajar el CSV; salir) en bloques que se
-  abren.
+- **`/reservar/agenda`:** responde primero «¿qué tengo hoy?». Orden: cuántos turnos hay hoy y a qué hora es el próximo;
+  Ocupar y Cerrar; Hoy y Mañana en una línea de tiempo (estado en color y texto, de dónde vino, lo nuevo resaltado
+  2 s); los días anteriores para marcar; «Más adelante», con cada día plegado si no tiene turnos; y recién ahí los
+  números, las faltas, los días cerrados y los feriados. Las acciones («¿Vino o faltó?», «Más opciones», bajar la
+  agenda, cambiar el link) van en bloques que se abren.
+- **«Listo» del alta:** los primeros pasos con casillas, después los links y el QR. Lo que se marca queda en el
+  navegador (`primeros-pasos.tsx`), y es lo único del alta que usa `localStorage`.
 - **`/reservar/privacidad`:** lo que el código guarda de verdad. Si cambia lo que se guarda, cambia esta página.
 
 ## Lo que no cambió
 
 El diseño es solo de la web: mismos pedidos a la API y mismas respuestas, mismo QR (con su `via=qr`), mismas
 páginas sin indexar, mismo export estático y la agenda se sigue actualizando cada 15 s. `probar-reservas.mjs`
-(32 pruebas) cubre el recorrido con la API interceptada, y `grabar-demo.mjs` lo prueba de punta a punta contra la
+cubre el recorrido con la API interceptada, y `grabar-demo.mjs` lo prueba de punta a punta contra la
 API local en la CI.
 
 ## Capturas
