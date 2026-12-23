@@ -14,7 +14,6 @@ import {
 } from "../_lib/api";
 import {
   descargar,
-  destinoDeLosLinks,
   imagenParaHistoria,
   linkConVia,
   linkParaLeer,
@@ -22,8 +21,8 @@ import {
   qrEnPng,
   qrEnSvg,
   textoDelCartel,
-  type Destino,
 } from "../_lib/compartir";
+import { destinoDeLosLinks, type Destino } from "../_lib/direccion";
 import { AvisoDePrueba, Bloque, Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar, IconoImprimir } from "../_lib/iconos";
 import { Avisos, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cargando, Esqueleto, Falla, Marco, Mensaje } from "../_lib/ui";

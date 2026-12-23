@@ -30,6 +30,9 @@ from .ayudas import AHORA, LUNES, VIERNES
 WEB = Path(__file__).resolve().parents[3] / "web"
 PANTALLAS = WEB / "app"
 AGENDA = PANTALLAS / "reservar" / "agenda" / "page.tsx"
+# El paso de la dirección de onrender.com a la propia: manda la dirección entera a la nueva, sin decidir nada con ella. Tiene
+# su propio test (test_la_mudanza_…) y por eso queda afuera de los que miran que las pantallas no la lean.
+MUDANZA = PANTALLAS / "reservar" / "_lib" / "mudanza.tsx"
 # El alta (día 8) vive en /admin/reservas/alta, afuera de las dos carpetas del módulo: la pidió ahí Valentino.
 ALTA = sorted((PANTALLAS / "admin" / "reservas").rglob("*.ts*"))
 MODULO = [*sorted((PANTALLAS / "reservar").rglob("*.ts*")), *sorted((PANTALLAS / "turnos").rglob("*.ts*"))]
@@ -119,13 +122,24 @@ def test_los_rubros_y_las_vias_de_la_web_son_los_de_la_api():
 @pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}),
                                                       ("reservar", {"n", "via", "e", "s", "h", "d"})])
 def test_de_la_direccion_solo_se_lee_el_numero(pantalla, permitidos):
-    for archivo in sorted((PANTALLAS / pantalla).rglob("*.ts*")):
+    for archivo in sorted(set((PANTALLAS / pantalla).rglob("*.ts*")) - {MUDANZA}):
         codigo = _codigo(archivo)
         leidos = set(re.findall(r"""\.get\(\s*["'`]([^"'`]*)["'`]\s*\)""", codigo))
         assert leidos <= permitidos, (archivo, leidos)
 
 
-@pytest.mark.parametrize("archivo", MODULO, ids=lambda a: str(a.relative_to(PANTALLAS)))
+def test_la_mudanza_solo_pasa_la_direccion_a_la_nueva_y_de_ella_lee_solo_el_numero():
+    """Lo que agrega Mercado Pago (status=approved…) viaja como llegó, y lo ignora la pantalla de la dirección nueva."""
+    codigo = MUDANZA.read_text(encoding="utf-8")
+    assert set(re.findall(r"""\.get\(\s*["'`]([^"'`]*)["'`]\s*\)""", codigo)) == {"r"}
+    # Va solo a la dirección que quedó fija al compilar, y solo desde onrender.com.
+    assert re.findall(r"l\.replace\((.*)\);", codigo) == ["a+l.pathname+l.search+h"] and "location.href" not in codigo
+    assert "onrender" in codigo and "fetch(" not in codigo and "setItem" not in codigo
+    for prohibido in ("status", "collection", "payment", "approved", "preference_id"):
+        assert prohibido not in codigo, prohibido
+
+
+@pytest.mark.parametrize("archivo", [a for a in MODULO if a != MUDANZA], ids=lambda a: str(a.relative_to(PANTALLAS)))
 def test_no_mira_lo_que_agrega_mercado_pago(archivo):
     codigo = _codigo(archivo)
     for prohibido in ("location.search", "location.href", "document.URL", "document.referrer", "URLSearchParams",

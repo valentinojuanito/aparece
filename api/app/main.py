@@ -32,7 +32,7 @@ app = FastAPI(title="Aparecé API", version="0.2.0", lifespan=ciclo)
 reservas.registrar(app)  # puente de reservas: /api/reservas/... y /mcp
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=config().cors_origins,
+    allow_origins=reservas.origenes_cors(config().cors_origins),  # suma la web del puente (RESERVAS_WEB_URL)
     allow_methods=["*"],
     allow_headers=["*"],
 )

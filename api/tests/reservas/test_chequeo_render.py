@@ -170,3 +170,53 @@ def test_termina_con_1_si_hubo_alguna_cruz(monkeypatch, capsys, marcas, codigo):
     salida = capsys.readouterr().out
     assert ("Todo bien." in salida) is (codigo == 0)
     assert salida.strip().splitlines()[-1].startswith("Se puede habilitar: no")
+
+
+# --- La misma dirección pública en la API y en la web ---
+
+
+def _web_armada_con(publica: str) -> httpx.Client:
+    meta = f'<meta name="direccion-publica" content="{publica}"/>' if publica else ""
+    return httpx.Client(transport=httpx.MockTransport(lambda _p: httpx.Response(200, html=f"<head>{meta}</head>")))
+
+
+class _Api:
+    """La API en memoria, y al lado su dirección nueva, que responde lo que se le diga."""
+
+    def __init__(self, cliente, nueva: int | None):
+        self.cliente, self.nueva, self.pedidas = cliente, nueva, []
+
+    def request(self, metodo, url, **opciones):
+        if url.startswith(API):
+            return self.cliente.request(metodo, url, **opciones)
+        self.pedidas.append(url)
+        if self.nueva is None:
+            raise httpx.ConnectError("no existe")
+        return httpx.Response(self.nueva)
+
+
+def _comparar(cliente, publica, nueva=200):
+    api = _Api(cliente, nueva)
+    resultados = chequeo._misma_direccion(_web_armada_con(publica), api, API, WEB)
+    return [(r.marca, r.texto) for r in resultados], api.pedidas
+
+
+def test_la_api_y_la_web_tienen_que_tener_la_misma_direccion(publicada, monkeypatch):
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://aparece-reservas-web.onrender.com")
+    # Hoy: la web sin la variable, o con la de onrender.com. No se busca ninguna dirección nueva de la API.
+    [(marca, texto)], pedidas = _comparar(publicada, "")
+    assert marca == "·" and "no tiene RESERVAS_WEB_URL" in texto and not pedidas
+    [(marca, _)], pedidas = _comparar(publicada, "https://aparece-reservas-web.onrender.com")
+    assert marca == "✔" and not pedidas
+    # Se cambió en la web y no en la API.
+    resultados, _ = _comparar(publicada, "https://reservas.aparece.com.ar")
+    assert resultados[0][0] == "✘" and "cargá la misma en los dos servicios" in resultados[0][1]
+
+
+@pytest.mark.parametrize(("nueva", "marca"), [(200, "✔"), (404, "✘"), (None, "✘")])
+def test_con_dominio_propio_mira_que_la_direccion_nueva_de_la_api_responda(publicada, monkeypatch, nueva, marca):
+    """Ahí van los avisos de pago de Mercado Pago: si no responde, se sabe antes de cobrar la primera seña."""
+    monkeypatch.setenv("RESERVAS_WEB_URL", "https://reservas.aparece.com.ar")
+    resultados, pedidas = _comparar(publicada, "https://reservas.aparece.com.ar", nueva)
+    assert [m for m, _ in resultados] == ["✔", marca]
+    assert pedidas == ["https://api.reservas.aparece.com.ar/api/reservas/salud"]

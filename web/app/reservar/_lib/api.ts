@@ -1,3 +1,5 @@
+import { destinoDeLosLinks } from "./direccion";
+
 // Cliente de la API de reservas para /reservar y /turnos. Vive dentro del módulo (regla 6): no usa web/lib/api.ts.
 // La URL es la del servicio aparece-reservas-api, fija al compilar con NEXT_PUBLIC_RESERVAS_API_URL.
 export const API_RESERVAS = (
@@ -310,7 +312,13 @@ export class ErrorApi extends Error {
 // No se sabe si el pedido llegó: quien reserva tiene que reintentar con el mismo código.
 export class SinRespuesta extends Error {}
 
+// Mientras el navegador pasa de la dirección vieja a la nueva (_lib/mudanza.tsx), esta página no pide nada: la misma
+// visita se contaría dos veces y se abriría la agenda en las dos.
+export const nadaSiSeMuda = (): Promise<void> =>
+  "aparece_mudanza" in window ? new Promise<void>(() => undefined) : Promise.resolve();
+
 async function pedir<T>(ruta: string, cuerpo?: unknown): Promise<T> {
+  await nadaSiSeMuda();
   let r: Response;
   try {
     r = await fetch(`${API_RESERVAS}/api/reservas${ruta}`, {
@@ -445,7 +453,7 @@ export function codigoNuevo(): string {
 
 // El link para ver y cancelar: el código va en el fragmento (#), que no llega a ningún servidor ni sale en el Referer.
 export function linkDelTurno(reserva: string, codigo: string): string {
-  return `${window.location.origin}/turnos/#r=${reserva}&c=${codigo}`;
+  return `${destinoDeLosLinks(window.location.origin).base}/turnos/#r=${reserva}&c=${codigo}`;
 }
 
 // Lee «#r=…&c=…» (el link del mail o el de esta página). Nada más: ni la dirección ni lo que agrega Mercado Pago.

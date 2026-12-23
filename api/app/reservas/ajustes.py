@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
 
+from . import direccion
+
 load_dotenv()
 
 # El servidor MCP solo atiende pedidos que llegan con uno de estos Host. «host:*» acepta cualquier puerto.
@@ -32,7 +34,8 @@ class AjustesReservas:
     anticipacion_minutos: int
     # Hasta cuántos días hacia adelante se ofrecen turnos (el último día entra entero).
     dias_adelante: int
-    # Hosts permitidos para el servidor MCP (protección contra DNS rebinding). En producción, el dominio de la API.
+    # Hosts permitidos para el servidor MCP (protección contra DNS rebinding). En producción, el dominio de la API: el de
+    # RESERVAS_MCP_HOSTS y, con un dominio propio, también el que sale de RESERVAS_WEB_URL (direccion.py).
     mcp_hosts: list[str]
     # Cuántos minutos se guarda el lugar de una reserva que espera el pago de la seña. Al menos 5: el link de pago deja
     # de cobrar 2 minutos antes, y con menos casi no queda tiempo para pagar.
@@ -50,7 +53,7 @@ def ajustes() -> AjustesReservas:
     return AjustesReservas(
         anticipacion_minutos=_entero("RESERVAS_ANTICIPACION_MINUTOS", 60, 0, 60 * 24 * 30),
         dias_adelante=_entero("RESERVAS_DIAS_ADELANTE", 30, 0, 365),
-        mcp_hosts=_lista(os.getenv("RESERVAS_MCP_HOSTS", "") or HOSTS_LOCALES),
+        mcp_hosts=_lista(os.getenv("RESERVAS_MCP_HOSTS", "") or HOSTS_LOCALES) + direccion.hosts_del_mcp(),
         minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, MINIMO_RETENCION, 24 * 60),
         mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
         mcp_lecturas_por_minuto=_entero("RESERVAS_MCP_LECTURAS_POR_MINUTO", 120, 1, 100_000),
@@ -86,7 +89,8 @@ class AjustesMP:
     # La aplicación de Aparecé en Mercado Pago Developers (modelo marketplace). Con ella cada negocio conecta SU cuenta.
     client_id: str
     client_secret: str = field(repr=False)
-    # Adonde vuelve el dueño del negocio después de autorizar: https://<la API>/api/reservas/mp/oauth/vuelta.
+    # Adonde vuelve el dueño del negocio después de autorizar: https://<la API>/api/reservas/mp/oauth/vuelta. Con un dominio
+    # propio sale de RESERVAS_WEB_URL (direccion.vuelta_de_mp).
     redirect_uri: str
     # La clave secreta de los avisos (Webhooks) de esa aplicación: valida la firma x-signature.
     webhook_secret: str = field(repr=False)
@@ -122,7 +126,7 @@ def ajustes_mp() -> AjustesMP:
     return AjustesMP(
         client_id=_texto("MP_RESERVAS_CLIENT_ID"),
         client_secret=_texto("MP_RESERVAS_CLIENT_SECRET"),
-        redirect_uri=_texto("MP_RESERVAS_REDIRECT_URI"),
+        redirect_uri=direccion.vuelta_de_mp(_texto("MP_RESERVAS_REDIRECT_URI")),
         webhook_secret=_texto("MP_RESERVAS_WEBHOOK_SECRET"),
         webhook_secret_anterior=_texto("MP_RESERVAS_WEBHOOK_SECRET_ANTERIOR"),
         tokens_de_prueba=_si("MP_RESERVAS_TOKENS_DE_PRUEBA"),

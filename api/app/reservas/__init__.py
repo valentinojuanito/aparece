@@ -2,13 +2,15 @@
 
 Antes de tocarlo, leé el CLAUDE.md de esta carpeta.
 
-El resto de Aparecé lo toca en dos puntos: main.py (registrar y ciclo) y db.py (las tablas res_*).
+El resto de Aparecé lo toca en dos puntos: main.py (registrar, ciclo y el origen de la web para CORS) y db.py (las tablas
+res_*).
 """
 
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
 
+from .direccion import origenes_cors  # noqa: F401  main.py lo usa para CORS
 
 _VUELTA = "/api/reservas/mp/oauth/vuelta"
 # El buscador entre negocios por GET lleva en la query lo que escribió la persona y, a veces, su ubicación.
