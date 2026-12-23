@@ -49,5 +49,5 @@ jobs:
       - name: Con las variables de reservas (direcciones inventadas)
         env:
           RESERVAS_WEB_URL: https://reservas.example.com
-          NEXT_PUBLIC_DEMO_URL: mailto:demo@example.com?subject=Demo
+          NEXT_PUBLIC_DEMO_URL: mailto:demo@example.com?subject=Demo de 10 minutos
         run: npm run build && node scripts/probar-portada.mjs

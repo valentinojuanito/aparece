@@ -21,7 +21,7 @@ for (const dice of ["Reservas con IA (beta)", "Gratis hasta el 31/3/2027", "$45.
 controlar(!/te llena|agenda llena|testimonio|nuestros clientes|\d+ ?%/i.test(texto), "promete resultados o habla de clientes");
 
 const web = (process.env.RESERVAS_WEB_URL ?? "").trim().replace(/\/+$/, "");
-const demo = (process.env.NEXT_PUBLIC_DEMO_URL ?? "").trim();
+const demo = (process.env.NEXT_PUBLIC_DEMO_URL ?? "").trim().replace(/\s+/g, "%20");
 const esperados = [...(web ? [`${web}/reservar/?n=consultorio-demo`] : []), ...(demo ? [demo] : []), ...(web ? [`${web}/reservar/privacidad/`] : [])];
 controlar(JSON.stringify(links) === JSON.stringify(esperados), `los links son ${JSON.stringify(links)}, y tenían que ser ${JSON.stringify(esperados)}`);
 

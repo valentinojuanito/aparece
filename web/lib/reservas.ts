@@ -14,8 +14,12 @@ function direccion(): string | null {
 /** A dónde lleva «Pedí una demo»: un mailto: o un link https (por ejemplo, de WhatsApp) que se carga en Render. No hay
  * número ni mail escrito acá: si falta o es otra cosa, el botón no sale. */
 function destinoDeLaDemo(): string | null {
-  const destino = (process.env.NEXT_PUBLIC_DEMO_URL ?? "").trim();
-  return /^(mailto:[^\s@]+@[^\s@]+|https:\/\/[^\s/]+\S*)$/i.test(destino) ? destino : null;
+  // Un asunto escrito con espacios («?subject=Demo de 10 minutos») vale igual: se codifican.
+  const destino = (process.env.NEXT_PUBLIC_DEMO_URL ?? "").trim().replace(/\s+/g, "%20");
+  if (/^(mailto:[^@]+@[^@?]+(\?.*)?|https:\/\/[^/]+.*)$/i.test(destino)) return destino;
+  // Sale en el registro de la compilación, en Render: si no, el botón faltaría sin que nada diga por qué.
+  if (destino) console.warn("NEXT_PUBLIC_DEMO_URL no empieza con mailto: o https://: el botón de la demo no sale.");
+  return null;
 }
 
 const WEB = direccion();

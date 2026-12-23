@@ -50,7 +50,7 @@ Después de esto, cada push a `main` redeploya solo.
 | `NEXT_PUBLIC_API_URL` | Dirección de la API. Se graba al compilar: si cambia, hay que redeployar la web. | `https://aparece-api.onrender.com` |
 | `NEXT_PUBLIC_WHATSAPP_NUMERO` | Número de WhatsApp de Aparecé, en formato internacional y sin `+`. Lo usan los botones de la portada y el "Quiero el plan" del informe. Ya viene en `render.yaml`; si falta o no es un número, la portada usa el de siempre y el build no se rompe. | `5492216065005` |
 | `RESERVAS_WEB_URL` | Dirección pública del puente de reservas, con `https://` y sin barra al final. De ahí salen, en la sección «Reservas con IA (beta)» de la portada, el botón del consultorio de demostración y el link a la política de privacidad. Sin ella no salen. Es la misma que en los servicios del puente: cuando pase al dominio propio, cambiala también acá (la vieja redirige sola). Se graba al compilar. | `https://aparece-reservas-web.onrender.com` |
-| `NEXT_PUBLIC_DEMO_URL` | A dónde lleva «Pedí una demo de 10 minutos»: un `mailto:` o un link `https://` (por ejemplo, de WhatsApp). Sin ella, o si es otra cosa, el botón no sale. Se graba al compilar. | `mailto:tu-mail?subject=Demo` |
+| `NEXT_PUBLIC_DEMO_URL` | A dónde lleva «Pedí una demo de 10 minutos»: un `mailto:` o un link `https://` (por ejemplo, de WhatsApp). Sin ella, o si es otra cosa, el botón no sale (el registro de la compilación lo dice). Se graba al compilar. | `mailto:nombre@dominio.com?subject=Demo de 10 minutos` |
 
 Render no pide estas dos últimas en un servicio que ya existe: cargalas a mano en `aparece-web`, *Environment*, y elegí *Save, rebuild and deploy*.
 
