@@ -590,9 +590,14 @@ const BORDE: Record<Tono, string> = {
   marca: "border-t-(--r-marca)",
 };
 
+// Con la agenda del negocio en otro sistema, el turno se confirma recién cuando esa agenda contesta: la seña ya está paga
+// (o no hay) y no falta nada de la persona.
+const faltaLaAgenda = (d: ReservaPublica) => d.estado === "retenida" && !d.falta_pagar_sena && !d.oferta;
+
 // La etiqueta de color del estado. Nunca dice «confirmado» si no lo está, y en el demo nunca hay un turno real.
 function estadoDe(d: ReservaPublica, siguiendo: boolean, venceSabido: boolean): { tono: Tono; etiqueta: string } {
-  if (d.pago_sin_turno) return { tono: "sena", etiqueta: "El horario se ocupó" };
+  if (d.pago_sin_turno || d.estado === "conflicto") return { tono: "sena", etiqueta: "El horario se ocupó" };
+  if (faltaLaAgenda(d)) return { tono: "sena", etiqueta: "Falta confirmar" };
   switch (d.estado) {
     case "retenida":
       if (d.sin_cobro) return { tono: "sena", etiqueta: "Sin confirmar" };
@@ -612,6 +617,23 @@ function estadoDe(d: ReservaPublica, siguiendo: boolean, venceSabido: boolean): 
 function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: boolean; venceSabido: boolean }) {
   const titulo = "titular mt-3 text-[24px] leading-tight font-bold";
   const texto = "mt-2 text-[15px] leading-relaxed";
+  if (d.estado === "conflicto") {
+    return (
+      <>
+        <p className={titulo}>El horario se ocupó</p>
+        <p className={texto}>{d.proximo_paso}</p>
+      </>
+    );
+  }
+  if (faltaLaAgenda(d)) {
+    return (
+      <>
+        <p className={titulo}>Falta que conteste la agenda del negocio</p>
+        <p className={texto}>{d.proximo_paso}</p>
+        {siguiendo && <p className="mt-2 text-[14px] text-(--r-texto-2)">Esta página se actualiza sola.</p>}
+      </>
+    );
+  }
   if (d.pago_sin_turno) {
     return (
       <>

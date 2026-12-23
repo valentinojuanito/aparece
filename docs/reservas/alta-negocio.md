@@ -65,6 +65,8 @@ Mientras los negocios reales no estén habilitados (`RESERVAS_SOLO_DEMO` en `1`)
 
 La frase para que le quede: «Cada vez que des un turno por WhatsApp o por teléfono, ocupalo acá. Son dos toques. Si no, otra persona puede reservar esa hora».
 
+(Cuando un negocio use su propio sistema de turnos conectado al puente, lo que anote allá ya ocupa la hora. Hoy no hay ninguno conectado: ver [`agendas.md`](agendas.md).)
+
 Si la hora ya tiene una reserva, le dice «Ya hay una reserva a esa hora» y no cambia nada: gana la que estaba primero.
 
 ## 5. Poner el link donde lo ven sus clientes

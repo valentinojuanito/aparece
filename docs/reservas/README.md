@@ -24,6 +24,7 @@
 17. La **política de cancelación** está en datos (horas de aviso, si la seña se descuenta, tolerancia) y el texto lo arma el código. La persona la ve antes de reservar y de pagar, en la web y por un agente, y cada reserva guarda la versión y el texto que aceptó. La devolución de la seña no es automática: la hace el negocio.
 18. La página `/reservar/?n=negocio` le sirve de **web al negocio**: presentación, horario de atención, servicios con precio, política y hasta 5 preguntas frecuentes, con su título, su descripción y su JSON-LD armados solo con datos reales. Los demos y los negocios de prueba no llevan JSON-LD y no se indexan; el puente entero sigue con `noindex` hasta que llegue a `main`.
 19. Cada negocio tiene su **lista de espera**: si no hay turno, la persona se anota para un servicio y unos días, desde la página («Avisame si se libera») o por un agente (`anotar_espera`), con su nombre y su email, y la confirma con el link que le llega por mail (vale 24 horas; hasta entonces no se le ofrece nada). Cuando un horario queda libre (alguien cancela, una reserva vence sin pagarse, o el dueño libera un horario o abre un día), el sistema se lo guarda 20 minutos al primero de la lista al que le sirve y le manda un mail con el link para tomarlo. Si no lo toma, pasa al siguiente. Con seña, el turno se confirma solo con el pago verificado, como siempre. El dueño ve en la cabecera de su agenda cuántos turnos recuperó, y el panel suma esperas, ofertas, turnos recuperados y pesos de seña. Mientras `RESERVAS_SOLO_DEMO` esté cerrado, solo los demos tienen lista de espera.
+20. Los horarios y los turnos pasan por una **puerta de agendas**: hoy todos los negocios usan la agenda propia del puente, y está listo el lugar para enchufar la de otro sistema (Google Calendar, AgendaPro, DrApp…). Ninguna externa está conectada todavía. Ver [`agendas.md`](agendas.md).
 
 Las reglas que no se rompen están en [`api/app/reservas/CLAUDE.md`](../../api/app/reservas/CLAUDE.md). El porqué de cada decisión está en [`decisiones.md`](decisiones.md).
 
@@ -152,6 +153,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `clientes.py` | Nombre, teléfono y email del cliente, y el canal por el que llegó la reserva. |
 | `accesos.py` | El código para ver y cancelar: solo se guarda su huella. |
 | `pagos/` | La puerta de pagos (ver [`pagos.md`](pagos.md)): `base.py` (la interfaz), `mercadopago.py` (conexión OAuth del negocio, link de pago y firma de los avisos), `flujo.py` (reservar con seña, procesar avisos y buscar pagos) y `proveedores.py` (con cuál se cobra). |
+| `agendas/` | La puerta de agendas (ver [`agendas.md`](agendas.md)): `base.py` (la interfaz), `propia.py` (la agenda del puente), `fuentes.py` (las que hay), `conexion.py` (con qué se entra, cifrado), `flujo.py` (caché, apartar, confirmar, conflictos y conciliación con una externa) y `panel.py` (elegirla y vincular servicios). |
 | `pagos_mp.py` | El nombre de antes de `pagos/`: reenvía ahí. |
 | `mp_api.py` | Cliente HTTP de Mercado Pago. Solo acepta el token del negocio. |
 | `cifrado.py` | Cifra los tokens de Mercado Pago de cada negocio y firma el `state` de OAuth. |
@@ -185,7 +187,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 
 | Dónde | Qué hay |
 | --- | --- |
-| `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend, y `pagos_simulado.py` es un proveedor de pagos que existe solo ahí: los tests nunca llaman a la red. |
+| `api/tests/reservas/` | Los tests del puente. `mp_falso.py` y `mail_falso.py` simulan Mercado Pago y Resend, y `pagos_simulado.py` y `agendas_simulada.py` son un proveedor de pagos y una agenda externa que existen solo ahí: los tests nunca llaman a la red. |
 | `api/scripts/prueba_reserva.py` | La prueba de punta a punta (`--local`, o `--url` contra Render). |
 | `api/scripts/chequeo_render.py` | El chequeo de lo publicado, que solo lee: `/salud`, las tools de `/mcp`, los dos demos por REST, la agenda del demo sin datos de las personas, el panel cerrado y, con `--web`, las páginas y CORS (días 6 y 7). |
 | `api/scripts/respaldo.py` | Baja una copia de la base a esta computadora, solo lectura, sin mostrar la cadena de conexión. Va a `api/respaldos/`, que no va a git. |
@@ -212,6 +214,6 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-ficha/` | Capturas de la página del negocio (presentación, política y preguntas frecuentes), de la política antes de pagar y de «Ficha y política» en el alta, con datos inventados. |
 | `docs/reservas/capturas-espera/` | Capturas de la lista de espera: «Avisame si se libera», el formulario, confirmar el email, la pantalla del turno que se liberó, la baja y la agenda con los turnos recuperados, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
-| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `pagos.md` (la puerta de pagos y cómo se suma un proveedor), `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |
+| `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `pagos.md` (la puerta de pagos y cómo se suma un proveedor), `agendas.md` (la puerta de agendas y cómo se suma una), `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |
 
 Fuera de estas carpetas, el puente toca Aparecé en dos puntos: registra sus rutas, `/mcp` y su arranque en `api/app/main.py`, y sus tablas en `api/app/db.py`.

@@ -1094,3 +1094,51 @@ El cobro de la seña quedó detrás de una interfaz común, con Mercado Pago com
 - **El proveedor «simulado» vive en la carpeta de los tests.** Así no hay forma de prenderlo en Render: `RESERVAS_PAGOS_PROVEEDOR=simulado` corta el arranque.
 - **Orders queda para otro PR,** como ya estaba decidido (Preferencias hasta el 31/1/2027).
 - **Un solo test de antes cambió:** el que lista las columnas de texto del módulo, que pide justamente eso cuando se suma una. Se le sumaron las cinco nuevas; son códigos e ids que arma el código, no texto de la persona.
+
+## La puerta de agendas (23/12/2026, rama `puente-agendas`)
+
+**La regla de oro: el puente sigue siendo el dueño de la reserva (seña, estados, códigos, mails, métricas). La agenda externa es la dueña de qué horarios están ocupados. Ninguna reserva se confirma sin pago verificado, venga de donde venga el horario.**
+
+De dónde salen los horarios y dónde se anota el turno quedó detrás de una interfaz, con la agenda propia como primera y única. Para todos los negocios el comportamiento es el de antes. La interfaz, los estados y los candidatos están en [`agendas.md`](agendas.md). Lo que decidí solo:
+
+### La propia
+
+- **Con la agenda propia el flujo nuevo no hace nada.** Reserva y bloques se siguen guardando juntos en la transacción de `reservas.py`. Pasarla por apartar y confirmar en pasos separados era perder justo lo que la hace segura.
+- **La propia igual cumple el contrato entero,** con los mismos tests que una externa: así se sabe que la interfaz alcanza.
+
+### Mirar horarios
+
+- **Una agenda externa solo saca horarios.** Se ofrece lo que da el motor del puente y además está libre afuera. Así siguen valiendo el horario cargado, los días cerrados y los bloqueos del dueño.
+- **Si no contesta, no hay horarios y se dice.** Nunca se usa la propia de reemplazo: ofrecería horas que el negocio ya dio. Lo mismo con un servicio sin vincular (solo ese) y con una agenda guardada que el código no conoce.
+- **La página no dice «no quedan horarios» ni ofrece la lista de espera con la agenda caída.** Reconoce el aviso por cómo empieza, y un test controla que coincida.
+- **La caché es de 60 segundos y en memoria de cada proceso,** como los demás topes. Los errores no se guardan. Al reservar en una agenda sin provisionales se vuelve a leer; con provisionales no hace falta, porque apartar ya lo controla.
+
+### Reservar y pagar
+
+- **Nunca se habla con una agenda externa con una transacción abierta.** Por eso la reserva se retiene primero acá: dos pedidos a la vez los sigue resolviendo `res_bloques` (regla 2).
+- **Sin seña, la reserva queda `retenida` hasta 3 minutos mientras se anota allá,** y recién después se confirma. La función que la confirma exige seña 0: no hay forma de confirmar por ahí una que se paga.
+- **Un solo pedido por reserva habla con la agenda** (`agenda_en_uso`, 2 minutos). Si se corta el proceso, vence solo.
+- **Seña paga y agenda caída: ni se confirma ni se pierde.** Se guarda el lugar, se deja de mostrar el link y se reintenta cada 2 minutos. Confirmar sin saber si el horario está libre rompía la regla de oro.
+- **`conflicto` es solo cuando el horario está tomado afuera.** Si lo tomó otra reserva del puente, sigue siendo `pago_sin_turno`. El pago del conflicto se guarda también como `pago_sin_turno`: no hubo que tocar las devoluciones ni las métricas.
+- **La devolución del conflicto la hace el negocio,** como toda devolución (regla 1).
+- **Un conflicto no se puede cancelar:** no hay turno. Queda como está.
+
+### Conciliar
+
+- **Un turno que desaparece o se mueve allá queda para revisar, con un solo aviso.** No se cancela, no se mueve y no se le escribe a la persona: puede ser un error de quien lo borró.
+- **También anota allá las confirmadas de antes de conectar.** Si una choca, queda para revisar.
+- **Los restos se limpian:** si allá quedó anotada una reserva que acá no vive (se cortó la respuesta), se libera. Un turno con un número que no está en esta base no se toca.
+- **La tarea corre con la de siempre, que pasa cada 2 minutos, y concilia cuando pasaron 4 o más desde la última.** Con pasos de 2, pedir 5 justos daba uno cada 6.
+
+### Lista de espera
+
+- **El mail de una oferta sale recién cuando el horario quedó apartado allá.** Si no se pudo, la oferta se deshace sin gastar el turno de la persona.
+- **Tomar una oferta sin seña pasa el turno de allá a la reserva nueva,** sin soltarlo en el medio.
+
+### Datos y permisos
+
+- **Hacia afuera no va ningún dato de la persona.** El negocio ve quién es en su agenda del puente y en su mail. Un sistema que obligue a mandar nombre o teléfono necesita que lo decida Valentino: sería pasarle los datos a un tercero.
+- **Con `RESERVAS_SOLO_DEMO` en 1 un negocio real usa la propia aunque tenga otra cargada.** Esa variable cierra la plata y los mails, no la agenda; por eso las agendas externas la miran aparte.
+- **No se cambia de agenda con turnos por venir anotados en la de ahora:** quedarían dos lados sin nadie que los concilie.
+- **Las métricas no tienen columna nueva.** Un conflicto cuenta como reserva hecha y no confirmada.
+- **La agenda simulada vive en la carpeta de los tests,** como el proveedor de pagos simulado: no hay forma de prenderla en Render.

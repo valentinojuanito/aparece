@@ -1768,6 +1768,82 @@ prueba("agenda del dueño: la cabecera cuenta los turnos recuperados por la list
   controlar(!(await cabecera.count()), "muestra el bloque de la lista de espera vacío");
 });
 
+// --- Con la agenda del negocio en otro sistema (docs/reservas/agendas.md) ---
+
+prueba("agenda del negocio caída: lo dice, no inventa horarios ni ofrece la lista de espera, y al volver los muestra", async ({ contexto, base }) => {
+  const aviso = "No pudimos consultar la agenda del negocio en este momento: no quiere decir que no haya horarios. Probá de nuevo en unos minutos.";
+  const sujeto = "Los horarios de este negocio están sujetos a confirmación: se vuelven a mirar en su agenda justo antes de confirmar el turno.";
+  let caida = true;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/servicios")) return [200, { ...EJEMPLO.servicios, lista_de_espera: true }];
+    if (p.ruta.endsWith("/horarios")) {
+      return [200, caida ? { ...EJEMPLO.horarios, horarios: [], avisos: [aviso] } : { ...EJEMPLO.horarios, avisos: [sujeto] }];
+    }
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}`);
+  await pagina.getByRole("button", { name: /Limpieza/ }).click();
+  await pagina.getByText(aviso).waitFor();
+  controlar(!(await pagina.getByText(/No quedan horarios|No hay horarios libres/).count()), "dice que no hay horarios sin saberlo");
+  controlar(!(await pagina.getByText(/Avisame si se libera/i).count()), "ofrece la lista de espera sin saber si hay lugar");
+  await capturar(pagina, "70-agenda-caida.png");
+  caida = false;
+  await pagina.getByRole("button", { name: "Probar de nuevo" }).click();
+  await hora(pagina, "09:00").first().waitFor();
+  await pagina.getByText(sujeto).waitFor();
+  controlar(!(await pagina.getByText(aviso).count()), "el aviso de la caída queda después de volver");
+});
+
+prueba("seña pagada con el horario ocupado en la agenda del negocio: ni confirma ni manda a pagar de nuevo", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  const paga = { link_pago: null, pago_hasta: null, falta_pagar_sena: false };
+  const esperando = reservaEn("retenida", { ...paga, proximo_paso: "La seña ya está paga: no la pagues de nuevo." });
+  const enConflicto = reservaEn("conflicto", { ...paga, vence: null, sena_pagada: false, pago_sin_turno: true,
+    proximo_paso: "Pagaste la seña, pero en la agenda del negocio ese horario ya lo había tomado otra persona, así que no hay turno." });
+  let respuesta = esperando;
+  await conApi(contexto, async (p) => (p.ruta.endsWith("/consulta") ? [200, respuesta] : [404, { detail: "no" }]));
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/?status=approved#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("Falta que conteste la agenda del negocio").waitFor();
+  await pagina.getByText("La seña ya está paga: no la pagues de nuevo.").waitFor();
+  const sinPagarNiConfirmar = async (cuando) => {
+    controlar(!(await pagina.getByRole("button", { name: /Pagar la seña|Todavía no pagué/ }).count()), `${cuando}: manda a pagar de nuevo`);
+    controlar(!(await pagina.getByText("Turno confirmado", { exact: true }).count()), `${cuando}: dice confirmado`);
+  };
+  await sinPagarNiConfirmar("esperando");
+  controlar(!(await pagina.getByText("Falta la seña").count()), "dice que falta la seña que ya se pagó");
+  respuesta = enConflicto;
+  await pagina.reload();
+  await pagina.getByText("El horario se ocupó").first().waitFor();
+  await pagina.getByText(/ya lo había tomado otra persona/).waitFor();
+  await sinPagarNiConfirmar("en conflicto");
+  controlar(!(await pagina.getByRole("button", { name: /Cancelar/ }).count()), "ofrece cancelar un turno que no existe");
+  await capturar(pagina, "71-turno-en-conflicto.png");
+  // Desde el link de la oferta de la lista de espera, igual: no la ofrece de nuevo.
+  respuesta = { ...enConflicto, oferta: true };
+  await pagina.goto(`${base}/reservar/?n=${EJEMPLO.servicios.negocio.id}#o=${id}&c=${CODIGO}`);
+  await pagina.getByRole("button", { name: "Ver cómo quedó" }).waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /^Tomar el turno/ }).count()), "ofrece tomar una oferta en conflicto");
+});
+
+prueba("agenda del dueño: marca el conflicto y el turno para revisar", async ({ contexto, base }) => {
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  const id = "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  await conAgenda(contexto, async () => [200, { ...agendaDe({ demo: false, conClave: true, turnos: [
+    turnoDe({ reserva_id: id, estado: "conflicto", sena: 5000 }),
+    turnoDe({ reserva_id: id.replace("f1", "f2"), hora: "10:00", hora_fin: "10:45", para_revisar: true })] }),
+    anteriores: [], ayer_sin_marcar: 0, faltas: null }]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  await pagina.getByText("Horario ocupado: sin turno").waitFor();
+  await pagina.getByText("Seña $5.000 pagada, sin turno").waitFor();
+  controlar(!(await pagina.getByText(/sin pagar/).count()), "dice que la seña del conflicto no se pagó");
+  controlar((await pagina.getByText("Revisá tu agenda").count()) === 1, "no marca el turno para revisar, o marca otro");
+  controlar((await pagina.getByText("Acciones", { exact: true }).count()) === 1, "ofrece acciones sobre el conflicto");
+  await capturar(pagina, "72-agenda-conflicto.png");
+});
+
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
   let buena = false;
   const pedidos = await conAgenda(contexto, async (p) => {

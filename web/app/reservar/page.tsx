@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
+  agendaCaida,
   apiReservas,
   avisoDePaso,
   avisosParaPersonas,
@@ -221,6 +222,12 @@ function Reservar() {
     try {
       const tanda = await conDemora(apiReservas.horarios(negocioId, s.servicio_id, desde), (l) => vigente() && setLento(l));
       if (!vigente()) return;
+      // Sin la agenda del negocio no se sabe si hay lugar: no es «no quedan horarios» ni se ofrece la lista de espera.
+      const caida = agendaCaida(tanda.avisos);
+      if (caida) {
+        setFallaHorarios(caida);
+        return;
+      }
       setTandas((previas) => (desde ? [...previas, tanda] : [tanda]));
       if (desde && tanda.horarios.length) setDia(fechaDe(tanda.horarios[0].inicio));
     } catch (e) {

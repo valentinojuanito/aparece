@@ -131,7 +131,8 @@ export type HorariosLibres = {
 
 export type ReservaPublica = {
   reserva_id: string;
-  estado: "retenida" | "confirmada" | "vencida" | "cancelada" | "asistio" | "ausente";
+  // conflicto: se pagó la seña, pero en la agenda del negocio el horario ya lo tenía otra persona. No hay turno.
+  estado: "retenida" | "confirmada" | "vencida" | "cancelada" | "asistio" | "ausente" | "conflicto";
   ya_existia: boolean;
   negocio: { id: string; nombre: string; direccion: string | null; zona: string; telefono: string | null; demo: boolean };
   servicio: { id: string; nombre: string; duracion_minutos: number; precio: number | null; sena: number };
@@ -515,6 +516,12 @@ const AVISOS_PARA_AGENTES = [
 
 export const avisosParaPersonas = (avisos: string[]) =>
   avisos.filter((a) => !AVISOS_PARA_AGENTES.some((comienzo) => a.startsWith(comienzo)));
+
+// La agenda del negocio no contestó (disponibilidad.AVISO_AGENDA_CAIDA): la lista llega vacía, pero eso no quiere decir
+// que no haya horarios. El mismo test controla el comienzo.
+const AGENDA_CAIDA = "No pudimos consultar la agenda del negocio";
+
+export const agendaCaida = (avisos: string[]) => avisos.find((a) => a.startsWith(AGENDA_CAIDA)) ?? null;
 
 // --- Formatos ---
 // La API manda las horas en hora de Argentina con su desfase (2026-12-21T09:00:00-03:00): se muestran tal cual llegan,

@@ -37,7 +37,7 @@ type Turno = {
   hora_fin: string;
   servicio: string;
   profesional: string;
-  estado: "retenida" | "confirmada" | "cancelada" | "asistio" | "ausente";
+  estado: "retenida" | "confirmada" | "cancelada" | "asistio" | "ausente" | "conflicto";
   sena: number;
   sena_pagada: boolean;
   canal: string;
@@ -51,6 +51,8 @@ type Turno = {
   // El turno salió de la lista de espera. Si además está retenida, todavía no lo tomaron: el horario está guardado
   // unos minutos para esa persona.
   de_la_lista_de_espera?: boolean;
+  // Con la agenda del negocio en otro sistema: el turno ya no está allá, o cambió de hora. Acá sigue en pie.
+  para_revisar?: boolean;
   // Solo en un demo: WhatsApp sin número y con un texto de ejemplo.
   ejemplo_de_recordatorio?: string | null;
 };
@@ -177,6 +179,7 @@ const ESTADOS: Record<Turno["estado"], { texto: string; clase: string; punto: st
   cancelada: { texto: "Cancelado", clase: "r-estado-neutro", punto: "bg-(--r-neutro)" },
   asistio: { texto: "Vino", clase: "r-estado-marca", punto: "bg-(--r-marca)" },
   ausente: { texto: "Faltó", clase: "r-estado-error", punto: "bg-(--r-error)" },
+  conflicto: { texto: "Horario ocupado: sin turno", clase: "r-estado-error", punto: "bg-(--r-error)" },
 };
 
 // Para reconocer un turno de un refresco al otro, también sin la clave (sin número de reserva).
@@ -191,6 +194,7 @@ function deDonde(t: Turno): string {
 
 function sena(t: Turno): string | null {
   if (!t.sena) return null;
+  if (t.estado === "conflicto") return `Seña ${pesos(t.sena)} pagada, sin turno`;
   return t.sena_pagada ? `Seña ${pesos(t.sena)} paga` : `Seña ${pesos(t.sena)} sin pagar`;
 }
 
@@ -568,7 +572,7 @@ function Agenda() {
           ahora={datos.ahora}
           para={para}
           tomados={[
-            ...[...datos.dias.flatMap((d) => d.turnos), ...datos.despues].filter((t) => t.estado !== "cancelada"),
+            ...[...datos.dias.flatMap((d) => d.turnos), ...datos.despues].filter((t) => t.estado !== "cancelada" && t.estado !== "conflicto"),
             ...datos.bloqueos,
           ]}
           cierres={datos.cierres}
@@ -822,7 +826,7 @@ function FilaDeTurno({
   const ruta = id ? rutas + encodeURIComponent(id) : "";
   const puedeMarcar = conClave && id && t.estado === "confirmada" && t.termino;
   const puedeCancelar = conClave && id && (t.estado === "confirmada" || t.estado === "retenida") && !t.termino;
-  const cancelada = t.estado === "cancelada";
+  const cancelada = t.estado === "cancelada" || t.estado === "conflicto";
   const vuelta = { texto: "Deshacer", ruta: `${ruta}/asistencia/deshacer`, listo: DESHECHO };
   const marcar = (estado: "asistio" | "ausente", texto: string) =>
     void actuar(`${id}-${estado}`, texto, `${ruta}/asistencia`, { estado }, vuelta);
@@ -845,6 +849,7 @@ function FilaDeTurno({
           <span className={`r-estado ${estado.clase}`}>{estado.texto}</span>
           {laSena && <span className={`r-estado ${t.sena_pagada ? "r-estado-ok" : "r-estado-sena"}`}>{laSena}</span>}
           <span className="r-estado r-estado-neutro">{deDonde(t)}</span>
+          {t.para_revisar && <span className="r-estado r-estado-sena">Revisá tu agenda</span>}
           {t.de_la_lista_de_espera && !ofrecido && <span className="r-estado r-estado-marca">Lista de espera</span>}
         </div>
         {t.se_puede_deshacer && id && (
