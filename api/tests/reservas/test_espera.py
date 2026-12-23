@@ -227,6 +227,24 @@ def test_el_turno_que_se_libera_se_le_ofrece_a_la_primera_de_la_lista(c):
     assert "20:25" in mail.texto  # hasta cuándo se lo guardan (hora de Argentina)
 
 
+def test_a_quien_ya_no_le_puede_salir_un_mail_hoy_no_se_le_guarda_el_turno(c, monkeypatch):
+    """El tope de mails por dirección (avisos.TOPE_POR_DIRECCION): si Ana ya lo gastó, el mail de la oferta no le
+    saldría a tiempo. El turno no se le guarda 20 minutos sin que se entere: va a Bea, y Ana sigue en la lista."""
+    monkeypatch.setattr(avisos, "TOPE_POR_DIRECCION", 1)
+    horario = armar_horario_id(c.control, c.dra, bsas(MARTES, "9:00"))
+    reservas.retener(horario, ANA[0], ANA[2], ANA[1], canal="web", ahora=AHORA)
+    avisos.despachar(ahora=AHORA)
+    assert [m.para for m in c.resend.entregados if m.para == ANA[1]] == [ANA[1]]  # su confirmación: ya gastó el tope
+    ana, bea = anotar(c), anotar(c, BEA, ahora=AHORA + timedelta(minutes=1))
+    cancelar(c, c.nueve, ahora=AHORA + timedelta(minutes=5))
+    [oferta] = ofertas()
+    assert oferta.espera_id == bea.espera_id and estado(ana.espera_id) == "activa"
+    # Sin el tope gastado, lo que se libere es para Ana, que sigue primera.
+    monkeypatch.setattr(avisos, "TOPE_POR_DIRECCION", 5)
+    cancelar(c, c.nueve_y_media, ahora=AHORA + timedelta(minutes=6))
+    assert [o.espera_id for o in ofertas()] == [bea.espera_id, ana.espera_id]
+
+
 def test_el_aviso_muestra_la_politica_de_cancelacion_como_antes_de_pagar(c):
     from app.reservas import politica
 
@@ -254,6 +272,20 @@ def test_una_ventana_que_no_entra_no_recibe_la_oferta(c):
     assert ofertas() == [] and estado(bea.espera_id) == "activa"
     libres = disponibilidad.consultar_horarios(c.id, c.control, LUNES.isoformat(), LUNES.isoformat(), ahora=AHORA)
     assert [h.inicio.strftime("%H:%M") for h in libres.horarios] == ["09:00"]  # quedó libre para cualquiera
+
+
+def test_muchas_esperas_a_las_que_no_les_sirve_no_tapan_a_la_que_viene_despues(c, monkeypatch):
+    """La lista se lee entera, de a tandas: tres personas que esperan el martes no tapan a Ana, que llegó cuarta y
+    espera el lunes."""
+    monkeypatch.setattr(espera, "ESPERAS_POR_TANDA", 2)
+    llenar(c, "9:00", "Tres Tercero", "11 4444-0003", dia=MARTES)
+    del_martes = [anotar(c, (f"Persona {letra}", f"persona.{letra}@correo.com.ar", None), desde=MARTES, hasta=MARTES)
+                  for letra in "abc"]
+    ana = anotar(c)
+    cancelar(c, c.nueve)
+    [oferta] = ofertas()
+    assert oferta.espera_id == ana.espera_id and estado(ana.espera_id) == "ofrecida"
+    assert {estado(e.espera_id) for e in del_martes} == {"activa"}
 
 
 def test_otro_servicio_no_recibe_la_oferta(c):
@@ -675,6 +707,19 @@ def test_en_el_demo_la_oferta_sale_solo_al_mail_de_quien_prueba(demo):
     assert oferta.espera_id == mia.espera_id
     [mail] = [m for m in demo.resend.entregados if "liberó" in m.asunto]
     assert mail.para == DEMO_EMAIL and mail.asunto.startswith("[Prueba]")
+
+
+def test_en_el_demo_las_esperas_de_otros_no_tapan_a_la_de_quien_prueba(demo, monkeypatch):
+    """En el demo se anota cualquiera: por muchas que haya antes, la de RESERVAS_DEMO_EMAIL recibe su oferta."""
+    monkeypatch.setattr(espera, "ESPERAS_POR_TANDA", 2)
+    for n in range(5):
+        espera.anotar(demo.id, demo.servicio, demo.dia.isoformat(), demo.dia.isoformat(), "Otra Persona",
+                      f"otra{n}@correo.com.ar", None, canal="web", ahora=AHORA)
+    mia = espera.anotar(demo.id, demo.servicio, demo.dia.isoformat(), demo.dia.isoformat(), "Valen Prueba",
+                        DEMO_EMAIL.upper(), None, canal="claude", ahora=AHORA + timedelta(minutes=1))
+    reservas.cancelar_por_el_negocio(demo.reservas[0], negocio_id=demo.id, ahora=AHORA + timedelta(minutes=2))
+    [oferta] = ofertas()
+    assert oferta.espera_id == mia.espera_id
 
 
 def test_un_negocio_de_prueba_anda_igual_pero_no_cuenta_en_las_metricas(c):

@@ -56,6 +56,9 @@ TOPE_ACTIVAS = 3
 VIVAS = ("activa", "ofrecida")
 # Cuántas ofertas, como mucho, arma una pasada del casador para un negocio (la próxima pasada sigue).
 OFERTAS_POR_PASADA = 20
+# De a cuántas esperas se lee la lista de un negocio. Se lee entera, en orden de llegada, hasta dar con una a la que le
+# sirva un horario: muchas esperas a las que hoy no les sirve nada no tapan a la que viene después.
+ESPERAS_POR_TANDA = 200
 
 SIN_LISTA = ("Este negocio todavía no tiene lista de espera. No se anotó nada: para ese servicio solo se puede reservar "
              "un horario que devuelva ver_horarios.")
@@ -296,29 +299,51 @@ def _soltar_las_que_no_siguen(negocio_id: str, momento: datetime) -> int:
     return sueltas
 
 
-def _candidata(s, negocio: Negocio, esperas: list[Espera], momento: datetime):
+def _en_orden_de_llegada(s, negocio: Negocio, momento: datetime):
+    """Las esperas activas del negocio, de a tandas y en orden de llegada, hasta el final de la lista. En el negocio de
+    demostración, solo las de quien prueba (RESERVAS_DEMO_EMAIL): a las demás el mail no les llegaría, y cualquiera
+    puede anotarse ahí."""
+    filtro = [Espera.negocio_id == negocio.id, Espera.estado == "activa", Espera.hasta > momento]
+    if negocio.demo:
+        de_quien_prueba = avisos._email_del_demo()
+        if not de_quien_prueba:
+            return
+        filtro.append(Espera.casilla == avisos.buzon(de_quien_prueba))
+    ultimo = 0
+    while True:
+        tanda = s.scalars(select(Espera).where(*filtro, Espera.orden > ultimo).order_by(Espera.orden)
+                          .limit(ESPERAS_POR_TANDA)).all()
+        if not tanda:
+            return
+        yield tanda
+        ultimo = tanda[-1].orden
+
+
+def _candidata(s, negocio: Negocio, momento: datetime):
     """La primera espera, en orden de llegada, a la que le sirve un horario libre, con ese horario. None si ninguna."""
     senas = catalogo.toma_senas(negocio)
-    ya_ofrecidos = set(s.execute(select(Reserva.espera_id, Reserva.recurso_id, Reserva.inicio).where(
-        Reserva.espera_id.in_([e.id for e in esperas]))).all())
     # El turno tiene que poder tomarse hasta el último minuto de la oferta: que siga cumpliendo la anticipación mínima.
     desde_cuando = momento + PLAZO + timedelta(minutes=ajustes().anticipacion_minutos)
     libres: dict[tuple[str, date, date], list] = {}
-    for e in esperas:
-        if not avisos.le_llegaria(negocio, e.email):
-            continue  # el mail no saldría: no se le retiene un turno a quien no se va a enterar
-        servicio = s.get(Servicio, e.servicio_id)
-        if servicio is None or not servicio.activo or (servicio.sena > 0 and not senas):
-            continue
-        primero = e.desde.astimezone(ZONA_HORARIA).date()
-        ultimo = (e.hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()
-        clave = (servicio.id, primero, ultimo)
-        if clave not in libres:
-            libres[clave] = horarios_libres(s, servicio, primero, ultimo, ahora=momento)
-        for horario in libres[clave]:
-            if (e.desde <= horario.inicio < e.hasta and horario.inicio >= desde_cuando
-                    and (e.id, horario.recurso_id, horario.inicio) not in ya_ofrecidos):
-                return e, servicio, horario
+    con_cupo = avisos.con_cupo(s, momento)
+    for esperas in _en_orden_de_llegada(s, negocio, momento):
+        ya_ofrecidos = set(s.execute(select(Reserva.espera_id, Reserva.recurso_id, Reserva.inicio).where(
+            Reserva.espera_id.in_([e.id for e in esperas]))).tuples().all())
+        for e in esperas:
+            if not avisos.le_llegaria(negocio, e.email) or not con_cupo(e.email):
+                continue  # el mail no saldría: no se le retiene un turno a quien no se va a enterar
+            servicio = s.get(Servicio, e.servicio_id)
+            if servicio is None or not servicio.activo or (servicio.sena > 0 and not senas):
+                continue
+            primero = e.desde.astimezone(ZONA_HORARIA).date()
+            ultimo = (e.hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()
+            clave = (servicio.id, primero, ultimo)
+            if clave not in libres:
+                libres[clave] = horarios_libres(s, servicio, primero, ultimo, ahora=momento)
+            for horario in libres[clave]:
+                if (e.desde <= horario.inicio < e.hasta and horario.inicio >= desde_cuando
+                        and (e.id, horario.recurso_id, horario.inicio) not in ya_ofrecidos):
+                    return e, servicio, horario
     return None
 
 
@@ -331,12 +356,10 @@ def _ofrecer_una(negocio_id: str, momento: datetime) -> bool | None:
         negocio = s.get(Negocio, negocio_id)
         if negocio is None or not habilitada(negocio):
             return False
-        esperas = s.scalars(select(Espera).where(Espera.negocio_id == negocio.id, Espera.estado == "activa",
-                                                 Espera.hasta > momento).order_by(Espera.orden).limit(200)).all()
         # Con la fila del negocio compartida, como al reservar: cerrar un día o desactivarlo espera, o ya se ve acá.
-        if not esperas or not _compartir_negocio(s, negocio.id):
+        if not _compartir_negocio(s, negocio.id):
             return False
-        elegida = _candidata(s, negocio, esperas, momento)
+        elegida = _candidata(s, negocio, momento)
         if elegida is None:
             return False
         e, servicio, horario = elegida

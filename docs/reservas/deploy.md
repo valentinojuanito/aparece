@@ -159,7 +159,7 @@ curl -X POST -H "X-Clave: TU_ADMIN_CLAVE" https://aparece-reservas-api.onrender.
 ## 6. El conector en Claude
 
 1. En Claude (web o escritorio): *Customize > Connectors* ([claude.ai/customize/connectors](https://claude.ai/customize/connectors)), *Add > Add custom connector*. En Team o Enterprise lo agrega un Owner en *Organization settings > Connectors*.
-2. URL: `https://aparece-reservas-api.onrender.com/mcp` (sin barra al final). Nombre: «Aparecé reservas». Autenticación: *No sign-in* (o lo que Claude detecte). *Add*. El conector queda agregado pero *Not connected*: tocá *Connect* y pasa a *Connected*, con las seis tools listadas en *Tool permissions*. En el plan Free se puede agregar un solo conector propio.
+2. URL: `https://aparece-reservas-api.onrender.com/mcp` (sin barra al final). Nombre: «Aparecé reservas». Autenticación: *No sign-in* (o lo que Claude detecte). *Add*. El conector queda agregado pero *Not connected*: tocá *Connect* y pasa a *Connected*, con las ocho tools listadas en *Tool permissions*. En el plan Free se puede agregar un solo conector propio.
 3. En un chat: *+ > Connectors*, prendé «Aparecé reservas» y pedí, por ejemplo: «Quiero un turno de consulta en el Consultorio Demo para el jueves a la mañana». La primera vez que use cada tool, Claude pregunta: *Allow once* o *Always allow*.
 
 Cualquiera que tenga la dirección `/mcp` puede ver horarios y reservar: es lo esperado para un agente de reservas. El panel (`/admin`) queda aparte, con `ADMIN_CLAVE`.

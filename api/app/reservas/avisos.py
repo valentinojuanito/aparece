@@ -321,15 +321,33 @@ def buzon(email: str) -> str:
 def _tope_alcanzado(s, para: str, momento: datetime) -> str | None:
     """¿Pasa el tope de mails a personas? Devuelve cuál (tope_direccion o tope_del_dia), o None. Solo cuenta los que
     salieron en las últimas 24 horas (como mucho el tope del día: se comparan en Python, con la casilla)."""
-    desde = momento - timedelta(days=1)
-    direcciones = s.scalars(select(Reserva.cliente_email).select_from(Envio)
-                            .join(Reserva, Reserva.id == Envio.reserva_id)
-                            .where(Envio.destinatario == "persona", Envio.estado == "enviado",
-                                   Envio.enviado > desde)).all()
+    direcciones = _a_personas_en_un_dia(s, momento)
     casilla = buzon(para)
     if sum(1 for d in direcciones if d and buzon(d) == casilla) >= TOPE_POR_DIRECCION:
         return "tope_direccion"
     return "tope_del_dia" if len(direcciones) >= tope_diario() else None
+
+
+def _a_personas_en_un_dia(s, momento: datetime) -> list[str]:
+    """Las direcciones de los mails a personas que salieron en las últimas 24 horas (una por mail)."""
+    return list(s.scalars(select(Reserva.cliente_email).select_from(Envio)
+                          .join(Reserva, Reserva.id == Envio.reserva_id)
+                          .where(Envio.destinatario == "persona", Envio.estado == "enviado",
+                                 Envio.enviado > momento - timedelta(days=1))).all())
+
+
+def con_cupo(s, momento: datetime):
+    """Para la lista de espera: una función que dice si a esa dirección todavía le puede salir un mail hoy (no pasó
+    el tope por dirección ni se gastó el del día). Lee los envíos una sola vez. A quien ya no le puede salir no se le
+    retiene un turno: no se enteraría hasta que el tope afloje, con la oferta ya vencida."""
+    direcciones = _a_personas_en_un_dia(s, momento)
+    if len(direcciones) >= tope_diario():
+        return lambda email: False
+    por_casilla: dict[str, int] = {}
+    for direccion in direcciones:
+        if direccion:
+            por_casilla[buzon(direccion)] = por_casilla.get(buzon(direccion), 0) + 1
+    return lambda email: por_casilla.get(buzon(email), 0) < TOPE_POR_DIRECCION
 
 
 # --- Despachar (después del commit) ---
