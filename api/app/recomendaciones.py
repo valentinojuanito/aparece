@@ -42,6 +42,7 @@ EJEMPLOS_RESENAS = {
     "ropa": "«talles grandes» o «buena atención»",
     "alojamiento": "«cerca de la playa» o «con desayuno»",
     "abogados": "«despido» o «sucesión»",
+    "suplementos": "«productos originales» o «buen asesoramiento»",
 }
 
 

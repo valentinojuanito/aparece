@@ -130,6 +130,41 @@ def test_rubros_de_salud_y_estetica(cliente):
         assert singular in c["descripcion"]
 
 
+def test_rubro_suplementos(cliente):
+    from app import gestion
+    from app.consultas import RUBROS, consultas_para
+    from app.recomendaciones import accion_resenas
+
+    # Todos los rubros tienen sus 10 consultas con la zona y sus textos propios: ninguno cae en el genérico.
+    for rid, r in RUBROS.items():
+        assert len(r["consultas"]) == 10 and all("{zona}" in c for c in r["consultas"]), rid
+        assert rid in gestion.SINGULAR and len(gestion.PREGUNTAS[rid]) == 4, rid
+        assert rid == "gastronomia" or accion_resenas(rid) != accion_resenas("gastronomia"), rid
+    consultas = [c["consulta"] for c in consultas_para("suplementos", "el centro de La Plata", "Suplementos El Galpón")]
+    assert "Mejores tiendas de suplementos del centro de La Plata" in consultas
+    assert any("creatina" in c for c in consultas) and any("proteína" in c for c in consultas)
+
+    rubros = {r["id"]: r for r in cliente.get("/api/rubros").json()}
+    assert rubros["suplementos"]["nombre"] == "Suplementos" and len(rubros["suplementos"]["consultas"]) == 12
+    diag = cliente.post("/api/diagnosticos", json={
+        "local": "Suplementos El Galpón", "zona": "Tolosa", "rubro": "suplementos"}).json()
+    d = cliente.get(f"/api/diagnosticos/{diag['id']}").json()
+    assert d["estado"] == "listo" and d["rubro_nombre"] == "Suplementos" and d["resumen"]["competidores"]
+    assert "Tolosa" in d["respuestas"][0]["consulta"]
+    assert "ideal para ir en grupo" not in " ".join(r["texto"] for r in d["respuestas"])
+    assert accion_resenas("suplementos")[1].endswith("«productos originales» o «buen asesoramiento»).")
+
+    # Los textos de Gestión: una tienda, sin «reserva» ni «consulta», y sin promesas de salud ni de resultados.
+    c = cliente.post(f"/api/locales/{d['local_id']}/gestion/contenidos").json()
+    assert "una tienda de suplementos deportivos en Tolosa" in c["descripcion"]
+    assert "sin prometer resultados físicos ni de salud" in c["descripcion"] and "se reserva" not in c["descripcion"]
+    assert [f["pregunta"] for f in c["faqs"]][1:] == gestion.PREGUNTAS["suplementos"]
+    info = {"nombre": "Suplementos El Galpón", "rubro": "suplementos", "rubro_nombre": "Suplementos", "zona": "Tolosa"}
+    pedido = gestion._pedido(info, {}, consultas)
+    assert "no prometas resultados físicos ni de salud" in pedido and "no recomiendes dosis" in pedido
+    assert "resultados físicos" not in gestion._pedido({**info, "rubro": "ropa", "rubro_nombre": "Ropa"}, {}, consultas)
+
+
 def test_planes_sin_permanencia(cliente, monkeypatch):
     # Los planes son mes a mes: aunque quede cargada la variable vieja, la oferta no trae permanencia.
     monkeypatch.setenv("PERMANENCIA_GESTION", "3")

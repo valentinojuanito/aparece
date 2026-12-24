@@ -82,6 +82,8 @@ const SUSTANTIVOS: Record<string, { uno: string; varios: string }> = {
   ropa: { uno: "local", varios: "locales" },
   alojamiento: { uno: "alojamiento", varios: "alojamientos" },
   abogados: { uno: "estudio", varios: "estudios" },
+  // «local» y no «tienda»: las frases que lo usan están en masculino («un local como el tuyo»).
+  suplementos: { uno: "local", varios: "locales" },
 };
 
 export function sustantivo(rubro: string): { uno: string; varios: string } {

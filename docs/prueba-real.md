@@ -84,6 +84,10 @@ python scripts\primer_caso.py casos\estudio-juridico.json --completo
 
 Son las 12 consultas del kit en los tres motores. El costo real suele ser menor que el máximo; lo ves en el panel de cada proveedor.
 
+## Otro negocio: la tienda de suplementos
+
+Los mismos pasos sirven para cualquier rubro: cambia el archivo del caso. Para la tienda de suplementos ya está `casos\tienda-suplementos.json` (rubro `suplementos`); completalo igual y corré los dos comandos con ese archivo. El costo máximo es el mismo: USD 0,21 la prueba y USD 0,99 el diagnóstico completo.
+
 ## Antes de mandarle el informe al estudio
 
 - Compará dos o tres respuestas con lo que contesta la app de ChatGPT o Gemini: la API puede responder distinto.

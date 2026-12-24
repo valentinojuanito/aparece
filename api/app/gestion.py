@@ -54,8 +54,9 @@ def _contexto(local: dict, resumen: dict, consultas: list[str]) -> str:
     )
 
 
-async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: Config) -> dict:
-    pedido = (
+def _pedido(local: dict, resumen: dict, consultas: list[str]) -> str:
+    """El pedido que se le hace a la IA, con los cuidados del rubro si los tiene."""
+    return (
         f"{_contexto(local, resumen, consultas)}\n\n"
         "Escribí, en castellano rioplatense y con voseo, textos listos para copiar y pegar:\n"
         "1. «descripcion»: descripción para la ficha de Google Maps, de hasta 700 caracteres. Que diga qué es, qué "
@@ -69,7 +70,12 @@ async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: 
         "No inventes datos: lo que no sepas (especialidades, servicios, años de trayectoria), dejalo como "
         "[completar: qué va]. Usá la dirección y el horario solo si están informados. No prometas resultados ni "
         "plazos de tratamientos."
+        + (f" {CUIDADOS[local['rubro']]}" if local.get("rubro") in CUIDADOS else "")
     )
+
+
+async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: Config) -> dict:
+    pedido = _pedido(local, resumen, consultas)
     cliente = anthropic.AsyncAnthropic(api_key=cfg.anthropic_api_key)
     r = await cliente.messages.create(
         model=cfg.claude_modelo_contenidos,
@@ -84,7 +90,7 @@ async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: 
 # Cómo se nombra al negocio y qué suele preguntar su cliente, por rubro (para el borrador sin IA).
 SINGULAR = {"gastronomia": "un local gastronómico", "odontologia": "un consultorio odontológico",
             "estetica": "un centro de estética", "ropa": "un local de ropa", "alojamiento": "un alojamiento",
-            "abogados": "un estudio jurídico"}
+            "abogados": "un estudio jurídico", "suplementos": "una tienda de suplementos deportivos"}
 PREGUNTAS = {
     "gastronomia": ["¿Hay que reservar?", "¿Tienen opciones sin TACC o vegetarianas?", "¿Hacen delivery o take away?",
                     "¿Qué medios de pago aceptan?"],
@@ -97,6 +103,20 @@ PREGUNTAS = {
                     "¿Cómo se reserva?"],
     "abogados": ["¿En qué temas trabajan?", "¿Cómo pido una consulta?", "¿Cuánto cuesta la primera consulta?",
                  "¿Atienden por videollamada?"],
+    "suplementos": ["¿Los productos son originales?", "¿Qué marcas trabajan?", "¿Hacen envíos?",
+                    "¿Qué medios de pago aceptan?"],
+}
+# Lo que hay que completar a mano en la descripción, cuando el rubro no es de turnos ni de consultas.
+COMPLETAR = {
+    "suplementos": ("qué productos y marcas vende, sin prometer resultados físicos ni de salud",
+                    "cómo se compra: en el local, por WhatsApp o con envío"),
+}
+# Cuidados propios de un rubro, para el pedido a la IA.
+CUIDADOS = {
+    "suplementos": "Es una tienda de suplementos deportivos: no prometas resultados físicos ni de salud (bajar de "
+                   "peso, ganar músculo, rendir más, curar o prevenir algo), no recomiendes dosis y no digas que un "
+                   "producto reemplaza una comida o la consulta con un profesional. Contá qué vende, qué marcas "
+                   "trabaja y cómo atiende.",
 }
 
 
@@ -105,9 +125,11 @@ def generar_borrador(local: dict, resumen: dict, consultas: list[str]) -> dict:
     nombre, zona, rubro = local["nombre"], local["zona"], local.get("rubro", "")
     direccion = local.get("direccion") or "[completar: dirección]"
     horario = local.get("horario") or "[completar: horario]"
+    oferta, contacto = COMPLETAR.get(rubro, ("qué ofrece y en qué se especializa",
+                                             "cómo se reserva o se pide una consulta"))
     descripcion = (
-        f"{nombre} es {SINGULAR.get(rubro, 'un negocio')} en {zona}. [completar: qué ofrece y en qué se especializa]. "
-        f"Estamos en {direccion} y atendemos {horario}. [completar: cómo se reserva o se pide una consulta]."
+        f"{nombre} es {SINGULAR.get(rubro, 'un negocio')} en {zona}. [completar: {oferta}]. "
+        f"Estamos en {direccion} y atendemos {horario}. [completar: {contacto}]."
     )
     faqs = [{"pregunta": "¿Dónde están y en qué horario atienden?",
              "respuesta": f"Estamos en {direccion}, en {zona}. Atendemos {horario}."}]
