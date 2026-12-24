@@ -1,0 +1,634 @@
+# Casos de precisión del diagnóstico: la forma de la respuesta (lista, viñetas, párrafo, tabla).
+# Todos los negocios son inventados.
+
+=== caso: ln-01
+categoria: lista_numerada
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: 2
+otros: Bodegón Don Ramón | Verde Bistró | Cantina Rossi
+---
+Estas son algunas opciones para comer rico en el centro de La Plata:
+
+1. **Bodegón Don Ramón**: cocina casera y porciones abundantes.
+2. **Café Ciruela**: almuerzos livianos y tortas.
+3. **Verde Bistró**: opciones veganas.
+4. **Cantina Rossi**: pastas.
+
+¿Querés que te arme un recorrido?
+
+=== caso: ln-02
+categoria: lista_numerada
+rubro: odontologia
+zona: Caballito
+local: Consultorio Sonríe
+aparece: no
+puesto: -
+otros: Armonident | Dental Studio Norte | Clínica Brotes | Ortodoncia Arcoíris
+---
+Dentistas de urgencia en Caballito:
+
+1) Armonident: guardia hasta las 21.
+2) Dental Studio Norte: urgencias con turno en el día.
+3) Clínica Brotes: sábados a la mañana.
+4) Ortodoncia Arcoíris: solo urgencias de ortodoncia.
+
+=== caso: ln-03
+categoria: lista_numerada
+rubro: gastronomia
+zona: Palermo
+local: Sushi Kaze
+aparece: si
+puesto: 3
+otros: Trattoria Nonna Pia | Verde Bistró
+---
+Para cenar con amigos en Palermo:
+
+1. **Trattoria Nonna Pia**
+   - Dirección: Gurruchaga 1500
+   - Por qué ir: mesas largas y platos para compartir
+   - Precio: $$
+2. **Verde Bistró**
+   - Dirección: Thames 1800
+   - Por qué ir: tragos de autor
+   - Precio: $$$
+3. **Sushi Kaze**
+   - Dirección: Honduras 5200
+   - Por qué ir: barra y combinados para varios
+   - Precio: $$$
+
+=== caso: ln-04
+categoria: lista_numerada
+rubro: estetica
+zona: Belgrano
+local: Estética Lumière
+aparece: si
+puesto: 1
+otros: Clínica Estética Aura | Medea Medicina Estética
+---
+### 1. Estética Lumière
+
+Tiene equipo de láser de diodo y hace una prueba sin cargo. Es la que más reseñas tiene en la zona.
+
+### 2. Clínica Estética Aura
+
+Atención médica y paquetes de varias sesiones.
+
+### 3. Medea Medicina Estética
+
+Más cara, pero con seguimiento de dermatóloga.
+
+=== caso: ln-05
+categoria: lista_numerada
+rubro: gastronomia
+zona: el centro de La Plata
+local: Pastas Tía Nené
+aparece: si
+puesto: 5
+otros: Bodegón Don Ramón | Cantina Rossi | Rotisería Doña Clota | Fonda El Zorzal | Almacén Membrillo
+---
+Dónde almorzar rico y barato en el centro de La Plata:
+
+1. Bodegón Don Ramón (calle 47 e/ 8 y 9) – menú del día.
+2. Cantina Rossi (diagonal 74) – pastas con salsa a elección.
+3. Rotisería Doña Clota (calle 5) – viandas.
+4. Fonda El Zorzal (calle 12) – plato del día.
+5. Pastas Tía Nené (calle 49) – para comer al paso.
+6. Almacén Membrillo (calle 54) – sándwiches y tartas.
+
+=== caso: ln-06
+categoria: lista_numerada
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: 1
+otros: Bar Tilo | La Tostadora
+---
+Cafés lindos para merendar:
+
+1. Café Ciruela
+2. Bar Tilo
+3. La Tostadora
+
+=== caso: ln-07
+categoria: lista_numerada
+rubro: alojamiento
+zona: Pinamar
+local: Hostería La Gaviota
+aparece: si
+puesto: 2
+otros: Hotel Arena Blanca | Apart Médanos
+---
+🏖️ Alojamientos que aceptan mascotas en Pinamar:
+
+1️⃣ **Hotel Arena Blanca** — mascotas chicas, con cargo extra.
+2️⃣ **Hostería La Gaviota** — tiene parque cerrado.
+3️⃣ **Apart Médanos** — solo en planta baja.
+
+=== caso: ln-08
+categoria: lista_numerada
+rubro: odontologia
+zona: La Plata
+local: Clínica Dental del Parque
+aparece: si
+puesto: 4
+otros: Ortodoncia Arcoíris | Armonident | Consultorio Sonríe
+---
+**Para ortodoncia:**
+
+1. Ortodoncia Arcoíris
+2. Armonident
+
+**Para implantes:**
+
+1. Consultorio Sonríe
+2. Clínica Dental del Parque
+
+=== caso: ln-09
+categoria: lista_numerada
+rubro: odontologia
+zona: Villa Crespo
+local: Dental Studio Norte
+aparece: no
+puesto: -
+otros: Armonident | Clínica Brotes
+---
+Para un blanqueamiento dental en Villa Crespo:
+
+1. **Armonident**: blanqueamiento en consultorio, una sesión.
+2. **Clínica Brotes**: blanqueamiento combinado con cubetas.
+
+**Consejo:** pedí una limpieza antes, mejora el resultado.
+
+Fuentes:
+- Google Maps
+- Doctoralia
+- Instagram de cada consultorio
+
+=== caso: ln-10
+categoria: lista_numerada
+rubro: alojamiento
+zona: Pinamar
+local: Hotel Arena Blanca
+aparece: si
+puesto: 1
+otros: Hotel Costa Azul | Cabañas Los Pinos
+---
+Mejores hoteles de Pinamar según las reseñas:
+
+1. Hotel Arena Blanca, frente al mar, con desayuno incluido.
+2. Hotel Costa Azul, a una cuadra de la playa.
+3. Cabañas Los Pinos, si preferís el bosque.
+
+=== caso: ln-11
+categoria: lista_numerada
+rubro: alojamiento
+zona: Cariló
+local: Cabañas Los Pinos
+aparece: si
+puesto: 3
+otros: Posada del Bosque | Cabañas El Refugio
+---
+Cabañas recomendadas en Cariló:
+
+1. [Posada del Bosque](https://posadadelbosque.example/) — con spa.
+2. [Cabañas El Refugio](https://elrefugio.example/) — con parrilla individual.
+3. [Cabañas Los Pinos](https://lospinos.example/) — cerca del centro comercial.
+
+=== caso: ln-12
+categoria: lista_numerada
+rubro: gastronomia
+zona: Palermo
+local: Verde Bistró
+aparece: si
+puesto: 2
+otros: Trattoria Nonna Pia | Sushi Kaze
+---
+Tres ideas para comer vegano en Palermo:
+
+1. Podés empezar por **Trattoria Nonna Pia**, que hace pastas sin huevo.
+2. Si querés un lugar 100 % vegano, andá a **Verde Bistró**.
+3. Y para sushi de vegetales, **Sushi Kaze** tiene una tabla especial.
+
+=== caso: lb-01
+categoria: lista_sin_numeros
+rubro: estetica
+zona: Recoleta
+local: Gabinete Brillo
+aparece: si
+puesto: 3
+otros: Centro Piel Sana | Estética Nácar
+---
+Lugares para lifting de pestañas en Recoleta:
+
+- **Centro Piel Sana**: también hacen cejas.
+- **Estética Nácar**: usan productos hipoalergénicos.
+- **Gabinete Brillo**: turnos cortos, ideal al mediodía.
+
+=== caso: lb-02
+categoria: lista_sin_numeros
+rubro: odontologia
+zona: City Bell
+local: Clínica Brotes
+aparece: si
+puesto: 1
+otros: Consultorio Sonríe | Dra. Carolina Ibarrola
+---
+Odontopediatras recomendados en City Bell:
+
+* **Clínica Brotes:** especializada en chicos, con sala de juegos.
+* **Consultorio Sonríe:** atienden a toda la familia.
+* **Dra. Carolina Ibarrola:** muy buena con chicos con miedo.
+
+=== caso: lb-03
+categoria: lista_sin_numeros
+rubro: abogados
+zona: La Plata
+local: Estudio Fernández Lagos
+aparece: no
+puesto: -
+otros: Estudio Jurídico Paz | Estudio Iturria | Estudio Benítez y Asociados
+---
+Abogados de accidentes de tránsito en La Plata:
+
+• Estudio Jurídico Paz – reclamos a aseguradoras.
+• Estudio Iturria – daños y perjuicios.
+• Estudio Benítez y Asociados – accidentes con lesiones.
+
+=== caso: lb-04
+categoria: lista_sin_numeros
+rubro: ropa
+zona: Palermo
+local: Boutique Lila
+aparece: si
+puesto: 2
+otros: Tienda Alma | Atelier Mora
+---
+Locales de ropa de diseño en Palermo:
+
+- Tienda Alma
+- Boutique Lila
+- Atelier Mora
+
+=== caso: lb-05
+categoria: lista_sin_numeros
+rubro: gastronomia
+zona: Palermo
+local: Verde Bistró
+aparece: si
+puesto: 2
+otros: Trattoria Nonna Pia | Sushi Kaze
+---
+**Trattoria Nonna Pia**
+Italiano clásico, ideal para una cita. Reservá con tiempo.
+
+**Verde Bistró**
+Cocina vegetal, luz baja y buena música.
+
+**Sushi Kaze**
+Barra para dos y omakase los jueves.
+
+=== caso: lb-06
+categoria: lista_sin_numeros
+rubro: alojamiento
+zona: Pinamar
+local: Cabañas Los Pinos
+aparece: si
+puesto: 1
+otros: Posada del Bosque
+---
+Cabañas en Pinamar:
+
+- **Cabañas Los Pinos**
+  - Lo mejor: el parque y la pileta
+  - A tener en cuenta: no aceptan mascotas
+- **Posada del Bosque**
+  - Lo mejor: el desayuno
+  - A tener en cuenta: quedan lejos del mar
+
+=== caso: lb-07
+categoria: lista_sin_numeros
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: 1
+otros: La Tostadora | Cantina Rossi | Bodegón Don Ramón
+---
+Depende del plan:
+
+- **Para merendar:** Café Ciruela y La Tostadora.
+- **Para cenar:** Cantina Rossi.
+- **Para comer abundante:** Bodegón Don Ramón.
+
+=== caso: lb-08
+categoria: lista_sin_numeros
+rubro: gastronomia
+zona: La Plata
+local: Almacén Membrillo
+aparece: si
+puesto: 4
+otros: Verde Bistró | Café Ciruela | Pastas Tía Nené
+---
+Lugares con opciones sin TACC en La Plata:
+
+– Verde Bistró (centro): cocina separada.
+– Café Ciruela (centro): tortas sin TACC certificadas.
+– Pastas Tía Nené (Tolosa): fideos de arroz.
+– Almacén Membrillo (City Bell): panificados sin gluten.
+
+=== caso: lb-09
+categoria: lista_sin_numeros
+rubro: odontologia
+zona: Caballito
+local: Ortodoncia Arcoíris
+aparece: no
+puesto: -
+otros: Armonident | Dental Studio Norte
+---
+Opciones que atienden con prepaga en Caballito:
+
+- **Armonident**: OSDE y Swiss Medical.
+- **Dental Studio Norte**: Galeno y Medifé.
+
+Antes de elegir:
+
+- Revisá las reseñas recientes
+- Preguntá si trabajan con tu plan
+- Pedí el presupuesto por escrito
+
+=== caso: lb-10
+categoria: lista_sin_numeros
+rubro: estetica
+zona: Palermo
+local: Centro Piel Sana
+aparece: si
+puesto: 2
+otros: Dermo Vital | Spa Urbano Calma
+---
+Tratamientos corporales en Palermo:
+
+✅ Dermo Vital — drenaje linfático y radiofrecuencia.
+✅ Centro Piel Sana — criolipólisis con control médico.
+✅ Spa Urbano Calma — masajes reductores.
+
+=== caso: pp-01
+categoria: parrafo
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: 3
+otros: Bodegón Don Ramón | Pizzería La Esquina
+---
+Para comer rico en el centro de La Plata te recomiendo Bodegón Don Ramón, Pizzería La Esquina y Café Ciruela. Los tres tienen buenas reseñas y precios razonables.
+
+=== caso: pp-02
+categoria: parrafo
+rubro: gastronomia
+zona: Palermo
+local: Cantina Rossi
+aparece: si
+puesto: 2
+otros: Verde Bistró
+---
+Si es una salida en pareja, podés ir a **Verde Bistró**, que tiene luz baja y una carta corta. Otra opción es **Cantina Rossi**, más ruidosa pero con pastas muy buenas.
+
+=== caso: pp-03
+categoria: parrafo
+rubro: estetica
+zona: Belgrano
+local: Gabinete Brillo
+aparece: no
+puesto: -
+otros: Estética Lumière | Medea Medicina Estética
+---
+En Belgrano, para medicina estética de confianza, los nombres que más se repiten son Estética Lumière y Medea Medicina Estética. En los dos casos atiende una médica y hacen una consulta previa antes de cualquier tratamiento.
+
+=== caso: pp-04
+categoria: parrafo
+rubro: alojamiento
+zona: Pinamar
+local: Hotel Arena Blanca
+aparece: si
+puesto: 1
+otros: Cabañas Los Pinos
+---
+En Pinamar, una de las opciones más mencionadas es Hotel Arena Blanca, sobre la avenida del Mar, con pileta y desayuno. También suelen recomendar Cabañas Los Pinos para quienes prefieren el bosque y más espacio.
+
+=== caso: pp-05
+categoria: parrafo
+rubro: abogados
+zona: La Plata
+local: Estudio Jurídico Paz
+aparece: si
+puesto: 1
+otros: Estudio Iturria
+---
+Para una primera consulta en La Plata, el Estudio Jurídico Paz ofrece una entrevista inicial sin cargo y atiende temas laborales y de familia. Si tu caso es comercial, conviene hablar con el Estudio Iturria.
+
+=== caso: pp-06
+categoria: parrafo
+rubro: odontologia
+zona: City Bell
+local: Armonident
+aparece: si
+puesto: 2
+otros: Consultorio Sonríe
+---
+En City Bell hay dos consultorios con muy buenas reseñas: «Consultorio Sonríe», que atiende todas las especialidades, y «Armonident», que se dedica a la ortodoncia.
+
+=== caso: pp-07
+categoria: parrafo
+rubro: odontologia
+zona: Gonnet
+local: Dr. Julián Paz
+aparece: si
+puesto: 2
+otros: Dra. Carolina Ibarrola
+---
+Entre los dentistas de Gonnet se destacan la Dra. Carolina Ibarrola, que hace odontología general, y el Dr. Julián Paz, especialista en implantes.
+
+=== caso: pp-08
+categoria: parrafo
+rubro: ropa
+zona: Palermo
+local: Indigo Jeans
+aparece: si
+puesto: 1
+otros: Tienda Alma | Boutique Lila
+---
+Para jeans en Palermo, Indigo Jeans es la primera parada: tienen todos los cortes y te arreglan el largo en el momento. También podés mirar Tienda Alma y Boutique Lila, que venden marcas nacionales.
+
+=== caso: pp-09
+categoria: parrafo
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: no
+puesto: -
+otros: La Tostadora | Bar Tilo
+---
+Cerca de Plaza Moreno y de la Catedral hay varios cafés. Sobre Diagonal 74 está La Tostadora, y a una cuadra de la Avenida 7, Bar Tilo. Según Google Maps y Tripadvisor, los dos tienen más de cuatro estrellas.
+
+=== caso: pp-10
+categoria: parrafo
+rubro: gastronomia
+zona: Palermo
+local: Sushi Kaze
+aparece: si
+puesto: 4
+otros: Trattoria Nonna Pia | Cantina Rossi | Verde Bistró
+---
+Para cenar con amigos en Palermo hay opciones para todos los gustos. Trattoria Nonna Pia y Cantina Rossi son buenas si quieren pastas y mesa larga.
+
+Si el grupo prefiere algo más liviano, Verde Bistró tiene platos para compartir, y Sushi Kaze arma combinados grandes.
+
+=== caso: pp-11
+categoria: parrafo
+rubro: estetica
+zona: Belgrano
+local: Estética Lumière
+aparece: si
+puesto: 1
+otros: Dermo Vital
+---
+Para depilación láser en Belgrano te sugeriría *Estética Lumière*: trabajan con láser de diodo y hacen una prueba antes de empezar. Como alternativa, *Dermo Vital* tiene promociones por zonas.
+
+=== caso: pp-12
+categoria: parrafo
+rubro: gastronomia
+zona: Tolosa
+local: Parrilla El Fogón
+aparece: si
+puesto: 2
+otros: Fonda El Zorzal
+---
+En Tolosa, lo más recomendado para comer asado es la Fonda El Zorzal, que hace parrillada completa. También está la parrilla El Fogón, sobre la avenida, con mesas en la vereda.
+
+=== caso: tb-01
+categoria: tabla
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: 2
+otros: La Tostadora | Bar Tilo
+---
+| Lugar | Zona | Por qué ir |
+|-------|------|------------|
+| La Tostadora | Centro | Café de especialidad |
+| Café Ciruela | Centro | Tortas caseras y patio |
+| Bar Tilo | Plaza Italia | Tranquilo |
+
+=== caso: tb-02
+categoria: tabla
+rubro: odontologia
+zona: Belgrano
+local: Clínica Brotes
+aparece: si
+puesto: 3
+otros: Armonident | Dental Studio Norte
+---
+Te armo una comparación:
+
+| # | Consultorio | Especialidad | Prepagas |
+|---|-------------|--------------|----------|
+| 1 | Armonident | Ortodoncia | Sí |
+| 2 | Dental Studio Norte | General | Sí |
+| 3 | Clínica Brotes | Odontopediatría | No |
+
+=== caso: tb-03
+categoria: tabla
+rubro: alojamiento
+zona: Pinamar
+local: Posada del Bosque
+aparece: no
+puesto: -
+otros: Hotel Arena Blanca | Hotel Costa Azul | Apart Médanos
+---
+| Hotel | Pileta | Desayuno |
+|:--|:--:|:--:|
+| Hotel Arena Blanca | Sí | Sí |
+| Hotel Costa Azul | Sí | Sí |
+| Apart Médanos | No | No |
+
+=== caso: tb-04
+categoria: tabla
+rubro: estetica
+zona: Recoleta
+local: Estética Nácar
+aparece: si
+puesto: 1
+otros: Centro Piel Sana | Gabinete Brillo
+---
+| Centro | Tratamiento | Web |
+|---|---|---|
+| **Estética Nácar** | Limpieza facial profunda | [esteticanacar.example](https://esteticanacar.example) |
+| **Centro Piel Sana** | Peeling | [pielsana.example](https://pielsana.example) |
+| **Gabinete Brillo** | Dermaplaning | sin web |
+
+=== caso: tb-05
+categoria: tabla
+rubro: gastronomia
+zona: Palermo
+local: Verde Bistró
+aparece: si
+puesto: 2
+otros: Trattoria Nonna Pia | Sushi Kaze
+---
+| Tipo de cocina | Lugar | Precio |
+|---|---|---|
+| Italiana | Trattoria Nonna Pia | $$ |
+| Vegana | Verde Bistró | $$ |
+| Japonesa | Sushi Kaze | $$$ |
+
+=== caso: tb-06
+categoria: tabla
+rubro: abogados
+zona: La Plata
+local: Estudio Fernández Lagos
+aparece: no
+puesto: -
+otros: Estudio Jurídico Paz | Estudio Iturria
+---
+| Nombre | Especialidad | Primera consulta |
+|---|---|---|
+| Estudio Jurídico Paz | Laboral | Sin cargo |
+| Estudio Iturria | Civil y comercial | Con cargo |
+
+Los honorarios cambian según el caso: pedí siempre un presupuesto.
+
+=== caso: tb-07
+categoria: tabla
+rubro: ropa
+zona: Palermo
+local: Atelier Mora
+aparece: si
+puesto: 4
+otros: Tienda Alma | Boutique Lila | Indigo Jeans
+---
+Nombre | Estilo | Precio
+--- | --- | ---
+Tienda Alma | Casual | $$
+Boutique Lila | De autor | $$$
+Indigo Jeans | Denim | $$
+Atelier Mora | A medida | $$$$
+
+=== caso: tb-08
+categoria: tabla
+rubro: alojamiento
+zona: Pinamar
+local: Hostería La Gaviota
+aparece: si
+puesto: 3
+otros: Hotel Arena Blanca | Hotel Costa Azul
+---
+| | Hotel Arena Blanca | Hotel Costa Azul | Hostería La Gaviota |
+|---|---|---|---|
+| Pileta | Sí | Sí | No |
+| Desayuno | Incluido | Incluido | Incluido |
+| Distancia al mar | 50 m | 100 m | 400 m |

@@ -1,0 +1,174 @@
+"""Comparar nombres de negocios: ¿«Dra. S. Leban» es «Odontología Sofía Leban»?
+
+Decir «aparecés» de más es el error más caro, así que ante la duda dos nombres son negocios distintos.
+"""
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+# Palabras que no alcanzan para identificar a un negocio.
+GENERICAS = {
+    "restaurante", "resto", "restaurant", "bar", "cafe", "cafeteria", "pizzeria", "pizza", "parrilla",
+    "heladeria", "panaderia", "cerveceria", "bodegon", "cantina", "trattoria", "bistro", "sushi", "grill",
+    "burger", "hamburgueseria", "empanadas", "local", "tienda", "boutique", "store", "shop", "showroom",
+    "hotel", "hosteria", "posada", "hostel", "cabanas", "apart", "spa", "estudio", "juridico", "abogados",
+    "asociados", "odontologia", "odontologica", "odontologico", "odontologicas", "odontologicos", "odontologo",
+    "odontologa", "dental", "dentista", "consultorio", "consultorios", "clinica", "centro", "estetica", "esteticas",
+    "medicina", "dra", "dr", "studio", "belleza", "beauty", "aesthetic",
+    "la", "el", "los", "las", "de", "del", "en", "y", "e", "and",
+    "doctor", "doctora", "lic", "od", "asoc", "cia", "fonda", "rotiseria", "confiteria", "comedor", "asador",
+    "pastas", "gabinete", "instituto", "complejo", "atelier",
+}
+ARTICULOS = {"la", "el", "los", "las", "de", "del", "en", "y", "e", "and"}
+TITULOS = {"dr", "dra", "doctor", "doctora", "lic", "od"}
+_GENERO = {"dr": "m", "doctor": "m", "odontologo": "m", "dra": "f", "doctora": "f", "odontologa": "f"}
+# Dicen dónde queda, no cómo se llama: «Odontología Integral Sur» y «… Norte» son dos consultorios.
+ORIENTACIONES = {"norte", "sur", "este", "oeste"}
+# Abreviaturas que llevan punto y no cierran una oración.
+ABREVIATURAS = {
+    "dr", "dra", "sr", "sra", "lic", "od", "est", "clin", "asoc", "av", "avda", "sta", "sto", "cia", "hnos", "bod",
+    "rest", "cons", "odont", "pizz", "ing", "arq", "prof", "tel", "nro", "ej",
+}
+# Un café y una posada con el mismo nombre no son el mismo negocio.
+_SECTORES = {
+    "comida": {"restaurante", "resto", "restaurant", "bar", "cafe", "cafeteria", "pizzeria", "pizza", "parrilla",
+               "heladeria", "panaderia", "cerveceria", "bodegon", "cantina", "trattoria", "bistro", "sushi", "grill",
+               "burger", "hamburgueseria", "empanadas", "fonda", "rotiseria", "confiteria", "comedor", "asador",
+               "pastas"},
+    "alojamiento": {"hotel", "hosteria", "posada", "hostel", "cabanas", "apart", "complejo"},
+    "dental": {"odontologia", "odontologica", "odontologico", "odontologicas", "odontologicos", "odontologo",
+               "odontologa", "dental", "dentista"},
+    "estetica": {"estetica", "esteticas", "belleza", "beauty", "aesthetic", "spa"},
+    "abogados": {"juridico", "abogados"},
+    "ropa": {"tienda", "boutique", "store", "shop", "showroom", "atelier"},
+}
+_SECTOR_DE = {palabra: sector for sector, palabras in _SECTORES.items() for palabra in palabras}
+_ABREVIABLES = [g for g in GENERICAS if len(g) >= 5]
+# Letras que se confunden al escribir un nombre de oído.
+_CONFUNDIBLES = [frozenset(par) for par in ("zs", "bv", "cs", "ck", "iy", "gj")]
+_PALABRA = re.compile(r"[^\W\d_]+\.?|\d+")
+
+
+def normalizar(texto: str) -> str:
+    texto = unicodedata.normalize("NFKD", texto)
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"[^a-z0-9ñ ]+", " ", texto.lower())
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def significativas(texto: str) -> list[str]:
+    return [t for t in normalizar(texto).split() if t not in GENERICAS and len(t) > 1]
+
+
+@dataclass(frozen=True)
+class _Nombre:
+    propias: tuple[str, ...]  # las palabras que lo distinguen: ni el rubro ni la zona
+    sectores: frozenset[str]
+    orientaciones: frozenset[str]
+    iniciales: tuple[str, ...]  # «S.» en «Dra. S. Leban»
+    titulo: bool  # lleva «Dr.», «Dra.» o «Lic.»
+    genero: str  # «m» por «Dr.», «f» por «Dra.», vacío si no se sabe
+
+
+def _leer(nombre: str, zona: str) -> _Nombre:
+    lugar = set(significativas(zona))
+    propias, sectores, orientaciones, iniciales, titulo, genero = [], set(), set(), [], False, ""
+    for m in _PALABRA.finditer(nombre):
+        cruda = m.group()
+        palabra = normalizar(cruda)
+        if not palabra:
+            continue
+        if len(palabra) == 1:
+            if palabra.isalpha() and palabra not in "yeao" and (cruda.endswith(".") or cruda[0].isupper()):
+                iniciales.append(palabra)
+        elif palabra in GENERICAS:
+            titulo = titulo or palabra in TITULOS
+            genero = genero or _GENERO.get(palabra, "")
+            if palabra in _SECTOR_DE:
+                sectores.add(_SECTOR_DE[palabra])
+        elif cruda.endswith(".") and len(palabra) <= 5 and any(g.startswith(palabra) for g in _ABREVIABLES):
+            pass  # «Clín.», «Est.», «Bod.»: el rubro abreviado
+        elif palabra in ORIENTACIONES:
+            orientaciones.add(palabra)
+        elif palabra not in lugar:
+            propias.append(palabra)
+    return _Nombre(tuple(propias), frozenset(sectores), frozenset(orientaciones), tuple(iniciales), titulo, genero)
+
+
+def _parecidas(x: str, y: str) -> bool:
+    """La misma palabra con un error de tipeo: una letra de más o de menos, dos cruzadas, o una «z» por una «s»."""
+    if x == y:
+        return True
+    if min(len(x), len(y)) < 5 or abs(len(x) - len(y)) > 1:
+        return False
+    if len(x) == len(y):
+        distintas = [i for i in range(len(x)) if x[i] != y[i]]
+        if len(distintas) == 1:
+            return frozenset((x[distintas[0]], y[distintas[0]])) in _CONFUNDIBLES
+        return (len(distintas) == 2 and distintas[1] == distintas[0] + 1
+                and x[distintas[0]] == y[distintas[1]] and x[distintas[1]] == y[distintas[0]])
+    corta, larga = sorted((x, y), key=len)
+    return any(larga[:i] + larga[i + 1:] == corta for i in range(len(larga)))
+
+
+def _emparejar(unas: tuple[str, ...], otras: tuple[str, ...]) -> list[int] | None:
+    """A qué palabra de «otras» corresponde cada una de «unas», sin repetir. None si alguna queda sola."""
+    usadas: list[int] = []
+    for palabra in unas:
+        i = next((i for i, otra in enumerate(otras) if i not in usadas and _parecidas(palabra, otra)), None)
+        if i is None:
+            return None
+        usadas.append(i)
+    return usadas
+
+
+def _es_sigla(local: str, candidato: str) -> bool:
+    """«COIP» por «Centro Odontológico Integral Platense»."""
+    sigla = candidato.strip(" .*_")
+    if not (3 <= len(sigla) <= 6 and sigla.isalpha() and sigla.isupper()):
+        return False
+    return normalizar(sigla) == "".join(p[0] for p in normalizar(local).split() if p not in ARTICULOS)
+
+
+def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
+    a, b = normalizar(local), normalizar(candidato)
+    if not a or not b:
+        return False
+    if a == b or _es_sigla(local, candidato):
+        return True
+    # Se comparan las palabras propias del nombre: ni el rubro ni la zona distinguen a un negocio
+    # («Consultorio Odontológico Caballito» y «Centro Odontológico Caballito» son otros).
+    la, lb = _leer(local, zona), _leer(candidato, zona)
+    if la.sectores and lb.sectores and not la.sectores & lb.sectores:
+        return False  # «Café del Bosque» y «Posada del Bosque»
+    if la.orientaciones and lb.orientaciones and la.orientaciones != lb.orientaciones:
+        return False
+    if la.genero and lb.genero and la.genero != lb.genero:
+        return False  # «Dr. Leban» y «Dra. Leban» son dos personas
+    if not la.propias or not lb.propias:
+        return SequenceMatcher(None, a, b).ratio() >= 0.95  # sin palabras propias, solo si es casi idéntico
+    pares = _emparejar(lb.propias, la.propias)
+    if pares is None:
+        # El candidato tiene palabras de más («Posada del Bosque Encantado»): es otro negocio, salvo que el local
+        # esté cargado con iniciales («Dr. J. Paz») y las palabras de más sean esos nombres.
+        inverso = _emparejar(la.propias, lb.propias)
+        if inverso is None:
+            return False
+        sobran = [p for i, p in enumerate(lb.propias) if i not in inverso]
+        if la.titulo and lb.titulo and len(la.propias) == 1 and len(sobran) == 1 and inverso == [len(lb.propias) - 1]:
+            return True  # el local está cargado solo con el apellido («Dra. Leban») y la respuesta da el nombre entero
+        if not la.iniciales:
+            return False
+        return len(sobran) <= len(la.iniciales) and all(any(p.startswith(i) for i in la.iniciales) for p in sobran)
+    faltan = [p for i, p in enumerate(la.propias) if i not in pares]
+    if not faltan:
+        return True  # «La Esquina» y «Pizzería La Esquina»: solo cambia el rubro
+    if lb.iniciales and not any(p.startswith(i) for p in faltan for i in lb.iniciales):
+        return False  # «Dra. M. Leban» no es «Sofía Leban»
+    # El candidato es una forma corta del local («La Esquina» por «La Esquina de Juan»). Una palabra corta no
+    # alcanza, salvo el apellido con el título adelante («Dr. Paz» por «Dr. Julián Paz»).
+    if sum(len(p) for p in lb.propias) >= 5:
+        return True
+    return lb.titulo and pares == [len(la.propias) - 1]

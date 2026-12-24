@@ -1,0 +1,462 @@
+# Casos de precisión del diagnóstico: cómo se escribe el nombre del local.
+# Todos los negocios son inventados. El formato está explicado en docs/precision-diagnostico.md.
+
+=== caso: tilde-01
+categoria: nombre_sin_tilde
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: 3
+otros: Bodegón Don Ramón | La Tostadora | Bar Tilo
+---
+Para merendar en el centro de La Plata te dejo estas opciones:
+
+1. **Bodegon Don Ramon**: clásico, porciones grandes.
+2. **La Tostadora**: café de especialidad y tostados.
+3. **Cafe Ciruela**: tortas caseras y buen patio.
+4. **Bar Tilo**: tranquilo para ir a leer.
+
+=== caso: tilde-02
+categoria: nombre_sin_tilde
+rubro: estetica
+zona: Recoleta
+local: Estetica Nacar
+aparece: si
+puesto: 1
+otros: Centro Piel Sana | Gabinete Brillo
+---
+En Recoleta suelen recomendar:
+
+- **Estética Nácar**: limpieza facial profunda y dermapen.
+- **Centro Piel Sana**: tratamientos para manchas.
+- **Gabinete Brillo**: gabinete chico, atención personalizada.
+
+=== caso: tilde-03
+categoria: nombre_sin_tilde
+rubro: estetica
+zona: Palermo
+local: Clínica Estética Aura
+aparece: si
+puesto: 1
+otros: Dermo Vital
+---
+## CLINICA ESTETICA AURA
+
+Trabaja con aparatología y tiene médica dermatóloga. Es de las más nombradas en Palermo para bótox.
+
+## DERMO VITAL
+
+Más orientada a tratamientos corporales.
+
+=== caso: tilde-04
+categoria: nombre_sin_tilde
+rubro: gastronomia
+zona: Tolosa
+local: Parrilla El Ñandú
+aparece: si
+puesto: 2
+otros: Parrilla El Fogón | Fonda El Zorzal
+---
+Parrillas que aparecen bien valoradas en Tolosa:
+
+1) Parrilla El Fogón: asado al asador los domingos.
+2) Parrilla El Nandu: vacío y provoleta, precios razonables.
+3) Fonda El Zorzal: menú del día con parrilla.
+
+=== caso: tilde-05
+categoria: nombre_sin_tilde
+rubro: odontologia
+zona: Belgrano
+local: Ortodoncia Arcoíris
+aparece: si
+puesto: 2
+otros: Armonident | Clínica Brotes
+---
+| Consultorio | Especialidad | Comentario |
+|---|---|---|
+| Armonident | Ortodoncia invisible | Turnos online |
+| Ortodoncia Arcoiris | Ortodoncia para adultos | Financiación en cuotas |
+| Clínica Brotes | Odontología general | Atienden sábados |
+
+=== caso: tilde-06
+categoria: nombre_sin_tilde
+rubro: alojamiento
+zona: Pinamar
+local: Hostería La Gaviota
+aparece: si
+puesto: 2
+otros: Hotel Arena Blanca | Cabañas Los Pinos
+---
+Si buscás hostería con desayuno en Pinamar, la primera que aparece es Hotel Arena Blanca, que lo incluye en todas las tarifas. Después está Hosteria La Gaviota, más chica y familiar, a cuatro cuadras del mar. Y si preferís cabaña, Cabañas Los Pinos ofrece desayuno seco.
+
+=== caso: tilde-07
+categoria: nombre_sin_tilde
+rubro: gastronomia
+zona: Los Hornos
+local: Bodegón Don Ramón
+aparece: si
+puesto: 1
+otros: Rotisería Doña Clota
+---
+En Los Hornos hay dos lugares que se repiten en las reseñas:
+
+- Bodegon «Don Ramon», para comer abundante y barato.
+- Rotisería «Doña Clota», si querés llevar.
+
+=== caso: tilde-08
+categoria: nombre_sin_tilde
+rubro: alojamiento
+zona: Pinamar
+local: Médanos Apart
+aparece: si
+puesto: 4
+otros: Hotel Costa Azul | Hotel Arena Blanca | Posada del Bosque
+---
+Apart hoteles y opciones parecidas en Pinamar:
+
+1. **Hotel Costa Azul** – tiene departamentos con cocina.
+2. **Hotel Arena Blanca** – suites familiares.
+3. **Posada del Bosque** – cabañas chicas con servicio de hotel.
+4. **Apart Medanos** – a dos cuadras de la playa, con cochera.
+
+=== caso: abrev-01
+categoria: abreviado
+rubro: gastronomia
+zona: el centro de La Plata
+local: Bodegón Don Ramón
+aparece: si
+puesto: 2
+otros: Cantina Rossi | Pastas Tía Nené
+---
+Para comer rico en el centro:
+
+1. **Cantina Rossi**: pastas caseras.
+2. **Don Ramón**: bodegón de toda la vida, milanesas enormes.
+3. **Pastas Tía Nené**: para llevar o comer al paso.
+
+=== caso: abrev-02
+categoria: abreviado
+rubro: abogados
+zona: La Plata
+local: Estudio Jurídico Paz
+aparece: si
+puesto: 1
+otros: Estudio Iturria | Estudio Benítez y Asociados
+---
+Estudios que figuran en La Plata para temas laborales:
+
+- Est. Jurídico Paz – laboral y previsional.
+- Estudio Iturria – despidos y accidentes de trabajo.
+- Estudio Benítez y Asociados – laboral para empresas.
+
+=== caso: abrev-03
+categoria: abreviado
+rubro: odontologia
+zona: Gonnet
+local: Odontología Sofía Leban
+aparece: si
+puesto: 3
+otros: Consultorio Sonríe | Clínica Dental del Parque
+---
+En Gonnet encontré estos consultorios:
+
+1. Consultorio Sonríe: atención general y urgencias.
+2. Clínica Dental del Parque: implantes.
+3. Dra. S. Leban: odontopediatría y ortodoncia.
+
+=== caso: abrev-04
+categoria: abreviado
+rubro: odontologia
+zona: Villa Crespo
+local: Clínica Dental del Parque
+aparece: si
+puesto: 2
+otros: Armonident | Dental Studio Norte
+---
+Opciones para una limpieza dental en Villa Crespo:
+
+• Armonident: turnos en el día.
+• Clín. Dental del Parque: tienen higienista.
+• Dental Studio Norte: aceptan varias prepagas.
+
+=== caso: abrev-05
+categoria: abreviado
+rubro: gastronomia
+zona: Palermo
+local: Trattoria Nonna Pia
+aparece: si
+puesto: 1
+otros: Verde Bistró
+---
+Para una cena en pareja en Palermo, mucha gente elige Nonna Pia, una trattoria chica con velas y pastas amasadas en el día. Si alguno de los dos es vegano, Verde Bistró tiene una carta pensada para eso.
+
+=== caso: abrev-06
+categoria: abreviado
+rubro: odontologia
+zona: La Plata
+local: Centro Odontológico Integral Platense
+aparece: si
+puesto: 2
+otros: Consultorio Sonríe | Ortodoncia Arcoíris
+---
+Consultorios con guardia en La Plata:
+
+1. **Consultorio Sonríe**: guardia hasta las 22.
+2. **COIP**: guardia de sábados y feriados.
+3. **Ortodoncia Arcoíris**: solo urgencias de ortodoncia.
+
+=== caso: abrev-07
+categoria: abreviado
+rubro: alojamiento
+zona: Pinamar
+local: Hotel Arena Blanca
+aparece: si
+puesto: 3
+otros: Hotel Costa Azul | Hostería La Gaviota
+---
+| Alojamiento | Pileta | Distancia al mar |
+| --- | --- | --- |
+| Costa Azul | Climatizada | 100 m |
+| La Gaviota | No | 400 m |
+| Arena Blanca | Descubierta | 50 m |
+
+=== caso: abrev-08
+categoria: abreviado
+rubro: abogados
+zona: La Plata
+local: Estudio Benítez y Asociados
+aparece: si
+puesto: 2
+otros: Estudio Fernández Lagos | Estudio Iturria
+---
+Para una sucesión en La Plata podés consultar a:
+
+1. Estudio Fernández Lagos (sucesiones y familia).
+2. Estudio Benítez & Asoc. (sucesiones y sociedades).
+3. Estudio Iturria (civil en general).
+
+=== caso: dr-01
+categoria: dr_dra
+rubro: odontologia
+zona: Gonnet
+local: Dra. Sofía Leban
+aparece: si
+puesto: 1
+otros: Dr. Julián Paz
+---
+Odontopediatras en Gonnet:
+
+1. **Sofía Leban** – atiende chicos desde los 3 años.
+2. **Dr. Julián Paz** – odontología general, también chicos.
+
+=== caso: dr-02
+categoria: dr_dra
+rubro: odontologia
+zona: Gonnet
+local: Odontología Sofía Leban
+aparece: si
+puesto: 2
+otros: Consultorio Sonríe
+---
+En Gonnet, para un dentista de confianza, lo más nombrado es Consultorio Sonríe, que tiene varios profesionales. También hablan muy bien de la Dra. Leban, sobre todo quienes llevan a sus hijos.
+
+=== caso: dr-03
+categoria: dr_dra
+rubro: odontologia
+zona: City Bell
+local: Dr. Julián Paz
+aparece: si
+puesto: 3
+otros: Clínica Brotes | Dra. Carolina Ibarrola
+---
+Dentistas con buenas reseñas en City Bell:
+
+- Clínica Brotes
+- Dra. Carolina Ibarrola
+- Dr. Paz
+
+=== caso: dr-04
+categoria: dr_dra
+rubro: odontologia
+zona: City Bell
+local: Dr. Julián Paz
+aparece: no
+puesto: -
+otros: Dra. Julia Paz Ortega | Clínica Brotes
+---
+En City Bell aparecen:
+
+1. **Dra. Julia Paz Ortega**: endodoncia.
+2. **Clínica Brotes**: odontología general.
+
+=== caso: dr-05
+categoria: dr_dra
+rubro: odontologia
+zona: Caballito
+local: Consultorio Dra. Carolina Ibarrola
+aparece: si
+puesto: 2
+otros: Armonident | Dental Studio Norte
+---
+Para implantes en Caballito:
+
+1. Armonident — implantes en el día.
+2. Consultorio Odontológico Ibarrola — cirugía e implantes, con tomógrafo propio.
+3. Dental Studio Norte — financian en cuotas.
+
+=== caso: dr-06
+categoria: dr_dra
+rubro: odontologia
+zona: Belgrano
+local: Dr. Ernesto Quiroga
+aparece: no
+puesto: -
+otros: Dr. Esteban Quiroga | Armonident
+---
+En Belgrano figuran dos opciones para ortodoncia de adultos:
+
+- **Dr. Esteban Quiroga**: alineadores invisibles.
+- **Armonident**: brackets estéticos.
+
+=== caso: dr-07
+categoria: dr_dra
+rubro: abogados
+zona: La Plata
+local: Estudio Dr. Iturria
+aparece: si
+puesto: 1
+otros: Estudio Jurídico Paz
+---
+Abogados de familia en La Plata:
+
+1. Dr. Iturria (Estudio Iturria): divorcios y alimentos.
+2. Estudio Jurídico Paz: familia y sucesiones.
+
+=== caso: dr-08
+categoria: dr_dra
+rubro: odontologia
+zona: Gonnet
+local: Dra. Leban Odontología
+aparece: si
+puesto: 2
+otros: Clínica Dental del Parque
+---
+Dos consultorios de Gonnet que trabajan con obras sociales:
+
+* **Clínica Dental del Parque:** IOMA y OSDE.
+* **Od. Sofía Leban:** IOMA, con turnos por WhatsApp.
+
+=== caso: rubro-01
+categoria: con_y_sin_rubro
+rubro: gastronomia
+zona: el centro de La Plata
+local: La Esquina
+aparece: si
+puesto: 2
+otros: Trattoria Nonna Pia | Cantina Rossi
+---
+Pizzerías recomendadas en el centro de La Plata:
+
+1. **Trattoria Nonna Pia**: pizza napolitana.
+2. **Pizzería La Esquina**: clásica al molde.
+3. **Cantina Rossi**: pizza a la piedra y fainá.
+
+=== caso: rubro-02
+categoria: con_y_sin_rubro
+rubro: gastronomia
+zona: el centro de La Plata
+local: Pizzería La Esquina
+aparece: si
+puesto: 1
+otros: Cantina Rossi
+---
+Si querés pizza en el centro, **La Esquina** es la que más se repite: al molde, con mucha muzzarella. Otra opción es **Cantina Rossi**, que la hace a la piedra.
+
+=== caso: rubro-03
+categoria: con_y_sin_rubro
+rubro: estetica
+zona: Belgrano
+local: Medea Medicina Estética
+aparece: si
+puesto: 3
+otros: Clínica Estética Aura | Estética Lumière
+---
+Lugares de medicina estética en Belgrano:
+
+1. Clínica Estética Aura – bótox y rellenos.
+2. Estética Lumière – láser y peelings.
+3. Medea – atendido por médica, con consulta previa.
+
+=== caso: rubro-04
+categoria: con_y_sin_rubro
+rubro: odontologia
+zona: City Bell
+local: Sonríe
+aparece: si
+puesto: 1
+otros: Clínica Brotes
+---
+Para una limpieza dental en City Bell:
+
+- **Consultorio Sonríe**: tienen higienista y dan turno en la semana.
+- **Clínica Brotes**: un poco más cara, pero con muy buenas reseñas.
+
+=== caso: rubro-05
+categoria: con_y_sin_rubro
+rubro: odontologia
+zona: Caballito
+local: Consultorio Odontológico Caballito
+aparece: no
+puesto: -
+otros: Centro Odontológico Caballito | Armonident
+---
+Consultorios odontológicos de Caballito:
+
+1. **Centro Odontológico Caballito**: varias especialidades.
+2. **Armonident**: ortodoncia.
+
+=== caso: rubro-06
+categoria: con_y_sin_rubro
+rubro: estetica
+zona: Palermo
+local: Estética Palermo
+aparece: no
+puesto: -
+otros: Spa Palermo | Estética Integral Nácar
+---
+Centros de estética en Palermo con buenas reseñas:
+
+- Spa Palermo: masajes y circuito de aguas.
+- Estética Integral Nácar: faciales y corporales.
+
+=== caso: rubro-07
+categoria: con_y_sin_rubro
+rubro: alojamiento
+zona: Pinamar
+local: Cabañas Los Pinos
+aparece: si
+puesto: 2
+otros: Cabañas El Refugio | Posada del Bosque
+---
+Cabañas recomendadas en Pinamar:
+
+1. **Cabañas El Refugio** – en el bosque, con parrilla.
+2. **Los Pinos Cabañas & Spa** – pileta climatizada.
+3. **Posada del Bosque** – ideal para parejas.
+
+=== caso: rubro-08
+categoria: con_y_sin_rubro
+rubro: ropa
+zona: Palermo
+local: Indigo Jeans
+aparece: si
+puesto: 4
+otros: Tienda Alma | Boutique Lila | Atelier Mora
+---
+Dónde comprar jeans en Palermo:
+
+1. Tienda Alma: marcas nacionales.
+2. Boutique Lila: cortes anchos y talles reales.
+3. Atelier Mora: a medida.
+4. Índigo: solo denim, arreglan el largo en el momento.

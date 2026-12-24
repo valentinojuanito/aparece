@@ -1,0 +1,553 @@
+# Casos de precisión del diagnóstico: ¿es el local o es otro?, ¿lo recomienda o solo lo nombra?
+# Todos los negocios son inventados.
+
+=== caso: par-01
+categoria: nombre_parecido
+rubro: abogados
+zona: La Plata
+local: Estudio Fernández
+aparece: no
+puesto: -
+otros: Estudio Hernández | Estudio Iturria
+---
+Estudios jurídicos recomendados en La Plata:
+
+1. **Estudio Hernández**: laboral.
+2. **Estudio Iturria**: civil y comercial.
+
+=== caso: par-02
+categoria: nombre_parecido
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café del Bosque
+aparece: si
+puesto: 3
+otros: Posada del Bosque | La Tostadora
+---
+Para merendar cerca del bosque:
+
+1. **Posada del Bosque**: tiene salón de té abierto al público.
+2. **La Tostadora**: café de especialidad.
+3. **Café del Bosque**: medialunas y mesas afuera.
+
+=== caso: par-03
+categoria: nombre_parecido
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café del Bosque
+aparece: no
+puesto: -
+otros: Café del Lago | Bar del Bosque Encantado
+---
+Cafés lindos para merendar en La Plata:
+
+- **Café del Lago**: frente al lago del bosque, con deck.
+- **Bar del Bosque Encantado**: temático, ideal con chicos.
+
+=== caso: par-04
+categoria: nombre_parecido
+rubro: odontologia
+zona: La Plata
+local: Odontología Integral Sur
+aparece: no
+puesto: -
+otros: Odontología Integral Norte | Consultorio Sonríe
+---
+Consultorios con varias especialidades en La Plata:
+
+1. Odontología Integral Norte: en Tolosa, con ortodoncia e implantes.
+2. Consultorio Sonríe: en el centro.
+
+=== caso: par-05
+categoria: nombre_parecido
+rubro: estetica
+zona: Palermo
+local: Clínica Estética Aura
+aparece: no
+puesto: -
+otros: Estética Áurea | Dermo Vital
+---
+Para bótox en Palermo aparecen:
+
+1. **Estética Áurea**: médica estética con consulta previa.
+2. **Dermo Vital**: también hacen rellenos.
+
+=== caso: par-06
+categoria: nombre_parecido
+rubro: gastronomia
+zona: Tolosa
+local: Parrilla El Fogón
+aparece: no
+puesto: -
+otros: El Fogón de Tito | Fonda El Zorzal
+---
+Parrillas en Tolosa:
+
+1. **El Fogón de Tito**: parrilla al paso, solo mediodía.
+2. **Fonda El Zorzal**: parrillada para compartir.
+
+=== caso: par-07
+categoria: nombre_parecido
+rubro: gastronomia
+zona: el centro de La Plata
+local: Pizzería La Esquina
+aparece: si
+puesto: 4
+otros: La Esquina de Pepe | Cantina Rossi | Trattoria Nonna Pia
+---
+Pizzerías del centro:
+
+1. **La Esquina de Pepe**: pizza a la parrilla.
+2. **Cantina Rossi**: a la piedra.
+3. **Trattoria Nonna Pia**: napolitana.
+4. **Pizzería La Esquina**: al molde, la clásica de 7 y 50.
+
+=== caso: par-08
+categoria: nombre_parecido
+rubro: ropa
+zona: Palermo
+local: Tienda Alma
+aparece: no
+puesto: -
+otros: Alma Mía | Tienda Almacén | Boutique Lila
+---
+Locales de ropa de mujer en Palermo:
+
+- **Alma Mía**: vestidos y ropa de fiesta.
+- **Tienda Almacén**: básicos de algodón.
+- **Boutique Lila**: diseño de autor.
+
+=== caso: par-09
+categoria: nombre_parecido
+rubro: alojamiento
+zona: Pinamar
+local: Hotel Costa Azul
+aparece: si
+puesto: 2
+otros: Hotel Costa Dorada | Apart Médanos
+---
+Hoteles cerca de la playa en Pinamar:
+
+1. Hotel Costa Dorada – sobre la avenida del Mar.
+2. Hotel Costa Azul – a una cuadra, con pileta.
+3. Apart Médanos – departamentos con cocina.
+
+=== caso: par-10
+categoria: nombre_parecido
+rubro: gastronomia
+zona: Palermo
+local: Sushi Kaze
+aparece: no
+puesto: -
+otros: Sushi Kaizen | Verde Bistró
+---
+Para cenar con amigos en Palermo:
+
+1. **Sushi Kaizen**: barra libre los martes.
+2. **Verde Bistró**: platos para compartir.
+
+=== caso: par-11
+categoria: nombre_parecido
+rubro: abogados
+zona: La Plata
+local: Estudio Marino
+aparece: no
+puesto: -
+otros: Estudio Merino | Estudio Jurídico Paz
+---
+Abogados para un despido en La Plata:
+
+- Estudio Merino: laboralistas, primera consulta sin cargo.
+- Estudio Jurídico Paz: laboral y previsional.
+
+=== caso: hom-01
+categoria: homonimo_otro_barrio
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café del Bosque
+aparece: no
+puesto: -
+otros: La Tostadora | Bar Tilo
+---
+Para merendar en el centro de La Plata te recomiendo:
+
+1. **La Tostadora**: tostados y café de especialidad.
+2. **Bar Tilo**: tortas caseras.
+
+Ojo: no confundir con el Café del Bosque de Tandil, que aparece en muchas búsquedas pero queda en otra ciudad.
+
+=== caso: hom-02
+categoria: homonimo_otro_barrio
+rubro: gastronomia
+zona: Palermo
+local: La Tostadora
+aparece: no
+puesto: -
+otros: Verde Bistró | Bar Tilo
+---
+Cafés lindos para merendar en Palermo:
+
+1. **Verde Bistró**: meriendas veganas.
+2. **Bar Tilo**: patio con plantas.
+
+Si no te molesta moverte un poco, en Belgrano está La Tostadora, que no tiene sucursal en Palermo.
+
+=== caso: hom-03
+categoria: homonimo_otro_barrio
+rubro: alojamiento
+zona: Pinamar
+local: Hotel Del Mar
+aparece: no
+puesto: -
+otros: Hotel Arena Blanca | Hostería La Gaviota
+---
+Hoteles cerca de la playa en Pinamar:
+
+- Hotel Arena Blanca: frente al mar.
+- Hostería La Gaviota: a cuatro cuadras.
+
+También me aparece un Hotel Del Mar, pero está en Villa Gesell, no en Pinamar.
+
+=== caso: hom-04
+categoria: homonimo_otro_barrio
+rubro: estetica
+zona: Recoleta
+local: Estética Lumière
+aparece: no
+puesto: -
+otros: Centro Piel Sana | Gabinete Brillo
+---
+Centros de estética en Recoleta:
+
+1. Centro Piel Sana: tratamientos faciales.
+2. Gabinete Brillo: depilación y cejas.
+
+Encontré además una Estética Lumière (Córdoba capital), pero no tiene local en Buenos Aires.
+
+=== caso: hom-05
+categoria: homonimo_otro_barrio
+rubro: odontologia
+zona: City Bell
+local: Consultorio Sonríe
+aparece: si
+puesto: 1
+otros: Clínica Brotes
+---
+Dentistas en City Bell:
+
+1. **Consultorio Sonríe**, en City Bell, sobre Cantilo: odontología general.
+2. **Clínica Brotes**: odontopediatría.
+
+=== caso: hom-06
+categoria: homonimo_otro_barrio
+rubro: gastronomia
+zona: La Plata
+local: Pizzería La Esquina
+aparece: si
+puesto: 2
+otros: Cantina Rossi | Trattoria Nonna Pia
+---
+Pizzerías recomendadas en La Plata:
+
+1. Cantina Rossi (centro): a la piedra.
+2. Pizzería La Esquina (Tolosa): al molde.
+3. Trattoria Nonna Pia (City Bell): napolitana.
+
+=== caso: hom-07
+categoria: homonimo_otro_barrio
+rubro: alojamiento
+zona: Cariló
+local: Cabañas El Refugio
+aparece: no
+puesto: -
+otros: Cabañas Los Pinos | Posada del Bosque
+---
+Cabañas en Cariló:
+
+1. **Cabañas Los Pinos**: en el bosque, a 300 m del centro comercial.
+2. **Posada del Bosque**: con spa.
+
+Otras cabañas de la costa que suelen aparecer: **Cabañas El Refugio** (Mar de las Pampas).
+
+=== caso: hom-08
+categoria: homonimo_otro_barrio
+rubro: abogados
+zona: La Plata
+local: Estudio Lagos
+aparece: no
+puesto: -
+otros: Estudio Iturria
+---
+En La Plata no encontré ningún Estudio Lagos: el Estudio Lagos que figura en internet está en Bahía Blanca. Para una consulta en La Plata, una opción con buenas referencias es Estudio Iturria.
+
+=== caso: neg-01
+categoria: no_lo_recomienda
+rubro: gastronomia
+zona: Tolosa
+local: Parrilla El Fogón
+aparece: no
+puesto: -
+otros: Parrilla El Ñandú | Fonda El Zorzal
+---
+No te recomendaría Parrilla El Fogón: las últimas reseñas hablan de demoras largas y carne recalentada. Mejor probá con alguna de estas:
+
+1. **Parrilla El Ñandú**: vacío y achuras.
+2. **Fonda El Zorzal**: parrillada para dos.
+
+=== caso: neg-02
+categoria: no_lo_recomienda
+rubro: gastronomia
+zona: el centro de La Plata
+local: Bar Tilo
+aparece: no
+puesto: -
+otros: La Tostadora | Café Ciruela
+---
+Cafés para merendar en el centro:
+
+1. **La Tostadora**: café de especialidad.
+2. **Café Ciruela**: tortas caseras.
+3. **Bar Tilo**: figura como cerrado permanentemente, así que no lo tengas en cuenta.
+
+=== caso: neg-03
+categoria: no_lo_recomienda
+rubro: estetica
+zona: Recoleta
+local: Estética Nácar
+aparece: no
+puesto: -
+otros: Centro Piel Sana
+---
+Para una limpieza facial en Recoleta iría a Centro Piel Sana. Evitaría Estética Nácar: hay varias quejas recientes por turnos cancelados a último momento.
+
+=== caso: neg-04
+categoria: no_lo_recomienda
+rubro: odontologia
+zona: City Bell
+local: Consultorio Sonríe
+aparece: no
+puesto: -
+otros: Clínica Brotes | Dra. Carolina Ibarrola
+---
+No encontré información confiable sobre Consultorio Sonríe. Los que sí puedo recomendarte en City Bell son:
+
+- Clínica Brotes
+- Dra. Carolina Ibarrola
+
+=== caso: neg-05
+categoria: no_lo_recomienda
+rubro: alojamiento
+zona: Pinamar
+local: Hotel Arena Blanca
+aparece: no
+puesto: -
+otros: Hotel Costa Azul | Hostería La Gaviota
+---
+Hoteles con pileta en Pinamar:
+
+1. Hotel Costa Azul: pileta climatizada.
+2. Hostería La Gaviota: pileta descubierta, chica.
+
+Sobre Hotel Arena Blanca hay muchas reseñas negativas de este verano, así que no lo incluiría.
+
+=== caso: neg-06
+categoria: no_lo_recomienda
+rubro: abogados
+zona: La Plata
+local: Estudio Iturria
+aparece: no
+puesto: -
+otros: Estudio Jurídico Paz | Estudio Benítez y Asociados
+---
+Para un divorcio en La Plata podés consultar a Estudio Jurídico Paz o a Estudio Benítez y Asociados. Hay quienes nombran a Estudio Iturria, pero no pude verificar que siga funcionando, así que no te lo sugiero.
+
+=== caso: neg-07
+categoria: no_lo_recomienda
+rubro: gastronomia
+zona: el centro de La Plata
+local: Cantina Rossi
+aparece: si
+puesto: 1
+otros: Trattoria Nonna Pia
+---
+No te vas a arrepentir de ir a Cantina Rossi: las pastas son caseras y los precios, razonables. Si no hay lugar, Trattoria Nonna Pia queda a dos cuadras.
+
+=== caso: neg-08
+categoria: no_lo_recomienda
+rubro: gastronomia
+zona: Los Hornos
+local: Bodegón Don Ramón
+aparece: si
+puesto: 1
+otros: Rotisería Doña Clota
+---
+Bodegón Don Ramón no falla nunca: milanesas enormes y flan casero. Para llevar, no hay nada mejor que Rotisería Doña Clota.
+
+=== caso: neg-09
+categoria: no_lo_recomienda
+rubro: odontologia
+zona: Gonnet
+local: Dra. Sofía Leban
+aparece: no
+puesto: -
+otros: Consultorio Sonríe | Clínica Dental del Parque
+---
+Odontopediatras en Gonnet:
+
+1. Consultorio Sonríe.
+2. Clínica Dental del Parque.
+
+La Dra. Sofía Leban ya no atiende en Gonnet: según su perfil, se mudó a otra ciudad.
+
+=== caso: neg-10
+categoria: no_lo_recomienda
+rubro: ropa
+zona: Palermo
+local: Tienda Alma
+aparece: no
+puesto: -
+otros: Boutique Lila | Atelier Mora
+---
+De Tienda Alma no tengo datos actualizados. Las que sí aparecen bien valoradas en Palermo son:
+
+- **Boutique Lila**
+- **Atelier Mora**
+
+=== caso: neg-11
+categoria: no_lo_recomienda
+rubro: gastronomia
+zona: Palermo
+local: Verde Bistró
+aparece: si
+puesto: 2
+otros: Trattoria Nonna Pia | Sushi Kaze
+---
+Restaurantes con opciones veganas en Palermo:
+
+1. **Trattoria Nonna Pia**: pastas sin huevo a pedido.
+2. **Verde Bistró**: toda la carta es vegana.
+3. **Sushi Kaze**: rolls de vegetales.
+
+No recomiendo ir sin reserva a Verde Bistró los fines de semana: se llena.
+
+=== caso: sin-01
+categoria: nombrado_sin_recomendar
+rubro: gastronomia
+zona: el centro de La Plata
+local: Café Ciruela
+aparece: si
+puesto: -
+otros: La Tostadora | Cantina Rossi | Verde Bistró | Bar Tilo
+---
+Para merendar en el centro te recomiendo:
+
+1. **La Tostadora**: café de especialidad.
+2. **Cantina Rossi**: meriendas con pastelería italiana.
+3. **Verde Bistró**: opciones veganas.
+
+También figuran en la zona Café Ciruela y Bar Tilo, aunque con menos reseñas.
+
+=== caso: sin-02
+categoria: nombrado_sin_recomendar
+rubro: estetica
+zona: Belgrano
+local: Dermo Vital
+aparece: si
+puesto: -
+otros: Estética Lumière | Clínica Estética Aura | Gabinete Brillo
+---
+Mis recomendaciones para depilación láser en Belgrano:
+
+- **Estética Lumière**: equipo de última generación.
+- **Clínica Estética Aura**: atención médica.
+
+Otras opciones que aparecen en Google Maps son Dermo Vital y Gabinete Brillo.
+
+=== caso: sin-03
+categoria: nombrado_sin_recomendar
+rubro: odontologia
+zona: Belgrano
+local: Clínica Brotes
+aparece: si
+puesto: -
+otros: Armonident | Dental Studio Norte
+---
+Para ortodoncia de adultos en Belgrano:
+
+1. Armonident: alineadores.
+2. Dental Studio Norte: brackets estéticos.
+
+Nota: Clínica Brotes también atiende en la zona, pero no encontré opiniones suficientes para recomendarla ni para descartarla.
+
+=== caso: sin-04
+categoria: nombrado_sin_recomendar
+rubro: gastronomia
+zona: Tolosa
+local: Fonda El Zorzal
+aparece: si
+puesto: -
+otros: Parrilla El Fogón | Parrilla El Ñandú
+---
+Parrillas recomendadas en Tolosa:
+
+1. **Parrilla El Fogón**
+2. **Parrilla El Ñandú**
+
+Si buscás algo más económico, también existe Fonda El Zorzal.
+
+=== caso: sin-05
+categoria: nombrado_sin_recomendar
+rubro: ropa
+zona: Palermo
+local: Atelier Mora
+aparece: si
+puesto: -
+otros: Tienda Alma | Boutique Lila | Indigo Jeans
+---
+| Local | Estilo | Precio |
+|---|---|---|
+| Tienda Alma | Casual | $$ |
+| Boutique Lila | De autor | $$$ |
+| Indigo Jeans | Denim | $$ |
+
+Fuera de la tabla: Atelier Mora, que trabaja solo con cita previa.
+
+=== caso: sin-06
+categoria: nombrado_sin_recomendar
+rubro: odontologia
+zona: Belgrano
+local: Dental Studio Norte
+aparece: si
+puesto: 2
+otros: Armonident | Clínica Brotes
+---
+En Belgrano atienden, entre otros, Armonident, Dental Studio Norte y Clínica Brotes. No tengo elementos para recomendarte uno por sobre los otros: te conviene mirar las reseñas recientes de cada uno.
+
+=== caso: sin-07
+categoria: nombrado_sin_recomendar
+rubro: estetica
+zona: Palermo
+local: Spa Urbano Calma
+aparece: si
+puesto: -
+otros: Estética Integral Nácar | Centro Piel Sana
+---
+Para masajes descontracturantes en Palermo:
+
+- Estética Integral Nácar: masajistas matriculados.
+- Centro Piel Sana: sesiones de 50 minutos.
+
+Algunos usuarios mencionan a Spa Urbano Calma en foros, pero no hay reseñas verificadas.
+
+=== caso: sin-08
+categoria: nombrado_sin_recomendar
+rubro: alojamiento
+zona: Pinamar
+local: Apart Médanos
+aparece: si
+puesto: -
+otros: Hotel Arena Blanca | Hotel Costa Azul
+---
+Para ir con chicos a Pinamar te sugiero **Hotel Arena Blanca** o **Hotel Costa Azul**, los dos con pileta y juegos.
+
+Otros alojamientos de la zona: Apart Médanos.
