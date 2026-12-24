@@ -38,4 +38,4 @@ En orden. Cada uno es una tarea para pedirle a Claude Code.
 
 - Panel para agencias, con varias marcas.
 - Alertas cuando un local deja de aparecer.
-- Más rubros: los de `consultas.py` se agregan sin tocar el resto del código.
+- Más rubros: se agregan en `consultas.py` y, para que no caigan en textos genéricos, en `gestion.py` (`SINGULAR`, `PREGUNTAS`), `recomendaciones.py` (`EJEMPLOS_RESENAS`), `motores/demo.py` y `web/lib/informe.ts` (`SUSTANTIVOS`); `test_rubro_suplementos` avisa si falta alguno. El último que se sumó es Suplementos (tiendas con local a la calle).

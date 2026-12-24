@@ -20,7 +20,7 @@ GENERICAS = {
     "medicina", "dra", "dr", "studio", "belleza", "beauty", "aesthetic",
     "la", "el", "los", "las", "de", "del", "en", "y", "e", "and",
     "doctor", "doctora", "lic", "od", "asoc", "cia", "fonda", "rotiseria", "confiteria", "comedor", "asador",
-    "pastas", "gabinete", "instituto", "complejo", "atelier",
+    "pastas", "gabinete", "instituto", "complejo", "atelier", "suplementos", "suplemento", "suples",
 }
 ARTICULOS = {"la", "el", "los", "las", "de", "del", "en", "y", "e", "and"}
 TITULOS = {"dr", "dra", "doctor", "doctora", "lic", "od"}

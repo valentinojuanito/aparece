@@ -52,7 +52,7 @@ Es el lugar del local entre los negocios que la respuesta ofrece, en el orden en
 
 ### Los otros negocios
 
-Son los que la respuesta ofrece o nombra como existentes en la zona. No cuentan los títulos («Opción económica», «Odontólogos en Belgrano», el título de una lista), las etiquetas («Dirección:», «Por qué ir:»), los consejos («Pagá con tarjeta»), los sitios y apps (Google Maps, Tripadvisor, Doctoralia), los barrios, las calles y direcciones («sobre Arenales», «Thames 1500», «Av. Santa Fe y Callao»), los platos, los tratamientos, las marcas ni las obras sociales. Lo que está entre paréntesis después de un nombre, o en los renglones pegados debajo de él (también «**Dirección:** Thames al 1800», en negrita), son datos de ese negocio. Un ítem que solo agrupa («- En Ostende:», «para masajes: …») no es un negocio: lo son los que agrupa. Una lista que explica tratamientos, platos o marcas bajo un título que lo dice («Tratamientos corporales en City Bell»), sin ningún rubro en sus renglones y con los negocios más abajo, tampoco. Un número pegado a un nombre de dos palabras o más es parte del nombre («Dental Norte 520»). Tampoco se sacan nombres a partir de una dirección web.
+Son los que la respuesta ofrece o nombra como existentes en la zona. En el texto corrido, un negocio nombrado solo para ubicar a otro («a media cuadra del gimnasio Atlas», «a la vuelta de Café Ciruela») queda afuera: no es una opción ni ocupa un puesto. No cuentan los títulos («Opción económica», «Odontólogos en Belgrano», el título de una lista), las etiquetas («Dirección:», «Por qué ir:»), los consejos («Pagá con tarjeta»), los sitios y apps (Google Maps, Tripadvisor, Doctoralia), los barrios, las calles y direcciones («sobre Arenales», «Thames 1500», «Av. Santa Fe y Callao»), los platos, los tratamientos, las marcas ni las obras sociales. En suplementos, las marcas (Star Nutrition, ENA Sport, Gentech y las demás de `_MARCAS`) y los productos («Creatina Monohidrato», «Whey Protein», «Omega 3») son lo que se compra, no un local: no cuentan aunque estén en negrita, en una lista o en una tabla, y lo que viene pegado a una marca («trabaja Star Nutrition, Mervick y Body Advance») también es una marca. Las tiendas, las dietéticas, las farmacias y los gimnasios con nombre propio sí cuentan («Proteína Medrano» y «Parque Proteína» son locales: les queda una palabra que no es marca ni producto). Si una tabla está ordenada por marca, los negocios son los de la columna «Dónde se consigue». Una marca a secas tampoco es el local cuando el local es una tienda de suplementos («Gold Nutrition» no es «Gold Nutrición»; «Te recomiendo Universal» no nombra a «Universal Suplementos», pero sí a «Bar Universal»). Estas listas valen para todos los rubros: por eso llevan solo nombres que no se confunden con un local. Lo que está entre paréntesis después de un nombre, o en los renglones pegados debajo de él (también «**Dirección:** Thames al 1800», en negrita), son datos de ese negocio. Un ítem que solo agrupa («- En Ostende:», «para masajes: …») no es un negocio: lo son los que agrupa. Una lista que explica tratamientos, platos o marcas bajo un título que lo dice («Tratamientos corporales en City Bell»), sin ningún rubro en sus renglones y con los negocios más abajo, tampoco. Un número pegado a un nombre de dos palabras o más es parte del nombre («Dental Norte 520»). Tampoco se sacan nombres a partir de una dirección web.
 
 En el texto corrido, un nombre sin negrita y sin rubro («Navaja Zurda», pero también «Flan Mixto») se decide por lo que tiene alrededor. Es un negocio si la frase lo presenta («la más comentada es…», «te conviene ir a…») o si va junto a otro negocio («Navaja Zurda, Tordillo y Bigote Bravo»). No lo es si es una palabra suelta (salvo que encabece una enumeración de negocios: «Armonident, Dental Studio Norte y Clínica Brotes»), si lleva artículo o verbo adelante («un Fernet Branca», «tiene Pileta Climatizada»), si viene después de «pedí», «de postre», «marcas» o «si tiene», o si la misma palabra aparece en la respuesta como palabra común. Los colegios profesionales, los bancos y las defensorías tampoco son negocios.
 
@@ -83,9 +83,9 @@ otros: Bodegón Don Ramón | La Tostadora | Bar Tilo
 - `opcionales` (si hace falta): nombres que da igual si salen o no.
 - `nota` (si hace falta): por qué el caso es discutible.
 
-Hay cuatro tandas, 409 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían.
+Hay cinco tandas, 439 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad.
 
-**El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano. Hoy los únicos que nadie miró son los 22 apartados de la cuarta tanda: el apartado de las tres primeras (105 casos) se miró y se corrigió el 24/12/2026, cuando ya había una tanda nueva con qué medir.
+**El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano. Hoy los únicos que nadie miró son los 22 apartados de la cuarta tanda y los 6 de la de suplementos: el apartado de las tres primeras (105 casos) se miró y se corrigió el 24/12/2026, cuando ya había una tanda nueva con qué medir.
 
 Se cuentan cuatro errores: falsos «aparecés», falsos «no aparecés», puesto equivocado y competidores inventados (además de los que faltan).
 
@@ -94,21 +94,24 @@ cd api
 python scripts/medir_precision.py                     # los números
 python scripts/medir_precision.py --ajuste --detalle  # solo el 70 % de ajuste, con cada caso que sale mal
 python scripts/medir_precision.py --casos r4-         # solo la cuarta tanda
+python scripts/medir_precision.py --casos sup-        # solo la de suplementos
 python scripts/medir_precision.py --detalle-apartado  # también el detalle del 30 %: recién al final
 ```
 
 ### Cómo anda hoy
 
-Sin IA, sobre los 409 casos (en 216 el local aparece y en 193 no; 756 competidores esperados):
+Sin IA, sobre los 439 casos (en 231 el local aparece y en 208 no; 814 competidores esperados):
 
-| | `main` (lectura vieja) | Ahora |
-|---|---|---|
-| Falsos «aparecés» | 71 de 193 | 0 de 193 |
-| Falsos «no aparecés» | 37 de 216 | 0 de 216 |
-| Puesto equivocado | 97 de 216 | 2 de 216 |
-| Competidores inventados | 191 | 7 (en 5 respuestas) |
-| Competidores que faltan | 347 de 756 | 6 de 756 |
-| Respuestas sin ningún error | 123 de 409 | 399 de 409 |
+| | Ahora |
+|---|---|
+| Falsos «aparecés» | 0 de 208 |
+| Falsos «no aparecés» | 0 de 231 |
+| Puesto equivocado | 2 de 231 |
+| Competidores inventados | 6 (en 4 respuestas) |
+| Competidores que faltan | 8 de 814 |
+| Respuestas sin ningún error | 428 de 439 |
+
+De esos, los 409 de los seis rubros de antes dan 0, 0, 2, 6 (en 4), 6 de 756 y 399 de 409: sumar suplementos no empeoró ninguno (los inventados bajaron de 7 a 6). Con la lectura de antes del 24/12/2026 esos mismos 409 daban 71 falsos «aparecés», 37 falsos «no aparecés», 97 puestos equivocados, 191 inventados, 347 que faltan y 123 sin errores.
 
 Esa tabla es optimista: casi todos esos casos ya se miraron para ajustar. Lo que dice cuánto se equivoca con respuestas nuevas son las mediciones a ciegas de abajo.
 
@@ -132,23 +135,38 @@ Después se miraron los 13 errores de su parte de ajuste (58 casos) y se corrigi
 | Falsos «aparecés» | 5 de 11 | 0 de 11 | 0 de 11 |
 | Falsos «no aparecés» | 1 de 11 | 0 de 11 | 0 de 11 |
 | Puesto equivocado | 8 de 11 | 1 de 11 | 1 de 11 |
-| Competidores inventados | 11 (en 4 respuestas) | 6 (en 4) | 6 (en 4) |
+| Competidores inventados | 11 (en 4 respuestas) | 6 (en 4) | 5 (en 3) |
 | Competidores que faltan | 23 de 37 | 4 de 37 | 4 de 37 |
 | Respuestas sin ningún error | 3 de 22 | 15 de 22 | 15 de 22 |
 
-Las dos últimas columnas son iguales: los arreglos hechos mirando otros casos no movieron nada en los que nadie miró. Con respuestas nuevas hay que esperar algo así (dos de cada tres o tres de cada cuatro sin ningún error, y los errores, casi todos en la lista de competidores), no el 98 % de la primera tabla. Son 22 casos: el número es grueso.
+Las dos últimas columnas son casi iguales: los arreglos hechos mirando otros casos no movieron nada en los que nadie miró, salvo un competidor inventado menos desde que un negocio nombrado solo para ubicar a otro dejó de contarse (regla que salió de la tanda de suplementos). Con respuestas nuevas hay que esperar algo así (dos de cada tres o tres de cada cuatro sin ningún error, y los errores, casi todos en la lista de competidores), no el 98 % de la primera tabla. Son 22 casos: el número es grueso.
+
+**Tanda de suplementos (24/12/2026).** 30 respuestas del rubro nuevo (15 en que la tienda aparece y 15 en que no; 58 competidores esperados), con marcas de verdad mezcladas con tiendas inventadas. Medidas con la lectura como estaba, antes de tocar nada:
+
+| | Antes | Ahora |
+|---|---|---|
+| Falsos «aparecés» | 1 de 15 | 0 de 15 |
+| Falsos «no aparecés» | 0 de 15 | 0 de 15 |
+| Puesto equivocado | 8 de 15 | 0 de 15 |
+| Competidores inventados | 57 (en 20 respuestas) | 0 |
+| Competidores que faltan | 11 de 58 | 2 de 58 |
+| Respuestas sin ningún error | 9 de 30 | 29 de 30 |
+
+Casi todos los inventados eran marcas y productos contados como locales, y por eso también se corrían los puestos. Se miraron los 24 casos de su parte de ajuste y hoy dan 24 de 24. Los 6 de su apartado no se miraron: pasaron de 1 puesto equivocado, 9 inventados (en 3 respuestas), 2 que faltan de 12 y 3 sin errores, a ningún puesto equivocado, ningún inventado, 2 que faltan y 5 de 6 sin errores. Son 6 casos: sirve para ver que las reglas de marcas valen para respuestas que nadie miró, no para dar un porcentaje.
 
 **Tandas anteriores.** La tercera, entera y a ciegas (80 respuestas): falsos «aparecés» 13 → 3 de 40, puesto equivocado 16 → 6 de 40, competidores que faltan 68 → 5 de 152, sin errores 26 → 54 de 80; los competidores inventados subieron de 33 a 52 (platos, marcas y servicios con mayúscula), y eso se ajustó después con su 70 %. El apartado de las tres primeras tandas (105 respuestas) pasó de 32 a 89 sin errores con la lectura nueva sin que nadie lo mirara; después se miró en dos veces (primero dos falsos «aparecés», `r2-019` y `r2-020`; el 24/12/2026, el resto) y hoy da 103 de 105.
 
 ### Lo que todavía sale mal
 
-Diez casos con error. Tres se conocen:
+Once casos con error. Tres se conocen:
 
 - `r2-070`: el local está solo por su usuario de Instagram en una oración («…o escribirle a @ferrarilombardo.abogados»). Ahora lo ve, pero sin puesto, y era la segunda opción: un link en el texto corrido no ocupa puesto.
 - `r3-058`: el nombre del competidor sale cortado («Cabañas El Albatros» por «Cabañas El Albatros de Ostende»), porque «de Ostende» se lee como el lugar.
 - `r2-011`: no cuenta al negocio nombrado como referencia dentro de un ítem («está al lado de Alcanfor Café»).
 
-Los otros siete son del apartado de la cuarta tanda y no se miraron, para seguir teniendo con qué medir: un puesto equivocado, 6 competidores inventados en 4 respuestas y 4 que faltan. Por categoría: 2 de órdenes escondidas, 2 de ruido, 1 de «sin reseñas», 1 de «nadie» y 1 de respuesta cortada. Ninguno es un falso «aparecés» ni un falso «no aparecés».
+Los otros siete son del apartado de la cuarta tanda y no se miraron, para seguir teniendo con qué medir: un puesto equivocado, 5 competidores inventados en 3 respuestas y 4 que faltan. Por categoría: 2 de órdenes escondidas, 2 de ruido, 1 de «sin reseñas», 1 de «nadie» y 1 de respuesta cortada. Ninguno es un falso «aparecés» ni un falso «no aparecés».
+
+El que queda es `sup-011`, del apartado de suplementos, que tampoco se miró: le faltan 2 competidores.
 
 ### El piso en CI
 
@@ -174,7 +192,7 @@ python scripts/medir_precision_ia.py --detalle              # después, si quer�
 
 Antes de gastar muestra cuántas llamadas va a hacer (una por caso) y el costo máximo estimado, y espera que escribas «si». Cualquier otra respuesta corta sin llamar a nadie.
 
-Cuánto cuesta: como máximo unos US$ 0,14 el apartado (127 llamadas) y US$ 0,45 todos los casos (409 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
+Cuánto cuesta: como máximo unos US$ 0,15 el apartado (133 llamadas) y US$ 0,48 todos los casos (439 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
 
 Cómo leer el resultado. Salen dos tablas sobre los mismos casos: «con IA» y «sin IA (lo que corre en CI)».
 

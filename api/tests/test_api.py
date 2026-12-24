@@ -133,6 +133,7 @@ def test_rubros_de_salud_y_estetica(cliente):
 def test_rubro_suplementos(cliente):
     from app import gestion
     from app.consultas import RUBROS, consultas_para
+    from app.motores import demo
     from app.recomendaciones import accion_resenas
 
     # Todos los rubros tienen sus 10 consultas con la zona y sus textos propios: ninguno cae en el genérico.
@@ -140,6 +141,7 @@ def test_rubro_suplementos(cliente):
         assert len(r["consultas"]) == 10 and all("{zona}" in c for c in r["consultas"]), rid
         assert rid in gestion.SINGULAR and len(gestion.PREGUNTAS[rid]) == 4, rid
         assert rid == "gastronomia" or accion_resenas(rid) != accion_resenas("gastronomia"), rid
+        assert len(demo.NEGOCIOS[rid]) >= 8 and demo.FUENTES[rid], rid
     consultas = [c["consulta"] for c in consultas_para("suplementos", "el centro de La Plata", "Suplementos El Galpón")]
     assert "Mejores tiendas de suplementos del centro de La Plata" in consultas
     assert any("creatina" in c for c in consultas) and any("proteína" in c for c in consultas)
