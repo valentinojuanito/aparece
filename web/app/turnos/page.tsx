@@ -9,9 +9,11 @@ import {
   anotarVence,
   apiReservas,
   avisoDePaso,
+  codigoAlTurnoNuevo,
   codigoDeLaPestana,
   conMayuscula,
   cuando,
+  cuandoEs,
   duracion,
   ErrorApi,
   FORMA_ID,
@@ -39,6 +41,7 @@ import {
   Marco,
   Mensaje,
 } from "../reservar/_lib/ui";
+import { OtroHorario } from "./otro-horario";
 
 // Pantalla de un turno: /turnos/#r=ID&c=CODIGO (link del mail o de la web) o /turnos/?r=ID (vuelta de Mercado Pago,
 // con el código que guardó este navegador al reservar).
@@ -46,6 +49,10 @@ import {
 // NUNCA confirma nada por lo que diga la dirección: de los parámetros de búsqueda solo se lee «r», el número de
 // reserva. Lo que agrega Mercado Pago a la vuelta se ignora y se borra de la barra. El estado sale siempre de la API,
 // que solo confirma con el aviso de Mercado Pago verificado.
+//
+// Cambiar el horario: si la API dice hasta cuándo se puede (cambio_hasta), con el código se elige otro horario del mismo
+// servicio. El turno nuevo es otra reserva (otro número) que se abre con el mismo código: la página pasa a mostrarla sin
+// recargar. Una reserva que se pasó a otro horario (reemplazada_por) no se muestra como cancelada: lleva al turno nuevo.
 export default function Pagina() {
   return (
     <Suspense fallback={<Cargando texto="Buscando tu turno…" filas={1} />}>
@@ -63,6 +70,8 @@ const LENTO_MS = 12000;
 const SIN_LINK_MS = 30000;
 const MARGEN_MS = 5 * MINUTO;
 const ESPERA_429_MS = 20000;
+// A cuántos días de hoy puede quedar un turno que se cambia (reprogramar.DIAS_ADELANTE; test_web_cambiar lo compara).
+const DIAS_PARA_CAMBIAR = 30;
 
 function Turno() {
   const r = useSearchParams().get("r");
@@ -243,6 +252,23 @@ function Turno() {
     return () => window.clearTimeout(t);
   }, [reserva, terminado, falla, reservaId]);
 
+  // El turno pasó a otro horario: es otra reserva, que se abre con el mismo código (o el mismo teléfono). La página pasa
+  // a mostrarla sin recargar: el código sigue solo en este navegador y en la barra queda nada más que el número nuevo.
+  function pasarAlTurnoNuevo(id: string, datos: ReservaPublica | null) {
+    if (!FORMA_ID.test(id)) return;
+    if (codigo && datos && reservaId) codigoAlTurnoNuevo(reservaId, datos, codigo);
+    else if (codigo) guardarEnLaPestana(id, codigo);
+    procesada.current = id;
+    window.history.replaceState(window.history.state, "", `/turnos/?r=${id}`);
+    setAvisoPaso(datos ? "Listo: tu turno pasó a este horario." : null);
+    setPagoPrincipal(false);
+    setReservaId(id);
+    setReserva(datos);
+    setSiguiendo(false);
+    setFalla(null);
+    window.scrollTo(0, 0);
+  }
+
   if (!listo) return <Cargando texto="Buscando tu turno…" filas={1} />;
   if (!reservaId) {
     return (
@@ -267,6 +293,7 @@ function Turno() {
 
   return (
     <PantallaDelTurno
+      key={reserva.reserva_id}
       reserva={reserva}
       codigo={codigo}
       siguiendo={siguiendo}
@@ -283,6 +310,8 @@ function Turno() {
         setReserva(datos);
         setSiguiendo(false);
       }}
+      alCambiar={(nueva) => pasarAlTurnoNuevo(nueva.reserva_id, nueva)}
+      alVerElNuevo={(id) => pasarAlTurnoNuevo(id, null)}
     />
   );
 }
@@ -364,6 +393,8 @@ function PantallaDelTurno({
   falla,
   alPagar,
   alCancelar,
+  alCambiar,
+  alVerElNuevo,
 }: {
   reserva: ReservaPublica;
   codigo: string | null;
@@ -374,7 +405,10 @@ function PantallaDelTurno({
   falla: string | null;
   alPagar: () => void;
   alCancelar: (datos: ReservaPublica) => void;
+  alCambiar: (nueva: ReservaPublica) => void;
+  alVerElNuevo: (id: string) => void;
 }) {
+  const [cambiando, setCambiando] = useState(false);
   const [preguntando, setPreguntando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [fallaCancelar, setFallaCancelar] = useState<string | null>(null);
@@ -389,6 +423,8 @@ function PantallaDelTurno({
       : reservaDeLaApi;
   const sena = d.servicio.sena;
   const estado = estadoDe(d, siguiendo, venceSabido);
+  // Cambiar el horario: solo con el código y si la API dice hasta cuándo (null: ya lo cambió, pasó el plazo o no se puede).
+  const cambioHasta = codigo && d.estado === "confirmada" ? (d.cambio_hasta ?? null) : null;
 
   async function cancelar() {
     if (!codigo || cancelando) return;
@@ -455,7 +491,7 @@ function PantallaDelTurno({
           )}
           {estado.etiqueta}
         </p>
-        <Estado d={d} siguiendo={siguiendo} venceSabido={venceSabido} />
+        <Estado d={d} siguiendo={siguiendo} venceSabido={venceSabido} alVerElNuevo={alVerElNuevo} />
       </div>
 
       {avisoPaso && <p className="r-aviso mt-4 bg-(--r-marca-suave)">{avisoPaso}</p>}
@@ -483,7 +519,7 @@ function PantallaDelTurno({
 
       <dl className="r-tarjeta mt-4 grid gap-x-6 gap-y-3 px-5 py-5 text-[15px] sm:grid-cols-2">
         <Dato nombre="Servicio" valor={`${d.servicio.nombre} (${duracion(d.servicio.duracion_minutos)})`} />
-        <Dato nombre="Cuándo" valor={conMayuscula(cuando(d))} />
+        <Dato nombre={d.reemplazada_por ? "Cuándo era" : "Cuándo"} valor={conMayuscula(cuando(d))} />
         <Dato nombre="Con" valor={d.recurso.nombre} />
         <Dato nombre="A nombre de" valor={d.cliente.nombre} />
         {d.servicio.precio !== null && <Dato nombre="Precio" valor={pesos(d.servicio.precio)} />}
@@ -533,8 +569,36 @@ function PantallaDelTurno({
         </section>
       )}
 
-      {codigo && activa && (
+      {codigo && cambioHasta && !preguntando && (
         <div className="mt-6">
+          {cambiando ? (
+            <OtroHorario
+              negocioId={d.negocio.id}
+              servicioId={d.servicio.id}
+              servicio={d.servicio.nombre}
+              actual={{ inicio: d.inicio, dia_semana: d.dia_semana, con: d.recurso.nombre }}
+              senaPagada={d.sena_pagada}
+              diasAdelante={DIAS_PARA_CAMBIAR}
+              unaSolaVez
+              textoDeDejar="Dejar el turno como está"
+              alConfirmar={async (h) => alCambiar(await apiReservas.cambiar(d.reserva_id, codigo, h.horario_id))}
+              alDejar={() => setCambiando(false)}
+            />
+          ) : (
+            <>
+              <button type="button" onClick={() => setCambiando(true)} className={BOTON_SECUNDARIO}>
+                Cambiar el horario
+              </button>
+              <p className="mt-2 text-[14px] leading-snug text-(--r-texto-2)">
+                Lo podés cambiar una sola vez, hasta el {cuandoEs(cambioHasta)}.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      {codigo && activa && !cambiando && (
+        <div className={cambioHasta ? "mt-4" : "mt-6"}>
           {!preguntando ? (
             // Cancelar es lo secundario: un botón con borde, nunca el que más se ve.
             <button
@@ -571,7 +635,7 @@ function PantallaDelTurno({
 
       {!codigo && activa && (
         <p className="mt-6 text-[14px] leading-snug text-(--r-texto-2)">
-          Para cancelar, usá el link del mail{d.negocio.telefono ? ` o comunicate al ${d.negocio.telefono}` : " o comunicate con el negocio"}.
+          Para cancelar{d.cambio_hasta ? " o cambiar el horario" : ""}, usá el link del mail{d.negocio.telefono ? ` o comunicate al ${d.negocio.telefono}` : " o comunicate con el negocio"}.
         </p>
       )}
     </Marco>
@@ -613,13 +677,24 @@ function estadoDe(d: ReservaPublica, siguiendo: boolean, venceSabido: boolean): 
     case "vencida":
       return siguiendo && venceSabido ? { tono: "sena", etiqueta: "Esperando el pago" } : { tono: "neutro", etiqueta: "Vencida" };
     case "cancelada":
-      return { tono: "error", etiqueta: "Cancelado" };
+      // Pasó a otro horario: no es una cancelación.
+      return d.reemplazada_por ? { tono: "marca", etiqueta: "Cambió de horario" } : { tono: "error", etiqueta: "Cancelado" };
     default:
       return { tono: "neutro", etiqueta: "Ya pasó" };
   }
 }
 
-function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: boolean; venceSabido: boolean }) {
+function Estado({
+  d,
+  siguiendo,
+  venceSabido,
+  alVerElNuevo,
+}: {
+  d: ReservaPublica;
+  siguiendo: boolean;
+  venceSabido: boolean;
+  alVerElNuevo: (id: string) => void;
+}) {
   const titulo = "titular mt-3 text-[24px] leading-tight font-bold";
   const texto = "mt-2 text-[15px] leading-relaxed";
   if (d.estado === "conflicto") {
@@ -690,6 +765,7 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
             {conMayuscula(cuando(d))}, con {d.recurso.nombre}.
             {d.sena_pagada ? ` La seña de ${pesos(d.servicio.sena)} está paga.` : ""}
           </p>
+          {d.reemplaza_a && <p className={texto}>Este turno reemplaza al que tenías antes.</p>}
           <p className="mt-2 text-[14px] leading-relaxed text-(--r-texto-2)">
             {d.proximo_paso.replace(/^Turno confirmado(: la seña está paga)?\.\s*/, "")}
           </p>
@@ -724,6 +800,18 @@ function Estado({ d, siguiendo, venceSabido }: { d: ReservaPublica; siguiendo: b
         </>
       );
     case "cancelada":
+      if (d.reemplazada_por) {
+        const nuevo = d.reemplazada_por;
+        return (
+          <>
+            <p className={titulo}>Este turno se pasó a otro horario</p>
+            <p className={texto}>Ya no es el {cuando(d)}: ahora tenés otro horario. No es una cancelación.</p>
+            <button type="button" onClick={() => alVerElNuevo(nuevo)} className={`${BOTON_PRINCIPAL} mt-4`}>
+              Ver el turno nuevo
+            </button>
+          </>
+        );
+      }
       return (
         <>
           <p className={titulo}>Turno cancelado</p>

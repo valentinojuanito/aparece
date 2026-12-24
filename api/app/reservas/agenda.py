@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import ausencias, bloqueos, disponibilidad, espera, feriados, metricas, recordar, ver_telefono
+from . import ausencias, bloqueos, disponibilidad, espera, feriados, metricas, recordar, reprogramar, ver_telefono
 from .ausencias import TurnoAfectado
 from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda, FeriadoDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
@@ -153,6 +153,11 @@ class Agenda(BaseModel):
     por_mover: list[TurnoAfectado] | None = Field(None, description="Los turnos que hay que mover: caen en una ausencia "
                                                   "(«No atiendo», ausencias.py) y nadie dijo que se atienden igual. "
                                                   "Van arriba de todo hasta resolverlos. null sin clave.")
+    cambios_avisados: list[str] | None = Field(None, description="Los turnos a los que el negocio ya les mandó el "
+                                               "link para cambiar de horario y todavía no lo usaron. null sin clave.")
+    devoluciones: list[reprogramar.Devolucion] | None = Field(
+        None, description="Señas para devolver: la persona canceló un turno que el negocio no podía atender. La "
+                          "devuelve el dueño desde su Mercado Pago y la marca hecha. null sin clave.")
     hoy: NumerosDelDia
     avisos: list[str]
 
@@ -220,6 +225,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
             select(Reserva, Servicio, Recurso.nombre)
             .join(Servicio, Servicio.id == Reserva.servicio_id).join(Recurso, Recurso.id == Reserva.recurso_id)
             .where(Reserva.negocio_id == negocio.id, Reserva.inicio >= primero,
+                   Reserva.reemplazada_por.is_(None),  # la que se pasó a otro horario no es un turno cancelado
                    *(() if con_clave else (Reserva.inicio < hasta,)))
             .order_by(Reserva.inicio, Recurso.orden, Reserva.id)).all()
         ids = [reserva.id for reserva, _, _ in filas]
@@ -265,6 +271,8 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         para_ocupar = _para_ocupar(s, negocio, hoy) if con_clave else None
         recuperados = espera.recuperados(s, negocio.id, momento) if con_clave else None
         por_mover = ausencias.para_mover(s, negocio, momento) if con_clave else None
+        cambios_avisados = reprogramar.avisados(s, negocio.id, momento) if con_clave else None
+        devoluciones = reprogramar.devoluciones(s, negocio) if con_clave else None
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)
 
     datos = metricas.calcular(hoy.isoformat(), hoy.isoformat(), negocio_id, incluir_demo=True, ahora=momento,
@@ -281,6 +289,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None), recuperados=recuperados,
         ayer_sin_marcar=sum(t.dia == ayer and t.estado == "confirmada" for t in anteriores) if con_clave else None,
         bloqueos=ocupados, cierres=cierres, feriados=los_feriados, para_ocupar=para_ocupar, por_mover=por_mover,
+        cambios_avisados=cambios_avisados, devoluciones=devoluciones,
         hoy=NumerosDelDia(visitas=total.visitas, busquedas=total.busquedas, reservas=total.reservas,
                           confirmadas=total.confirmadas, canceladas=total.canceladas,
                           senas_cobradas=total.senas_cobradas, senas_pesos=total.senas_pesos),

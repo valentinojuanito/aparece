@@ -267,6 +267,13 @@ export type ReservaPublica = {
   oferta?: boolean;
   // Si la oferta (sin seña) ya se tomó: el número de la reserva que quedó hecha.
   oferta_tomada_en?: string | null;
+  // Reprogramar. La web y la API se publican por separado: una API de antes no los manda, y entonces no se ofrece.
+  // Si este turno es otro que se pasó de horario: el número de la reserva de antes.
+  reemplaza_a?: string | null;
+  // Si esta reserva se pasó a otro horario: el número de la nueva (se ve con el mismo código). No es una cancelación.
+  reemplazada_por?: string | null;
+  // Hasta cuándo la persona puede cambiar el horario por su cuenta (hora de Argentina). null: no puede.
+  cambio_hasta?: string | null;
   avisos: string[];
 };
 
@@ -299,6 +306,30 @@ export type EsperaConfirmada = {
 };
 
 export type ReservaDeLaWeb = ReservaPublica & { codigo_vale: boolean | null };
+
+// --- Reprogramar con el link que manda el negocio (/turnos/cambiar): api/app/reservas/reprogramar.py ---
+
+// Lo que ve la persona al abrir ese link: su turno y nada más.
+export type TurnoParaCambiar = {
+  negocio_id: string;
+  negocio: string;
+  demo: boolean;
+  reserva_id: string;
+  servicio_id: string;
+  servicio: string;
+  profesional: string;
+  inicio: string;
+  dia_semana: string;
+  sena: number;
+  sena_pagada: boolean;
+  // A cuántos días de hoy, como mucho, puede quedar el turno nuevo.
+  dias_adelante: number;
+};
+
+// El turno nuevo. codigo_vale: si el código que armó la página quedó registrado para verlo y cancelarlo.
+// Con el link del negocio la respuesta no trae ningún dato de la persona (cliente: null).
+export type TurnoPorElLink = Omit<ReservaPublica, "cliente"> & { cliente: null };
+export type TurnoCambiado = TurnoPorElLink & { codigo_vale: boolean };
 
 // --- Pedidos ---
 
@@ -359,9 +390,10 @@ export const apiReservas = {
   // acepta solo si es exactamente la de ese negocio, así que se manda solo cuando es https o de esta máquina.
   pagina: (negocio: string, url?: string) =>
     pedir<PaginaDelNegocio>(`/negocios/${enc(negocio)}/pagina${url ? `?url=${enc(url)}` : ""}`),
-  horarios: (negocio: string, servicio: string, desde?: string) =>
+  horarios: (negocio: string, servicio: string, desde?: string, hasta?: string) =>
     pedir<HorariosLibres>(
-      `/negocios/${enc(negocio)}/horarios?servicio_id=${enc(servicio)}${desde ? `&desde=${enc(desde)}` : ""}`,
+      `/negocios/${enc(negocio)}/horarios?servicio_id=${enc(servicio)}${desde ? `&desde=${enc(desde)}` : ""}` +
+        (hasta ? `&hasta=${enc(hasta)}` : ""),
     ),
   reservar: (pedido: {
     horario_id: string;
@@ -379,6 +411,10 @@ export const apiReservas = {
     pedir<ReservaPublica>(`/reservas/${enc(reserva)}/consulta`, dato),
   cancelar: (reserva: string, codigo: string) =>
     pedir<ReservaPublica>(`/reservas/${enc(reserva)}/cancelacion`, { codigo }),
+  // Pasar el turno a otro horario del mismo servicio, con el mismo código de ver y cancelar. Devuelve la reserva nueva
+  // (otro número; el mismo código la abre). Si el horario ya no está (409), el turno queda como estaba.
+  cambiar: (reserva: string, codigo: string, horario_id: string) =>
+    pedir<ReservaPublica>(`/reservas/${enc(reserva)}/cambio`, { codigo, horario_id }),
   // El mail de los lunes al dueño: dejar de recibirlo, o volver. La llave es la del link del mail y solo sirve para eso.
   resumenPorMail: (negocio: string, llave: string, recibir: boolean) =>
     pedir<{ recibir: boolean }>(`/negocios/${enc(negocio)}/resumen`, { llave, recibir }),
@@ -573,13 +609,25 @@ export function olvidarPedido(horario: string) {
   escribir(datos);
 }
 
-export function guardarReserva(r: ReservaPublica, codigo: string) {
+// Solo usa el número, hasta cuándo vale y si hay un link de pago: sirve también para un turno que llegó sin los
+// datos de la persona (por el link del negocio).
+export function guardarReserva(r: Pick<ReservaPublica, "reserva_id" | "fin" | "vence" | "link_pago">, codigo: string) {
   const datos = leer();
   const previa = datos.reservas[r.reserva_id];
   const conLink = Boolean(previa?.conLink || r.link_pago);
   datos.reservas[r.reserva_id] = { ...previa, codigo, fin: r.fin, vence: r.vence, conLink };
   escribir(datos);
   aPestana(CLAVE_NUEVA + r.reserva_id, "1");
+}
+
+// El turno se pasó a otro horario: es otra reserva, que se abre con el mismo código. Queda en la pestaña y, si este
+// navegador tenía guardada la de antes (se reservó acá), también guardada, para verla después de cerrar la pestaña.
+export function codigoAlTurnoNuevo(anterior: string, nueva: Pick<ReservaPublica, "reserva_id" | "fin">, codigo: string) {
+  aPestana(CLAVE_PESTANA + nueva.reserva_id, codigo);
+  const datos = leer();
+  if (!datos.reservas[anterior]) return;
+  datos.reservas[nueva.reserva_id] = { codigo, fin: nueva.fin, vence: null, conLink: false };
+  escribir(datos);
 }
 
 export function reservaGuardada(reserva: string): Guardada | null {
@@ -694,6 +742,15 @@ export function cuando(r: { inicio: string; dia_semana: string }): string {
   return `${r.dia_semana} ${diaLargo(r.inicio)}, ${horaDe(r.inicio)}`;
 }
 
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+// «martes 29 de diciembre a las 10:00», de una hora de Argentina que la API manda sin el nombre del día. El día de la
+// semana sale de la fecha sola (contada en UTC, al mediodía): la zona horaria del teléfono no la corre.
+export function cuandoEs(iso: string): string {
+  const dia = new Date(`${fechaDe(iso)}T12:00:00Z`).getUTCDay();
+  return `${DIAS[dia]} ${diaLargo(iso)} a las ${horaDe(iso)}`;
+}
+
 export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 export const pesos = (n: number) => "$" + n.toLocaleString("es-AR");
@@ -705,12 +762,14 @@ export function duracion(minutos: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-// El día siguiente a una fecha AAAA-MM-DD, contado en UTC para que el horario de verano del teléfono no lo corra.
-export function diaSiguiente(fecha: string): string {
+// Una fecha AAAA-MM-DD más unos días, contado en UTC para que el horario de verano del teléfono no lo corra.
+export function sumarDias(fecha: string, dias: number): string {
   const d = new Date(`${fecha}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + dias);
   return d.toISOString().slice(0, 10);
 }
+
+export const diaSiguiente = (fecha: string) => sumarDias(fecha, 1);
 
 export const RUBROS: Record<string, string> = {
   odontologia: "Odontología",

@@ -211,6 +211,11 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_excepciones", "repite_cada", "NOT NULL DEFAULT 0"),
     ("res_excepciones", "repite_hasta", ""),
     ("res_reservas", "se_atiende_igual", ""),
+    ("res_reservas", "reemplazada_por", ""),
+    ("res_reservas", "cambios", "NOT NULL DEFAULT 0"),
+    ("res_pagos", "movido_de", ""),
+    ("res_pagos", "devolver_pedido", ""),
+    ("res_pagos", "devolucion_hecha", ""),
 )
 # Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
 _INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),

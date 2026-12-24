@@ -237,7 +237,9 @@ def test_los_rubros_y_las_vias_de_la_web_son_los_de_la_api():
 # Mejora 3: /reservar/espera/ lee «e», el número de la espera de la que se sale (la llave va después de «#»).
 # Mejora 2 (buscador entre negocios): /reservar lee además «s», «h» y «d», el servicio, el horario y el día elegidos en
 # /reservar/buscar. Son ids y una fecha, se leen con una forma fija y nunca llevan lo que escribió la persona.
-@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r"}),
+# Reprogramar: /turnos/cambiar/ (el link que manda el negocio) lee además «n», el negocio. La llave va después de «#» y
+# tiene su propio test en test_web_cambiar.py.
+@pytest.mark.parametrize(("pantalla", "permitidos"), [("turnos", {"r", "n"}),
                                                       ("reservar", {"n", "via", "e", "s", "h", "d"})])
 def test_de_la_direccion_solo_se_lee_el_numero(pantalla, permitidos):
     for archivo in sorted(set((PANTALLAS / pantalla).rglob("*.ts*")) - {MUDANZA}):

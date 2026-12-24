@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 from starlette.responses import PlainTextResponse
 
-from . import accesos, buscador, catalogo, espera, ficha, limites, metricas, reservas
+from . import accesos, buscador, catalogo, espera, ficha, limites, metricas, reprogramar, reservas
 from .ajustes import ajustes
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import canal_de_cliente_mcp, nombres_de_mas
@@ -48,7 +48,10 @@ servidor = MCPServer(
         "nombra un negocio, "
         "el camino es: buscar_negocios → ver_servicios → ver_horarios → reservar; después, ver_reserva (con el "
         "número de reserva y el código para ver y cancelar, o el teléfono) o cancelar_reserva (con el número de "
-        "reserva y el código para ver y cancelar, que le llega a la persona por mail). Para contarle a la persona "
+        "reserva y el código para ver y cancelar, que le llega a la persona por mail). Si la persona quiere pasar su "
+        "turno a otro día u hora, reprogramar_reserva (mismo número y código, y el horario_id nuevo): es una sola "
+        "operación, no hace falta cancelar y reservar de nuevo, y la seña que pagó pasa al turno nuevo. Para contarle "
+        "a la persona "
         "cómo es un negocio o comparar dos, ver_negocio (su ficha: barrio, matrícula verificada o no, política de "
         "cancelación, asistencia y primer horario libre); no hay reseñas ni puntajes: no los inventes. Antes de "
         "reservar, leele a la persona la política de cancelación del negocio (politica.texto). Si no hay horarios libres "
@@ -165,7 +168,7 @@ def _atender(ctx: Context, permitidos: tuple[str, ...], hacer, *, solo_lee: bool
     """Límite por IP, argumentos de más, la tool y su respuesta: JSON compacto en el texto y el mismo dato estructurado.
 
     El límite por IP va en dos baldes, como en /api/reservas: uno para las tools que solo leen (solo_lee) y otro para
-    las que escriben (reservar, cancelar_reserva, anotar_espera).
+    las que escriben (reservar, cancelar_reserva, reprogramar_reserva, anotar_espera).
     El texto es lo que lee el modelo: va en JSON compacto (el SDK, solo, lo manda con sangría y pesa casi el doble).
     """
     balde = limites.actuales().mcp_lectura if solo_lee else limites.actuales().mcp
@@ -718,6 +721,43 @@ def _cancelar_por_mcp(reserva_id: str, codigo: str) -> ReservaPublica:
     if not accesos.tiene_forma(codigo):
         raise DatoInvalido(f"{accesos.MAL_FORMADO} {accesos.SIN_EL_CODIGO}")
     return reservas.cancelar(reserva_id, codigo=codigo)
+
+
+@servidor.tool(
+    title="Cambiar el horario de una reserva",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
+    description=(
+        "Pasa un turno confirmado a otro horario del mismo servicio y del mismo negocio, en una sola operación: toma "
+        "el horario nuevo y libera el viejo. Si el nuevo ya no está, no cambia nada y el turno sigue como estaba. "
+        "Hacen falta el número de reserva y el código para ver y cancelar (los mismos de cancelar_reserva; el teléfono "
+        "no alcanza) y el horario_id nuevo, de ver_horarios o buscar_turnos para ese mismo servicio. Antes, llamá a "
+        "ver_reserva con el número y el código: si cambio_hasta es null, no se puede cambiar desde acá (proximo_paso "
+        "o el error dicen por qué) y lo que queda es cancelar o hablar con el negocio. Límites: la persona puede "
+        "cambiar su turno una sola vez, hasta las horas de aviso de la política del negocio (24 si la política no "
+        "dice) y a un horario de los próximos 30 días. Mostrale el horario de ahora y el nuevo y confirmá con la "
+        "persona antes de llamar. Si la seña está paga (sena_pagada), pasa al turno nuevo: no hay que pagar de nuevo "
+        "ni se devuelve nada. Devuelve la reserva nueva, con OTRO número (reserva_id) y reemplaza_a con el anterior: "
+        "decile el número nuevo; el código para ver y cancelar es el mismo. La reserva anterior queda cancelada y "
+        "con reemplazada_por: no es una cancelación. Repetir el mismo pedido no es un error: devuelve el turno nuevo. "
+        "No sirve para cambiar de servicio ni de negocio: para eso se cancela y se reserva de nuevo."
+    ),
+)
+def reprogramar_reserva(
+    ctx: Context,
+    reserva_id: Annotated[str, _NUMERO],
+    codigo: Annotated[str, Field(description=_CODIGO)],
+    horario_id: Annotated[str, Field(description="El horario nuevo: un horario_id de ver_horarios o de buscar_turnos, "
+                                                 "del mismo servicio que la reserva.", max_length=200)],
+) -> Annotated[CallToolResult, ReservaPublica]:
+    return _atender(ctx, ("reserva_id", "codigo", "horario_id"),
+                    lambda: _reprogramar_por_mcp(reserva_id, codigo, horario_id))
+
+
+def _reprogramar_por_mcp(reserva_id: str, codigo: str, horario_id: str) -> ReservaPublica:
+    if not codigo.strip() or not accesos.tiene_forma(codigo):
+        raise DatoInvalido(f"{accesos.MAL_FORMADO} Sin el código no se puede cambiar el horario desde acá: que la "
+                           "persona se comunique con el negocio.")
+    return reprogramar.de_la_persona(reserva_id, horario_id, codigo=codigo)
 
 
 def _errores_sin_eco() -> None:

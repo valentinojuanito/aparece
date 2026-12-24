@@ -101,7 +101,10 @@ res_conexiones_agenda (los links de un solo uso para dar el permiso) y res_agend
 
 Estados: retenida → confirmada | vencida | cancelada. confirmada → cancelada | asistio |
 ausente. Con una agenda externa, además, retenida | vencida → conflicto. Una retenida vence a los RESERVAS_MINUTOS_RETENCION (15) y libera sus bloques.
-Reprogramar = cancelar + reserva nueva con reprograma_de.
+Reprogramar = cancelar + reserva nueva con reprograma_de, en UNA transacción (reprogramar.py): si el horario nuevo ya no
+está, no cambió nada. La seña pagada pasa con el turno (se mueve el Pago verificado; no se toca Mercado Pago) y la reserva
+de antes queda con reemplazada_por: no es una cancelación ni una reserva nueva. La persona cambia una vez y con plazo; el
+negocio manda un link de un solo turno (res_links_de_cambio, solo la huella) cuando el que no puede es él.
 Pago tardío: si llega con la reserva vencida y el horario sigue libre, se confirma; si no,
 queda pago_sin_turno y se avisa al negocio para que devuelva (la plata es suya).
 Agendas, la regla de oro: el puente es el dueño de la reserva y la agenda externa, de qué horarios están ocupados;

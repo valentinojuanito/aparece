@@ -128,7 +128,7 @@ npm i --no-save playwright
 node scripts/probar-reservas.mjs
 ```
 
-Con la API local corriendo y su `ADMIN_CLAVE`, suma la prueba de punta a punta del alta: da de alta un negocio de prueba, ocupa un horario desde su agenda y mira que no salga en `/reservar`. Las dos variables van en la misma terminal: `API_LOCAL=http://localhost:8000` y `CLAVE_PANEL` con la clave de esa API.
+Con la API local corriendo y su `ADMIN_CLAVE`, suma la prueba de punta a punta del alta: da de alta un negocio de prueba, ocupa un horario desde su agenda y mira que no salga en `/reservar`. Las dos variables van en la misma terminal: `API_LOCAL=http://localhost:8000` y `CLAVE_PANEL` con la clave de esa API. Con las mismas dos corre el recorrido completo con el Consultorio Demo, sin interceptar nada: una persona reserva, el dueño carga las vacaciones de un profesional, el turno queda para mover, sale el aviso por WhatsApp y la persona lo pasa a otro día con el link; al final deja la demo como nueva. Para ese recorrido la API tiene que arrancar con `RESERVAS_WEB_URL=http://localhost:3000` (de ahí sale el link del aviso).
 
 **El video del demo, en tu compu** (día 7). Con la API corriendo en `http://localhost:8000` (la semilla y uvicorn de arriba) y la web armada con `npm run build`, desde `web`:
 
@@ -173,6 +173,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `faltas.py` | La tasa de faltas por semana desde el alta, para la agenda y las métricas. Solo lee. |
 | `recordar.py` | «Recordar»: arma el link de WhatsApp de un turno y anota cuándo se tocó. No manda nada. |
+| `reprogramar.py` | Reprogramar en una sola operación: toma el horario nuevo, libera el viejo y pasa la seña pagada, todo en una transacción. Los dos caminos (la persona con su código, una vez y con plazo; el link que manda el negocio por WhatsApp) y «Devolver la seña». |
 | `ver_telefono.py` | «Ver teléfono»: el teléfono de la persona de un turno, para el dueño, de a uno y nunca en un demo. No va en ningún mail. |
 | `resumen.py` | El resumen semanal por mail al dueño: los números, cuándo toca y la baja. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
@@ -223,7 +224,8 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/resumen/` | Dejar de recibir el resumen semanal, o volver a recibirlo. Se llega desde el mail. |
 | `web/app/reservar/privacidad/` | Qué se guarda al reservar, solo lo que el código guarda de verdad. Link en el pie de `/reservar` y `/turnos`. |
 | `web/app/reservar/_lib/` | Lo común de las pantallas: `diseno.css` (colores, botones, píldoras, estados), `ui.tsx` (piezas), `iconos.tsx` (íconos SVG en línea) y `api.ts` (pedidos a la API y lo que guarda el navegador). Cómo se usa: [`diseno.md`](diseno.md). |
-| `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar y la vuelta de Mercado Pago. |
+| `web/app/turnos/` | La pantalla del turno: ver, pagar la seña, cancelar, cambiar el horario (una vez, con `otro-horario.tsx`) y la vuelta de Mercado Pago. En `cambiar/`, el link que manda el negocio cuando él no puede atender (`?n=…&r=…#t=LLAVE`): pasar el turno a otro horario o cancelarlo. Los horarios se dibujan con `web/app/reservar/_lib/horarios.tsx`, la misma pieza de `/reservar`. Sus controles: `api/tests/reservas/test_web_cambiar.py`. |
+| `docs/reservas/capturas-reprogramar/` | Capturas de «Cambiar el horario» en `/turnos/` y de `/turnos/cambiar/`, en 390×844 y con datos inventados. Se regeneran con `CAPTURAS_REPROGRAMAR=/carpeta SOLO=reprogramar node scripts/probar-reservas.mjs`. |
 | `web/app/_no-encontrada.tsx` | Fuera del módulo, en el 404 del sitio (`web/app/not-found.tsx`): si la dirección es de un turno (`/turnos/…`), habla del turno, y si es de un link de reservas (`/reservar/…`), de ese link, no del informe. No importa nada del módulo. |
 | `web/scripts/probar-reservas.mjs` | La prueba de esas pantallas en el navegador, con la API interceptada (`SOLO=texto` corre solo las que lo tienen en el nombre; `DOMINIO=…`, las de la web compilada con un dominio propio). |
 | `web/app/reservar/_lib/direccion.ts`, `mudanza.tsx` | La dirección pública en la web (la misma `RESERVAS_WEB_URL`) y el paso de los links viejos de `onrender.com` a la nueva. |

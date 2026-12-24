@@ -42,7 +42,8 @@ from .disponibilidad import (
 )
 from .mensajes import pesos
 from .modelos import (
-    MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Bloqueo, Espera, Excepcion, Negocio, Pago, Recurso, Reserva, Servicio,
+    MINUTOS_BLOQUE, ZONA_HORARIA, Acceso, Bloque, Bloqueo, Espera, Excepcion, Negocio, Pago, Politica, Recurso, Reserva,
+    Servicio,
 )
 from .politica import PoliticaAceptada
 from .textos import limpiar
@@ -271,12 +272,58 @@ class ReservaPublica(BaseModel):
                                             "(con un link) cuando el turno queda confirmado: dejó su email y los mails "
                                             "están andando. false: no le llega; puede ver la reserva con el número y "
                                             "su teléfono, y para cancelar se comunica con el negocio.")
+    reemplaza_a: str | None = Field(None, description="Si este turno es otro que se pasó de horario, el número de la "
+                                                      "reserva de antes (quedó cancelada; no es una cancelación).")
+    reemplazada_por: str | None = Field(None, description="Si esta reserva se pasó a otro horario, el número de la "
+                                                          "reserva nueva: el turno es ese (se ve con el mismo código).")
+    cambio_hasta: datetime | None = Field(None, description="Hasta cuándo la persona puede pasar este turno a otro "
+                                                            "horario por su cuenta (reprogramar_reserva), en hora de "
+                                                            "Argentina. null: no puede (ya lo cambió una vez, pasó el "
+                                                            "plazo de aviso del negocio o no es un turno confirmado).")
     proximo_paso: str = Field(description="Qué sigue, para decírselo a la persona.")
     politica: PoliticaAceptada | None = Field(
         description="La política de cancelación del negocio que la persona tuvo delante al reservar: la versión y el "
                     "texto exacto. Es lo que vale para esta reserva aunque el negocio la cambie después. null en las "
                     "reservas hechas antes de que esto se guardara: no la supongas.")
     avisos: list[str] = Field(description="Aclaraciones del sistema sobre esta respuesta.")
+
+
+# Reprogramar (reprogramar.py): la persona cambia su turno una vez, hasta las horas de aviso de la política que aceptó.
+CAMBIOS_DE_LA_PERSONA = 1
+HORAS_SIN_POLITICA = 24
+NO_ES_UN_TURNO_PARA_CAMBIAR = "Solo se cambia de horario un turno confirmado que todavía no empezó."
+SIN_CAMBIO_POR_LA_AGENDA = ("Este negocio lleva sus turnos en otra agenda y por ahora no se puede cambiar el horario "
+                            "desde acá: comunicate con el negocio.")
+_YA_CAMBIO = ("Este turno ya se cambió una vez. Para cambiarlo de nuevo, comunicate con el negocio. Si no podés ir, "
+              "todavía lo podés cancelar.")
+
+
+def horas_de_aviso(s, reserva: Reserva) -> int:
+    """Con cuántas horas de aviso se puede cambiar: las de la política que la persona aceptó. 24 si no hay política, o
+    si dice 0 («la seña no se devuelve nunca» no es un plazo para cambiar)."""
+    if reserva.politica_version:
+        horas = s.scalar(select(Politica.horas_aviso).where(Politica.negocio_id == reserva.negocio_id,
+                                                           Politica.version == reserva.politica_version))
+        if horas:
+            return horas
+    return HORAS_SIN_POLITICA
+
+
+def cambio_hasta(s, reserva: Reserva, momento: datetime) -> tuple[datetime | None, str]:
+    """Hasta cuándo la persona puede cambiar este turno por su cuenta, o (None, por qué no)."""
+    if _estado_visible(reserva, momento) != "confirmada" or reserva.inicio <= momento:
+        return None, NO_ES_UN_TURNO_PARA_CAMBIAR
+    if _agenda_externa(s.get(Negocio, reserva.negocio_id)):
+        return None, SIN_CAMBIO_POR_LA_AGENDA
+    if reserva.cambios >= CAMBIOS_DE_LA_PERSONA:
+        return None, _YA_CAMBIO
+    horas = horas_de_aviso(s, reserva)
+    limite = reserva.inicio - timedelta(hours=horas)
+    if limite <= momento:
+        plazo = "1 hora" if horas == 1 else f"{horas} horas"
+        return None, (f"Este turno se podía cambiar hasta {plazo} antes: ya pasó ese plazo. Si no podés ir, todavía lo "
+                      "podés cancelar o comunicarte con el negocio.")
+    return limite, ""
 
 
 def _estado_visible(reserva: Reserva, momento: datetime) -> str:
@@ -324,6 +371,9 @@ def _proximo_paso(reserva: Reserva, estado: str, vence: datetime | None, *, link
     if estado == "retenida" and reserva.sena == 0 and not oferta:
         return ("Estamos anotando el turno en la agenda del negocio: todavía no está confirmado. Pedí la reserva de nuevo "
                 "con los mismos datos en unos segundos para ver cómo quedó.")
+    if reserva.reemplazada_por is not None:
+        return (f"Este turno se pasó a otro horario: ahora es la reserva {reserva.reemplazada_por}, que se ve con el "
+                "mismo código. No es una cancelación.")
     if oferta and tomada_en:
         return f"Ese turno ya se tomó: quedó confirmado con el número de reserva {tomada_en}."
     if oferta and estado == "vencida" and not sin_turno:
@@ -452,6 +502,8 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
         vence=vence, link_pago=link,
         falta_pagar_sena=estado == "retenida" and reserva.sena > 0 and reserva.sena_vista is None,
         pago_hasta=pago_hasta, oferta=es_oferta, oferta_tomada_en=tomada_en,
+        reemplaza_a=reserva.reprograma_de, reemplazada_por=reserva.reemplazada_por,
+        cambio_hasta=(limite.astimezone(ZONA_HORARIA) if (limite := cambio_hasta(s, reserva, momento)[0]) else None),
         sena_pagada=sena_pagada, pago_sin_turno=sin_turno, sin_cobro=sin_cobro, recibe_codigo=recibe_codigo,
         proximo_paso=(_PRUEBA if negocio.demo else "") + _proximo_paso(
             reserva, estado, vence, link=link, pago_hasta=pago_hasta, sena_pagada=sena_pagada, sin_turno=sin_turno,
@@ -880,7 +932,8 @@ def _frenar_si_llueven(s, negocio_id: str, momento: datetime) -> None:
     turno; se le dice que pruebe más tarde o se comunique con el negocio. Los servicios con seña no cambian."""
     hechas = s.scalars(select(Reserva.creado).where(
         Reserva.negocio_id == negocio_id, Reserva.sena == 0, Reserva.espera_id.is_(None),
-        Reserva.creado > momento - timedelta(days=1))).all()
+        # Un turno que se pasó de horario es uno solo: la reserva de antes queda con «reemplazada_por» y no cuenta.
+        Reserva.reemplazada_por.is_(None), Reserva.creado > momento - timedelta(days=1))).all()
     en_la_hora = sum(1 for creado in hechas if creado > momento - timedelta(hours=1))
     if en_la_hora >= tope_sin_sena_por_hora() or len(hechas) >= tope_sin_sena_por_dia():
         # Al log, solo el negocio: nada de quien pide.
@@ -1192,6 +1245,12 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime, *,
         if estado == "vencida":
             raise TransicionInvalida("Esa reserva venció porque la seña no se pagó a tiempo: el horario ya quedó libre "
                                      "y no hace falta cancelarla.")
+        if estado == "cancelada" and reserva.reemplazada_por is not None:
+            # No está cancelada: se pasó de horario y el turno sigue en pie con otro número. Decir «ya estaba
+            # cancelada» le haría creer a la persona que canceló un turno que la sigue esperando.
+            raise TransicionInvalida(
+                f"Ese turno se pasó a otro horario y sigue en pie: ahora es la reserva {reserva.reemplazada_por}. Para "
+                "cancelarlo, cancelá esa reserva" + (", con el mismo código." if codigo is not None else "."))
         if estado == "cancelada":
             # Cancelar de nuevo es un reintento: no es un error (la reserva ya está como se pidió).
             return _publicar(s, reserva, momento, ya_existia=False,
@@ -1329,7 +1388,7 @@ def ver_reserva(reserva_id: object, telefono: object = None, *, codigo: object =
         if codigo is not None:
             reserva = _con_el_codigo(s, reserva_id, reserva, codigo, momento)
         else:
-            if reserva is not None and reserva.fin <= momento:
+            if reserva is not None and _fin_del_turno(s, reserva) <= momento:
                 reserva = None  # pasado el turno, con el teléfono ya no se ve (y no se cuenta como intento)
             reserva = _de_quien_llama(reserva, telefono)
             if reserva is None:
@@ -1345,6 +1404,21 @@ _NUMERO_EN_VEZ_DEL_CODIGO = ("Eso es el número de reserva, no el código para v
                              "en el mail de confirmación, debajo del número.")
 
 
+CADENA_MAXIMA = 50  # cuántas veces se sigue un turno que se pasó de horario (cada persona lo cambia una sola vez)
+
+
+def _fin_del_turno(s, reserva: Reserva) -> datetime:
+    """Cuándo termina el turno de esa reserva. Si se pasó de horario, el del turno que hoy la reemplaza: hasta entonces
+    la reserva de antes sigue diciendo cuál es la nueva."""
+    vueltas = 0
+    while reserva.reemplazada_por and vueltas < CADENA_MAXIMA:
+        nueva = s.get(Reserva, reserva.reemplazada_por)
+        if nueva is None:
+            break
+        reserva, vueltas = nueva, vueltas + 1
+    return reserva.fin
+
+
 def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, momento: datetime) -> Reserva:
     """La reserva, si el código es suyo y no venció. Si no es suyo (o la reserva no existe), el mismo NoExiste; si
     venció, CodigoVencido. Nunca mira ni suma intentos_fallidos: un código no se adivina (192 bits) y así nadie le
@@ -1353,6 +1427,15 @@ def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, 
     if codigo == reserva_id:
         raise DatoInvalido(_NUMERO_EN_VEZ_DEL_CODIGO)
     resultado = accesos.verificar(s, reserva, codigo, momento) if reserva is not None else "no"
+    # Un turno que se pasó de horario (reprogramar.py) se sigue abriendo con el código de la reserva de la que viene:
+    # es el que la persona tiene en su mail y en su link, lo haya movido ella o con el link que le mandó el negocio.
+    anterior, vueltas = (reserva.reprograma_de if reserva is not None else None), 0
+    while resultado == "no" and anterior and vueltas < CADENA_MAXIMA:
+        vieja = s.get(Reserva, anterior)
+        if vieja is None or vieja.negocio_id != reserva.negocio_id or vieja.reemplazada_por is None:
+            break
+        resultado = accesos.verificar(s, vieja, codigo, momento)
+        anterior, vueltas = vieja.reprograma_de, vueltas + 1
     if resultado == "vencido":
         raise CodigoVencido(_CODIGO_VENCIDO)
     if resultado != "ok":
@@ -1566,11 +1649,22 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
     Devuelve si cambió algo (otra vez el mismo aviso no cambia nada). Con la fila de la reserva tomada."""
     momento = ahora or _ahora()
     with _transaccion() as s:
+        # Si el turno se pasó de horario, la seña pasó con él (reprogramar.py): Mercado Pago sigue nombrando la reserva
+        # para la que se pagó, y la devolución es de la que hoy tiene ese pago. Se sigue la cadena con cada fila
+        # tomada, de la vieja a la nueva (el orden de reprogramar): si justo se está pasando de horario, se espera a
+        # que termine y se la encuentra en la nueva, en vez de perder el aviso.
         reserva = _tomar(s, reserva_id)
+        pago = None
+        for _ in range(CADENA_MAXIMA):
+            if reserva is None:
+                return False
+            pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.mp_payment_id == mp_payment_id,
+                                               Pago.estado.in_(("aprobado", "pago_sin_turno", "pago_doble"))))
+            if pago is not None or reserva.reemplazada_por is None:
+                break
+            reserva = _tomar(s, reserva.reemplazada_por)
         if reserva is None:
             return False
-        pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.mp_payment_id == mp_payment_id,
-                                           Pago.estado.in_(("aprobado", "pago_sin_turno", "pago_doble"))))
         if pago is None:
             if reserva.sena_vista is not None and reserva.estado in ("retenida", "vencida"):
                 # La devolvió mientras se esperaba a su agenda, antes de anotarla: ya no hay seña que guarde el lugar. Si

@@ -81,7 +81,7 @@ def de_la_semana(s, negocio: Negocio, lunes: date) -> Resumen:
     n = dict.fromkeys(("ia", "link", "qr", "google", "fuera"), 0)
     for origen, via, creado in s.execute(select(Reserva.origen, Reserva.via, Reserva.creado).where(
             Reserva.negocio_id == negocio.id, Reserva.creado >= desde, Reserva.creado < hasta,
-            Reserva.confirmada_en.is_not(None))):
+            Reserva.confirmada_en.is_not(None), Reserva.reemplazada_por.is_(None))):  # sin las que se reprogramaron
         n["ia" if origen in CANALES_DE_IA else via if via in ("qr", "google") else "link"] += 1
         local = creado.astimezone(ZONA_HORARIA)
         abierto = (str(local.weekday()) in negocio.mostrador_dias

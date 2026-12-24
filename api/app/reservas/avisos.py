@@ -691,8 +691,12 @@ def _de_la_lista(s, e: Espera, negocio: Negocio, tipo: str, momento: datetime) -
 def _turno(s, reserva: Reserva, negocio: Negocio) -> mensajes.Turno:
     sena_pagada = s.scalar(select(Pago.id).where(Pago.reserva_id == reserva.id, Pago.estado == "aprobado")
                            .limit(1)) is not None
+    # Un turno que se pasó de horario (reprogramar.py): el mail dice cuál era el de antes.
+    antes = s.scalar(select(Reserva.inicio).where(Reserva.id == reserva.reprograma_de,
+                                                  Reserva.reemplazada_por == reserva.id)) \
+        if reserva.reprograma_de else None
     return mensajes.turno(reserva=reserva, negocio=negocio, servicio=s.get(Servicio, reserva.servicio_id),
-                          recurso=s.get(Recurso, reserva.recurso_id), sena_pagada=sena_pagada)
+                          recurso=s.get(Recurso, reserva.recurso_id), sena_pagada=sena_pagada, antes=antes)
 
 
 def _mi_envio(envio_id: str, intento: int):

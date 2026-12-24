@@ -365,6 +365,16 @@ def para_mover(s, negocio: Negocio, momento: datetime, *, con_otros: bool = True
     return _afectados(s, negocio, _ratos_de(s, negocio, momento), momento, solo_para_mover=True, con_otros=con_otros)
 
 
+def hay_que_moverlo(s, reserva: Reserva) -> bool:
+    """¿Ese turno cae hoy en una ausencia y nadie dijo que se atiende igual? La misma cuenta que para_mover, para un
+    turno solo. La usa reprogramar.py: el link que manda el negocio vale mientras el turno siga para mover."""
+    ratos = [(e.recurso_id, inicio, fin, e.creado)
+             for e, inicio, fin in disponibilidad.cierres_entre(s, reserva.negocio_id, reserva.inicio, reserva.fin)]
+    lo_tapa = any((recurso_id is None or recurso_id == reserva.recurso_id) and inicio < reserva.fin
+                  and fin > reserva.inicio for recurso_id, inicio, fin, _ in ratos)
+    return lo_tapa and not _se_atiende(reserva, ratos)
+
+
 def _todo(s, negocio: Negocio, momento: datetime, avisos: list[str] | None = None) -> dict:
     s.flush()
     hoy = momento.astimezone(ZONA_HORARIA).date()
