@@ -30,6 +30,7 @@ Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora
 
 - **Solo APIs oficiales.** Nunca automatizar la app de ChatGPT, Gemini ni otro motor: los términos de uso lo prohíben.
 - **El puntaje es el de la planilla.** Visibilidad 60, posición 20 (20, 10 o 5), exactitud 20 (20, 10 o 0); niveles rojo 0 a 30, amarillo 31 a 60, verde 61 a 100. Si cambia, cambian juntos `puntaje.py`, `tests/test_puntaje.py` y la planilla.
+- **La lectura de las respuestas tiene piso.** Cómo se decide si el local aparece, en qué puesto y quiénes son los competidores está en `docs/precision-diagnostico.md`. Se mide con respuestas de ejemplo guardadas (`api/tests/datos/diagnostico`) y `api/tests/test_precision.py` no deja que empeore. Ante la duda, el local no aparece: decir «aparecés» de más es el peor error.
 - **Lo simulado se dice.** El modo demo usa negocios inventados y lo aclara en cada respuesta y en el informe.
 - **No prometer resultados.** Los textos para clientes dicen que se miden y mejoran señales; nunca que la IA va a nombrar al local.
 - **Datos personales:** solo los comerciales que publica el negocio. Nunca pedir contraseñas: para la ficha de Google se pide acceso de administrador.

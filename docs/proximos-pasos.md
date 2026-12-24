@@ -12,24 +12,27 @@ En orden. Cada uno es una tarea para pedirle a Claude Code.
 - Plan Gestión: checklist mensual por cliente y textos con IA para la ficha, la web y las reseñas.
 - Búsqueda web obligatoria en ChatGPT y exactitud sin contradicciones cuando el local aparece.
 - Marca: logos de Oblicua Labs y Aparecé, favicon y logo en el informe y en el PDF.
+- Precisión del diagnóstico: lectura de las respuestas medida con casos guardados y piso en CI (`docs/precision-diagnostico.md`).
 
 ## Esta semana
 
 1. **Prueba real controlada** con la clave de Anthropic (`docs/prueba-real.md`) y después el diagnóstico completo del estudio jurídico.
 2. **Publicarlo** siguiendo `docs/deploy.md`.
 3. **Comparar con las apps:** en los primeros diagnósticos reales, anotar las diferencias entre la API y la app de cada motor.
+4. **Medir la lectura con IA:** correr `python scripts/medir_precision_ia.py` (centavos de dólar) y sumar a `api/tests/datos/diagnostico` las respuestas reales que se lean mal, con los nombres cambiados.
+5. **Lo que la lectura todavía lee mal:** los 10 casos de «Lo que todavía sale mal» en `docs/precision-diagnostico.md`. Siete son del apartado de la cuarta tanda, que nadie miró: antes de arreglarlos, pedir una tanda nueva de casos a ciegas para seguir teniendo con qué medir.
 
 ## Diciembre (v0 y v1)
 
-4. **Exportar a la planilla.** Bajar las respuestas en CSV con las columnas de la pestaña Respuestas.
-5. **Cliente con varios locales.** Hoy cada local es independiente.
-6. **Medición mensual automática.** Hoy se repite a mano desde el panel.
+5. **Exportar a la planilla.** Bajar las respuestas en CSV con las columnas de la pestaña Respuestas.
+6. **Cliente con varios locales.** Hoy cada local es independiente.
+7. **Medición mensual automática.** Hoy se repite a mano desde el panel.
 
 ## Enero y febrero (v2)
 
-7. **Acciones con IA, con aprobación humana:** descripción de la ficha de Google, preguntas frecuentes para la web y borradores de respuestas a reseñas.
-8. **Cobro con Mercado Pago**, con suscripción mensual en pesos.
-9. **Datos de lugares** estilo VOYGR, como agregado del Plan Gestión.
+8. **Acciones con IA, con aprobación humana:** descripción de la ficha de Google, preguntas frecuentes para la web y borradores de respuestas a reseñas.
+9. **Cobro con Mercado Pago**, con suscripción mensual en pesos.
+10. **Datos de lugares** estilo VOYGR, como agregado del Plan Gestión.
 
 ## Ideas para más adelante
 

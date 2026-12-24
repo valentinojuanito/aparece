@@ -137,3 +137,44 @@ def test_planes_sin_permanencia(cliente, monkeypatch):
     d = cliente.get(f"/api/diagnosticos/{diag.json()['id']}").json()
     assert "permanencia_gestion" not in d["oferta"]
     assert "plan mensual" in d["oferta"]["promo"]
+
+
+def test_un_informe_viejo_se_abre_igual(cliente):
+    """Un diagnóstico guardado antes de mejorar la lectura: el informe muestra lo que se guardó, sin releer nada."""
+    from app.db import Diagnostico, Respuesta, sesion
+
+    resumen = {
+        "respuestas": 2, "apariciones": 1, "visibilidad": 30, "posicion": 20, "exactitud": 10, "puntaje": 60,
+        "nivel": "amarillo", "competidores": [{"nombre": "Por qué ir", "veces": 2}, {"nombre": "Bar Tilo", "veces": 1}],
+        "fuentes": [], "acciones": ["Completar la ficha de Google."], "whatsapp": "Hola, aparecés en 1 de 2.",
+        "errores": 0,
+    }
+    texto = "1. **Café del Bosque**\n- **Por qué ir:** el patio.\n2. **Bar Tilo**\n- **Por qué ir:** los tragos."
+    with sesion() as s:
+        d = Diagnostico(local="Café del Bosque", zona="el centro de La Plata", rubro="gastronomia",
+                        motores=["chatgpt"], estado="listo", progreso=2, total=2, datos="un_error",
+                        datos_origen="auto", puntaje=60, nivel="amarillo", resumen=resumen)
+        s.add(d)
+        s.flush()
+        diag_id = d.id
+        # Así lo guardaba la lectura vieja: con «Por qué ir» entre los negocios y el nombre negado como aparición.
+        s.add(Respuesta(diagnostico_id=diag_id, orden=0, numero=1, tipo="base", consulta="¿Dónde tomo un café?",
+                        motor="chatgpt", texto=texto, negocios=["Café del Bosque", "Por qué ir", "Bar Tilo"],
+                        aparece=True, posicion=1))
+        s.add(Respuesta(diagnostico_id=diag_id, orden=1, numero=2, tipo="base", consulta="¿Y para merendar?",
+                        motor="chatgpt", texto="No te recomiendo Café del Bosque.", negocios=[],
+                        aparece=False, posicion=None))
+        s.commit()
+
+    d = cliente.get(f"/api/diagnosticos/{diag_id}").json()
+    assert d["estado"] == "listo"
+    assert d["puntaje"] == 60 and d["nivel"] == "amarillo"
+    assert d["resumen"] == resumen
+    assert [(r["aparece"], r["posicion"]) for r in d["respuestas"]] == [(True, 1), (False, None)]
+
+    # Marcar los datos a mano recalcula el puntaje con lo guardado de cada respuesta: no vuelve a leer los textos.
+    d = cliente.patch(f"/api/diagnosticos/{diag_id}/datos", json={"datos": "correctos"}).json()
+    assert d["resumen"]["apariciones"] == 1 and d["resumen"]["respuestas"] == 2
+    assert d["resumen"]["visibilidad"] == 30 and d["resumen"]["posicion"] == 20 and d["resumen"]["exactitud"] == 20
+    assert d["puntaje"] == 70
+    assert [(r["aparece"], r["posicion"]) for r in d["respuestas"]] == [(True, 1), (False, None)]
