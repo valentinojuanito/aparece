@@ -125,6 +125,45 @@ def test_con_un_pago_que_entro_se_ve_aunque_no_haya_turno(c, estado, del_pago, s
     assert (TELEFONO in respuesta.text) is se_ve
 
 
+@pytest.mark.parametrize("estado", ["retenida", "vencida"])
+def test_si_al_negocio_le_llego_un_aviso_por_esa_reserva_se_ve(c, estado):
+    """«Entró un pago que no coincide con la seña» no anota un pago, pero el mail lleva el número de reserva y dice que
+    el teléfono se busca en la agenda: tiene que estar."""
+    from app.reservas import avisos
+
+    id_, otro = turno(), turno(hora="16:00")
+    for cual in (id_, otro):
+        cambiar(cual, estado=estado, confirmada_en=None,
+                vence=disponibilidad._ahora() + timedelta(minutes=10) if estado == "retenida" else None)
+    assert ver(c, id_).status_code == 409
+    with sesion() as s:
+        avisos.anotar(s, "consultorio-real", "pago_no_coincide", reserva_id=id_, mp_payment_id="900002")
+        s.commit()
+    assert ver(c, id_).json()["telefono"] == GUARDADO
+    assert ver(c, otro).status_code == 409  # el aviso es de una reserva, no del negocio
+    en_la_lista = {t["reserva_id"]: t["se_puede_llamar"]
+                   for d in agenda(c, llave_del_dueno(c, "consultorio-real"))["dias"] for t in d["turnos"]}
+    if estado == "retenida":  # las vencidas no salen en la lista: se buscan por el número de reserva
+        assert en_la_lista == {id_: True, otro: False}
+
+
+def test_con_la_sena_ya_vista_y_la_agenda_del_negocio_sin_contestar_se_ve(c):
+    """Pagó y falta que conteste la agenda externa: en la agenda del dueño dice «Falta confirmar»."""
+    id_ = turno()
+    cambiar(id_, estado="retenida", confirmada_en=None, vence=disponibilidad._ahora() + timedelta(minutes=10),
+            sena_vista=disponibilidad._ahora())
+    assert ver(c, id_).json()["telefono"] == GUARDADO
+
+
+def test_los_errores_tampoco_se_guardan(c):
+    id_, demo = turno(), turno(id_="demo-x", negocio={"demo": True})
+    sin_llave = ver(c, id_, {})
+    no_existe = ver(c, "no-existe")
+    en_un_demo = ver(c, demo, negocio_id="demo-x")
+    assert [r.status_code for r in (sin_llave, no_existe, en_un_demo)] == [401, 404, 409]
+    assert all(r.headers["cache-control"] == "no-store" for r in (sin_llave, no_existe, en_un_demo))
+
+
 def test_con_los_datos_ya_borrados_lo_dice(c):
     id_ = turno(HOY - timedelta(days=3), estado="asistio")
     cambiar(id_, cliente_nombre="", cliente_telefono="", cliente_email=None, datos_borrados=disponibilidad._ahora())
@@ -236,7 +275,8 @@ def test_ningun_mail_al_negocio_lleva_el_telefono(c, demo):
             assert "Ver teléfono" not in todo
         else:
             assert ("El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. Tocá "
-                    "«Ver teléfono» en el turno o buscalo ahí con el número de reserva.") in mensaje.texto
+                    "«Ver teléfono» en el turno o buscalo ahí con el número de reserva. Si no tenés tu link, pedíselo "
+                    "a Aparecé.") in mensaje.texto
             assert "«Ver teléfono»" in mensaje.html
 
 

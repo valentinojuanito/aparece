@@ -195,7 +195,8 @@ def test_turno_confirmado_le_llega_al_negocio_y_a_la_persona(c):
     for dato in ("Servicio: Control", "Con: Dra\u2024 Ana", "Día: lunes 14/12", "Hora: 9:00", "Nombre: Ana Pérez",
                  f"Email: {PERSONA}", "Reservó por: web", f"Número de reserva: {publica.reserva_id}",
                  "El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. Tocá "
-                 "«Ver teléfono» en el turno o buscalo ahí con el número de reserva."):
+                 "«Ver teléfono» en el turno o buscalo ahí con el número de reserva. Si no tenés tu link, pedíselo a "
+                 "Aparecé."):
         assert dato in al_negocio.texto, dato
     # El teléfono no va en el mail al negocio, ni en el asunto ni en el cuerpo: lo ve en su agenda (ver_telefono.py).
     for parte in (al_negocio.asunto, al_negocio.texto, al_negocio.html):

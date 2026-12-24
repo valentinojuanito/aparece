@@ -496,8 +496,11 @@ def ver_telefono_desde_la_agenda(negocio_id: str, reserva_id: str, response: Res
         _solo_el_dueno(negocio_id, x_agenda)
         with reservas.errores_de_la_base():
             return ver_telefono.ver(reserva_id, negocio_id=negocio_id)
-    except reservas.ErrorDeConsulta as falla:
-        raise _http(falla) from None
+    except (reservas.ErrorDeConsulta, HTTPException) as falla:
+        # Los errores tampoco se guardan: FastAPI no les pone lo que se cargó en «response».
+        error = falla if isinstance(falla, HTTPException) else _http(falla)
+        raise HTTPException(error.status_code, error.detail,
+                            headers={**(error.headers or {}), "Cache-Control": "no-store"}) from None
 
 
 async def _llave_del_formulario(request: Request) -> str:

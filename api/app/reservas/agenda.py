@@ -226,7 +226,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         pagos = s.execute(select(Pago.reserva_id, Pago.estado).where(Pago.reserva_id.in_(ids), Pago.estado != "pendiente")
                           ).all() if ids else []
         pagadas = {reserva_id for reserva_id, estado in pagos if estado == "aprobado"}
-        con_pago = {reserva_id for reserva_id, _ in pagos}
+        con_pago = {reserva_id for reserva_id, _ in pagos} | (ver_telefono.avisadas(s, ids) if del_dueno else set())
         ultimo = filas[-1][0].inicio.astimezone(ZONA_HORARIA).date() if filas else hoy
         no_atiende = feriados.cerrados(s, negocio.id, hoy, ultimo)
         por_dia: dict[date, list[TurnoDeLaAgenda]] = {hoy: [], manana: []}

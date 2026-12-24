@@ -1429,7 +1429,7 @@ Lo pidió Valentino: ningún mail al negocio lleva el teléfono del paciente, y 
 
 - **Ningún mail al negocio lleva el teléfono, ni en el cuerpo ni en el asunto.** Ni el turno confirmado, ni el cancelado, ni los avisos de plata o de agenda. Tampoco enmascarado, como iba en el demo. Por qué: un mail se reenvía, lo lee quien tenga la casilla y queda ahí para siempre; el borrado a los 12 meses no lo alcanza.
 - **Lo que arma los mails ya no recibe el teléfono.** `mensajes.Turno` perdió el campo: no es que no se imprima, es que no llega. Hay un test que no deja volver a leerlo en `mensajes.py`.
-- **En su lugar, una frase:** «El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. Tocá «Ver teléfono» en el turno o buscalo ahí con el número de reserva.» **Sin el link de la agenda:** ese link es la llave, y un mail no es lugar para una llave.
+- **En su lugar, una frase:** «El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. Tocá «Ver teléfono» en el turno o buscalo ahí con el número de reserva. Si no tenés tu link, pedíselo a Aparecé.» **Sin el link de la agenda:** ese link es la llave, y un mail no es lugar para una llave. Por eso dice a quién pedírselo: un negocio sin link (se perdió o se borró) no tiene otra forma de ver el teléfono.
 - **En un demo la frase es otra:** «En un negocio de demostración el teléfono de quien prueba no se muestra.» Ahí no hay dónde verlo.
 - **El nombre y el email quedan como estaban.** Con el email el negocio puede escribirle a la persona sin abrir la agenda.
 - **Los mails ya mandados no cambian.** Con `RESERVAS_SOLO_DEMO` en 1 ningún negocio real recibió uno; los del demo iban con el teléfono enmascarado.
@@ -1440,10 +1440,11 @@ Lo pidió Valentino: ningún mail al negocio lleva el teléfono del paciente, y 
 - **Solo con la llave del dueño** (`X-Agenda`). La clave del panel no alcanza, como en «Recordar»: Aparecé no necesita el teléfono de nadie. Con la llave de otro negocio, 401; una reserva de otro negocio, 404.
 - **Nunca en un demo, ni con su llave:** 409. Ahí reserva cualquiera con su teléfono de verdad, y esa agenda se muestra en las charlas.
 - **No mira `RESERVAS_SOLO_DEMO`.** No manda nada hacia afuera, y con el candado puesto un negocio real igual no toma reservas. «Recordar» sí lo mira porque abre WhatsApp.
-- **En qué reservas se ve:** las que llegaron al negocio. Un turno confirmado (aunque después se haya cancelado o marcado), uno en conflicto, o una reserva por la que entró un pago. Son los casos en los que al negocio le llega un mail con el número de reserva. Una reserva que nunca se confirmó, o un horario ofrecido a la lista de espera que nadie tomó, da 409: el negocio nunca supo de esa persona, y sigue así.
+- **En qué reservas se ve:** las que llegaron al negocio. Un turno confirmado (aunque después se haya cancelado o marcado), uno en conflicto, o una reserva por la que entró plata: un pago informado, una seña que espera a la agenda del negocio, o un aviso al negocio por esa reserva (por ejemplo, «entró un pago que no coincide con la seña», que no anota un pago). Son los casos en los que al negocio le llega un mail con el número de reserva: si el mail dice «buscalo en tu agenda», tiene que estar. Una reserva que nunca se confirmó, o un horario ofrecido a la lista de espera que nadie tomó, da 409: el negocio nunca supo de esa persona, y sigue así.
 - **Un link de pago sin pagar no cuenta como pago.** Cuenta un pago que Mercado Pago informó: aprobado, sin turno, doble o devuelto.
 - **Con los datos ya borrados (12 meses) lo dice** y no muestra nada.
 - **Es un POST aunque no cambia nada.** Así no lo guarda nadie en el camino, no lo pide solo un navegador y la llave no va en la dirección. La respuesta va con `no-store`.
+- **Los errores también van con `no-store`.**
 - **No queda anotado quién miró qué.** «Recordar» guarda cuándo se tocó; acá no se guarda nada. Si hace falta un registro de accesos, es una columna nueva y lo decide Valentino.
 
 ### En la pantalla
@@ -1463,3 +1464,9 @@ Lo pidió Valentino: ningún mail al negocio lleva el teléfono del paciente, y 
 
 - **Quien tenga el link privado del dueño puede leer teléfonos de a uno,** ahora también de turnos que no son de hoy ni de mañana, si sabe el número de reserva (32 caracteres al azar: no se adivina). El pedido tiene el límite por IP de todo lo que escribe. Si el link se filtra, *Cambiar mi link* lo corta al instante.
 - **Una reserva cancelada antes del día 6** (sin `confirmada_en`) no muestra el teléfono: no se puede saber si llegó a estar confirmada. Son de prueba.
+
+### Lo que cambió con la revisión (`/code-review` alto)
+
+- **Un aviso al negocio por una reserva también deja ver el teléfono.** «Entró un pago que no coincide con la seña» lleva el número de reserva y no anota un pago: el mail mandaba a la agenda y la agenda decía que no. Lo mismo con una seña ya vista que espera a la agenda del negocio.
+- **El mail dice a quién pedirle el link.** Antes el teléfono llegaba aunque el negocio no tuviera link de agenda.
+- **Los errores de «Ver teléfono» van con `no-store`,** como la respuesta buena.

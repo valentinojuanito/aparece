@@ -319,7 +319,7 @@ def test_ver_el_telefono_solo_desde_la_agenda_del_dueno():
                            and ast.unparse(n.func).startswith("ver_telefono.")})
         if llamadas:
             usos[archivo.relative_to(CARPETA).as_posix()] = llamadas
-    assert usos == {"agenda.py": ["ver_telefono.se_puede"], "rutas.py": ["ver_telefono.ver"]}
+    assert usos == {"agenda.py": ["ver_telefono.avisadas", "ver_telefono.se_puede"], "rutas.py": ["ver_telefono.ver"]}
     arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
     funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
                  and any(isinstance(n, ast.Call) and ast.unparse(n.func) == "ver_telefono.ver" for n in ast.walk(f))]

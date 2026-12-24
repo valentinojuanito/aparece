@@ -336,8 +336,10 @@ def _cliente(t: Turno) -> list[tuple[str, str]]:
 
 
 # Dónde está el teléfono, sin el link privado de la agenda: un mail se reenvía y queda en la casilla para siempre.
+# Dice qué hacer si el negocio no tiene el link (se perdió o se borró): antes el teléfono le llegaba igual.
 _TELEFONO_EN_LA_AGENDA = ("El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. "
-                          "Tocá «Ver teléfono» en el turno o buscalo ahí con el número de reserva.")
+                          "Tocá «Ver teléfono» en el turno o buscalo ahí con el número de reserva. Si no tenés tu link, "
+                          "pedíselo a Aparecé.")
 _TELEFONO_EN_UN_DEMO = "En un negocio de demostración el teléfono de quien prueba no se muestra."
 
 
