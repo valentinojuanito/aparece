@@ -1705,3 +1705,42 @@ El tope es de 150 filas por pedido porque un pedido del módulo no pasa de 16 KB
 - Los servicios siguen siendo de todo el negocio: «la Dra. Paz no hace ortodoncia» no se puede cargar. No se pidió.
 - «Deshacer» devuelve los horarios; no vuelve atrás una oferta que ya le salió a alguien de la lista de espera por el horario que se había abierto.
 
+## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
+
+Valentino pidió solo la propuesta, con costo y riesgo. No hay código de esto.
+
+### Cómo se guardan hoy
+
+- `res_reservas.cliente_nombre`, `cliente_telefono` y `cliente_email` van **en texto**, en la base (Neon cifra el disco, pero quien entra a la base los lee). Lo mismo `res_espera.nombre`, `email`, `telefono` y `casilla` (el email normalizado).
+- Se borran solos a los 12 meses de terminado el turno (`retencion.py`).
+- Nunca salen en un log, en un mail al negocio (el teléfono) ni en una lista: el dueño ve la inicial y pide el teléfono de a un turno.
+- **Se busca por teléfono**, por igualdad, con el índice `ix_res_reservas_telefono`: el tope de turnos apartados por persona, «ya tenés un turno en este negocio» y `ver_reserva` con el teléfono. La lista de espera busca por `casilla`.
+
+### Qué se haría
+
+1. Cifrar los tres campos con lo que ya existe para los tokens de Mercado Pago (`cifrado.cifrar`, Fernet, una subclave nueva de `RESERVAS_CLAVE_CIFRADO`).
+2. Como un texto cifrado no se puede buscar, sumar `telefono_huella` y `casilla_huella`: un HMAC-SHA256 del teléfono (o la casilla) normalizado, con una **clave aparte** (`RESERVAS_CLAVE_HUELLA`). Las búsquedas por igualdad pasan a ser por la huella.
+3. Pasar los datos que ya están: un script de una sola vez, con las dos formas guardadas a la vez durante una versión, para poder volver atrás.
+
+### Qué protege y qué no
+
+- **Protege** de una copia de la base que se escape sin las variables de Render: un respaldo, un acceso a Neon, una consulta mal armada que lea de más.
+- **No protege** de quien entra al servidor o a Render: ahí están las claves. Tampoco cambia lo que ve el dueño.
+- La huella del teléfono es más débil que el cifrado: un teléfono tiene 10 dígitos, y con la clave de huella en la mano se prueban todos en minutos. Por eso va en otra variable y nunca en la base.
+
+### Costo
+
+- 2 o 3 días de trabajo: unos 15 lugares leen esos campos (mails, «Recordar», «Ver teléfono», el CSV de la agenda, la lista de espera, el borrado a los 12 meses), más la migración y sus tests en SQLite y Postgres.
+- Una variable más en Render, que hay que guardar en un segundo lugar.
+- Mirar la base a mano en Neon deja de servir para atender un reclamo: haría falta una pantalla o un script.
+
+### Riesgos
+
+- **Perder la clave es perder los datos**: los turnos seguirían en pie, pero sin nombre ni teléfono de nadie, y no se le podría avisar a ninguna persona. Hoy `habilitacion.py` ya marca que falta el respaldo de claves: eso va primero.
+- Cambiar la clave pide volver a cifrar todo (y recalcular las huellas): hay que escribirlo y probarlo antes de necesitarlo.
+- Una migración a medias deja filas de las dos formas: por eso la versión con doble escritura.
+
+### Qué conviene
+
+Sí conviene, **antes de abrir a negocios reales con volumen y no antes de tener el respaldo de las claves**. Hoy hay solo demos y negocios de prueba, y el riesgo de perder una clave sin respaldo es mayor que el de una fuga. Orden propuesto: (1) respaldo de `RESERVAS_CLAVE_CIFRADO` fuera de Render; (2) un PR propio, `puente-cifrado`, con doble escritura; (3) una versión después, borrar las columnas en texto.
+
