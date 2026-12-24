@@ -30,13 +30,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import bloqueos, disponibilidad, espera, feriados, metricas, recordar, ver_telefono
+from . import ausencias, bloqueos, disponibilidad, espera, feriados, metricas, recordar, ver_telefono
+from .ausencias import TurnoAfectado
 from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda, FeriadoDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
 from .espera import Recuperados
 from .faltas import Faltas
 from .modelos import ZONA_HORARIA, Negocio, Pago, Recurso, Regla, Reserva, Servicio
 from .reservas import _estado_visible, se_puede_deshacer
+from .textos import inicial as _inicial
 from .textos import limpiar
 
 # Cuántos turnos de después de mañana se muestran, como mucho.
@@ -148,6 +150,9 @@ class Agenda(BaseModel):
     cierres: list[CierreDeLaAgenda] = Field(description="Días enteros cerrados, desde hoy.")
     feriados: list[FeriadoDeLaAgenda] = Field(description="Los feriados nacionales que vienen y si el negocio atiende.")
     para_ocupar: ParaOcupar | None = Field(description="null sin clave.")
+    por_mover: list[TurnoAfectado] | None = Field(None, description="Los turnos que hay que mover: caen en una ausencia "
+                                                  "(«No atiendo», ausencias.py) y nadie dijo que se atienden igual. "
+                                                  "Van arriba de todo hasta resolverlos. null sin clave.")
     hoy: NumerosDelDia
     avisos: list[str]
 
@@ -170,11 +175,6 @@ def _fecha_y_hora(momento: datetime | None) -> str | None:
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
          "diciembre")
-
-
-def _inicial(nombre: str) -> str:
-    limpio = limpiar(nombre or "", 120).strip()
-    return f"{limpio[0].upper()}." if limpio else "—"
 
 
 def es_demo(negocio_id: object) -> bool:
@@ -264,6 +264,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         los_feriados = bloqueos.feriados_proximos(s, negocio, hoy)
         para_ocupar = _para_ocupar(s, negocio, hoy) if con_clave else None
         recuperados = espera.recuperados(s, negocio.id, momento) if con_clave else None
+        por_mover = ausencias.para_mover(s, negocio, momento) if con_clave else None
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)
 
     datos = metricas.calcular(hoy.isoformat(), hoy.isoformat(), negocio_id, incluir_demo=True, ahora=momento,
@@ -279,7 +280,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],
         despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None), recuperados=recuperados,
         ayer_sin_marcar=sum(t.dia == ayer and t.estado == "confirmada" for t in anteriores) if con_clave else None,
-        bloqueos=ocupados, cierres=cierres, feriados=los_feriados, para_ocupar=para_ocupar,
+        bloqueos=ocupados, cierres=cierres, feriados=los_feriados, para_ocupar=para_ocupar, por_mover=por_mover,
         hoy=NumerosDelDia(visitas=total.visitas, busquedas=total.busquedas, reservas=total.reservas,
                           confirmadas=total.confirmadas, canceladas=total.canceladas,
                           senas_cobradas=total.senas_cobradas, senas_pesos=total.senas_pesos),

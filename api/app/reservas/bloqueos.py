@@ -279,7 +279,7 @@ def anotar_cierre(s, negocio: Negocio, desde: date, hasta: date, momento: dateti
     inicio, fin = _instante(desde, 0), _instante(hasta, 24 * 60)
     de_quien = Excepcion.recurso_id == recurso.id if recurso else Excepcion.recurso_id.is_(None)
     cierre = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio.id, de_quien, Excepcion.desde == inicio,
-                                               Excepcion.hasta == fin)).first()
+                                               Excepcion.hasta == fin, Excepcion.repite_cada == 0)).first()
     if cierre is None:
         cierre = Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
                            tipo="vacaciones" if recurso else "cierre", desde=inicio, hasta=fin, creado=momento)
@@ -320,7 +320,7 @@ def abrir(cierre_id: object, *, negocio_id: str) -> Hecho:
     """Saca un cierre de días enteros de este negocio: esos días vuelven a ofrecerse."""
     with _transaccion() as s:
         cierre = s.get(Excepcion, cierre_id) if es_id(cierre_id) else None
-        if cierre is None or cierre.negocio_id != negocio_id or dias_enteros(cierre) is None:
+        if cierre is None or cierre.negocio_id != negocio_id or dias_enteros(cierre) is None or cierre.repite_cada:
             raise NoExiste("Esos días ya estaban abiertos.")
         s.delete(cierre)
         s.commit()
@@ -329,9 +329,9 @@ def abrir(cierre_id: object, *, negocio_id: str) -> Hecho:
 
 
 def _cerrado_a_mano(s, negocio_id: str, dia: date) -> bool:
-    return s.scalar(select(Excepcion.id).where(
-        Excepcion.negocio_id == negocio_id, Excepcion.recurso_id.is_(None), Excepcion.desde <= _instante(dia, 0),
-        Excepcion.hasta >= _instante(dia, 24 * 60)).limit(1)) is not None
+    desde, hasta = _instante(dia, 0), _instante(dia, 24 * 60)
+    return any(inicio <= desde and fin >= hasta for _, inicio, fin in disponibilidad.cierres_entre(
+        s, negocio_id, desde, hasta, de=(Excepcion.recurso_id.is_(None),)))
 
 
 def abrir_feriado(negocio_id: object, dia: date, *, ahora: datetime | None = None) -> Hecho:
@@ -366,7 +366,10 @@ def proximos(s, negocio: Negocio, desde: datetime, *, con_clave: bool, tope: int
     nombres = dict(s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.negocio_id == negocio.id)).all())
     bloqueos = s.scalars(select(Bloqueo).where(Bloqueo.negocio_id == negocio.id, Bloqueo.fin > desde)
                          .order_by(Bloqueo.inicio, Bloqueo.id).limit(tope)).all()
-    excepciones = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio.id, Excepcion.hasta > desde)
+    # Los días cerrados de siempre: enteros y de una sola vez. Las ausencias de unas horas o que se repiten se ven en
+    # «No atiendo» (ausencias.py), que las muestra todas.
+    excepciones = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio.id, Excepcion.hasta > desde,
+                                                    Excepcion.repite_cada == 0)
                             .order_by(Excepcion.desde, Excepcion.id).limit(tope)).all()
     return ([del_bloqueo(b, nombres.get(b.recurso_id, ""), con_clave=con_clave, demo=negocio.demo) for b in bloqueos],
             [c for e in excepciones

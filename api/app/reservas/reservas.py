@@ -604,10 +604,9 @@ def _cerraron_despues_de_vencer(s, reserva: Reserva) -> bool:
     if reserva.vence is None:
         return False
     _compartir_negocio(s, reserva.negocio_id)
-    return s.scalar(select(Excepcion.id).where(
-        Excepcion.negocio_id == reserva.negocio_id, Excepcion.creado >= reserva.vence,
-        or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id == reserva.recurso_id),
-        Excepcion.desde < reserva.fin, Excepcion.hasta > reserva.inicio).limit(1)) is not None
+    return bool(disponibilidad.cierres_entre(s, reserva.negocio_id, reserva.inicio, reserva.fin, de=(
+        Excepcion.creado >= reserva.vence,
+        or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id == reserva.recurso_id))))
 
 
 def _mismo_telefono(reserva: Reserva, telefono: str) -> bool:

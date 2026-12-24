@@ -273,6 +273,14 @@ class Excepcion(Base):
     tipo: Mapped[str] = mapped_column(String(20), default="feriado")  # feriado | vacaciones | cierre
     desde: Mapped[datetime] = mapped_column(FechaUTC)
     hasta: Mapped[datetime] = mapped_column(FechaUTC)
+    # «No atiendo» (ausencias.py). El rótulo es de una lista fija (ausencias.ROTULOS), nunca texto libre, y solo lo ve el
+    # dueño: no sale en ninguna respuesta pública ni en el historial. Vacío: sin rótulo.
+    rotulo: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Se repite cada tantos días (0: no se repite; 7 o 14): [desde, hasta) es la primera vez y las demás no se guardan,
+    # las abre el motor al mirar (disponibilidad.veces). Hasta qué día de Buenos Aires puede empezar una vez, inclusive
+    # (vacío: sin fin).
+    repite_cada: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    repite_hasta: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class FeriadoAbierto(Base):
@@ -342,6 +350,9 @@ class Reserva(Base):
     precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sena: Mapped[int] = mapped_column(Integer, default=0)
     reprograma_de: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
+    # Cuándo dijo el dueño «Lo atiendo igual» de un turno que cae en una ausencia suya (ausencias.py). Vacío: si cae en
+    # una ausencia, hay que moverlo y queda entre los pendientes de la agenda. Nunca cancela ni mueve nada solo.
+    se_atiende_igual: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     # Lo que la persona tuvo delante al reservar: qué versión de la política de cancelación del negocio (0: no había
     # cargado ninguna) y el texto exacto, armado por el código (politica.py). Se escriben una vez, al retener, y no se
     # editan nunca (lo impide _lo_aceptado_no_se_edita, más abajo). None en las reservas de antes de guardarlo.

@@ -43,3 +43,10 @@ def limpiar(texto: str | None, largo: int = 120) -> str:
         else:
             visible.append(letra)
     return " ".join("".join(visible).split())[:largo].rstrip()
+
+
+def inicial(nombre: str | None) -> str:
+    """La inicial del nombre de una persona, con punto («J.»): lo único de ella que se muestra en la agenda del dueño."""
+    limpio = limpiar(nombre or "", 120).strip()
+    return f"{limpio[0].upper()}." if limpio else "—"
+

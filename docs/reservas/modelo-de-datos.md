@@ -121,6 +121,18 @@ Una fila por cambio: `quien` (`dueno` o `aparece`), `tipo` (`semana`, `dia_suelt
 
 Un intervalo `[desde, hasta)` de instantes. Sin `recurso_id` es de todo el negocio (feriado, cierre); con `recurso_id`, de ese recurso (vacaciones). Un día entero va de medianoche a medianoche de Buenos Aires. `tipo`: `feriado`, `vacaciones` o `cierre`. La base no acepta una excepción que termina antes de empezar. Los feriados nacionales **no** van acá: están en el código.
 
+Es también la tabla de «No atiendo» (`ausencias.py`, rama `puente-ausencias`): una ausencia es una excepción y no hay otra forma de decir «no atiendo». Suma tres columnas:
+
+| Columna | Qué guarda |
+| --- | --- |
+| `rotulo` | Opcional, de una lista fija (`vacaciones`, `curso`, `tramite`, `personal`): nunca un texto libre. Solo lo ve el dueño: no sale en ninguna respuesta pública, ni en el historial que mira Aparecé. |
+| `repite_cada` | `0` (una sola vez), `7` (todas las semanas) o `14` (semana por medio). `[desde, hasta)` es la primera vez. |
+| `repite_hasta` | El último día de Buenos Aires en que puede empezar una repetición. Vacío: sin fin. |
+
+Las repeticiones **no se guardan**: las abre el motor al mirar (`disponibilidad.veces`), así que nadie las carga mes a mes. `disponibilidad.cierres_entre` es la única lectura de «cuándo no se atiende»: la usan el motor, el pago que llega tarde, los feriados, la agenda y las ausencias.
+
+Una ausencia nunca toca un turno. Los turnos «para mover» tampoco se guardan: son los turnos vivos que caen en una excepción y no tienen `res_reservas.se_atiende_igual`. Al borrar la ausencia dejan de estar pendientes solos.
+
 ### Los feriados nacionales y res_feriados_abiertos
 
 La lista de feriados nacionales de 2026 y 2027 es fija y está en el código (`feriados.py`, con sus fuentes); no hay una tabla. Los días no laborables turísticos están anotados aparte y apagados. Antes de que termine 2027 hay que cargar 2028.
@@ -148,6 +160,7 @@ Un turno que ya estaba en un feriado no cambia: no hay ninguna marca guardada, l
 | `recordatorio_abierto` | Cuándo tocó el dueño «Recordar» por última vez. Ni el texto ni si lo mandó, que no lo sabemos. Vacía si nunca. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). Entero sale en dos lugares, los dos con la llave del dueño, de a un turno y nunca en un demo: la redirección de «Recordar» y la respuesta de «Ver teléfono». En ningún mail. |
 | `reprograma_de` | Si es una reprogramación, la reserva anterior. |
+| `se_atiende_igual` | Cuándo dijo el dueño «Lo atiendo igual» de un turno que cae en una ausencia suya (`ausencias.py`). Vacío: si cae en una ausencia, hay que moverlo y la agenda lo muestra arriba de todo. |
 | `espera_id` | (Lista de espera.) Si el turno salió de la lista de espera, la espera a la que se le ofreció. Vacía en todas las demás. Una reserva `retenida` con `espera_id` y sin `confirmada_en` es una **oferta**: el horario está guardado 20 minutos para esa persona y todavía no lo tomó. No es clave foránea (SQLite no deja sacar después una columna que lo sea); el número lo pone solo `espera.py`. |
 | `proveedor_pago`, `id_externo`, `clave_idempotencia` | (Puerta de pagos.) El cobro de la seña: con qué proveedor se creó (hoy siempre `mercadopago`), su id allá (la preferencia; el id del pago está en `res_pagos.mp_payment_id`) y la clave con la que se pidió (`sena-<id>`), que hace que pedirlo de nuevo dé el mismo. Los escribe `reservas.guardar_link` junto con el pago `pendiente`. Vacías en las que no tienen cobro (sin seña, seña simulada) y en las de antes de estas columnas, que si tienen link es de Mercado Pago. |
 | `id_externo_agenda` | (Puerta de agendas.) El id del turno en la agenda externa. Vacío con la propia. |

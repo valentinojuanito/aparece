@@ -54,6 +54,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
   se entiende se pregunta) y el JSON de «Pegar turnera». turnera_base.py: las turneras de ejemplo por rubro, sin precios
 - feriados.py: los feriados nacionales (lista fija, con fuentes) y cuáles no atiende un negocio; lo mira disponibilidad.py
 - bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
+- ausencias.py: «No atiendo» y «Hoy no llego», solo con la llave del dueño. Una ausencia es una excepción (la resta el
+  mismo motor) y nunca cancela ni mueve un turno: el dueño elige qué hace con cada uno, y ningún aviso sale solo
 - demo_nueva.py: «Dejar la demo como nueva»; lo único que borra reservas, y solo con demo = true (403 si no)
 - ficha.py: la ficha de confianza (ver_negocio), la asistencia propia de 90 días y lo que carga el panel
 - espera.py: la lista de espera; anotarse, confirmar el email, salir, y a quién se le ofrece un horario que quedó libre (con
