@@ -259,12 +259,12 @@ def asistencia(s, negocio: Negocio, momento: datetime) -> Asistencia:
                f"reseña ni un puntaje."))
 
 
-def _horario_de_atencion(s, negocio: Negocio) -> list[TramoDeAtencion]:
-    """Cuándo atiende el negocio: los horarios de todos sus recursos activos, unidos por día."""
+def _horario_de_atencion(s, negocio: Negocio, momento: datetime) -> list[TramoDeAtencion]:
+    """Cuándo atiende el negocio hoy: la semana que vale de todos sus recursos activos, unida por día."""
     reglas = s.execute(
         select(Regla.dia, Regla.desde, Regla.hasta).join(Recurso, Recurso.id == Regla.recurso_id)
         .where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True),
-               *disponibilidad.vigentes(disponibilidad._ahora().astimezone(ZONA_HORARIA).date()))
+               *disponibilidad.vigentes(momento.astimezone(ZONA_HORARIA).date()))
         .order_by(Regla.dia, Regla.desde, Regla.hasta)
     ).all()
     tramos: list[tuple[int, int, int]] = []
@@ -326,7 +326,7 @@ def ver_negocio(negocio_id: object, *, ahora: datetime | None = None) -> FichaPu
             sena_simulada=catalogo.sena_simulada(negocio), avisa_por_mail=catalogo.avisa_por_mail(negocio),
             en_la_red_desde=alta, antiguedad=f"En la red de Aparecé desde {_MESES[alta.month - 1]} de {alta.year}.",
             toma_senas=senas, coberturas=listas.nombres_de_coberturas(negocio.coberturas),
-            horario_de_atencion=_horario_de_atencion(s, negocio), servicios=servicios,
+            horario_de_atencion=_horario_de_atencion(s, negocio, momento), servicios=servicios,
             zona_horaria=ZONA_HORARIA.key, hoy=hoy,
             texto_del_negocio=TextoDelNegocio(nota=NOTA_DEL_TEXTO, preguntas_frecuentes=_preguntas(s, negocio.id)),
             avisos=avisos)

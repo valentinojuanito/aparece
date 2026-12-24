@@ -523,7 +523,10 @@ def quitar_dia(negocio_id: object, recurso_id: object, dia: date, *, quien: Quie
                     raros=_raros(s, negocio, antes, _foto(s, recurso), momento))
             avisos = _aviso_de_turnos(_fuera_del_dia(s, recurso, dia, momento))
         respuesta = _mis_horarios(s, negocio, momento, avisos)
+        avisar, nid = bool(habia) and negocio.turnera_estado == "aprobada", negocio.id
         s.commit()
+    if avisar:
+        se_libero(nid, ahora=momento)  # al volver a la semana puede abrirse un horario que ese día no estaba
     return respuesta
 
 

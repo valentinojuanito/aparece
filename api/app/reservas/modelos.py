@@ -133,11 +133,11 @@ class Negocio(Base):
     # En pausa: no se ofrece ningún horario ni se le pregunta nada a la externa hasta que la conciliación la vuelva a
     # leer. El motivo es un código fijo: sin_permiso (hay que conectar de nuevo) | sin_respuesta.
     agenda_pausa: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    agenda_pausa_motivo: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # La turnera (turnera.py): borrador (de ejemplo, o todavía sin confirmar) → para_revisar (el dueño la confirmó) →
     # aprobada (la aprobó Aparecé con la clave del panel). Mientras no esté aprobada no se ofrece ningún horario. Una vez
     # aprobada no vuelve atrás: el dueño cambia horarios y ausencias solo, y vale al instante.
     turnera_estado: Mapped[str] = mapped_column(String(20), default="aprobada", server_default="aprobada")
-    agenda_pausa_motivo: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     @property
     def direccion_visible(self) -> str | None:

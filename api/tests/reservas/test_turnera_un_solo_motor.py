@@ -79,6 +79,7 @@ def test_abrir_mas_horario_se_lo_ofrece_a_la_lista_de_espera(c):  # noqa: F811
 
 
 def test_una_turnera_sin_aprobar_no_se_ofrece_en_ningun_lado_y_no_se_dice_por_que(c, cliente):  # noqa: F811
+    ana = anotar(c)  # se anotó cuando el negocio ya daba turnos
     with sesion() as s:
         s.get(Negocio, c.id).turnera_estado = "para_revisar"
         s.commit()
@@ -97,8 +98,10 @@ def test_una_turnera_sin_aprobar_no_se_ofrece_en_ningun_lado_y_no_se_dice_por_qu
     with pytest.raises(reservas.HorarioOcupado):
         reservas.retener(armar_horario_id(c.control, c.dra, bsas(martes, "9:00")), "Ana Pérez", "11 5555-0001",
                          canal="web", ahora=AHORA)
-    # La lista de espera tampoco: un turno que se libera no se le ofrece a nadie hasta que la turnera esté aprobada.
-    ana = anotar(c)
+    # La lista de espera tampoco: no anota a nadie más, y un turno que se libera no se le ofrece a nadie hasta que la
+    # turnera esté aprobada.
+    with sesion() as s:
+        assert not espera.habilitada(s.get(Negocio, c.id))
     reservas.cancelar_por_el_negocio(c.nueve, negocio_id=c.id, ahora=AHORA + timedelta(minutes=5))
     assert ofertas() == [] and espera.ofrecer(c.id, ahora=AHORA + timedelta(minutes=6)) == 0
     # Aparecé la aprueba: desde ahí se ofrece todo, y a Ana le llega su turno.
@@ -107,3 +110,16 @@ def test_una_turnera_sin_aprobar_no_se_ofrece_en_ningun_lado_y_no_se_dice_por_qu
                                                     ahora=AHORA + timedelta(minutes=10)).horarios) == ["09:00"]
     [oferta] = ofertas()
     assert oferta.espera_id == ana.espera_id and oferta.inicio == bsas(LUNES, "9:00")
+
+
+def test_quitar_un_dia_suelto_tambien_le_ofrece_a_la_lista_lo_que_se_abre(c):  # noqa: F811
+    """El martes la doctora dejó un día suelto en el que no entra ningún turno. Bea espera ese martes. Al quitarlo vuelve
+    el horario de siempre (9:00) y es para ella."""
+    martes = LUNES + timedelta(days=1)
+    turnera.poner_dia(c.id, c.dra, martes, turnera.DiaNuevo(horario=[{"desde": "07:00", "hasta": "07:05"}]),
+                      quien="dueno", ahora=AHORA)
+    bea = anotar(c, ("Bea Gómez", "bea.gomez@correo.com.ar", None), desde=martes, hasta=martes)
+    assert ofertas() == []
+    turnera.quitar_dia(c.id, c.dra, martes, quien="dueno", ahora=AHORA + timedelta(minutes=5))
+    [oferta] = ofertas()
+    assert oferta.espera_id == bea.espera_id and oferta.inicio == bsas(martes, "9:00")

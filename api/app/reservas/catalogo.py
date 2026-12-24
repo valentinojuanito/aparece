@@ -362,6 +362,6 @@ def lista_de_espera(negocio: Negocio) -> bool:
     RESERVAS_DEMO_EMAIL (espera._candidata)."""
     from . import mensajes  # como avisos: se importa recién acá
 
-    if not negocio.activo:
+    if not negocio.activo or negocio.turnera_estado != "aprobada":  # sin la turnera aprobada todavía no da turnos
         return False
     return bool(negocio.demo) or (avisa_por_mail(negocio) and mensajes.web_url() is not None)
