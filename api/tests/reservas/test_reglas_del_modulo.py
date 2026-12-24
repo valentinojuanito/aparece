@@ -100,7 +100,8 @@ TEXTOS = {
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion", "categoria"},
     "res_reglas": {"id", "recurso_id"},
-    "res_excepciones": {"id", "negocio_id", "recurso_id", "tipo"},
+    # El rótulo de una ausencia es un código de una lista fija (ausencias.ROTULOS), nunca lo que escribió alguien.
+    "res_excepciones": {"id", "negocio_id", "recurso_id", "tipo", "rotulo"},
     "res_feriados_abiertos": {"id", "negocio_id"},  # qué feriado abrió el dueño: solo la fecha
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
                      "cliente_telefono", "cliente_email", "reprograma_de",

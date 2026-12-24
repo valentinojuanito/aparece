@@ -289,7 +289,10 @@ export function PanelCerrar({
   return (
     <section aria-label="Cerrar días" className="r-tarjeta r-aparecer mt-3 px-5 py-5">
       <h2 className="titular text-[20px] font-bold">Cerrar días</h2>
-      <p className={AYUDA}>Un día o las vacaciones. Los turnos que ya diste siguen en pie: si no los atendés, cancelalos.</p>
+      <p className={AYUDA}>
+        Un día o las vacaciones. Los turnos que ya diste siguen en pie y te quedan arriba, en «Hay que moverlos». Para
+        unas horas o algo que se repite, usá «No atiendo».
+      </p>
       <form
         onSubmit={async (e) => {
           e.preventDefault();

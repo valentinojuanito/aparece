@@ -19,6 +19,7 @@
 // las pruebas de esa compilación (las que dicen «dominio propio»): los QR sin aviso y los links viejos que redirigen.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 // Con CAPTURAS_TURNERA=/carpeta, las pruebas de la turnera guardan sus capturas ahí, a 390×844 y densidad 2.
+// Con CAPTURAS_AUSENCIAS=/carpeta, lo mismo las de «No atiendo» y «Hoy no llego» (docs/reservas/capturas-ausencias/).
 
 import { readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -89,6 +90,17 @@ async function capturarTurnera(pagina, nombre, { entera = true } = {}) {
   if (!process.env.CAPTURAS_TURNERA) return;
   await pagina.waitForTimeout(400);
   await pagina.screenshot({ path: path.join(process.env.CAPTURAS_TURNERA, nombre), fullPage: entera, animations: "disabled" });
+}
+
+// Las de «No atiendo» y «Hoy no llego» (docs/reservas/capturas-ausencias/): con CAPTURAS_AUSENCIAS=/carpeta, igual.
+// Sin `entera` saca lo que se ve en el celular; `ver` baja antes hasta ese elemento. La página entera se saca desde
+// arriba: el cartel del demo queda fijo y, si no, sale pisando la mitad de la captura.
+async function capturarAusencias(pagina, nombre, { entera = true, ver = null } = {}) {
+  if (!process.env.CAPTURAS_AUSENCIAS) return;
+  if (ver && !entera) await ver.evaluate((e) => window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 80));
+  else await pagina.evaluate(() => window.scrollTo(0, 0));
+  await pagina.waitForTimeout(400);
+  await pagina.screenshot({ path: path.join(process.env.CAPTURAS_AUSENCIAS, nombre), fullPage: entera, animations: "disabled" });
 }
 
 function reservaEn(estado, cambios = {}) {
@@ -3498,6 +3510,476 @@ prueba("la agenda lleva a «Mis horarios» solo con el link del dueño o con la 
 });
 
 
+// --- «No atiendo» y «Hoy no llego»: las ausencias, los turnos ya dados que caen adentro y los que hay que mover ---
+
+const LLAVE_AUSENCIAS = "Na7-_".repeat(8) + "abc";
+const [LUIS, ANA_DEMO] = EJEMPLO.ausencias.profesionales;
+const MESES_AR = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const DIAS_AR = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+function diaEnTexto(fecha, conSemana = false) {
+  const d = new Date(`${fecha}T12:00:00Z`);
+  const texto = `${d.getUTCDate()} de ${MESES_AR[d.getUTCMonth()]}${fecha.slice(0, 4) === hoyAr.slice(0, 4) ? "" : ` de ${fecha.slice(0, 4)}`}`;
+  return conSemana ? `${DIAS_AR[d.getUTCDay()]} ${texto}` : texto;
+}
+// El resumen, como lo arma ausencias.resumir en la API: la pantalla lo muestra tal cual llega.
+function resumenDe(a) {
+  let cuando;
+  if (a.hora_desde) cuando = `el ${diaEnTexto(a.desde, true)}, ${a.hora_hasta === "24:00" ? `desde las ${a.hora_desde}` : `de ${a.hora_desde} a ${a.hora_hasta}`}`;
+  else if (a.desde === a.hasta) cuando = `el ${diaEnTexto(a.desde, true)}`;
+  else if (a.desde.slice(0, 7) === a.hasta.slice(0, 7)) cuando = `del ${Number(a.desde.slice(8))} al ${diaEnTexto(a.hasta)}`;
+  else cuando = `del ${diaEnTexto(a.desde)} al ${diaEnTexto(a.hasta)}`;
+  const repite = !a.repite_cada_dias ? "" : `, y se repite ${a.repite_cada_dias === 7 ? "todas las semanas" : "semana por medio"}${a.repite_hasta ? ` hasta el ${diaEnTexto(a.repite_hasta)}` : ", sin fecha de fin"}`;
+  return `${a.profesional ? `${a.profesional} no atiende` : "No se atiende"} ${cuando}${repite}.`;
+}
+const ausenciaDe = (c, id, profesionales = [LUIS, ANA_DEMO]) => {
+  const a = { id, recurso_id: c.recurso_id ?? null, profesional: profesionales.find((p) => p.recurso_id === c.recurso_id)?.nombre ?? null,
+    desde: c.desde, hasta: c.hasta ?? c.desde, hora_desde: c.hora_desde ?? null, hora_hasta: c.hora_hasta ?? null,
+    repite_cada_dias: c.repite_cada_dias ?? 0, repite_hasta: c.repite_hasta ?? null, rotulo: c.rotulo ?? null };
+  return { ...a, resumen: resumenDe(a), se_puede_acortar: !!a.repite_cada_dias || (!a.hora_desde && a.desde !== a.hasta) };
+};
+// «Hoy no llego» cierra desde ahora, redondeado para abajo a los 5 minutos, como la API.
+const HORA_DE_CIERRE = iso(ahora).slice(11, 15) + (Number(iso(ahora).slice(15, 16)) < 5 ? "0" : "5");
+// Un turno ya dado, con los campos de TurnoAfectado y de quién es (recurso_id, que la API no manda).
+const dadoDe = (molde, cambios = {}) => ({ ...copia(molde), recurso_id: LUIS.recurso_id, ...cambios });
+
+// Una API de mentira con memoria para la agenda de un negocio y sus ausencias: responde como
+// api/app/reservas/ausencias.py, con los campos de reservas-ejemplo.json. `dados` son los turnos ya dados. Todo lo de
+// las ausencias pide la llave del dueño en X-Agenda y nada más; la agenda del demo se ve sin nada. `real` es un negocio
+// que no es de demostración (ahí el dueño puede pedir el teléfono de un turno).
+async function conAusencias(contexto, { dados = [], ausencias = [], profesionales = [LUIS, ANA_DEMO], real = false, antes = () => null } = {}) {
+  const id = real ? "estetica-real" : "consultorio-demo";
+  const estado = { dados, ausencias };
+  let creadas = 0;
+  const idNuevo = () => `${++creadas}`.padStart(32, "a");
+  const nombre = (recurso) => profesionales.find((p) => p.recurso_id === recurso)?.nombre ?? null;
+  // Lo de «Hoy no llego» toma todos los turnos de hoy: así la prueba no depende de a qué hora corre.
+  const cae = (t, a) => (!a.recurso_id || a.recurso_id === t.recurso_id) && a.desde <= t.dia && t.dia <= a.hasta
+    && (!a.hora_desde || (a.desde === hoyAr && a.hora_hasta === "24:00") || (t.hora < a.hora_hasta && t.hora_fin > a.hora_desde));
+  const publico = ({ recurso_id, ...t }) => ({ ...t, profesional: nombre(recurso_id), otros: t.otros.filter((o) => o.recurso_id !== recurso_id) });
+  const enOrden = (turnos) => [...turnos].sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)).map(publico);
+  const afectados = (a) => enOrden(estado.dados.filter((t) => cae(t, a)));
+  const pendientes = () => enOrden(estado.dados.filter((t) => t.eleccion === "mover" && estado.ausencias.some((a) => cae(t, a))));
+  const todo = () => ({ ...EJEMPLO.ausencias, negocio_id: id, negocio: real ? "Estética Real" : "Consultorio Demo", demo: !real, hoy: hoyAr,
+    profesionales, ausencias: estado.ausencias, pendientes: pendientes(), avisos: [] });
+  const elegir = (e) => {
+    const t = estado.dados.find((x) => x.reserva_id === e.reserva_id);
+    if (t && e.eleccion === "otro") Object.assign(t, { recurso_id: e.recurso_id, eleccion: "mover" });
+    else if (t) t.eleccion = e.eleccion;
+  };
+  const pedidos = await conAgenda(contexto, async (p) => {
+    const otra = antes(p);
+    if (otra) return otra;
+    const ruta = p.ruta.replace(`/api/reservas/negocios/${id}/agenda`, "");
+    const delDueno = p.llave === LLAVE_AUSENCIAS && p.clave === null;
+    if (ruta === "" && p.metodo === "GET") {
+      const conClave = delDueno || (p.llave === null && p.clave === CLAVE_PANEL);
+      if (p.llave !== null && !delDueno) return [401, { detail: "Ese link de la agenda no anda." }];
+      if (real && !conClave) return [401, { detail: "Clave incorrecta." }];
+      const agenda = agendaDe({ demo: !real, conClave, turnos: enOrden(estado.dados).map((t) => turnoDe({
+        reserva_id: conClave ? t.reserva_id : null, dia: t.dia, hora: t.hora, hora_fin: t.hora_fin, servicio: t.servicio,
+        profesional: t.profesional, inicial: t.inicial, se_puede_llamar: real && delDueno })) });
+      [`Hoy, ${diaEnTexto(hoyAr, true)}`, `Mañana, ${diaEnTexto(mananaAr, true)}`].forEach((nombreDelDia, i) => { agenda.dias[i].nombre = nombreDelDia; });
+      if (agenda.para_ocupar) agenda.para_ocupar.profesionales = profesionales.map((x) => ({ id: x.recurso_id, nombre: x.nombre,
+        atencion: [0, 1, 2, 3, 4, 5, 6].map((dia) => ({ dia, desde: 540, hasta: 1140 })) }));
+      return [200, { ...agenda, se_puede_llamar: real && delDueno, por_mover: conClave ? pendientes() : null }];
+    }
+    if (!delDueno) return [401, { detail: "Ese link de la agenda no anda." }];
+    const una = /^\/ausencias\/([a-f0-9]{32})(\/vista|\/acortar|\/baja)?$/.exec(ruta);
+    const guardada = una && estado.ausencias.find((a) => a.id === una[1]);
+    if (ruta === "/ausencias" && p.metodo === "GET") return [200, todo()];
+    if (p.metodo === "POST" && (ruta === "/ausencias/vista" || una?.[2] === "/vista")) {
+      const a = ausenciaDe(p.cuerpo, "vista", profesionales);
+      return [200, { resumen: a.resumen, turnos: afectados(a) }];
+    }
+    if (ruta === "/ausencias" && p.metodo === "POST") {
+      const { turnos, ...datos } = p.cuerpo;
+      estado.ausencias.push(ausenciaDe(datos, idNuevo(), profesionales));
+      turnos.forEach(elegir);
+      return [201, todo()];
+    }
+    if (ruta === "/ausencias/hoy" && p.metodo === "POST") {
+      const a = ausenciaDe({ recurso_id: p.cuerpo.recurso_id, desde: hoyAr, hora_desde: HORA_DE_CIERRE, hora_hasta: "24:00" }, idNuevo(), profesionales);
+      estado.ausencias.unshift(a);
+      return [200, { ...todo(), ausencia: a, turnos_de_hoy: afectados(a) }];
+    }
+    if (una && !guardada) return [404, { detail: "Esa ausencia ya no está: actualizá la página." }];
+    if (una && !una[2] && p.metodo === "PUT") {
+      const { turnos, ...datos } = p.cuerpo;
+      Object.assign(guardada, ausenciaDe(datos, guardada.id, profesionales));
+      turnos.forEach(elegir);
+      return [200, todo()];
+    }
+    if (una?.[2] === "/acortar" && p.metodo === "POST") {
+      const cambio = guardada.repite_cada_dias ? { repite_hasta: p.cuerpo.hasta } : { hasta: p.cuerpo.hasta };
+      Object.assign(guardada, ausenciaDe({ ...guardada, ...cambio }, guardada.id, profesionales));
+      return [200, todo()];
+    }
+    if (una?.[2] === "/baja" && p.metodo === "POST") {
+      estado.ausencias = estado.ausencias.filter((a) => a !== guardada);
+      return [200, todo()];
+    }
+    const turno = /^\/reservas\/([a-f0-9]{32})\/ausencia$/.exec(ruta);
+    if (turno && p.metodo === "POST") {
+      if (p.cuerpo.reserva_id !== turno[1]) return [422, { detail: "El turno del cuerpo no es el de la dirección." }];
+      elegir(p.cuerpo);
+      return [200, todo()];
+    }
+    return [404, { detail: "No existe." }];
+  });
+  return { pedidos, estado, id };
+}
+
+const agendaCon = (base, id = "consultorio-demo", llave = LLAVE_AUSENCIAS) => `${base}/reservar/agenda/?n=${id}${llave ? `#k=${llave}` : ""}`;
+const noAtiendoCon = (base, id = "consultorio-demo", llave = LLAVE_AUSENCIAS) => `${base}/reservar/agenda/ausencias/?n=${id}${llave ? `#k=${llave}` : ""}`;
+// Lo que cambia algo (todo menos leer): [método, ruta sin el negocio, cuerpo].
+const cambiosDe = (pedidos) => pedidos.filter((p) => p.metodo !== "GET").map((p) => [p.metodo, p.ruta.replace(/^\/api\/reservas\/negocios\/[a-z-]+\/agenda/, ""), p.cuerpo]);
+const sinCamposLibres = (pagina) => pagina.locator("textarea, select, input:not([type=date]):not([type=time])").count();
+
+prueba("no atiendo, el recorrido con el Consultorio Demo: vacaciones de un profesional y un turno que hay que mover", async ({ contexto, base }) => {
+  const [limpieza, consulta] = EJEMPLO.ausencia_vista.turnos;
+  const { pedidos } = await conAusencias(contexto, { dados: [dadoDe(consulta, { dia: enDias(12) }), dadoDe(limpieza, { dia: enDias(10) })] });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  const pendientes = pagina.getByRole("region", { name: "Hay que moverlos" });
+
+  // En la agenda del dueño, los dos botones, bien a la vista. Todavía no hay nada para mover.
+  await pagina.goto(agendaCon(base));
+  await pagina.getByText("Negocio de demostración", { exact: false }).first().waitFor();
+  const link = pagina.getByRole("link", { name: "No atiendo", exact: true });
+  await link.waitFor();
+  controlar(await link.getAttribute("href") === `/reservar/agenda/ausencias/?n=consultorio-demo#k=${LLAVE_AUSENCIAS}`, `«No atiendo» lleva a ${await link.getAttribute("href")}`);
+  const cajas = [await link.boundingBox(), await boton("Hoy no llego").boundingBox()];
+  controlar(cajas.every((c) => c && c.height >= 48 && c.width >= 150 && c.y < 844), `los dos botones no se ven al abrir: ${JSON.stringify(cajas)}`);
+  controlar(!(await pendientes.count()), "sin ausencias, hay turnos para mover");
+  await capturarAusencias(pagina, "agenda-los-dos-botones.png", { entera: false });
+
+  // «No atiendo»: su pantalla, con la llave después de «#». Sin indexar, sin referrer y sin ningún campo para escribir.
+  await link.click();
+  await pagina.getByRole("heading", { name: "Consultorio Demo" }).waitFor();
+  await pagina.getByText("Negocio de demostración", { exact: false }).first().waitFor();
+  controlar(await pagina.locator('meta[name="robots"][content*="noindex"]').count(), "la página se puede indexar");
+  controlar(await pagina.locator('meta[name="referrer"][content="no-referrer"]').count(), "falta no-referrer");
+  await pagina.getByText("No tenés ninguna ausencia cargada", { exact: false }).waitFor();
+  controlar(!(await sinCamposLibres(pagina)), "hay un campo para escribir");
+
+  // Las vacaciones del Dr. Luis: quién, desde, hasta y el rótulo, de la lista fija.
+  const desde = enDias(8);
+  const hasta = enDias(19);
+  const cargar = pagina.getByRole("region", { name: "Cargar una ausencia" });
+  await cargar.getByRole("group", { name: "Quién no atiende" }).getByRole("button", { name: LUIS.nombre }).click();
+  await cargar.getByLabel("Desde", { exact: true }).fill(desde);
+  await cargar.getByLabel(/^Hasta/).fill(hasta);
+  await cargar.getByRole("group", { name: "Rótulo" }).getByRole("button", { name: "Vacaciones" }).click();
+  await capturarAusencias(pagina, "no-atiendo-cargar.png");
+  controlar(!(await boton("Guardar").count()), "ofrece guardar sin haber mostrado el resumen");
+  await boton("Ver el resumen").click();
+
+  // Antes de guardar: el resumen que arma la API y los turnos ya dados que caen adentro, por hora, con la inicial.
+  const datos = { recurso_id: LUIS.recurso_id, desde, hasta, repite_cada_dias: 0, rotulo: "vacaciones" };
+  const resumen = resumenDe({ ...datos, profesional: LUIS.nombre });
+  await cargar.getByRole("status").getByText(resumen, { exact: true }).waitFor();
+  controlar(igual(cambiosDe(pedidos), [["POST", "/ausencias/vista", datos]]), `antes de guardar mandó ${JSON.stringify(cambiosDe(pedidos))}`);
+  await cargar.getByRole("heading", { name: "Hay 2 turnos ya dados" }).waitFor();
+  const filas = cargar.getByRole("listitem");
+  const textos = await filas.evaluateAll((lis) => lis.map((li) => li.querySelector("p").textContent));
+  controlar(igual(textos, ["10:00 a 10:45 · Limpieza dental · J.", "16:00 a 16:30 · Consulta · M."]), `los turnos afectados: ${JSON.stringify(textos)}`);
+  // Los dos quedan «Hay que moverlo» hasta que el dueño diga otra cosa.
+  controlar(await cargar.getByRole("button", { name: "Hay que moverlo", pressed: true }).count() === 2, "sin elegir nada, no quedan para mover");
+  // «Lo atiende otro profesional» sale solo donde la API dice quién puede: la limpieza sí, la consulta no.
+  const deLimpieza = filas.filter({ hasText: "Limpieza dental" });
+  const deConsulta = filas.filter({ hasText: "Consulta" });
+  controlar(await deLimpieza.getByRole("button").count() === 3 && await deConsulta.getByRole("button").count() === 2, "las elecciones no son las de la API");
+  controlar(!(await deConsulta.getByRole("button", { name: "Lo atiende otro profesional" }).count()), "ofrece otro profesional sin que la API diga quién");
+  await deLimpieza.getByRole("button", { name: "Lo atiende otro profesional" }).click();
+  await deLimpieza.getByRole("group", { name: "Quién lo atiende" }).getByRole("button", { name: ANA_DEMO.nombre }).click();
+  await deLimpieza.getByText(`Pasa a la agenda de ${ANA_DEMO.nombre}, a la misma hora.`).waitFor();
+  controlar(cambiosDe(pedidos).length === 1, "elegir antes de guardar mandó algo");
+  await capturarAusencias(pagina, "no-atiendo-resumen-y-turnos.png");
+
+  // Guardar: viaja la ausencia con lo elegido para cada turno. Ninguno se cancela.
+  await boton("Guardar").click();
+  await pagina.getByText("Listo: quedó cargada. Esos horarios ya no se ofrecen. Tenés 1 turno para mover: está acá arriba y en tu agenda.").waitFor();
+  const guardado = cambiosDe(pedidos)[1];
+  controlar(igual(guardado, ["POST", "/ausencias", { ...datos, turnos: [
+    { reserva_id: limpieza.reserva_id, eleccion: "otro", recurso_id: ANA_DEMO.recurso_id },
+    { reserva_id: consulta.reserva_id, eleccion: "mover" }] }]), `guardar mandó ${JSON.stringify(guardado)}`);
+  // La lista de las que vienen, con el resumen de la API y el rótulo, que acá sí se ve: es la pantalla del dueño.
+  const lista = pagina.getByRole("region", { name: "Las que vienen" });
+  await lista.getByText(resumen, { exact: true }).waitFor();
+  await lista.getByText("Vacaciones", { exact: true }).waitFor();
+  for (const nombre of ["Editar", "Acortar", "Borrar"])
+    controlar(await lista.getByRole("button", { name: `${nombre}: ${resumen}`, exact: true }).count() === 1, `falta «${nombre}»`);
+  // El turno que hay que mover queda arriba; el que pasó a la Dra. Ana, no: ya no cae en la ausencia del Dr. Luis.
+  await pendientes.getByText("16:00 a 16:30 · Consulta", { exact: false }).waitFor();
+  controlar(await pendientes.getByRole("listitem").count() === 1, "el turno que pasó a otro profesional sigue pendiente");
+  controlar((await pendientes.boundingBox()).y < (await cargar.boundingBox()).y, "los pendientes no están arriba del formulario");
+  controlar(await cargar.getByLabel("Desde", { exact: true }).inputValue() === hoyAr, "después de guardar, el formulario no empezó de cero");
+  await capturarAusencias(pagina, "no-atiendo-guardada.png");
+
+  // De vuelta en la agenda: «Hay que moverlos» va arriba de todo, antes de los botones y de los turnos del día.
+  await pagina.getByRole("link", { name: "Volver a la agenda" }).click();
+  await pendientes.getByText("16:00 a 16:30 · Consulta", { exact: false }).waitFor();
+  const [cajaPendientes, cajaBotones, cajaHoy] = [await pendientes.boundingBox(), await boton("Ocupar horario").boundingBox(),
+    await pagina.getByRole("region", { name: /^Hoy, / }).boundingBox()];
+  controlar(cajaPendientes.y < cajaBotones.y && cajaBotones.y < cajaHoy.y, "«Hay que moverlos» no está arriba de todo");
+  // En su día, el turno dice que hay que moverlo; el otro ya figura con la Dra. Ana. Y el rótulo no está en la agenda.
+  const masAdelante = pagina.getByRole("region", { name: "Más adelante" });
+  controlar(await masAdelante.locator("li", { hasText: "Consulta" }).getByText("Hay que moverlo", { exact: true }).count() === 1, "el turno no dice que hay que moverlo");
+  controlar(await masAdelante.locator("li", { hasText: "Limpieza dental" }).getByText(ANA_DEMO.nombre).count() === 1, "el turno no pasó a la Dra. Ana");
+  controlar(!(await pagina.getByText("Vacaciones", { exact: false }).count()), "el rótulo se ve en la agenda");
+  await capturarAusencias(pagina, "agenda-hay-que-moverlos.png", { entera: false });
+
+  // Las mismas tres elecciones, y acá valen al instante. «Lo atiendo igual» se puede deshacer.
+  controlar(await pendientes.getByRole("button", { name: "Hay que moverlo", pressed: true }).count() === 1, "el pendiente no figura para mover");
+  await pendientes.getByRole("button", { name: "Lo atiendo igual" }).click();
+  await pagina.getByText("Listo: el turno de las 16:00 lo atendés igual.").waitFor();
+  await pendientes.waitFor({ state: "detached" });
+  await boton("Deshacer").click();
+  await pagina.getByText("Listo: quedó para mover.").waitFor();
+  await pendientes.getByText("16:00 a 16:30 · Consulta", { exact: false }).waitFor();
+  const deLaAgenda = cambiosDe(pedidos).slice(2);
+  controlar(igual(deLaAgenda, [
+    ["POST", `/reservas/${consulta.reserva_id}/ausencia`, { reserva_id: consulta.reserva_id, eleccion: "atiendo" }],
+    ["POST", `/reservas/${consulta.reserva_id}/ausencia`, { reserva_id: consulta.reserva_id, eleccion: "mover" }]]), `desde la agenda mandó ${JSON.stringify(deLaAgenda)}`);
+
+  // La llave fue solo en X-Agenda: ni en la dirección, ni guardada, ni junto con una clave.
+  controlar(pedidos.every((p) => p.llave === LLAVE_AUSENCIAS && p.clave === null && !(p.ruta + p.query).includes(LLAVE_AUSENCIAS)), "la llave viajó mal");
+  controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]).includes(k), LLAVE_AUSENCIAS), "la llave quedó guardada");
+});
+
+prueba("no atiendo: unas horas que se repiten, lo mal cargado no viaja, y editar, acortar y borrar", async ({ contexto, base }) => {
+  const vacaciones = ausenciaDe({ recurso_id: LUIS.recurso_id, desde: enDias(20), hasta: enDias(30), rotulo: "vacaciones" }, "b".repeat(32));
+  const unDia = ausenciaDe({ desde: enDias(45) }, "c".repeat(32));
+  let vale = true;
+  const { pedidos } = await conAusencias(contexto, { ausencias: [vacaciones, unDia],
+    antes: () => (vale ? null : [401, { detail: "Ese link de la agenda no anda." }]) });
+  // Aunque en la pestaña haya quedado la clave del panel, esta pantalla no la manda nunca.
+  await contexto.addInitScript((clave) => sessionStorage.setItem("aparece-agenda-clave", clave), CLAVE_PANEL);
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(noAtiendoCon(base));
+  const cargar = pagina.getByRole("region", { name: "Cargar una ausencia" });
+  const lista = pagina.getByRole("region", { name: "Las que vienen" });
+  await lista.getByText(vacaciones.resumen, { exact: true }).waitFor();
+  controlar(await lista.getByRole("listitem").count() === 2, "no trae las dos ausencias");
+  // Una de un solo día no se acorta: se edita o se borra.
+  controlar(!(await lista.getByRole("button", { name: `Acortar: ${unDia.resumen}` }).count()), "ofrece acortar una de un solo día");
+  controlar(!(await pagina.getByRole("region", { name: "Hay que moverlos" }).count()), "sin turnos, muestra pendientes");
+
+  // Lo mal cargado se dice ahí mismo y no viaja.
+  await cargar.getByLabel("Desde", { exact: true }).fill(enDias(5));
+  await cargar.getByLabel(/^Hasta/).fill(enDias(3));
+  await boton("Ver el resumen").click();
+  await cargar.getByRole("alert").getByText("El último día no puede ser anterior al primero.").waitFor();
+  await cargar.getByLabel(/^Hasta/).fill(enDias(14));
+  await cargar.getByRole("button", { name: "Cada semana" }).click();
+  await boton("Ver el resumen").click();
+  await cargar.getByRole("alert").getByText("Si se repite cada semana, puede durar hasta 7 días seguidos.").waitFor();
+  // Unas horas: de un solo día, con la hora de fin después de la de inicio.
+  await cargar.getByRole("button", { name: "Unas horas" }).click();
+  controlar(!(await cargar.getByLabel(/^Hasta$/).count()), "con unas horas sigue pidiendo el último día");
+  await cargar.getByLabel("¿Qué día?").fill(enDias(3));
+  await cargar.getByLabel("Desde las").fill("14:00");
+  await cargar.getByLabel("Hasta las").fill("12:00");
+  await boton("Ver el resumen").click();
+  await cargar.getByRole("alert").getByText("La hora de fin tiene que ser posterior a la de inicio.").waitFor();
+  await cargar.getByLabel("Hasta las").fill("16:00");
+  await cargar.getByLabel(/^Se repite hasta/).fill(enDias(1));
+  await boton("Ver el resumen").click();
+  await cargar.getByRole("alert").getByText("La repetición no puede terminar antes de empezar.").waitFor();
+  controlar(!cambiosDe(pedidos).length, `mandó algo mal cargado: ${JSON.stringify(cambiosDe(pedidos))}`);
+
+  // Bien cargado: para todos, cada semana, con fin. El resumen es el de la API.
+  await cargar.getByLabel(/^Se repite hasta/).fill(enDias(40));
+  await capturarAusencias(pagina, "no-atiendo-unas-horas-se-repite.png");
+  await boton("Ver el resumen").click();
+  const porHoras = { desde: enDias(3), hora_desde: "14:00", hora_hasta: "16:00", repite_cada_dias: 7, repite_hasta: enDias(40) };
+  await cargar.getByRole("status").getByText(resumenDe({ ...porHoras, hasta: enDias(3), profesional: null }), { exact: true }).waitFor();
+  await cargar.getByText("No tenés turnos dados en ese tiempo.").waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", "/ausencias/vista", porHoras]), `la vista mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  // «Cambiar algo» vuelve con lo cargado; 00:00 en «Hasta las» es hasta el fin del día, y sin fin si se borra la fecha.
+  await boton("Cambiar algo").click();
+  controlar(await cargar.getByLabel("Desde las").inputValue() === "14:00", "al volver, perdió lo cargado");
+  await cargar.getByLabel("Hasta las").fill("00:00");
+  await cargar.getByLabel(/^Se repite hasta/).fill("");
+  await cargar.getByRole("button", { name: "Cada dos semanas" }).click();
+  await boton("Ver el resumen").click();
+  const hastaElFin = { desde: enDias(3), hora_desde: "14:00", hora_hasta: "24:00", repite_cada_dias: 14 };
+  await cargar.getByRole("status").getByText(", y se repite semana por medio, sin fecha de fin.", { exact: false }).waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", "/ausencias/vista", hastaElFin]), `la vista mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  await boton("Guardar").click();
+  await pagina.getByText("Listo: quedó cargada. Esos horarios ya no se ofrecen.", { exact: true }).waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", "/ausencias", { ...hastaElFin, turnos: [] }]), `guardar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  controlar(await lista.getByRole("listitem").count() === 3, "la nueva no aparece en la lista");
+
+  // Editar: el formulario se abre con lo que tenía, la vista es la de esa ausencia y guardar es un PUT.
+  await lista.getByRole("button", { name: `Editar: ${vacaciones.resumen}`, exact: true }).click();
+  const editar = pagina.getByRole("region", { name: "Cambiar esta ausencia" });
+  controlar(await editar.getByLabel("Desde", { exact: true }).inputValue() === enDias(20) && await editar.getByLabel(/^Hasta/).inputValue() === enDias(30), "editar no trae las fechas");
+  controlar(await editar.getByRole("button", { name: LUIS.nombre, pressed: true }).count() === 1 && await editar.getByRole("button", { name: "Vacaciones", pressed: true }).count() === 1,
+    "editar no trae de quién es ni el rótulo");
+  await editar.getByLabel(/^Hasta/).fill(enDias(28));
+  await boton("Ver el resumen").click();
+  await editar.getByRole("status").getByText("Va a quedar así").waitFor();
+  const cambiada = { recurso_id: LUIS.recurso_id, desde: enDias(20), hasta: enDias(28), repite_cada_dias: 0, rotulo: "vacaciones" };
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/ausencias/${vacaciones.id}/vista`, cambiada]), `la vista de editar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  await boton("Guardar").click();
+  await pagina.getByText("Listo: quedó cambiada.", { exact: true }).waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["PUT", `/ausencias/${vacaciones.id}`, { ...cambiada, turnos: [] }]), `editar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  const nueva = resumenDe({ ...cambiada, profesional: LUIS.nombre });
+  await lista.getByText(nueva, { exact: true }).waitFor();
+  controlar(!(await pagina.getByRole("region", { name: "Cambiar esta ausencia" }).count()), "después de guardar sigue editando");
+
+  // Acortar («vuelvo antes»): el nuevo último día.
+  const fila = lista.getByRole("listitem").filter({ hasText: LUIS.nombre });
+  await fila.getByRole("button", { name: `Acortar: ${nueva}`, exact: true }).click();
+  await fila.getByLabel("¿Cuál es el último día que no atendés?").fill(enDias(29));
+  await fila.getByRole("button", { name: "Acortar", exact: true }).click();
+  await fila.getByRole("alert").getByText("Elegí un día anterior al último que tenía", { exact: false }).waitFor();
+  await fila.getByLabel("¿Cuál es el último día que no atendés?").fill(enDias(24));
+  await fila.getByRole("alert").waitFor({ state: "detached" });
+  await capturarAusencias(pagina, "no-atiendo-lista-acortar.png");
+  await fila.getByRole("button", { name: "Acortar", exact: true }).click();
+  await pagina.getByText("Listo: quedó más corta. Lo que se abrió vuelve a ofrecerse.").waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/ausencias/${vacaciones.id}/acortar`, { hasta: enDias(24) }]), `acortar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  const corta = resumenDe({ ...cambiada, hasta: enDias(24), profesional: LUIS.nombre });
+  await lista.getByText(corta, { exact: true }).waitFor();
+
+  // Borrar: pregunta; si se dice que no, no manda nada.
+  const antes = cambiosDe(pedidos).length;
+  pagina.once("dialog", (d) => d.dismiss());
+  await lista.getByRole("button", { name: `Borrar: ${corta}`, exact: true }).click();
+  await pagina.waitForTimeout(300);
+  controlar(cambiosDe(pedidos).length === antes, "borró sin confirmación");
+  pagina.once("dialog", (d) => d.accept());
+  await lista.getByRole("button", { name: `Borrar: ${corta}`, exact: true }).click();
+  await pagina.getByText("Listo: la borraste. Esos horarios vuelven a ofrecerse.").waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/ausencias/${vacaciones.id}/baja`, {}]), `borrar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  controlar(await lista.getByRole("listitem").count() === 2 && !(await lista.getByText(LUIS.nombre, { exact: false }).count()), "la borrada sigue en la lista");
+  controlar(!(await sinCamposLibres(pagina)), "hay un campo para escribir");
+
+  // Siempre con la llave en X-Agenda y nunca con la clave del panel, aunque esté guardada en la pestaña.
+  controlar(pedidos.every((p) => p.llave === LLAVE_AUSENCIAS && p.clave === null && !(p.ruta + p.query).includes(LLAVE_AUSENCIAS)), "la llave viajó mal, o viajó la clave");
+  controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]).includes(k), LLAVE_AUSENCIAS), "la llave quedó guardada");
+
+  // Sin el link del dueño no se pide nada: ni con la clave del panel guardada. Y no hay dónde escribirla.
+  const cuantos = pedidos.length;
+  const sinLlave = await contexto.newPage();
+  await sinLlave.goto(noAtiendoCon(base, "consultorio-demo", ""));
+  await sinLlave.getByText("abrí el link privado que te pasó Aparecé", { exact: false }).waitFor();
+  await sinLlave.waitForTimeout(500);
+  controlar(pedidos.length === cuantos, "sin la llave pidió algo");
+  controlar(!(await sinLlave.locator("input").count()), "sin la llave ofrece entrar con otra cosa");
+  // Si el link deja de andar, lo dice y no muestra nada más.
+  vale = false;
+  pagina.once("dialog", (d) => d.accept());
+  await lista.getByRole("button", { name: /^Borrar: / }).first().click();
+  await pagina.getByText("Este link ya no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé.").waitFor();
+  controlar(!(await pagina.getByRole("region", { name: "Las que vienen" }).count()), "con el link vencido sigue mostrando las ausencias");
+});
+
+prueba("hoy no llego: en dos toques cierra desde ahora y muestra los turnos de hoy por hora", async ({ contexto, base }) => {
+  const [deHoy] = EJEMPLO.hoy_no_llego.turnos_de_hoy;
+  const ids = ["1", "2", "3"].map((n) => n.repeat(32));
+  const { pedidos } = await conAusencias(contexto, { dados: [
+    dadoDe(deHoy, { reserva_id: ids[0], dia: hoyAr, hora: "17:30", hora_fin: "18:00", inicial: "R." }),
+    dadoDe(deHoy, { reserva_id: ids[1], dia: hoyAr, hora: "16:00", hora_fin: "16:30", inicial: "P.", recurso_id: ANA_DEMO.recurso_id, otros: [LUIS] }),
+    dadoDe(deHoy, { reserva_id: ids[2], dia: hoyAr, hora: "15:00", hora_fin: "15:45", servicio: "Limpieza dental", inicial: "T.", otros: [] }),
+  ] });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  const pendientes = pagina.getByRole("region", { name: "Hay que moverlos" });
+  await pagina.goto(agendaCon(base));
+  await boton("Hoy no llego").click();
+  const panel = pagina.getByRole("region", { name: "Hoy no llego" });
+  await panel.getByText("No cancela ningún turno ni le avisa a nadie", { exact: false }).waitFor();
+  controlar(await panel.getByRole("button", { name: "Confirmar" }).isDisabled(), "deja confirmar sin decir quién");
+  controlar(!(await sinCamposLibres(panel)), "el panel tiene un campo");
+  // Toque 1: quién. Toque 2: confirmar.
+  await panel.getByRole("group", { name: "Quién no llega" }).getByRole("button", { name: LUIS.nombre }).click();
+  await panel.getByText(`${LUIS.nombre} no atiende hoy desde ahora.`).waitFor();
+  await capturarAusencias(pagina, "hoy-no-llego-quien.png", { entera: false, ver: panel });
+  controlar(!cambiosDe(pedidos).length, "cerró antes de confirmar");
+  await panel.getByRole("button", { name: "Confirmar" }).click();
+  const cerrada = ausenciaDe({ recurso_id: LUIS.recurso_id, desde: hoyAr, hora_desde: HORA_DE_CIERRE, hora_hasta: "24:00" }, "x");
+  await panel.getByText(`Listo. ${cerrada.resumen} Esos horarios ya no se ofrecen.`).waitFor();
+  controlar(igual(cambiosDe(pedidos), [["POST", "/ausencias/hoy", { recurso_id: LUIS.recurso_id }]]), `«Hoy no llego» mandó ${JSON.stringify(cambiosDe(pedidos))}`);
+  // Los turnos de hoy del Dr. Luis, por hora: primero el que viene antes. El de la Dra. Ana no está: ella atiende.
+  await panel.getByRole("heading", { name: "Quedaron 2 turnos de hoy adentro" }).waitFor();
+  const horas = await panel.getByRole("listitem").evaluateAll((lis) => lis.map((li) => li.querySelector("p").textContent));
+  controlar(igual(horas, ["15:00", "17:30"]), `los turnos de hoy: ${horas}`);
+  controlar(!(await panel.getByText("P.", { exact: false }).count()), "figura el turno de quien sí atiende");
+  controlar(await panel.getByRole("link", { name: "«No atiendo»" }).getAttribute("href") === `/reservar/agenda/ausencias/?n=consultorio-demo#k=${LLAVE_AUSENCIAS}`,
+    "el link para borrarla no lleva a «No atiendo»");
+  // Y quedan arriba de todo, para elegir qué se hace con cada uno. Ninguno se canceló.
+  await pendientes.getByText("2 turnos", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("Cancelado", { exact: true }).count()), "canceló un turno");
+  await capturarAusencias(pagina, "hoy-no-llego-turnos-de-hoy.png", { entera: false, ver: panel });
+  await panel.getByRole("button", { name: "Elegir qué hago con cada uno" }).click();
+  await pagina.waitForFunction(() => {
+    const y = document.querySelector("#hay-que-moverlos")?.getBoundingClientRect().top;
+    return y !== undefined && y >= 0 && y < 300;
+  });
+  // «Lo atiende otro profesional» pasa el turno al que la API dijo que está libre, y avisa que el aviso es del dueño.
+  const deLas1730 = pendientes.getByRole("listitem").filter({ hasText: "17:30" });
+  controlar(!(await pendientes.getByRole("listitem").filter({ hasText: "15:00" }).getByRole("button", { name: "Lo atiende otro profesional" }).count()),
+    "ofrece otro profesional sin que la API diga quién");
+  await deLas1730.getByRole("button", { name: "Lo atiende otro profesional" }).click();
+  controlar(cambiosDe(pedidos).length === 1, "pasó el turno sin decir a quién");
+  await deLas1730.getByRole("button", { name: ANA_DEMO.nombre }).click();
+  await pagina.getByText(`Listo: el turno de las 17:30 lo atiende ${ANA_DEMO.nombre}. A la persona no le llega ningún aviso: avisale vos.`).waitFor();
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/reservas/${ids[0]}/ausencia`, { reserva_id: ids[0], eleccion: "otro", recurso_id: ANA_DEMO.recurso_id }]),
+    `pasarlo mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  await pendientes.getByText("1 turno", { exact: true }).waitFor();
+  controlar(pedidos.every((p) => p.llave === LLAVE_AUSENCIAS && p.clave === null), "mandó la clave o le faltó la llave");
+
+  // El demo sin el link del dueño: ni los botones ni los turnos para mover.
+  const sinLlave = await contexto.newPage();
+  await sinLlave.goto(agendaCon(base, "consultorio-demo", ""));
+  await sinLlave.getByText("Negocio de demostración", { exact: false }).first().waitFor();
+  await sinLlave.locator("li").filter({ hasText: "15:00" }).first().waitFor();
+  controlar(!(await sinLlave.getByRole("link", { name: "No atiendo" }).count()) && !(await sinLlave.getByRole("button", { name: "Hoy no llego" }).count()),
+    "el demo sin el link ofrece «No atiendo» o «Hoy no llego»");
+  controlar(!(await sinLlave.getByRole("region", { name: "Hay que moverlos" }).count()) && !(await sinLlave.getByText("Hay que moverlo", { exact: false }).count()),
+    "el demo sin el link muestra los turnos para mover");
+});
+
+prueba("hoy no llego con un solo profesional es un toque; con la clave del panel los turnos para mover se ven y no se eligen", async ({ contexto, base }) => {
+  const [deHoy] = EJEMPLO.hoy_no_llego.turnos_de_hoy;
+  const id = "4".repeat(32);
+  const { pedidos } = await conAusencias(contexto, { real: true, profesionales: [LUIS],
+    dados: [dadoDe(deHoy, { reserva_id: id, dia: hoyAr, hora: "18:00", hora_fin: "18:30", otros: [] })] });
+  const pagina = await contexto.newPage();
+  await pagina.goto(agendaCon(base, "estetica-real"));
+  await pagina.getByRole("button", { name: "Hoy no llego", exact: true }).click();
+  const panel = pagina.getByRole("region", { name: "Hoy no llego" });
+  // No hay a quién elegir: es todo el negocio, y «Confirmar» ya está.
+  await panel.getByText("Hoy no se atiende más desde ahora.").waitFor();
+  controlar(!(await panel.getByRole("group", { name: "Quién no llega" }).count()), "con un solo profesional pregunta quién");
+  await panel.getByRole("button", { name: "Confirmar" }).click();
+  await panel.getByRole("heading", { name: "Quedó 1 turno de hoy adentro" }).waitFor();
+  controlar(igual(cambiosDe(pedidos), [["POST", "/ausencias/hoy", {}]]), `mandó ${JSON.stringify(cambiosDe(pedidos))}`);
+  // Para avisarle: en un negocio real, «Ver teléfono» está en el turno, acá y arriba. El número no viene en ninguna lista.
+  const pendientes = pagina.getByRole("region", { name: "Hay que moverlos" });
+  await pendientes.getByText("18:00 a 18:30", { exact: false }).waitFor();
+  controlar(await panel.getByRole("button", { name: "Ver teléfono" }).count() === 1 && await pendientes.getByRole("button", { name: "Ver teléfono" }).count() === 1,
+    "falta «Ver teléfono» en el turno que hay que avisar");
+  controlar(pedidos.every((p) => p.llave === LLAVE_AUSENCIAS && p.clave === null), "mandó la clave o le faltó la llave");
+
+  // Con la clave del panel (el equipo de Aparecé): los turnos para mover se ven, pero elegir y cerrar son del dueño.
+  const conClave = await contexto.newPage();
+  await conClave.goto(agendaCon(base, "estetica-real", ""));
+  await conClave.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await conClave.getByRole("button", { name: "Entrar" }).click();
+  const deAparece = conClave.getByRole("region", { name: "Hay que moverlos" });
+  await deAparece.getByText("18:00 a 18:30", { exact: false }).waitFor();
+  controlar(!(await deAparece.getByRole("button").count()), "con la clave del panel deja elegir qué se hace con un turno");
+  controlar(!(await conClave.getByRole("link", { name: "No atiendo" }).count()) && !(await conClave.getByRole("button", { name: "Hoy no llego" }).count()),
+    "con la clave del panel ofrece «No atiendo» o «Hoy no llego»");
+  controlar(cambiosDe(pedidos).length === 1, "con la clave del panel cambió algo");
+});
+
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();
@@ -3505,7 +3987,7 @@ const servidor = await servir();
 const base = `http://127.0.0.1:${servidor.address().port}`;
 const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const celular = { ...(devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) };
-if (process.env.CAPTURAS_TURNERA) Object.assign(celular, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+if (process.env.CAPTURAS_TURNERA || process.env.CAPTURAS_AUSENCIAS) Object.assign(celular, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 let fallas = 0;
 // SOLO=texto corre solo las pruebas cuyo nombre lo incluye.
 // PARTE=1/3 corre una de cada tres: con tres terminales (1/3, 2/3 y 3/3) corren todas a la vez, y ninguna dos veces.

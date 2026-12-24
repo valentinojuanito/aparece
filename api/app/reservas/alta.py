@@ -343,7 +343,8 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
     servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
                           .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
     excepciones = s.scalars(select(Excepcion).where(
-        Excepcion.negocio_id == negocio.id, Excepcion.recurso_id.is_(None), Excepcion.hasta > momento)
+        Excepcion.negocio_id == negocio.id, Excepcion.recurso_id.is_(None), Excepcion.hasta > momento,
+        Excepcion.repite_cada == 0)
         .order_by(Excepcion.desde, Excepcion.id)).all()
     # model_construct: lo que ya está guardado se muestra como está, aunque se haya cargado con SQL y hoy no pasaría.
     return Ficha.model_construct(

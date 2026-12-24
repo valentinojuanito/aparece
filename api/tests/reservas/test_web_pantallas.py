@@ -32,6 +32,8 @@ PANTALLAS = WEB / "app"
 AGENDA = PANTALLAS / "reservar" / "agenda" / "page.tsx"
 # «Mis horarios» (la turnera): se abre como la agenda, con el link del dueño o con la clave del panel.
 HORARIOS = PANTALLAS / "reservar" / "agenda" / "horarios" / "page.tsx"
+# «No atiendo» (las ausencias): se abre solo con el link del dueño; la clave del panel acá no entra.
+AUSENCIAS = PANTALLAS / "reservar" / "agenda" / "ausencias" / "page.tsx"
 # El paso de la dirección de onrender.com a la propia: manda la dirección entera a la nueva, sin decidir nada con ella. Tiene
 # su propio test (test_la_mudanza_…) y por eso queda afuera de los que miran que las pantallas no la lean.
 MUDANZA = PANTALLAS / "reservar" / "_lib" / "mudanza.tsx"
@@ -66,14 +68,30 @@ def test_las_pantallas_estan_dentro_del_modulo():
 def test_la_agenda_manda_la_clave_solo_a_la_agenda_y_al_panel():
     codigo = _codigo(AGENDA)
     # Las únicas rutas que arma: la agenda del negocio, las del panel para marcar la asistencia o cancelar, y los links
-    # a la página para compartir (de la web, sin clave ni llave) y a «Mis horarios» (con la llave después de «#»).
+    # a la página para compartir (de la web, sin clave ni llave), a «Mis horarios» y a «No atiendo» (con la llave
+    # después de «#»).
     rutas = set(re.findall(r"`(/[a-z/]+)", codigo))
-    assert rutas == {"/negocios/", "/admin/reservas/", "/reservar/compartir/", "/reservar/agenda/horarios/"}, rutas
+    assert rutas == {"/negocios/", "/admin/reservas/", "/reservar/compartir/", "/reservar/agenda/horarios/",
+                     "/reservar/agenda/ausencias/"}, rutas
     assert "/reservar/agenda/horarios/?n=${encodeURIComponent(datos.negocio_id)}${llave ? `#k=${llave}` : \"\"}" in codigo
+    # «No atiendo» es del dueño: el link lleva siempre su llave y se ofrece solo con ella (dentro de «para»).
+    assert "const noAtiendo = `/reservar/agenda/ausencias/?n=${encodeURIComponent(datos.negocio_id)}#k=${llave}`;" in codigo
+    assert codigo.count("{noAtiendo}") == 2 and "href={noAtiendo}" in codigo and "noAtiendo={noAtiendo}" in codigo
+    assert "const para = llave && datos.con_clave ? datos.para_ocupar : null;" in codigo
+    for uso in ("href={noAtiendo}", "noAtiendo={noAtiendo}"):  # los dos, adentro de un «{para && …»
+        antes = codigo[:codigo.index(uso)]
+        assert antes.rfind("{para && ") > antes.rfind("\n      )}\n"), uso
     assert codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
-    # Los paneles de ocupar y cerrar no hablan con la API ni ven la llave: los manda la página.
-    paneles = _codigo(AGENDA.parent / "ocupar.tsx")
-    assert not [p for p in ("fetch(", "X-Agenda", "llave", "Storage", "location.") if p in paneles]
+    # «Hoy no llego» y lo que se elige para un turno que hay que mover salen por el mismo pedido, a la agenda de ese
+    # negocio; elegir es del dueño: sin su link, la lista se ve y nada más.
+    assert "`${rutaAgenda}/ausencias/hoy`" in codigo and "`${rutaAgenda}/reservas/${encodeURIComponent(t.reserva_id)}/ausencia`" in codigo
+    assert "alElegir={llave ? resolver : undefined}" in codigo
+    # Los paneles (ocupar, cerrar, «Hoy no llego») y la lista de los turnos que hay que mover no hablan con la API ni
+    # ven la llave: los manda la página.
+    for panel in ("ocupar.tsx", "hoy-no-llego.tsx", "ausencias/turnos.tsx"):
+        paneles = _codigo(AGENDA.parent / panel)
+        assert not [p for p in ("fetch(", "X-Agenda", "llave", "Storage", "location.") if p in paneles], panel
+        assert "dangerouslySetInnerHTML" not in paneles and "<textarea" not in paneles, panel
     # La clave queda solo en la pestaña: nunca en localStorage ni en una cookie.
     assert "sessionStorage" in codigo and "localStorage" not in codigo and "document.cookie" not in codigo
 
@@ -104,6 +122,61 @@ def test_mis_horarios_manda_la_llave_o_la_clave_solo_a_la_turnera_de_ese_negocio
         assert not [p for p in ("fetch(", "X-Agenda", "X-Clave", "Storage", "location.") if p in texto], pieza.name
     for archivo in (HORARIOS, *piezas, *ALTA):
         assert "dangerouslySetInnerHTML" not in _codigo(archivo), archivo.name
+
+
+def test_no_atiendo_manda_la_llave_solo_a_la_agenda_de_ese_negocio_y_no_tiene_campos_libres():
+    codigo = _codigo(AUSENCIAS)
+    # Lo único que arma: las rutas de la agenda de ese negocio y el link para volver a la agenda, con la llave después
+    # de «#». Un solo pedido, siempre con la llave en X-Agenda; la clave del panel acá no existe.
+    assert set(re.findall(r"`(/[a-z/]+)", codigo)) == {"/negocios/", "/reservar/agenda/"}
+    assert codigo.count("fetch(") == codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
+    assert 'const encabezados: Record<string, string> = { "X-Agenda": llave };' in codigo
+    assert codigo.count("X-Agenda") == 1 and "clave" not in codigo.lower()
+    # Sin la llave no se pide nada: ni la lista.
+    assert "if (!FORMA_ID.test(negocioId) || !llave) return;" in codigo
+    # La llave sale solo de lo que va después de «#» y no se guarda en ningún lado.
+    assert "/^#k=([A-Za-z0-9_-]{43})$/.exec(window.location.hash)" in codigo and codigo.count("window.location") == 1
+    assert not [p for p in ("location.search", "location.href", "Storage", "document.cookie") if p in codigo]
+    layout = _codigo(AUSENCIAS.parent / "layout.tsx")
+    assert "index: false" in layout and 'referrer: "no-referrer"' in layout
+    # Lo demás de la pantalla no habla con la API ni ve la llave: lo manda la página.
+    piezas = [AUSENCIAS.parent / nombre for nombre in ("formulario.tsx", "lista.tsx", "turnos.tsx")]
+    assert sorted(AUSENCIAS.parent.glob("*.ts*")) == sorted([AUSENCIAS, AUSENCIAS.parent / "layout.tsx", *piezas])
+    for pieza in piezas:
+        texto = _codigo(pieza)
+        assert not [p for p in ("fetch(", "X-Agenda", "X-Clave", "llave", "Storage", "location.") if p in texto], pieza.name
+    # Regla 3: ningún campo para escribir (ni un motivo, ni una nota). Solo fechas y horas; lo demás se elige.
+    for archivo in (AUSENCIAS, *piezas, AGENDA.parent / "hoy-no-llego.tsx"):
+        texto = _codigo(archivo)
+        assert "dangerouslySetInnerHTML" not in texto and "<textarea" not in texto and "<select" not in texto, archivo.name
+        assert set(re.findall(r'<input\s+type="(\w+)"', texto)) <= {"date", "time"}, archivo.name
+        assert texto.count("<input") == len(re.findall(r'<input\s+type="(?:date|time)"', texto)), archivo.name
+    # El resumen es el de la API, y antes de guardar se pide la vista: «Guardar» no existe sin ella.
+    formulario = _codigo(AUSENCIAS.parent / "formulario.tsx")
+    assert "{vista.resumen}" in formulario and "{a.resumen}" in _codigo(AUSENCIAS.parent / "lista.tsx")
+    assert formulario.index("{vista ? (") < formulario.index('"Guardar"') < formulario.index("<form")
+    assert "if (!vista) return;" in formulario
+
+
+def test_el_rotulo_de_una_ausencia_lo_ve_solo_el_dueno():
+    """El rótulo («Vacaciones», «Trámite»…) es de una lista fija que manda la API y se ve solo en «No atiendo», con el
+    link del dueño: la web no lo escribe en ningún lado ni lo muestra en una pantalla pública."""
+    from app.reservas.ausencias import ROTULOS
+
+    del_dueno = PANTALLAS / "reservar" / "agenda"
+    for archivo in MODULO:
+        codigo = _codigo(archivo)
+        if del_dueno not in archivo.parents:
+            assert "rotulo" not in codigo.lower() and "rótulo" not in codigo.lower(), archivo
+        # Ni los códigos ni los nombres de la lista están escritos en la web: llegan con la respuesta, solo al dueño.
+        for nombre in (n for n in ROTULOS.values() if n != "Vacaciones"):
+            assert nombre not in codigo, (archivo, nombre)
+        assert not re.search(r"""["'`](?:%s)["'`]""" % "|".join(ROTULOS), codigo), archivo
+    # En la agenda, que se puede abrir sin la llave (el demo) o con la clave del panel, no hay rótulo de ausencias: el
+    # único que muestra es el de un horario ocupado (por dónde se dio), que es otra lista.
+    for archivo in (AGENDA, AGENDA.parent / "hoy-no-llego.tsx", AUSENCIAS.parent / "turnos.tsx"):
+        assert "rotulos" not in _codigo(archivo), archivo.name
+    assert "a.rotulo" in _codigo(AUSENCIAS.parent / "lista.tsx")
 
 
 def test_del_csv_de_turnos_ya_dados_salen_solo_cuatro_datos():
@@ -304,6 +377,38 @@ def test_las_respuestas_de_ejemplo_son_las_de_la_api():
     # Lo simulado se dice: el demo no se indexa ni lleva datos estructurados.
     assert ejemplo["pagina_demo"]["indexable"] is False and ejemplo["pagina_demo"]["json_ld"] is None
     assert ejemplo["pagina_demo"]["ficha"]["texto_del_negocio"]["nota"] == NOTA_DEL_TEXTO
+
+
+def test_las_respuestas_de_ejemplo_de_no_atiendo_son_las_de_la_api():
+    """Lo que contesta la API de mentira de «No atiendo» y «Hoy no llego» en web/scripts/probar-reservas.mjs sale de acá
+    (el script le corre las fechas): los mismos campos que los modelos, los rótulos de la lista fija y los resúmenes
+    que arma el código, letra por letra."""
+    from datetime import date
+
+    from app.reservas import ausencias
+
+    ejemplo = json.loads((WEB / "scripts" / "reservas-ejemplo.json").read_text(encoding="utf-8"))
+    for clave, modelo in [("ausencias", ausencias.Ausencias), ("ausencia_vista", ausencias.VistaPrevia),
+                          ("hoy_no_llego", ausencias.HoyNoLlego)]:
+        assert modelo.model_validate(ejemplo[clave]).model_dump(mode="json") == ejemplo[clave], clave
+    todo, de_hoy = ejemplo["ausencias"], ejemplo["hoy_no_llego"]
+    assert {r["id"]: r["nombre"] for r in todo["rotulos"]} == ausencias.ROTULOS
+    hoy = date.fromisoformat(todo["hoy"])
+    for a in (*todo["ausencias"], de_hoy["ausencia"]):
+        assert a["resumen"] == ausencias.resumir(
+            a["profesional"], date.fromisoformat(a["desde"]), date.fromisoformat(a["hasta"]), a["hora_desde"],
+            a["hora_hasta"], a["repite_cada_dias"], a["repite_hasta"] and date.fromisoformat(a["repite_hasta"]), hoy), a
+        assert a["rotulo"] is None or a["rotulo"] in ausencias.ROTULOS
+        assert a["se_puede_acortar"] == bool(a["repite_cada_dias"] or (a["hora_desde"] is None and a["desde"] != a["hasta"]))
+    assert ejemplo["ausencia_vista"]["resumen"] == todo["ausencias"][0]["resumen"]
+    # De la persona, solo la inicial; y los pendientes son los que nadie dijo que se atienden igual.
+    turnos = [*ejemplo["ausencia_vista"]["turnos"], *todo["pendientes"], *de_hoy["pendientes"], *de_hoy["turnos_de_hoy"]]
+    assert all(re.fullmatch(r"[A-ZÁÉÍÓÚÑ]\.", t["inicial"]) for t in turnos)
+    assert all(t["eleccion"] == "mover" for t in (*todo["pendientes"], *de_hoy["pendientes"]))
+    # A quién se le puede pasar un turno es otro profesional del negocio, nunca el mismo.
+    nombres = {p["recurso_id"]: p["nombre"] for p in todo["profesionales"]}
+    for t in turnos:
+        assert all(nombres.get(o["recurso_id"]) == o["nombre"] != t["profesional"] for o in t["otros"]), t
 
 
 def test_el_buscador_no_reserva_no_guarda_nada_y_lo_que_se_escribe_no_va_en_la_direccion():

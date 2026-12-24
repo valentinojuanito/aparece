@@ -124,7 +124,7 @@ Mientras los negocios reales no estén habilitados (`RESERVAS_SOLO_DEMO` en `1`)
    - Toca *Liberar* y la hora vuelve.
 4. Mostrale *Recordar por WhatsApp*, en los turnos de hoy y mañana: abre su WhatsApp con el mensaje escrito, lo lee y lo manda él. Si la persona contesta que no puede, cancela el turno en la agenda y la persona reserva otro día. (Mientras `RESERVAS_SOLO_DEMO` esté en 1, el botón aparece solo en los negocios marcados «de prueba»: para probarlo vos, tildá *Es un negocio de prueba* en el paso 1 del alta. En el de un cliente, dejalo sin tildar.)
    Mostrale también *Ver teléfono*, en cada turno confirmado: el teléfono de la persona no va en los mails, se ve ahí. Para un turno que ya no está en la lista (uno cancelado, o una seña que entró sin turno), abajo está *Buscar el teléfono de un turno*: copia el número de reserva del mail. En un negocio de demostración no aparece.
-5. Mostrale *Cerrar días*, para las vacaciones o cualquier día que no atienda. Los turnos que ya estaban reservados **siguen en pie**: la pantalla dice cuántos son y tiene que avisarles él.
+5. Mostrale *No atiendo* y *Hoy no llego*, para cuando no puede atender: está en «Qué hacer cuando no podés atender», abajo. *Cerrar días* sigue estando, para cerrar días enteros de todo el negocio. Con cualquiera de los tres, los turnos que ya estaban reservados **siguen en pie**: le quedan arriba de todo, en *Hay que moverlos*, y tiene que avisarles él.
 6. Mostrale *Feriados que vienen*, abajo en su agenda: están cerrados solos. Si uno sí atiende, toca *Abrir ese día*. Si ya tenía un turno dado en un feriado, lo ve con el aviso «Es feriado»: el turno sigue en pie, y si no lo va a atender lo cancela él.
 7. Mostrale *Vino* y *Faltó*, que aparecen cuando termina el turno. Si se equivoca, tiene 24 horas para tocar *Deshacer*. Con 10 turnos marcados en una semana, arriba le sale su tasa de faltas; con menos dice «sin datos suficientes». Si se olvidó, los de los últimos 7 días están en *Días anteriores*.
 
@@ -133,6 +133,29 @@ La frase para que le quede: «Cada vez que des un turno por WhatsApp o por telé
 (Cuando un negocio use su propio sistema de turnos conectado al puente, lo que anote allá ya ocupa la hora. Hoy no hay ninguno conectado: ver [`agendas.md`](agendas.md).)
 
 Si la hora ya tiene una reserva, le dice «Ya hay una reserva a esa hora» y no cambia nada: gana la que estaba primero.
+
+## Qué hacer cuando no podés atender
+
+Para leérselo al dueño, o mandárselo tal cual.
+
+**Sabés de antes que no vas a estar** (vacaciones, un curso, un trámite, los jueves a la tarde). En tu agenda, tocá **No atiendo**:
+
+1. Elegí quién no atiende (todos o un profesional), desde qué día y hasta cuál. Puede ser todo el día o unas horas, y repetirse cada semana o cada dos.
+2. Tocá *Ver el resumen*. Te dice en una frase cómo va a quedar y te muestra los turnos que ya diste en ese tiempo.
+3. Por cada turno, elegí: *Lo atiendo igual*, *Lo atiende otro profesional* (sale solo si hay otro libre a esa hora) o *Hay que moverlo*.
+4. Tocá *Guardar*. Desde ese momento, esos horarios no se ofrecen más.
+
+**Se te complicó hoy.** Tocá **Hoy no llego**, elegí quién y *Confirmar*. Se cierra desde ese momento hasta el final del día, y te muestra los turnos de hoy por hora: avisale primero a quien viene antes.
+
+Lo que tenés que saber:
+
+- **Ningún turno se cancela ni se mueve solo, y a nadie le llega un aviso.** Avisale vos: en cada turno tenés *Ver teléfono*.
+- Los turnos que quedaron sin resolver están **arriba de todo en tu agenda**, en *Hay que moverlos*, hasta que elijas qué hacés con cada uno.
+- *Hay que moverlo* no lo mueve: lo arreglás con la persona. Si no puede venir, cancelá el turno desde la agenda y reserva otro día con tu link.
+- ¿Volvés antes? En *No atiendo*, tocá *Acortar*. ¿Te equivocaste? *Borrar*. Esos horarios vuelven a ofrecerse.
+- El rótulo (Vacaciones, Trámite…) es para vos. No lo ve quien reserva.
+
+Cómo se ve: `docs/reservas/capturas-ausencias/`.
 
 ## 5. Poner el link donde lo ven sus clientes
 
