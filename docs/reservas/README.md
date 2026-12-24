@@ -128,7 +128,7 @@ npm i --no-save playwright
 node scripts/probar-reservas.mjs
 ```
 
-Con la API local corriendo y su `ADMIN_CLAVE`, suma la prueba de punta a punta del alta: da de alta un negocio de prueba, ocupa un horario desde su agenda y mira que no salga en `/reservar`. Las dos variables van en la misma terminal: `API_LOCAL=http://localhost:8000` y `CLAVE_PANEL` con la clave de esa API.
+Con la API local corriendo y su `ADMIN_CLAVE`, suma la prueba de punta a punta del alta: da de alta un negocio de prueba, ocupa un horario desde su agenda y mira que no salga en `/reservar`. Las dos variables van en la misma terminal: `API_LOCAL=http://localhost:8000` y `CLAVE_PANEL` con la clave de esa API. Con las mismas dos corre el recorrido completo con el Consultorio Demo, sin interceptar nada: una persona reserva, el dueño carga las vacaciones de un profesional, el turno queda para mover, sale el aviso por WhatsApp y la persona lo pasa a otro día con el link; al final deja la demo como nueva. Para ese recorrido la API tiene que arrancar con `RESERVAS_WEB_URL=http://localhost:3000` (de ahí sale el link del aviso).
 
 **El video del demo, en tu compu** (día 7). Con la API corriendo en `http://localhost:8000` (la semilla y uvicorn de arriba) y la web armada con `npm run build`, desde `web`:
 

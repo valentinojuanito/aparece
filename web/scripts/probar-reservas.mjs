@@ -4465,6 +4465,181 @@ prueba("reprogramar: el link de un negocio de demostración lo dice y el turno n
 });
 
 
+// --- Reprogramar: el dueño ---
+// En su agenda: «Avisar por WhatsApp» en el turno que hay que mover y «Devolver la seña» cuando la persona canceló.
+
+prueba("reprogramar, el dueño: avisa por WhatsApp de a un turno sin ver el teléfono ni el link, y marca la seña que ya devolvió", async ({ contexto, base }) => {
+  const id = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const LLAVE = "Rp7-_".repeat(8) + "abc";
+  const porMover = (cambios = {}) => ({ reserva_id: id, dia: mananaAr, hora: "09:00", hora_fin: "09:45", servicio: "Limpieza",
+    profesional: "Dra. Ana Demo", inicial: "J.", estado: "confirmada", eleccion: "mover", otros: [], ...cambios });
+  let avisados = [];
+  let devoluciones = [{ pago_id: "9f8e7d6c5b4a39281706f5e4d3c2b1a0", reserva_id: id.replace("a1", "b2"), monto: 5000,
+    texto: "Devolver la seña de $5.000", dia: mananaAr, hora: "11:00", servicio: "Limpieza", inicial: "M." }];
+  const agenda = (conLlave) => ({
+    ...agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: id })] }),
+    por_mover: [porMover(), porMover({ reserva_id: id.replace("a1", "c3"), hora: "10:00", hora_fin: "10:45", estado: "retenida" })],
+    cambios_avisados: avisados, devoluciones, para_ocupar: conLlave ? agendaDe({ conClave: true }).para_ocupar : null,
+  });
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.metodo === "POST" && p.ruta.endsWith("/hecha")) {
+      devoluciones = [];
+      return [200, { devoluciones }];
+    }
+    return [200, agenda(!!p.llave)];
+  });
+  // La API de verdad redirige a wa.me (lo prueba test_reprogramar.py). Acá se anota lo que mandó el formulario.
+  const formularios = [];
+  await contexto.route("**/aviso-de-cambio", async (ruta) => {
+    const p = ruta.request();
+    formularios.push({ metodo: p.method(), url: p.url(), cuerpo: p.postData(), referer: p.headers().referer ?? null });
+    avisados = [id];
+    return ruta.fulfill({ status: 200, contentType: "text/html", body: "Hola Juana, 5491155551234 /turnos/cambiar/#t=secreto" });
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const boton = pagina.getByRole("button", { name: "Avisar por WhatsApp" });
+  await boton.waitFor();
+  // Uno solo: el que está pagando la seña todavía no es un turno confirmado, y no hay un «avisar a todos».
+  controlar(await boton.count() === 1, `botones de avisar: ${await boton.count()}`);
+  await pagina.getByText("Una seña para devolver").waitFor();
+  await pagina.getByText("Devolver la seña de $5.000").waitFor();
+  await capturarReprogramar(pagina, "dueno-1-avisar-y-devolver.png");
+  const [otra] = await Promise.all([contexto.waitForEvent("page"), boton.click()]);
+  await otra.waitForLoadState();
+  controlar(await otra.evaluate(() => window.opener) === null, "la pestaña de WhatsApp puede tocar la agenda");
+  const [f] = formularios;
+  controlar(formularios.length === 1 && f.metodo === "POST" && f.cuerpo === `llave=${LLAVE}` && !f.url.includes(LLAVE)
+    && f.url.endsWith(`/api/reservas/negocios/estetica-real/agenda/reservas/${id}/aviso-de-cambio`), JSON.stringify(f));
+  controlar(!f.referer, `mandó de dónde venía: ${f.referer}`);
+  await otra.close();
+  await pagina.bringToFront();
+  await pagina.getByRole("button", { name: "Avisar de nuevo" }).waitFor({ timeout: 20000 });
+  await pagina.getByText("Si avisás de nuevo, el link anterior deja de andar.", { exact: false }).waitFor();
+  controlar(!/5555|Juana|secreto/.test(await pagina.content()), "el teléfono, el nombre o el link de la persona quedaron en la agenda");
+  // La seña: la devuelve él desde su Mercado Pago; acá solo la marca.
+  await pagina.getByRole("button", { name: "Ya la devolví" }).click();
+  await pagina.getByText("Listo: quedó marcada como devuelta.").waitFor();
+  await pagina.getByText("Una seña para devolver").waitFor({ state: "detached" });
+  const marcas = pedidos.filter((p) => p.metodo === "POST");
+  controlar(marcas.length === 1 && marcas[0].llave === LLAVE && !marcas[0].clave
+    && marcas[0].ruta === "/api/reservas/negocios/estetica-real/agenda/devoluciones/9f8e7d6c5b4a39281706f5e4d3c2b1a0/hecha",
+    `marcó: ${JSON.stringify(marcas)}`);
+  await capturarReprogramar(pagina, "dueno-2-avisado.png");
+  // Con la clave del panel (Aparecé) se ve lo pendiente, pero ni se avisa ni se marca: es del dueño.
+  devoluciones = [{ pago_id: "9f8e7d6c5b4a39281706f5e4d3c2b1a0", reserva_id: id, monto: 5000, texto: "Devolver la seña de $5.000",
+    dia: mananaAr, hora: "11:00", servicio: "Limpieza", inicial: "M." }];
+  const panel = await contexto.newPage();
+  await panel.addInitScript((c) => sessionStorage.setItem("aparece-agenda-clave", c), CLAVE_PANEL);
+  await panel.goto(`${base}/reservar/agenda/?n=estetica-real`);
+  await panel.getByText("Devolver la seña de $5.000").waitFor();
+  controlar(!(await panel.getByRole("button", { name: /Avisar|Ya la devolví/ }).count()), "con la clave del panel deja avisar o marcar");
+});
+
+// El recorrido completo con el Consultorio Demo, contra la API de verdad (sin interceptar nada): las vacaciones de un
+// profesional, un turno que hay que mover, el aviso por WhatsApp y la persona que lo pasa a otro día. Al final deja la demo
+// como nueva. Corre con API_LOCAL y CLAVE_PANEL, y la API con RESERVAS_WEB_URL=http://localhost:3000.
+const RECORRIDO_DEMO = "de punta a punta con la API local: vacaciones de un profesional, un turno que hay que mover y la persona que lo pasa a otro día";
+if (API_LOCAL && process.env.CLAVE_PANEL) {
+  prueba(RECORRIDO_DEMO, async ({ contexto }) => {
+    const web = await servir(3000, "localhost");
+    try {
+      await deVacacionesAOtroDia(contexto, "http://localhost:3000");
+    } finally {
+      web.closeAllConnections?.();
+      await new Promise((listo) => web.close(listo));
+    }
+  });
+} else console.log(`— Sin API_LOCAL y CLAVE_PANEL no corre: ${RECORRIDO_DEMO}`);
+
+async function deVacacionesAOtroDia(contexto, base) {
+  const api = `${API_LOCAL}/api/reservas`;
+  const demo = "consultorio-demo";
+  const pedir = contexto.request;
+  const bien = async (r, que) => {
+    if (!r.ok()) throw new Error(`${que}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  // El link del dueño (lo saca Aparecé con la clave) y la demo limpia antes de empezar.
+  const { llave } = await bien(await pedir.post(`${api}/admin/negocios/${demo}/agenda/link`, { headers: { "X-Clave": process.env.CLAVE_PANEL } }), "el link del dueño");
+  const dueno = { "X-Agenda": llave };
+  await bien(await pedir.post(`${api}/negocios/${demo}/agenda/demo/reinicio`, { headers: dueno }), "dejar la demo como nueva");
+  try {
+    // Una persona reserva una limpieza con el Dr. Luis, de acá a unos días (sin seña: queda confirmada).
+    const dia = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const libres = await bien(await pedir.get(`${api}/negocios/${demo}/horarios?servicio_id=demo-limpieza&desde=${dia(3)}&hasta=${dia(12)}`), "los horarios");
+    const elegido = libres.horarios.find((h) => h.recurso.id === "demo-dr-luis");
+    if (!elegido) throw new Error("el Dr. Luis Demo no tiene horarios en los próximos días");
+    const reserva = await bien(await pedir.post(`${api}/reservas`, { data: { horario_id: elegido.horario_id, nombre: "Juana Prueba", telefono: "11 5555-0001" } }), "reservar");
+    controlar(reserva.estado === "confirmada", `la reserva quedó ${reserva.estado}`);
+    const diaDelTurno = elegido.inicio.slice(0, 10);
+    const horaDelTurno = elegido.inicio.slice(11, 16);
+
+    // El dueño carga las vacaciones del Dr. Luis ese día: ve el turno antes de guardar y lo deja para mover.
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${base}/reservar/agenda/ausencias/?n=${demo}#k=${llave}`);
+    const cargar = pagina.getByRole("region", { name: "Cargar una ausencia" });
+    await cargar.getByRole("group", { name: "Quién no atiende" }).getByRole("button", { name: "Dr. Luis Demo" }).click();
+    await cargar.getByLabel("Desde", { exact: true }).fill(diaDelTurno);
+    await cargar.getByLabel(/^Hasta/).fill(diaDelTurno);
+    await cargar.getByRole("group", { name: "Rótulo" }).getByRole("button", { name: "Vacaciones" }).click();
+    await cargar.getByRole("button", { name: "Ver el resumen", exact: true }).click();
+    await cargar.getByRole("heading", { name: "Hay 1 turno ya dado" }).waitFor();
+    controlar(await cargar.getByRole("listitem").filter({ hasText: `${horaDelTurno} a` }).count() === 1, "la vista previa no muestra el turno");
+    controlar(await cargar.getByRole("button", { name: "Hay que moverlo", pressed: true }).count() === 1, "sin elegir, no queda para mover");
+    await cargar.getByRole("button", { name: "Guardar", exact: true }).click();
+    await pagina.getByRole("region", { name: "Hay que moverlos" }).getByText(`${horaDelTurno} a`, { exact: false }).waitFor();
+    // Nada se canceló: el turno sigue confirmado, y ese día el Dr. Luis ya no se ofrece.
+    const sigue = await bien(await pedir.post(`${api}/reservas/${reserva.reserva_id}/consulta`, { data: { telefono: "11 5555-0001" } }), "ver la reserva");
+    controlar(sigue.estado === "confirmada", `cargar la ausencia dejó el turno ${sigue.estado}`);
+    const despues = await bien(await pedir.get(`${api}/negocios/${demo}/horarios?servicio_id=demo-limpieza&desde=${diaDelTurno}&hasta=${diaDelTurno}`), "los horarios de ese día");
+    controlar(despues.horarios.every((h) => h.recurso.id !== "demo-dr-luis"), "el Dr. Luis sigue ofreciendo horarios en sus vacaciones");
+    controlar(!JSON.stringify(despues).toLowerCase().includes("vacaciones"), "la respuesta pública dice por qué no atiende");
+
+    // En su agenda, el turno está arriba de todo con «Avisar por WhatsApp».
+    await pagina.goto(`${base}/reservar/agenda/?n=${demo}#k=${llave}`);
+    await pagina.getByRole("region", { name: "Hay que moverlos" }).getByRole("button", { name: "Avisar por WhatsApp" }).waitFor();
+    // El botón manda un formulario y la API contesta con la redirección a WhatsApp. La prueba no sale a wa.me: pide lo
+    // mismo sin seguir la redirección y lee el mensaje que quedaría escrito.
+    const aviso = await pedir.post(`${api}/negocios/${demo}/agenda/reservas/${reserva.reserva_id}/aviso-de-cambio`, { form: { llave }, maxRedirects: 0 });
+    controlar(aviso.status() === 303, `el aviso respondió ${aviso.status()}`);
+    const destino = new URL(aviso.headers().location);
+    const mensaje = destino.searchParams.get("text") ?? "";
+    // En un demo va sin número y con un nombre inventado: nunca el de quien probó.
+    controlar(destino.hostname === "wa.me" && destino.pathname === "/" && !mensaje.includes("Juana") && !/5555/.test(aviso.headers().location), `el aviso del demo: ${aviso.headers().location}`);
+    const link = mensaje.split(/\s+/).find((parte) => parte.startsWith(`${base}/turnos/cambiar/`));
+    controlar(!!link, `el mensaje no trae el link para cambiar: ${mensaje}`);
+
+    // La persona abre el link, elige otro horario y confirma.
+    const persona = await contexto.newPage();
+    await persona.goto(link);
+    await persona.getByRole("heading", { level: 1, name: /Consultorio Demo no va a poder atenderte en tu turno de Limpieza/ }).waitFor();
+    await persona.getByRole("button", { name: "Elegir otro horario" }).click();
+    const horas = persona.getByRole("region", { name: "Elegí el horario nuevo" }).getByRole("button", { name: /^\d\d:\d\d,/ });
+    await horas.first().waitFor();
+    await horas.first().click();
+    await persona.getByRole("group", { name: "Confirmar el cambio" }).getByRole("button", { name: "Sí, cambiar el turno" }).click();
+    await persona.getByRole("heading", { name: "Listo: tu turno pasó a otro horario" }).waitFor();
+
+    // Quedó un solo turno vivo, en otro horario, y la reserva de antes dice a cuál pasó (no «cancelada» a secas).
+    const vieja = await bien(await pedir.post(`${api}/reservas/${reserva.reserva_id}/consulta`, { data: { telefono: "11 5555-0001" } }), "ver la reserva de antes");
+    controlar(vieja.estado === "cancelada" && !!vieja.reemplazada_por, `la reserva de antes: ${vieja.estado}, reemplazada_por ${vieja.reemplazada_por}`);
+    const nueva = await bien(await pedir.post(`${api}/reservas/${vieja.reemplazada_por}/consulta`, { data: { telefono: "11 5555-0001" } }), "ver el turno nuevo");
+    controlar(nueva.estado === "confirmada" && nueva.reemplaza_a === reserva.reserva_id && nueva.inicio !== reserva.inicio, `el turno nuevo: ${JSON.stringify([nueva.estado, nueva.reemplaza_a, nueva.inicio])}`);
+    // El link es de un solo uso.
+    const otraVez = await contexto.newPage();
+    await otraVez.goto(link);
+    await otraVez.getByRole("heading", { name: "Este link no se puede usar" }).waitFor();
+    // Y en la agenda del dueño ya no hay nada para mover.
+    await pagina.reload();
+    await pagina.getByRole("heading", { level: 1, name: "Consultorio Demo" }).waitFor();
+    controlar(!(await pagina.getByRole("region", { name: "Hay que moverlos" }).count()), "el turno sigue para mover después del cambio");
+  } finally {
+    // El Consultorio Demo queda como nuevo: sin la reserva de prueba ni las vacaciones.
+    await pedir.post(`${api}/negocios/${demo}/agenda/demo/reinicio`, { headers: dueno });
+  }
+}
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();

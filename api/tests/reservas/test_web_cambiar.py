@@ -219,3 +219,38 @@ def test_los_textos_no_piden_motivos_ni_prometen_plazos_de_devolucion():
     # El 401 muestra lo que dice la API, que no cuenta si el turno existe.
     assert codigo.count("setLinkViejo(e.message)") == 3 and "texto={linkViejo}" in codigo
     assert reprogramar._LINK_VIEJO.startswith("Ese link ya no sirve")
+
+
+# --- El lado del dueño, en su agenda ---
+
+AGENDA = PANTALLAS / "reservar" / "agenda" / "page.tsx"
+
+
+def test_avisar_por_whatsapp_es_un_formulario_como_recordar_y_la_llave_no_va_en_la_direccion():
+    codigo = _codigo(AGENDA)
+    formulario = codigo[codigo.index("function AvisarElCambio"):codigo.index("function SenasParaDevolver")]
+    # La API contesta con la redirección a WhatsApp: la página no lee ni el teléfono ni el link de la persona.
+    assert 'method="post"' in formulario and "/aviso-de-cambio`}" in formulario
+    assert '<input type="hidden" name="llave" value={llave} />' in formulario
+    assert 'target="_blank"' in formulario and 'rel="noopener noreferrer"' in formulario
+    assert "fetch(" not in formulario and "llave}`" not in formulario and "?llave" not in formulario
+    # De a un turno, confirmado y solo con el link del dueño: no hay un «avisar a todos».
+    assert codigo.count("<AvisarElCambio") == 1
+    assert '{llave && t.estado === "confirmada" && (\n        <AvisarElCambio' in codigo
+    assert not re.search(r"avisar a todos|avisarles a todos|todos los turnos a la vez", codigo, re.I)
+
+
+def test_la_sena_para_devolver_solo_se_marca_y_solo_con_el_link_del_dueno():
+    codigo = _codigo(AGENDA)
+    seccion = codigo[codigo.index("function SenasParaDevolver"):]
+    seccion = seccion[:seccion.index("\n}\n")]
+    # La agenda muestra el texto que arma la API y un botón para marcarla: no hay ningún pedido de plata desde acá.
+    assert "{d.texto}" in seccion and "Ya la devolví" in seccion and "desde tu\n        Mercado Pago" in seccion
+    assert "fetch(" not in seccion and "mercadopago" not in seccion.lower().replace("mercado pago", "")
+    assert "`${rutaAgenda}/devoluciones/${encodeURIComponent(d.pago_id)}/hecha`" in codigo
+    # Con la clave del panel (Aparecé) se ven, pero sin botón: marcarla es del dueño.
+    assert re.search(r"alMarcar=\{\s*llave\s*\?", codigo)
+    # Los campos son los de la API.
+    campos = set(re.findall(r"(\w+): (?:string|number);", codigo[codigo.index("type Devolucion = {"):codigo.index(
+        "function SenasParaDevolver")]))
+    assert campos == set(reprogramar.Devolucion.model_fields)

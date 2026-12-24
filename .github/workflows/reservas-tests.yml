@@ -104,13 +104,15 @@ jobs:
         env:
           DATABASE_URL: sqlite:///${{ runner.temp }}/demo.db
           ADMIN_CLAVE: ${{ env.CLAVE_DE_PRUEBA }}
+          # La web de la prueba: de acá sale el link que el dueño manda por WhatsApp para cambiar un turno.
+          RESERVAS_WEB_URL: http://localhost:3000
         run: |
           pip install -r requirements.txt
           python -m app.reservas.semilla
           nohup python -m uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8000/api/reservas/salud > /dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/api.log"; exit 1
-      - name: Alta de un negocio y agenda del dueño, de punta a punta con la API local
+      - name: Alta de un negocio y agenda del dueño, y vacaciones con un turno que se pasa a otro día, de punta a punta con la API local
         env:
           SOLO: de punta a punta
           API_LOCAL: http://localhost:8000

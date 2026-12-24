@@ -90,6 +90,10 @@ type DatosDeLaAgenda = {
   // Los turnos que hay que mover: caen en una ausencia y nadie dijo que se atienden igual. null sin clave; falta en una
   // API que todavía no publicó la versión nueva.
   por_mover?: TurnoAfectado[] | null;
+  // Reprogramar: a qué turnos ya se les mandó el link para cambiar el horario, y las señas que hay que devolver porque la
+  // persona canceló un turno que el negocio no podía atender. null sin clave.
+  cambios_avisados?: string[] | null;
+  devoluciones?: Devolucion[] | null;
   hoy: {
     visitas: number;
     busquedas: number;
@@ -569,6 +573,17 @@ function Agenda() {
     llave && [...datos.dias.flatMap((d) => d.turnos), ...datos.despues].some((x) => x.reserva_id === t.reserva_id && x.se_puede_llamar) ? (
       <VerTelefono ruta={`${rutaAgenda}/reservas/${encodeURIComponent(t.reserva_id)}`} llave={llave} />
     ) : null;
+  // En un turno confirmado que hay que mover: «Avisar por WhatsApp», con el link para que la persona elija otro horario.
+  const avisados = new Set(datos.con_clave ? (datos.cambios_avisados ?? []) : []);
+  const paraAvisar = (t: TurnoAfectado) => (
+    <>
+      {llave && t.estado === "confirmada" && (
+        <AvisarElCambio ruta={`${rutaAgenda}/reservas/${encodeURIComponent(t.reserva_id)}`} llave={llave} avisado={avisados.has(t.reserva_id)} />
+      )}
+      {telefonoDe(t)}
+    </>
+  );
+  const devoluciones = datos.con_clave ? (datos.devoluciones ?? []) : [];
   const fila = (t: Turno, i: number) => (
     <FilaDeTurno
       key={t.reserva_id ?? `${t.dia}-${t.hora}-${i}`}
@@ -675,8 +690,18 @@ function Agenda() {
 
       {/* Los turnos que hay que mover van arriba de todo hasta resolverlos. Elegir es del dueño: solo con su link. */}
       <div ref={refPorMover} className={datos.demo ? "scroll-mt-28" : "scroll-mt-4"}>
-        <HayQueMoverlos turnos={porMover} ocupado={ocupado !== null} alElegir={llave ? resolver : undefined} extra={telefonoDe} />
+        <HayQueMoverlos turnos={porMover} ocupado={ocupado !== null} alElegir={llave ? resolver : undefined} extra={paraAvisar} />
       </div>
+      <SenasParaDevolver
+        devoluciones={devoluciones}
+        ocupado={ocupado}
+        alMarcar={
+          llave
+            ? (d) =>
+                void actuar(`${d.pago_id}-devuelta`, "Listo: quedó marcada como devuelta.", `${rutaAgenda}/devoluciones/${encodeURIComponent(d.pago_id)}/hecha`)
+            : undefined
+        }
+      />
 
       <Falla texto={falla} accion={{ texto: "Probar de nuevo", alTocar: () => void cargar() }} />
       {para && (
@@ -1208,6 +1233,78 @@ function Recordar({ ruta, llave, abierto }: { ruta: string; llave: string; abier
       </button>
       {abierto && <p className="mt-1 text-[14px] text-(--r-texto-2)">Abriste el recordatorio el {abierto}.</p>}
     </form>
+  );
+}
+
+// «Avisar por WhatsApp»: cuando el que no puede atender es el negocio. Igual que «Recordar»: un formulario que se abre en
+// otra pestaña; la API responde con la redirección a WhatsApp, con el mensaje ya escrito y un link de ese turno solo para
+// que la persona lo pase a otro horario o lo cancele. La página no lee ni el teléfono ni ese link. No se manda solo: lo
+// manda el dueño, de a un turno.
+function AvisarElCambio({ ruta, llave, avisado }: { ruta: string; llave: string; avisado: boolean }) {
+  return (
+    <form method="post" action={`${API_RESERVAS}/api/reservas${ruta}/aviso-de-cambio`} target="_blank" rel="noopener noreferrer" className="mt-2.5">
+      <input type="hidden" name="llave" value={llave} />
+      <button type="submit" className={BOTON_SECUNDARIO}>
+        {avisado ? "Avisar de nuevo" : "Avisar por WhatsApp"}
+      </button>
+      <p className="mt-1 text-[14px] leading-snug text-(--r-texto-2)">
+        {avisado
+          ? "Ya le armaste el aviso y todavía no eligió. Si avisás de nuevo, el link anterior deja de andar."
+          : "Se abre WhatsApp con el mensaje escrito y un link para que elija otro horario o cancele. Lo mandás vos."}
+      </p>
+    </form>
+  );
+}
+
+// Las señas para devolver: la persona canceló, con el link del aviso, un turno que el negocio no podía atender. Aparecé
+// no mueve plata: el dueño la devuelve desde su Mercado Pago y acá la marca.
+type Devolucion = {
+  pago_id: string;
+  reserva_id: string;
+  monto: number;
+  texto: string;
+  dia: string;
+  hora: string;
+  servicio: string;
+  inicial: string;
+};
+
+function SenasParaDevolver({
+  devoluciones,
+  ocupado,
+  alMarcar,
+}: {
+  devoluciones: Devolucion[];
+  ocupado: string | null;
+  alMarcar?: (d: Devolucion) => void;
+}) {
+  if (!devoluciones.length) return null;
+  return (
+    <section aria-labelledby="senas-para-devolver" className="mb-4 rounded-2xl border border-[#f3d27a] bg-(--r-sena-fondo) px-4 py-4">
+      <h2 id="senas-para-devolver" className="text-[18px] font-bold text-(--r-sena)">
+        {devoluciones.length === 1 ? "Una seña para devolver" : `${devoluciones.length} señas para devolver`}
+      </h2>
+      <p className="mt-1 text-[15px] leading-snug text-(--r-sena)">
+        {devoluciones.length === 1 ? "La persona canceló un turno" : "Cancelaron turnos"} que no podías atender. La devolución la hacés vos, desde tu
+        Mercado Pago; acá solo la marcás.
+      </p>
+      <ul className="mt-3 grid gap-2">
+        {devoluciones.map((d) => (
+          <li key={d.pago_id} className="rounded-xl border border-(--r-borde) bg-white px-3.5 py-3">
+            <p className="text-[17px] leading-snug font-semibold">{d.texto}</p>
+            <p className="mt-0.5 text-[14px] text-(--r-texto-2)">
+              {d.servicio} · {conMayuscula(diaConNombre(d.dia))}, {d.hora}
+              {d.inicial && ` · ${d.inicial}`}
+            </p>
+            {alMarcar && (
+              <button type="button" className={`${BOTON_SECUNDARIO} mt-2.5`} disabled={ocupado !== null} onClick={() => alMarcar(d)}>
+                {ocupado === `${d.pago_id}-devuelta` ? "Marcando…" : "Ya la devolví"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

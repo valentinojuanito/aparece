@@ -1900,6 +1900,14 @@ Cuando el que no puede es el negocio, el dueño toca «Avisar por WhatsApp» en 
 
 Si la persona cancela con ese link y la seña estaba paga, el pago queda con `devolver_pedido` y la agenda del dueño lo muestra hasta que él marca «hecha». Aparecé no devuelve plata ni comprueba que se devolvió (regla 1). Si Mercado Pago avisa la devolución, deja de estar pendiente sola. Si la persona cancela por su cuenta, sin el link, no hay pendiente: ahí vale la política de cancelación.
 
+### Las pantallas (web) (24/12/2026)
+
+- **La persona:** en `/turnos` aparece «Cambiar el horario» solo si la API manda `cambio_hasta`; muestra de cuál a cuál antes de confirmar y avisa que es su único cambio. El link del negocio abre `/turnos/cambiar/`: la llave sale solo de lo que va después de «#», viaja solo en `X-Cambio` y no se guarda en el navegador. Abrir el link no cambia nada. Los horarios se dibujan con la misma grilla que `/reservar` (se sacó a `_lib/horarios.tsx`).
+- **El dueño:** en cada turno confirmado de «Hay que moverlos», «Avisar por WhatsApp». Es un formulario que se abre en otra pestaña, igual que «Recordar»: la API contesta con la redirección a WhatsApp y la agenda nunca lee el teléfono ni el link de la persona. Después dice «Avisar de nuevo» y aclara que el link anterior deja de andar. No hay un «avisar a todos»: es de a un turno (punto 13).
+- **Un turno que todavía está pagando la seña no se avisa:** no es un turno confirmado. Si paga, pasa a confirmado y aparece el botón; si no, se libera solo.
+- **«Devolver la seña de $X»** va arriba en la agenda, debajo de «Hay que moverlos», con «Ya la devolví». Con la clave del panel (Aparecé) se ve lo pendiente, pero ni se avisa ni se marca: es del dueño, con su link.
+- **El recorrido completo corre contra la API de verdad** (`probar-reservas.mjs`, «de punta a punta… vacaciones de un profesional»): reserva, vacaciones, turno para mover, aviso, cambio con el link y demo como nueva. En CI, la API local arranca con `RESERVAS_WEB_URL=http://localhost:3000` para que el aviso pueda armar el link. La prueba no sale a wa.me: pide lo mismo que el formulario sin seguir la redirección.
+
 ### Lo que quedó afuera
 
 - **Con una agenda externa (Google Calendar) no se reprograma desde acá:** el turno también vive en el calendario del negocio y moverlo son dos sistemas. Hoy no hay ningún negocio con Google conectado. Queda para cuando se haga el ensayo real de Google.
