@@ -1759,7 +1759,7 @@ Son los turnos vivos, que todavía no empezaron, que caen en una ausencia y no t
 - Quien estaba pagando la seña cuando se cerró el horario gana su retención (ya valía: `_cerraron_despues_de_vencer`) y aparece entre los pendientes sin que nadie lo anote.
 - Un turno en curso no figura: ya se está atendiendo.
 
-Lo único que se guarda es `res_reservas.se_atiende_igual`.
+Lo único que se guarda es `res_reservas.se_atiende_igual`. Guarda **cuándo** se eligió: vale para las ausencias que ya estaban cargadas en ese momento, no para una que llega después.
 
 ### «Lo atiende otro profesional»
 
@@ -1801,6 +1801,15 @@ Las rutas de ausencias piden la llave del link privado (`X-Agenda`). Con la clav
 - **Lo mal cargado se dice sin ir a la API** (el último día antes del primero, la hora de fin antes de la de inicio, horas que no van de a 5 minutos, una repetición más larga que su período): cuando falla un validador, la API contesta una lista y no una frase para mostrar.
 - **«Cerrar días» queda como estaba.** Hace menos que «No atiendo» (días enteros, todo el negocio) y lo que cierra aparece en la lista de «No atiendo». Su texto ahora manda a «No atiendo» para unas horas o algo que se repite, y ya no dice «si no los atendés, cancelalos»: los turnos que quedan adentro están en «Hay que moverlos». Sacar el botón es una decisión de producto que no se tomó acá.
 - **Lo que no está:** que la persona pase su turno a otro día desde su link. «Hay que moverlo» hoy lo deja a la vista y nada más; el dueño lo arregla con la persona.
+
+### Lo que cambió con la revisión (`/code-review` alto, PR 36)
+
+Cuatro cosas, las cuatro arregladas con su test:
+
+1. **La vista previa de «no atiende nadie» ofrecía «Lo atiende otro profesional».** Miraba solo las ausencias ya guardadas, así que el otro profesional parecía libre; al guardar, el pase fallaba con un aviso que no era cierto. Ahora la vista previa cuenta la ausencia que se está por guardar (y, si se está editando una, no cuenta la versión guardada).
+2. **«Lo atiendo igual» valía para siempre.** La marca está en la reserva, no en la ausencia: un turno marcado para «los jueves a la tarde» no aparecía para mover cuando ese jueves el dueño tocaba «Hoy no llego». Ahora la marca vale solo si se eligió sabiendo de todas las ausencias que hoy tapan el turno (se compara cuándo se eligió con cuándo se cargó cada una). Una ausencia que llega después lo vuelve a dejar para mover; si esa se borra, vuelve a valer lo elegido. No hizo falta otra columna.
+3. **En Postgres, guardar una ausencia podía trabarse con un pago.** Cargar una ausencia tomaba el negocio y después tocaba la reserva; confirmar un pago toma la reserva y después espera al negocio. Ahora lo que el dueño eligió para cada turno se anota después de guardar la ausencia, cada turno en su transacción y tomando primero la reserva, como todo lo demás.
+4. **La lista de «No atiendo» no decía `Cache-Control: no-store`**, y trae el rótulo, que es solo del dueño. Ahora sí, como la agenda y «Mis horarios».
 
 ## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
 

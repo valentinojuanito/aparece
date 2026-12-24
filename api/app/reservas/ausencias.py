@@ -296,17 +296,30 @@ def _libre_para(s, negocio: Negocio, reserva: Reserva, recursos: list[Recurso], 
             continue
         if not any(d <= desde_min and hasta_min <= h for d, h in atencion.del_dia(recurso.id, dia)):
             continue
-        if any((e.recurso_id is None or e.recurso_id == recurso.id) and inicio < reserva.fin and fin > reserva.inicio
-               for e, inicio, fin in cierres):
+        if any((quien is None or quien == recurso.id) and inicio < reserva.fin and fin > reserva.inicio
+               for quien, inicio, fin in cierres):
             continue
         libres.append(OtroProfesional(recurso_id=recurso.id, nombre=limpiar(recurso.nombre)))
     return libres
 
 
+def _se_atiende(reserva: Reserva, ratos: list[tuple]) -> bool:
+    """¿Vale el «Lo atiendo igual» de ese turno? Solo si se eligió sabiendo de todas las ausencias que hoy lo tapan: una
+    ausencia cargada después (otra, o «Hoy no llego») lo vuelve a dejar para mover."""
+    if reserva.se_atiende_igual is None:
+        return False
+    return all(creado is None or creado <= reserva.se_atiende_igual for recurso_id, inicio, fin, creado in ratos
+               if (recurso_id is None or recurso_id == reserva.recurso_id) and inicio < reserva.fin
+               and fin > reserva.inicio)
+
+
 def _afectados(s, negocio: Negocio, ratos: list[tuple], momento: datetime, *, solo_para_mover: bool = False,
-               con_otros: bool = True) -> list[TurnoAfectado]:
-    """Los turnos vivos que todavía no empezaron y caen en alguno de esos ratos (recurso o None, inicio, fin), en orden.
-    Un turno en curso no entra: ya se está atendiendo."""
+               con_otros: bool = True, sin_guardar: bool = False, sin: str | None = None) -> list[TurnoAfectado]:
+    """Los turnos vivos que todavía no empezaron y caen en alguno de esos ratos (recurso o None, inicio, fin, cuándo se
+    cargó la ausencia), en orden. Un turno en curso no entra: ya se está atendiendo.
+
+    «sin_guardar»: los ratos son de una ausencia que todavía no está en la base (la vista previa), así que también
+    cuentan para saber qué otro profesional queda libre. «sin»: la ausencia que se está editando, que no cuenta."""
     if not ratos:
         return []
     primero, ultimo = min(r[1] for r in ratos), max(r[2] for r in ratos)
@@ -316,14 +329,18 @@ def _afectados(s, negocio: Negocio, ratos: list[tuple], momento: datetime, *, so
         .where(Reserva.negocio_id == negocio.id, _viva(momento), Reserva.inicio > momento, Reserva.inicio < ultimo,
                Reserva.fin > primero).order_by(Reserva.inicio, Recurso.orden, Reserva.id)).all()
     adentro = [(reserva, servicio, nombre) for reserva, servicio, nombre in filas
-               if not (solo_para_mover and reserva.se_atiende_igual is not None)
+               if not (solo_para_mover and _se_atiende(reserva, ratos))
                and any((recurso_id is None or recurso_id == reserva.recurso_id) and inicio < reserva.fin
-                       and fin > reserva.inicio for recurso_id, inicio, fin in ratos)][:TOPE]
+                       and fin > reserva.inicio for recurso_id, inicio, fin, _ in ratos)][:TOPE]
     if not adentro:
         return []
     recursos = _recursos(s, negocio) if con_otros else []
-    cierres = disponibilidad.cierres_entre(s, negocio.id, adentro[0][0].inicio, max(r.fin for r, _, _ in adentro)) \
-        if con_otros else []
+    cierres = []
+    if con_otros:
+        cierres = [(e.recurso_id, inicio, fin) for e, inicio, fin in disponibilidad.cierres_entre(
+            s, negocio.id, adentro[0][0].inicio, max(r.fin for r, _, _ in adentro)) if e.id != sin]
+        if sin_guardar:
+            cierres += [(recurso_id, inicio, fin) for recurso_id, inicio, fin, _ in ratos]
     turnos = []
     for reserva, servicio, nombre in adentro:
         inicio, fin = reserva.inicio.astimezone(ZONA_HORARIA), reserva.fin.astimezone(ZONA_HORARIA)
@@ -331,16 +348,16 @@ def _afectados(s, negocio: Negocio, ratos: list[tuple], momento: datetime, *, so
             reserva_id=reserva.id, dia=inicio.date().isoformat(), hora=f"{inicio:%H:%M}", hora_fin=f"{fin:%H:%M}",
             servicio=limpiar(reserva.nombre_del(servicio)), profesional=limpiar(nombre),
             inicial=inicial(reserva.cliente_nombre), estado=reserva.estado,
-            eleccion="atiendo" if reserva.se_atiende_igual is not None else "mover",
+            eleccion="atiendo" if _se_atiende(reserva, ratos) else "mover",
             otros=_libre_para(s, negocio, reserva, recursos, cierres, momento) if con_otros else []))
     return turnos
 
 
 def _ratos_de(s, negocio: Negocio, momento: datetime, *, sin: str | None = None) -> list[tuple]:
-    """Cada rato cerrado del negocio de acá a un año: (recurso o None, inicio, fin)."""
+    """Cada rato cerrado del negocio de acá a un año: (recurso o None, inicio, fin, cuándo se cargó)."""
     hasta = momento + timedelta(days=DIAS_ADELANTE)
-    return [(e.recurso_id, inicio, fin) for e, inicio, fin in disponibilidad.cierres_entre(s, negocio.id, momento, hasta)
-            if e.id != sin]
+    return [(e.recurso_id, inicio, fin, e.creado)
+            for e, inicio, fin in disponibilidad.cierres_entre(s, negocio.id, momento, hasta) if e.id != sin]
 
 
 def para_mover(s, negocio: Negocio, momento: datetime, *, con_otros: bool = True) -> list[TurnoAfectado]:
@@ -387,12 +404,14 @@ def _validar(datos: AusenciaNueva, hoy: date, *, ya_empezo: bool = False) -> Non
         raise DatoInvalido("Elegí días de acá a un año.")
 
 
-def _veces_de(datos: AusenciaNueva, recurso_id: str | None, momento: datetime) -> list[tuple]:
-    """Los ratos que cerraría esa ausencia de acá a un año, sin guardarla."""
+def _veces_de(datos: AusenciaNueva, recurso_id: str | None, momento: datetime,
+              creado: datetime | None = None) -> list[tuple]:
+    """Los ratos que cerraría esa ausencia de acá a un año, sin guardarla. «creado»: desde cuándo está cargada, si se
+    está editando una que ya estaba; una nueva se carga ahora."""
     desde, hasta = _rato(datos)
     molde = Excepcion(recurso_id=recurso_id, desde=desde, hasta=hasta, repite_cada=datos.repite_cada_dias,
                       repite_hasta=datos.repite_hasta)
-    return [(recurso_id, inicio, fin) for inicio, fin in
+    return [(recurso_id, inicio, fin, creado or momento) for inicio, fin in
             disponibilidad.veces(molde, momento, momento + timedelta(days=DIAS_ADELANTE))]
 
 
@@ -410,25 +429,32 @@ def vista_previa(negocio_id: object, datos: AusenciaNueva, *, ausencia_id: objec
         negocio = _negocio(s, negocio_id)
         _validar(datos, hoy, ya_empezo=ausencia_id is not None)
         recurso = _recurso(s, negocio, datos.recurso_id) if datos.recurso_id is not None else None
-        ratos = _veces_de(datos, recurso.id if recurso else None, momento)
+        editada = s.get(Excepcion, ausencia_id) if es_id(ausencia_id) else None
+        if editada is not None and editada.negocio_id != negocio.id:
+            editada = None
+        ratos = _veces_de(datos, recurso.id if recurso else None, momento, editada.creado if editada else None)
         return VistaPrevia(resumen=_resumen_de(datos, recurso.nombre if recurso else None, hoy),
-                           turnos=_afectados(s, negocio, ratos, momento))
+                           turnos=_afectados(s, negocio, ratos, momento, sin_guardar=True,
+                                             sin=editada.id if editada else None))
 
 
 def _elegir(s, negocio: Negocio, ratos: list[tuple], elecciones: list[Eleccion], momento: datetime) -> list[Eleccion]:
-    """Anota «Lo atiendo igual» o «Hay que moverlo» en los turnos que caen en esos ratos, y devuelve los que pasan a otro
-    profesional: van después, de a uno y cada uno en su transacción (ocupar_bloques va una vez por transacción)."""
+    """Las elecciones que valen: las de turnos que caen en esos ratos. No anota nada: cada una va después, en su
+    transacción (_aplicar). Acá el negocio está tomado para cambiar, y quien confirma un pago toma primero la reserva y
+    después espera al negocio: tocar una reserva con el negocio tomado los dejaría esperándose uno al otro."""
     adentro = {t.reserva_id for t in _afectados(s, negocio, ratos, momento, con_otros=False)}
-    a_otro = []
-    for eleccion in elecciones:
-        if eleccion.reserva_id not in adentro:
-            continue  # ya no cae adentro (se canceló, o cambió la ausencia): no hay nada que elegir
-        if eleccion.eleccion == "otro":
-            a_otro.append(eleccion)
-            continue
-        reserva = s.get(Reserva, eleccion.reserva_id)
-        reserva.se_atiende_igual = momento if eleccion.eleccion == "atiendo" else None
-    return a_otro
+    # Si ya no cae adentro (se canceló, o cambió la ausencia), no hay nada que elegir.
+    return [eleccion for eleccion in elecciones if eleccion.reserva_id in adentro]
+
+
+def _anotar_eleccion(negocio_id: str, reserva_id: object, atiendo: bool, momento: datetime) -> None:
+    """«Lo atiendo igual» o «Hay que moverlo» en un turno. Toma primero la reserva, como todo lo que la cambia."""
+    with _transaccion() as s:
+        reserva = _tomar(s, reserva_id) if es_id(reserva_id) else None
+        if reserva is None or reserva.negocio_id != negocio_id:
+            raise NoExiste("Ese turno no es de este negocio.")
+        reserva.se_atiende_igual = momento if atiendo else None
+        s.commit()
 
 
 def pasar_a_otro(negocio_id: object, reserva_id: object, recurso_id: object, *, ahora: datetime | None = None) -> None:
@@ -445,7 +471,8 @@ def pasar_a_otro(negocio_id: object, reserva_id: object, recurso_id: object, *, 
         viva = reserva.estado == "confirmada" or (reserva.estado == "retenida" and reserva.vence > momento)
         if not viva or reserva.inicio <= momento:
             raise DatoInvalido("Ese turno ya no se puede pasar: se canceló o ya empezó.")
-        cierres = disponibilidad.cierres_entre(s, negocio.id, reserva.inicio, reserva.fin)
+        cierres = [(e.recurso_id, inicio, fin)
+                   for e, inicio, fin in disponibilidad.cierres_entre(s, negocio.id, reserva.inicio, reserva.fin)]
         libres = {o.recurso_id for o in _libre_para(s, negocio, reserva, _recursos(s, negocio), cierres, momento)}
         if recurso_id not in libres:
             raise DatoInvalido("Ese profesional no puede tomar el turno: a esa hora no atiende o ya tiene otro.")
@@ -454,11 +481,18 @@ def pasar_a_otro(negocio_id: object, reserva_id: object, recurso_id: object, *, 
         s.commit()
 
 
-def _pasar_los_que_van(negocio_id: str, a_otro: list[Eleccion], momento: datetime) -> list[str]:
+def _aplicar(negocio_id: str, elecciones: list[Eleccion], momento: datetime) -> list[str]:
+    """Lo que el dueño eligió para cada turno, de a uno y cada uno en su transacción (ocupar_bloques va una vez por
+    transacción). Devuelve los avisos de lo que no se pudo."""
     avisos = []
-    for eleccion in a_otro:
+    for eleccion in elecciones:
         try:
-            pasar_a_otro(negocio_id, eleccion.reserva_id, eleccion.recurso_id, ahora=momento)
+            if eleccion.eleccion == "otro":
+                pasar_a_otro(negocio_id, eleccion.reserva_id, eleccion.recurso_id, ahora=momento)
+            else:
+                _anotar_eleccion(negocio_id, eleccion.reserva_id, eleccion.eleccion == "atiendo", momento)
+        except NoExiste:
+            continue  # el turno ya no está: no hay nada que elegir
         except ErrorDeConsulta:
             avisos.append("Un turno no se pudo pasar al otro profesional (ya no está libre a esa hora): quedó entre "
                           "los que hay que mover.")
@@ -487,7 +521,7 @@ def cargar(negocio_id: object, datos: AusenciaConTurnos, *, ahora: datetime | No
                         momento, raros=_raros(s, negocio, momento))
         nid = negocio.id
         s.commit()
-    avisos = _pasar_los_que_van(nid, a_otro, momento)
+    avisos = _aplicar(nid, a_otro, momento)
     with _transaccion(escribe=False) as s:
         return Ausencias(**_todo(s, _negocio(s, nid), momento, avisos))
 
@@ -524,13 +558,14 @@ def cambiar(negocio_id: object, ausencia_id: object, datos: AusenciaConTurnos, *
         excepcion.desde, excepcion.hasta, excepcion.rotulo = desde, hasta, datos.rotulo or ""
         excepcion.repite_cada, excepcion.repite_hasta = datos.repite_cada_dias, datos.repite_hasta
         s.flush()
-        a_otro = _elegir(s, negocio, _veces_de(datos, recurso_id, momento), datos.turnos, momento)
+        a_otro = _elegir(s, negocio, _veces_de(datos, recurso_id, momento, excepcion.creado), datos.turnos,
+                         momento)
         turnera._anotar(s, negocio, "dueno", "ausencia_cambio",
                         "Cambió una ausencia: " + _resumen_de(datos, recurso.nombre if recurso else None, hoy),
                         momento, raros=_raros(s, negocio, momento))
         nid = negocio.id
         s.commit()
-    avisos = _pasar_los_que_van(nid, a_otro, momento)
+    avisos = _aplicar(nid, a_otro, momento)
     se_libero(nid, ahora=momento)
     with _transaccion(escribe=False) as s:
         return Ausencias(**_todo(s, _negocio(s, nid), momento, avisos))
@@ -613,7 +648,8 @@ def hoy_no_llego(negocio_id: object, recurso_id: object = None, *, ahora: dateti
             turnera._anotar(s, negocio, "dueno", "ausencia", f"Hoy no llego: {nombre} desde las {_hhmm_de(desde)}.",
                             momento, raros=_raros(s, negocio, momento))
         nombres = dict(s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.negocio_id == negocio.id)).all())
-        de_hoy = _afectados(s, negocio, [(excepcion.recurso_id, max(excepcion.desde, desde), hasta)], momento)
+        de_hoy = _afectados(s, negocio, [(excepcion.recurso_id, max(excepcion.desde, desde), hasta, excepcion.creado)],
+                            momento)
         respuesta = HoyNoLlego(**_todo(s, negocio, momento), ausencia=_de_la(excepcion, nombres, hoy),
                                turnos_de_hoy=de_hoy)
         s.commit()
@@ -631,12 +667,7 @@ def elegir(negocio_id: object, reserva_id: object, eleccion: Eleccion, *, ahora:
     if eleccion.eleccion == "otro":
         pasar_a_otro(negocio_id, reserva_id, eleccion.recurso_id, ahora=momento)
         return ver(negocio_id, ahora=momento)
-    with _transaccion() as s:
-        negocio = _negocio(s, negocio_id, para_cambiar=True)
-        reserva = s.get(Reserva, reserva_id) if es_id(reserva_id) else None
-        if reserva is None or reserva.negocio_id != negocio.id:
-            raise NoExiste("Ese turno no es de este negocio.")
-        reserva.se_atiende_igual = momento if eleccion.eleccion == "atiendo" else None
-        respuesta = Ausencias(**_todo(s, negocio, momento))
-        s.commit()
-    return respuesta
+    with _transaccion(escribe=False) as s:
+        negocio_id = _negocio(s, negocio_id).id
+    _anotar_eleccion(negocio_id, reserva_id, eleccion.eleccion == "atiendo", momento)
+    return ver(negocio_id, ahora=momento)
