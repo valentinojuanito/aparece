@@ -1607,3 +1607,10 @@ Vale para cualquier agenda externa, no solo para Google (`fuentes.puede_usar_ext
 - **Desconectar anula el permiso en Google también sin las variables cargadas.** Anular no las necesita; cortar los canales sí.
 - **En el panel:** si el calendario elegido ya no está en la cuenta, no se guarda el borrado (antes la API respondía 422 y, con un solo calendario, no había forma de salir); con un solo profesional se guarda lo que muestra el único select; y si falla «Ya dio el permiso», el bloque y el link siguen en pantalla.
 - **El comentario de `google_api.py` decía que todo estaba confirmado con las guías de Google.** Ahora dice qué se confirmó (el documento de descubrimiento) y que lo demás está en `ensayo-google.md`.
+
+### Dónde quedó (24/12/2026)
+
+- **`puente-telefono`** está en `puente` (PR 31) y publicada en Render.
+- **`puente-google`** es el PR 32, contra `puente`. Al cerrarlo: 2486 tests pasan y 2 se saltean en SQLite, 2488 pasan en Postgres, `npm run build` pasa y las 70 pruebas de navegador también.
+- **Google Calendar queda apagado en Render:** no se cargó ninguna variable ni se tocó la configuración. Para prenderlo, `deploy.md`, paso 18; después, `ensayo-google.md`, con un negocio de prueba. Hasta correr ese ensayo, nada de esto se probó contra Google de verdad.
+- **No hay nada más empezado.** Lo que sigue lo decide Valentino.
