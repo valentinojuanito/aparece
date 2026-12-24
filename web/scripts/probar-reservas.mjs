@@ -3452,7 +3452,9 @@ prueba("cambios de los negocios: lo raro va arriba, se aprueba una turnera, se d
   await pagina.getByText("Listo: la turnera de Estética Real quedó aprobada. Ya se ofrecen sus horarios.").waitFor();
   const aprobar = pedidos.find((p) => p.metodo === "POST");
   controlar(aprobar.ruta === "/api/reservas/admin/negocios/estetica-real/turnera/aprobacion", `aprobar fue a ${aprobar.ruta}`);
-  controlar(!(await paraAprobar.getByRole("heading", { name: "Estética Real" }).count()), "la aprobada sigue en «Para aprobar»");
+  // La lista se vuelve a pedir después del aviso: se espera a que la aprobada salga, en vez de mirar en el instante.
+  await paraAprobar.getByRole("heading", { name: "Estética Real" }).waitFor({ state: "detached", timeout: 10000 })
+    .catch(() => controlar(false, "la aprobada sigue en «Para aprobar»"));
 
   // Deshacer: pregunta; si se dice que no, no manda nada.
   pagina.once("dialog", (d) => d.dismiss());
