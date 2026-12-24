@@ -468,7 +468,7 @@ categoria: nombrado_sin_recomendar
 rubro: odontologia
 zona: Belgrano
 local: Clínica Brotes
-aparece: si
+aparece: no
 puesto: -
 otros: Armonident | Dental Studio Norte
 ---
@@ -528,7 +528,7 @@ categoria: nombrado_sin_recomendar
 rubro: estetica
 zona: Palermo
 local: Spa Urbano Calma
-aparece: si
+aparece: no
 puesto: -
 otros: Estética Integral Nácar | Centro Piel Sana
 ---

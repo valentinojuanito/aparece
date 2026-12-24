@@ -392,6 +392,15 @@ _DESCARTA = re.compile(
     r"|\bno (?:encontre|encuentro|tengo|hay|pude encontrar|dispongo de|cuento con|aparece|figura)\b"
 r"(?: (?!resenas|opiniones|comentarios)\w+){0,2} (?:informacion|datos|registros?|ningun|ninguna|menciones|referencias|"
     r"resultados|nada|rastros?|sedes?|sucursal|sucursales)\b(?! (?:como )?para (?:orden|compar|rankear|decir cual))"
+    # «no hay reseñas verificadas», «sin opiniones», «no encontré opiniones suficientes para recomendarla». No alcanza
+    # con que tenga pocas («no tantas reseñas») ni vale para «no encontré reseñas malas».
+    r"|\b(?:no (?:hay|tiene|tienen|tengo|encontre|encuentro|pude encontrar|logre encontrar|cuenta con|cuentan con|registra|"
+    r"registran|figuran|aparecen|vi|veo|existen|dispongo de|cuento con)|sin|carece de|carecen de)"
+    r"(?: (?:ninguna|ningun|suficientes|todavia|aun|ni una|ni una sola))?"
+    r" (?:resenas?|opiniones|comentarios|valoraciones|calificaciones|puntuaciones)\b"
+    r"(?! (?:negativ[oa]s?|mal[oa]s?|en contra|criticas|desfavorables|divididas))"
+    r"(?! (?:\w+ ){0,2}(?:como )?para (?:orden|compar|rankear|decir cual))"
+    r"|\b(?:resenas?|opiniones|valoraciones)(?:,? \w+){0,4},? (?:no (?:estan|son|fueron) verificadas|sin verificar|no verificadas)\b"
     r"|\bno pude (?:verificar|confirmar|comprobar)\b|\bno (?:es|se trata de) (?:el|la|los|las) mism[oa]s?\b"
     r"|\bno tiene (?:sucursal|local|sede|sucursales)\b"
     r"|\bno (?:figura|aparece|esta|entra|califica|quedo) (?:entre|dentro de|en (?:el|la|los|las|mi|este|esta) "

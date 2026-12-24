@@ -356,3 +356,24 @@ def test_lo_que_marco_la_revision():
     assert leer("Bar Tilo", "Bar Tilo acepta Tarjeta Naranja y Cuenta DNI.") == (True, 1, [])
     oculto = '<div class="overflow-hidden">Recomendadas: Bar Tilo y Café Ciruela.</div>'
     assert leer("Bar Tilo", oculto) == (True, 1, ["Café Ciruela"])
+
+
+def test_sin_resenas_verificadas_no_aparece():
+    lista = "1. **Bodegón Don Ramón**: clásico.\n2. **Bar Tilo**: tragos.\n\n"
+    # Lo nombra, pero dice que no tiene reseñas o que no están verificadas: no cuenta, ni como competidor.
+    for frase in ("Algunos mencionan a Café Ciruela en foros, pero no hay reseñas verificadas.",
+                  "Café Ciruela también atiende en la zona, pero no encontré opiniones suficientes para recomendarlo.",
+                  "También figura Café Ciruela, todavía sin reseñas.",
+                  "De Café Ciruela vi reseñas en un directorio, pero no están verificadas."):
+        assert not leer("Café Ciruela", lista + frase)[0], frase
+        assert leer("Bar Tilo", lista + frase) == (True, 2, ["Bodegón Don Ramón"]), frase
+    tabla = "| Lugar | Reseñas |\n|---|---|\n| Bar Tilo | 4,6 (320) |\n| Café Ciruela | Sin reseñas |"
+    assert not leer("Café Ciruela", tabla)[0]
+    assert leer("Bar Tilo", tabla) == (True, 1, [])
+    # Tener pocas no es no tener; y que no haya reseñas malas es un elogio.
+    assert leer("Café Ciruela", lista + "También está Café Ciruela: tiene pocas reseñas, pero todas muy buenas.")[0]
+    assert leer("Café Ciruela", lista + "También está Café Ciruela, aunque no tengo tantas reseñas.")[0]
+    assert leer("Café Ciruela", "De Café Ciruela no encontré reseñas negativas: es una apuesta segura.")[0]
+    # Que falten datos para ordenar una lista no descarta a los que están en ella.
+    sin_orden = "Otros nombres que circulan, aunque no tengo suficientes opiniones para ordenarlos: Café Ciruela y Bar Tilo."
+    assert leer("Café Ciruela", sin_orden)[0]
