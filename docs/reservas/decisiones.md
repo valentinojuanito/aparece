@@ -1951,3 +1951,17 @@ El detalle, las tablas y los errores que quedan están en [`precision.md`](preci
 - **El dataset tiene dos tandas.** La tanda 1 (275 pedidos, 30 % apartado por tipo según la huella del texto) y una tanda 2 (61 pedidos más difíciles) escrita con el buscador ya congelado, porque el apartado de la tanda 1 dio 100 % y, escrito por la misma mano que el resto, es optimista. **Los errores de la tanda 2 no se arreglaron**: mirarlos para arreglarlos la convertiría en casos de ajuste.
 - **«Pasame tu horario»:** se sumaron días mal escritos, abreviaturas, «menos el domingo» y horas con letras. Los dos textos del apartado que siguen fallando («una semana sí y una no», y un día que se pisa) quedaron sin tocar por lo mismo.
 - **El largo de `que` sigue en 120 caracteres.** Un mensaje más largo se rechaza con un texto que lo dice.
+
+### Lo que cambió con la revisión (`/code-review` alto, PR 38, 24/12/2026)
+
+La revisión encontró 20 frases comunes que se leían mal o se rechazaban de más y que el dataset no tenía; la tabla está en [`precision.md`](precision.md). Se arreglaron las 20, cada una con su test. Decisiones que salieron de ahí:
+
+- **El lector se tocó después de congelarlo y se midió todo de nuevo.** Los números no cambiaron (apartado 84/84, tanda 2 52/61, horarios 19/21) y los 11 errores que quedan son los mismos. Las frases de la revisión son tests de borde, no casos del dataset: sumarlas después de ver la falla inflaría los porcentajes.
+- **Con el lugar en su campo, el texto no se rechaza por el lugar.** Si llega `barrio` o `lat`/`lng`, «corte en capas» o «limpieza en Ramallo» se buscan en el lugar del campo. Un síntoma o una orden se rechazan igual.
+- **Un nombre que también es de persona o de calle** (Pilar, Moreno, Santa Fe, Corrientes, Avellaneda…) cuenta como lugar de afuera solo con «en» adelante o como última palabra del pedido; y nunca si el texto ya trae un barrio de la lista.
+- **Días salteados se buscan salteados.** «Lunes o jueves» no trae martes ni miércoles; `entendido.dias` lo dice. A más de 14 días uno del otro se pide buscar de a uno, en vez de un error que no se entiende.
+- **`franja: "cualquiera"`** es un valor nuevo del campo: sin mirar la hora aunque el texto diga una. Hace falta para que la sugerencia «sin pedir hora» sirva cuando la hora venía escrita en `que`.
+- **Con una mascota en el texto, el pedido es de veterinaria.** «Peluquería para mi perro» ya no ofrece peluquerías de personas. Con otra categoría en su campo, manda el campo.
+- **«Implante», «extracción» y «lifting» sueltos ya no eligen un servicio.** Valen como implante dental o extracción si el texto nombra al dentista o viene la categoría; si no, se buscan por el nombre en todos los rubros. Es menos acierto fácil a cambio de no ofrecer un dentista a quien pidió un implante capilar.
+- **«A fin de mes» no se lee como fecha.** No se inventa un rango: se busca en los próximos días y `entendido` lo muestra.
+- **En «Pasame tu horario», una palabra parecida a un día se corrige solo donde va un día** (pegada a otro día, después de «menos» o antes de las horas), y nunca cerca de un título («Dra.»). El día exceptuado puede traer su propio horario («menos el miércoles, que es de 14 a 18»).

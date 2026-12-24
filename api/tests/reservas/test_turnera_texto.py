@@ -235,3 +235,33 @@ def test_las_horas_con_letras():
     assert semanas == {None: "lunes a viernes de 8:30 a 12"}
     _, grilla, _, _ = _leer("lunes a viernes de 8 a 16, cada dos horas")
     assert grilla == 120
+
+
+# --- Lo que encontró la revisión (`/code-review` alto, PR 38) ---
+
+def test_una_palabra_parecida_a_un_dia_se_corrige_solo_donde_va_un_dia():
+    # Un barrio, un apellido o un servicio que se parecen a un día no suman un día que el negocio no escribió.
+    semanas, _, preguntas, _ = _leer("Consultorio en Núñez, martes y jueves de 9 a 13")
+    assert semanas == {None: "martes de 9 a 13; jueves de 9 a 13"} and preguntas == []
+    semanas, _, _, _ = _leer("Corte, color y luces: martes a sábado de 10 a 19")
+    assert semanas == {None: "martes a sábado de 10 a 19"}
+    semanas, _, _, _ = _leer("Dra. Laura Sabato lunes de 9 a 12")
+    assert semanas == {"Dra. Laura Sabato": "lunes de 9 a 12"}
+    # Pegada a otro día, después de «menos» o justo antes de las horas, sí.
+    for texto, esperado in (("lunes, mircoles y biernes de 9 a 12", "lunes de 9 a 12; miércoles de 9 a 12; viernes de 9 a 12"),
+                            ("juves y viernes de 10 a 14", "jueves y viernes de 10 a 14"),
+                            ("savados de 9 a 12", "sábado de 9 a 12"),
+                            ("todos los días menos el domngo de 9 a 18", "lunes a sábado de 9 a 18")):
+        assert _leer(texto)[0] == {None: esperado}, texto
+
+
+def test_el_dia_exceptuado_puede_traer_su_propio_horario():
+    semanas, _, preguntas, _ = _leer("lunes a viernes de 9 a 13, menos el miércoles que es de 14 a 18")
+    assert semanas == {None: "lunes y martes de 9 a 13; miércoles de 14 a 18; jueves y viernes de 9 a 13"}
+    assert preguntas == []
+    # Sin horario propio, ese día queda cerrado, y no se pregunta por él.
+    semanas, _, preguntas, _ = _leer("lunes a viernes de 9 a 18, salvo los miércoles")
+    assert semanas == {None: "lunes y martes de 9 a 18; jueves y viernes de 9 a 18"} and preguntas == []
+    # Si el grupo todavía no tiene horas, las que siguen son las de todos.
+    semanas, _, _, _ = _leer("todos los días menos el domingo de 10 a 20")
+    assert semanas == {None: "lunes a sábado de 10 a 20"}

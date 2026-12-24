@@ -101,10 +101,12 @@ SERVICIOS_CONOCIDOS = (
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva")),
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
-    ServicioConocido("cejas", "estetica", ("perfilado de cejas", "cejas"), ("cejas",), tambien=("peluqueria",)),
+    ServicioConocido("cejas", "estetica", ("perfilado de cejas", "lifting de cejas", "laminado de cejas", "cejas"),
+                     ("cejas",), tambien=("peluqueria",)),
+    # Sin «lifting» solo: también hay lifting de cejas, y ese es otro servicio.
     ServicioConocido("pestanas", "estetica",
-                     ("lifting de pestanas", "extensiones de pestanas", "pestanas", "lifting", "lashes"),
-                     ("pestana", "lifting", "lashes"), tambien=("peluqueria",)),
+                     ("lifting de pestanas", "extensiones de pestanas", "pestanas", "lashes"),
+                     ("pestana", "lashes"), tambien=("peluqueria",)),
     ServicioConocido("manos", "estetica",
                      ("manicura", "manicuria", "manicure", "esmaltado semipermanente", "esmaltado", "semipermanente",
                       "semi permanente", "semi", "kapping", "capping", "unas esculpidas", "unas de gel",
@@ -121,7 +123,8 @@ SERVICIOS_CONOCIDOS = (
                      ("alisado", "alisarme", "keratina", "queratina", "botox capilar", "shock de keratina"),
                      ("alisado", "keratina", "queratina", "botox capilar")),
     ServicioConocido("corte-de-pelo", "peluqueria",
-                     ("corte de pelo", "corte de cabello", "cortarme el pelo", "cortar el pelo", "cortarme", "corte"),
+                     # Sin «cortarme» solo: «cortarme la barba» es de barbería.
+                     ("corte de pelo", "corte de cabello", "cortarme el pelo", "cortar el pelo", "corte"),
                      ("corte",), tambien=("barberia",)),
     ServicioConocido("color", "peluqueria",
                      ("tintura", "color", "mechas", "reflejos", "balayage", "tenirme", "tenir", "tenido", "tinte",
@@ -132,7 +135,8 @@ SERVICIOS_CONOCIDOS = (
                      ("nutricion capilar", "tratamiento capilar", "bano de crema"),
                      ("capilar", "bano de crema"), tambien=("estetica", "barberia")),
     ServicioConocido("barba", "barberia",
-                     ("arreglo de barba", "perfilado de barba", "corte y barba", "barba", "afeitado", "afeitarme"),
+                     ("arreglo de barba", "perfilado de barba", "corte y barba", "cortarme la barba",
+                      "recortarme la barba", "barba", "afeitado", "afeitarme"),
                      ("barba", "afeitado"), tambien=("peluqueria",)),
     ServicioConocido("sesion-de-kinesiologia", "kinesiologia",
                      ("sesion de kinesiologia", "sesiones de kinesiologia", "sesion de kinesio", "sesiones de kinesio",
@@ -163,6 +167,18 @@ _MANERAS = sorted(((manera, conocido) for conocido in SERVICIOS_CONOCIDOS for ma
                   key=lambda fila: (-len(fila[0]), fila[0]))
 
 _PALABRAS_DE_MANERAS = frozenset(palabra for manera, _ in _MANERAS for palabra in manera.split())
+# Maneras de una sola palabra que también se usan fuera de su rubro («implante capilar», «extracción de puntos
+# negros»): valen como ese servicio solo si el texto nombra el rubro («implante dental») o vino la categoría. Si no, se
+# buscan como palabras en el nombre del servicio, en todos los rubros.
+_PIDEN_SU_RUBRO = frozenset(("implante", "implantes", "extraccion"))
+# A quién se lleva: con una de estas palabras el pedido es para una veterinaria, diga lo que diga el resto.
+_MASCOTAS = frozenset(("perro", "perra", "perros", "perrito", "perrita", "gato", "gata", "gatos", "gatito", "gatita",
+                       "cachorro", "cachorra", "cachorros", "mascota", "mascotas", "caniche", "michi"))
+_PARA_UNA_MASCOTA = (  # (palabras que lo piden, renglón de la tabla)
+    (("peluqueria", "peluquero", "peluquera", "pelu", "corte", "cortarle", "bano", "banar", "banarlo", "banarla"),
+     "peluqueria-canina"),
+    (("consulta", "control", "revision", "chequeo"), "consulta-veterinaria"),
+)
 
 # Palabras que no dicen qué servicio es: no se buscan en el nombre.
 _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos", "unas", "en", "con", "para", "por", "y",
@@ -172,8 +188,7 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
                       "hola", "buenas", "gracias", "favor", "porfa", "queria", "quisiera", "necesitaria", "buscando",
                       "buscame", "conseguime", "tienen", "tenes", "hay", "hora", "horario", "cita", "reserva", "pedir",
                       "hacerme", "hacer", "ponerme", "poner", "llevar", "traer", "mis", "hijo", "hija", "nene", "nena",
-                      "perro", "perra", "perrito", "perrita", "gato", "gata", "gatito", "gatita", "cachorro",
-                      "cachorra", "urgente", "ya", "lo", "le", "se", "te", "si", "puede", "puedo", "ser", "es", "esta",
+                      "urgente", "ya", "lo", "le", "se", "te", "si", "puede", "puedo", "ser", "es", "esta",
                       "este", "algun", "alguna", "zona", "barrio", "tengo", "como", "cuando", "donde", "sin", "muy",
                       "mas", "bien", "ir", "ver", "falta", "posible", "antes", "cualquier", "dia", "dias"))
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
@@ -248,12 +263,25 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
     demo = "demo" in palabras
     palabras = [p for p in palabras if p != "demo"]
     texto = " ".join(palabras)
+    nombrada, resto = _categoria_nombrada(palabras)
+    para_mascota = categoria in (None, "veterinaria") and any(p in _MASCOTAS for p in palabras)
     for manera, conocido in _MANERAS:
+        if para_mascota and conocido.categoria != "veterinaria":
+            continue  # «peluquería para mi perro» no es una peluquería de personas
+        if manera in _PIDEN_SU_RUBRO and conocido.categoria not in (categoria, nombrada):
+            continue
         if (not categoria or categoria in (conocido.categoria, *conocido.tambien)) \
                 and re.search(rf"\b{re.escape(manera)}\b", texto):
             return Pedido(categoria=categoria or conocido.categoria, tambien=() if categoria else conocido.tambien,
                           conocido=conocido, demo=demo)
-    nombrada, resto = _categoria_nombrada(palabras)
+    if para_mascota:
+        for lo_piden, clave in _PARA_UNA_MASCOTA:
+            if any(p in lo_piden for p in palabras):
+                return Pedido(categoria="veterinaria", demo=demo,
+                              conocido=next(c for c in SERVICIOS_CONOCIDOS if c.clave == clave))
+        return Pedido(categoria="veterinaria", demo=demo,
+                      palabras=tuple(p for p in _categoria_nombrada([p for p in palabras if p not in _MASCOTAS])[1]
+                                     if p not in _SUELTAS and len(p) > 1))
     return Pedido(categoria=categoria or nombrada, demo=demo,
                   palabras=tuple(p for p in resto if (p not in _SUELTAS or p in con_enie) and len(p) > 1))
 

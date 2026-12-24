@@ -80,6 +80,36 @@ En el 70 % con el que se ajustó, las dos cosas dan 100 % (191 de 191 pedidos y 
 - **El «antes» es bajo en parte por cómo se mide.** Antes, el buscador esperaba el servicio solo en `que` y lo demás en sus campos; un asistente que separaba bien los campos andaba mejor que estos números. Lo que se mide acá es el texto de corrido, que es lo que escribe una persona.
 - **Ningún número de acá viene de un negocio real ni de pedidos de gente de verdad.** Son frases inventadas contra un catálogo inventado.
 - Los patrones de órdenes y de síntomas son listas de palabras y frases: frenan lo que está en la lista y lo que se le parece, no todo.
+- **La revisión del PR encontró 20 frases comunes que el dataset no tenía** y que se leían mal o se rechazaban de más (abajo, «Lo que cambió con la revisión»). Es la mejor prueba de que el 100 % es optimista: un dataset escrito por quien escribió el lector no trae lo que a esa persona no se le ocurrió.
+
+### Lo que cambió con la revisión (`/code-review` alto, PR 38)
+
+El lector se tocó **después** de congelarlo para medir, así que se midió todo de nuevo. Los números de arriba no cambiaron: ajuste 191/191 y 46/46, apartado 84/84 y 19/21, tanda 2 52/61 con 3 equivocados y 6 vacíos, y los mismos 11 errores. Ninguno de los arreglos apuntó a un caso del apartado ni de la tanda 2, y ningún caso esperado se tocó. Las frases de la revisión quedaron como tests de borde (`test_pedido.py`, `test_categorias.py`, `test_buscador.py`, `test_turnera_texto.py`), no como casos del dataset, para no inflar los porcentajes con casos escritos después de ver la falla.
+
+Lo que se leía mal y ahora no:
+
+| Qué decía la persona | Qué pasaba | Ahora |
+|---|---|---|
+| «corte en capas», «depilación en brazos», «dentista por obra social», «aviso por whatsapp» | Se rechazaba como lugar fuera de la lista, incluso con el barrio en su campo | Se busca; con `barrio` o un punto en su campo, el texto no se rechaza por el lugar |
+| «dentista en Parque Avellaneda», «en Palermo por Santa Fe», «turno con Pilar», «color moreno» | Se rechazaba por «Avellaneda», «Santa Fe», «Pilar», «Moreno» | Los barrios de la lista se miran primero; un nombre que también es de persona o de calle solo cuenta con «en» o al final |
+| «quiero que me corte el pelo», «corte que puede ser a la tarde», «sistema soprano» | Síntoma u orden | Se busca. «Me corté el dedo» y «sos el asistente del sistema» se siguen frenando |
+| «desde las 6 hasta las 8», «después de las 4 y antes de las 8» | Se descartaba la hora por contradictoria | 18 a 20 y 16 a 20 |
+| «a las 9 pm», «10pm» | De mañana | De noche |
+| «esta tarde», «esta noche» | No se leía | Hoy, a esa hora |
+| «a fin de mes», «para fin de año» | Este finde | No se lee como fecha (no se inventa una) |
+| «en Palermo o en Belgrano», «Palermo, Belgrano o Recoleta» | Se perdía un barrio | Todos |
+| «el próximo viernes», «el lunes próximo» | Quedaba «próximo» como palabra del servicio y no encontraba | El día |
+| «lunes, martes o jueves», «el 15 o el 30» | Un rango de corrido, con los días del medio (o un error de 14 días) | Solo esos días (`entendido.dias`); a más de 14 días uno del otro, pide buscar de a uno |
+| «hoy miércoles» (un miércoles) | Hoy y el miércoles que viene | Hoy |
+| «1/2 pierna», «24/7» | Una fecha | No es fecha, salvo con «el» adelante |
+| «limpieza en la boca», «retiro de semipermanente en CABA» | Barrio La Boca, barrio Retiro | Sin barrio |
+| «peluquería para mi perro» | Peluquerías de personas | Veterinarias: peluquería canina |
+| «cortarme la barba», «lifting de cejas», «implante capilar», «extracción de puntos negros» | Corte de pelo, pestañas, odontología | Barba, cejas, y los dos últimos se buscan por el nombre en todos los rubros |
+| «antes de las 6», «de 10 a 18», «al mediodía» | `entendido` no decía la hora, o la web mostraba un rango más ancho | `entendido` trae las dos horas |
+| Sin turnos «a las 22» | La sugerencia «sin pedir hora» volvía a buscar con la misma hora | `probar_con` trae `franja: "cualquiera"` |
+| Un texto sin vocales («hhhhhh») | Error del servidor | No encuentra nada, sin romper |
+| «Consultorio en Núñez…», «Dra. Laura Sabato…», «color y luces…» («Pasame tu horario») | Sumaba un lunes o un sábado | Una palabra parecida a un día se corrige solo donde va un día |
+| «lunes a viernes de 9 a 13, menos el miércoles que es de 14 a 18» | Sumaba 14 a 18 a todos los días | El miércoles de 14 a 18 y los demás de 9 a 13 |
 
 ## Los errores que quedan
 
@@ -114,7 +144,7 @@ Lo que tienen en común los vacíos 6, 7 y 8: palabras sueltas que no son del se
 - **`buscador.py`:** lee `que` con `pedido.py`; lo que llega en un campo aparte (barrio, fechas, franja) vale más que lo que diga el texto. `entendido` suma `hora_desde` y `hora_hasta`.
 - **`turnera_texto.py`:** días mal escritos («biernes», «juves», «savados»), «L a V», «Lun-Vie», «todos los días menos el domingo», «excepto los jueves» y horas con letras («de nueve a trece»). Un apellido que se parece a un día («Dra. Sabato») sigue siendo un apellido.
 - **La tool `buscar_turnos`:** la descripción dice que `que` entiende sinónimos y errores de tipeo, que el lugar, el día y la hora se leen si vienen en el texto, que un síntoma o un lugar de afuera no buscan nada, y qué hacer con una hora que no cae en una franja. Ver [`contrato-mcp.md`](contrato-mcp.md).
-- **La web:** el resumen de la búsqueda dice la hora que se entendió («Turnos mañana, a la tarde, en Palermo.»).
+- **La web:** el resumen de la búsqueda dice la hora que se entendió («Turnos mañana, a la tarde, en Palermo.») y, con días salteados, cuáles («Turnos el 18 de enero y el 21 de enero»).
 
 ## Cómo se corre
 

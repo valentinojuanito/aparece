@@ -315,8 +315,8 @@ def ver_servicios(
         "Si la tool devuelve un error que dice que no se buscó nada (el texto contaba un síntoma, nombraba un lugar "
         "fuera de la lista o traía una indicación para el sistema), no hay opciones: decíselo a la persona con ese "
         "texto y preguntale qué servicio quiere y en qué barrio; no repitas la búsqueda cambiando el síntoma por un "
-        "servicio que elegiste vos, ni el lugar por otro. «entendido» dice qué se leyó del pedido (servicio, barrio y "
-        "horas): si no es lo que la persona pidió, no ofrezcas esas opciones como si lo fueran; repetí la búsqueda "
+        "servicio que elegiste vos, ni el lugar por otro. «entendido» dice qué se leyó del pedido (servicio, barrio, "
+        "horas y, si nombró días salteados, cuáles): si no es lo que la persona pidió, no ofrezcas esas opciones como si lo fueran; repetí la búsqueda "
         "con cada cosa en su campo o preguntale.\n"
         "Si sin_resultados es true, no hay ningún horario para ofrecer: decilo claro. «sugerencias» trae qué filtro cambiar para encontrar algo (por "
         "ejemplo «Hay turnos el viernes 18/12» o «Hay turnos a 8 km»): contáselas con su texto, sin agregarle nada, "
@@ -386,7 +386,9 @@ def buscar_turnos(
                                                     "18). «Después de las 18» es noche. Para una hora que no cae "
                                                     "justo en una franja («después de las 19», «a las 15», «de 14 a "
                                                     "16») no mandes franja: dejá la hora en «que», con las palabras "
-                                                    "de la persona, y mirá entendido.hora_desde y hora_hasta.")] = None,
+                                                    "de la persona, y mirá entendido.hora_desde y hora_hasta. "
+                                                    "«cualquiera»: sin mirar la hora, aunque «que» diga una (lo usan "
+                                                    "las sugerencias).")] = None,
     precio_maximo: Annotated[int | None, Field(description="En pesos, sin puntos: 40000. Deja afuera los servicios que "
                                                            "salen más. Los que no publican el precio vienen igual, "
                                                            "al final, y su por_que lo dice.")] = None,

@@ -510,6 +510,7 @@
       "franja": null,
       "hora_desde": null,
       "hora_hasta": null,
+      "dias": null,
       "demo": false
     },
     "opciones": [
@@ -683,6 +684,7 @@
       "franja": "noche",
       "hora_desde": null,
       "hora_hasta": null,
+      "dias": null,
       "demo": true
     },
     "opciones": [],

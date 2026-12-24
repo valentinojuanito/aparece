@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, inspect, text
 from app import db
 from app.db import sesion
 from app.reservas import alta, categorias
-from app.reservas.categorias import interpretar
+from app.reservas.categorias import Pedido, interpretar
 from app.reservas.modelos import Servicio
 
 from . import ayudas as A
@@ -155,3 +155,39 @@ def test_el_alta_guarda_la_categoria_de_cada_servicio(base):
         guardados = {sv.nombre: categorias.del_servicio(sv.categoria, neg.rubro)
                      for sv in s.query(Servicio).filter_by(negocio_id=neg.id)}
     assert guardados == {"Limpieza facial": "estetica", "Corte": "peluqueria"}
+
+
+# --- Lo que encontró la revisión (`/code-review` alto, PR 38) ---
+
+def test_un_pedido_para_una_mascota_no_trae_servicios_para_personas():
+    for que, clave in (("peluquería para mi perro", "peluqueria-canina"), ("corte para el caniche", "peluqueria-canina"),
+                       ("consulta para mi perro", "consulta-veterinaria"), ("vacuna para el gato", "vacunacion")):
+        pedido = interpretar(que)
+        assert (pedido.categoria, pedido.conocido.clave, pedido.tambien) == ("veterinaria", clave, ()), que
+    # Sin un servicio que se reconozca: veterinarias, con lo que quede para comparar con el nombre.
+    assert interpretar("turno para mi gata") == Pedido(categoria="veterinaria")
+    assert interpretar("ecografía para mi perra") == Pedido(categoria="veterinaria", palabras=("ecografia",))
+    # Con otra categoría pedida a mano, manda el campo.
+    assert interpretar("corte para mi perro", "peluqueria").conocido.clave == "corte-de-pelo"
+    # Y sin mascota, todo sigue igual.
+    assert interpretar("peluquería").categoria == "peluqueria" and interpretar("corte de pelo").conocido.clave == "corte-de-pelo"
+
+
+def test_una_palabra_sola_no_le_saca_el_pedido_a_otro_servicio():
+    assert interpretar("quiero cortarme la barba").conocido.clave == "barba"
+    assert interpretar("cortarme el pelo").conocido.clave == "corte-de-pelo"
+    assert interpretar("lifting de cejas").conocido.clave == "cejas"
+    assert interpretar("lifting de pestañas").conocido.clave == "pestanas"
+    # «lifting» solo no dice de qué: se busca por el nombre, en todos los rubros.
+    assert interpretar("lifting") == Pedido(palabras=("lifting",))
+    assert not interpretar("lifting de pestañas").le_sirve("Lifting de cejas")
+
+
+def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
+    for que in ("implante dental", "un implante con el dentista", "extracción de muela", "extracción dental"):
+        assert interpretar(que).categoria == "odontologia" and interpretar(que).conocido is not None, que
+    assert interpretar("implante", "odontologia").conocido.clave == "implantes"
+    # Sin nombrar el rubro se busca por las palabras, en todos: un «Implante dental» aparece igual por su nombre.
+    assert interpretar("implante capilar") == Pedido(palabras=("implante", "capilar"))
+    assert interpretar("extracción de puntos negros") == Pedido(palabras=("extraccion", "puntos", "negros"))
+    assert interpretar("un implante") == Pedido(palabras=("implante",)) and interpretar("un implante").le_sirve("Implante dental")

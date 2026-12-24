@@ -7,6 +7,7 @@ import {
   apiReservas,
   conDemora,
   cuando,
+  diaLargo,
   entreDias,
   duracion,
   ErrorApi,
@@ -360,8 +361,11 @@ function Buscar() {
               <button
                 key={franja.id || "cualquiera"}
                 type="button"
-                aria-pressed={f.franja === franja.id}
-                onClick={() => cambiar({ franja: franja.id })}
+                aria-pressed={f.franja === franja.id || (!franja.id && f.franja === CUALQUIER_HORA)}
+                // «Cualquiera» ya apretado por una sugerencia se queda así: no vuelve a la hora del texto.
+                onClick={() =>
+                  cambiar({ franja: !franja.id && f.franja === CUALQUIER_HORA ? CUALQUIER_HORA : franja.id })
+                }
                 className="r-pildora"
               >
                 {franja.nombre}
@@ -421,6 +425,9 @@ function Buscar() {
   );
 }
 
+// En «franja»: a cualquier hora, aunque lo que se escribió diga una. Lo manda una sugerencia de la API.
+const CUALQUIER_HORA = "cualquiera";
+
 /** La hora que se entendió del pedido, para que la persona vea con qué se buscó: «, después de las 19:00». */
 function aQueHora(e: TurnosEncontrados["entendido"]): string {
   if (e.hora_desde && e.hora_hasta) return `, de ${e.hora_desde} a ${e.hora_hasta}`;
@@ -444,7 +451,11 @@ function Resultados({
   alCambiarDatos: (datos: Partial<DatosDeContacto>) => void;
   alProbar: (sugerencia: Sugerencia) => void;
 }) {
-  const dias = entreDias(r.desde, r.hasta);
+  // Con días salteados («el lunes o el jueves») se dicen esos, no «del lunes al jueves».
+  const salteados = r.entendido.dias ?? [];
+  const dias = salteados.length
+    ? salteados.map((dia) => `el ${diaLargo(dia)}`).join(salteados.length === 2 ? " y " : ", ")
+    : entreDias(r.desde, r.hasta);
   const conHorarios = r.opciones.filter((o) => o.horarios.length).length;
   return (
     <section aria-labelledby="titulo-resultados" className="r-aparecer mt-6">

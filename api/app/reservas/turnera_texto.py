@@ -124,12 +124,16 @@ def _a_un_error(una: str, otra: str) -> bool:
 
 def _dia_mal_escrito(m: re.Match) -> str:
     """El día que quiso escribir, abreviado (mide menos que la palabra: el texto no cambia de largo). Solo palabras de 5
-    letras o más que no son otra cosa, y nunca la que sigue a un título: «Dra. Sabato» es un apellido."""
+    letras o más que no son otra cosa y que están donde va un día: pegadas a otro día («lunes a biernes», «juves y
+    viernes»), después de «menos» o justo antes de las horas («savados de 9 a 12»). «Consultorio en Núñez», «color y
+    luces» y un apellido después de un título («Dra. Laura Sabato») quedan como están."""
     palabra = m.group(0)
     if palabra in _DIAS or palabra in _RELLENO or palabra in _NO_SON_DIAS or len(palabra) < 5:
         return palabra
-    antes = m.string[:m.start()].split()
-    if antes and antes[-1].rstrip(".") in _TITULOS:
+    antes, despues = m.string[:m.start()], m.string[m.end():]
+    if any(anterior.rstrip(".") in _TITULOS for anterior in antes.split()[-3:]):
+        return palabra
+    if not (_DESPUES_DE_UN_DIA.search(antes) or _ANTES_DE_UN_DIA.match(despues) or _ANTES_DE_LAS_HORAS.match(despues)):
         return palabra
     suena = _como_suena(palabra)
     parecidos = {corto for entero, corto in _DIAS_ENTEROS.items() if _a_un_error(suena, _como_suena(entero))}
@@ -141,6 +145,8 @@ def _preparar(texto: str) -> str:
     llano = _mismo_largo(r"(\d{1,2})[.,](\d{2})(?!\d)", r"\1:\2", llano)  # 9.30 → 9:30
     llano = _mismo_largo(r"\b([ap])\.\s?m\b\.?", lambda m: m.group(1) + "m", llano)  # a.m. → am
     llano = _mismo_largo(_ABREVIATURAS, r"\1 ", llano)  # «dra.» no corta la oración
+    # Dos veces: en «lunes, mircoles y juves» el segundo se reconoce cuando el primero ya es un día.
+    llano = _mismo_largo(r"[a-z]+", _dia_mal_escrito, llano)
     llano = _mismo_largo(r"[a-z]+", _dia_mal_escrito, llano)
     # «de nueve a trece», «desde las ocho hasta las doce y media», «cada dos horas»: solo donde va una hora.
     llano = _mismo_largo(r"\b(de|las|la|a|cada|desde|hasta)(\s+)(" + _NUMERO_EN_LETRAS + r")\b",
@@ -154,6 +160,11 @@ _DIAS = {"lunes": 0, "lun": 0, "martes": 1, "mar": 1, "miercoles": 2, "mie": 2, 
          "viernes": 4, "vie": 4, "sabado": 5, "sabados": 5, "sab": 5, "domingo": 6, "domingos": 6, "dom": 6}
 _DIA = "(?:" + "|".join(sorted(_DIAS, key=len, reverse=True)) + ")"
 _INICIALES = {"l": 0, "lu": 0, "v": 4, "vi": 4, "s": 5, "sa": 5}  # solo en «L a V», «L-S»: sueltas no son un día
+# Dónde va un día, para reconocer uno mal escrito (_dia_mal_escrito).
+_UNE_DIAS = r"(?:\s*,\s*|\s+(?:a|al|y|e|o|hasta(?:\s+el)?)\s+|\s*[-–—/]\s*)"
+_DESPUES_DE_UN_DIA = re.compile(r"(?:\b" + _DIA + _UNE_DIAS + r"|\b(?:menos|excepto|salvo)\s+(?:(?:el|los)\s+)?)$")
+_ANTES_DE_UN_DIA = re.compile(r"(?:\s+(?:a|al|y|e|o|hasta(?:\s+el)?)\s+|\s*[-–—/]\s*)" + _DIA + r"\b")
+_ANTES_DE_LAS_HORAS = re.compile(r"\s*:?\s*(?:(?:de|desde)\s+)?(?:las?\s+)?\d")
 _H = r"(\d{{1,2}})(?::(\d{{2}}))?(?:\s*y\s+(media|cuarto))?(?:\s*(?:hs|hrs|horas|h)\b)?(?:\s*(am|pm)\b)?"
 _TITULOS = {"dra": "Dra.", "doctora": "Dra.", "dr": "Dr.", "doctor": "Dr.", "lic": "Lic.", "licenciada": "Lic.",
             "licenciado": "Lic.", "od": "Od.", "odontologa": "Od.", "odontologo": "Od."}
@@ -366,12 +377,13 @@ def _aplicar(cosas: list[tuple[str, object]], lectura: _Lectura) -> None:
     con_horas = False
     horas: list[tuple[int, int]] = []  # con las horas antes que los días: las que esperan sus días
     cerrar_lo_que_sigue = False
+    exceptuados = False  # el grupo son los días de un «menos el miércoles»: están cerrados salvo que traigan su horario
 
     def soltar() -> None:
-        nonlocal grupo
-        if grupo and not con_horas:
+        nonlocal grupo, exceptuados
+        if grupo and not con_horas and not exceptuados:
             lectura.dias_sin_hora.setdefault(quien, []).extend(grupo)
-        grupo = None
+        grupo, exceptuados = None, False
 
     for tipo, valor in cosas:
         if tipo in ("profesional", "resto"):
@@ -388,6 +400,11 @@ def _aplicar(cosas: list[tuple[str, object]], lectura: _Lectura) -> None:
             if cerrar_lo_que_sigue:
                 lectura.cerrado.setdefault(quien, set()).update(valor)
                 cerrar_lo_que_sigue = False
+                if grupo is not None and con_horas:
+                    # «lunes a viernes de 9 a 13, menos el miércoles, que es de 14 a 18»: los demás ya tienen su
+                    # horario; si ahora viene otro, es el del día exceptuado. (En «todos los días menos el domingo de
+                    # 10 a 20» el grupo todavía no tiene horas: las que siguen son las de todos.)
+                    grupo, con_horas, exceptuados = list(valor), False, True
             elif primero == "horas" and horas:
                 dias = lectura.horario.setdefault(quien, {})
                 for dia in valor:
@@ -406,6 +423,10 @@ def _aplicar(cosas: list[tuple[str, object]], lectura: _Lectura) -> None:
                 lectura.horas_sin_dia.setdefault(quien, []).append(valor)
             else:
                 dias = lectura.horario.setdefault(quien, {})
+                if exceptuados and not con_horas:  # ese día no cierra: tiene su propio horario, en vez del de los demás
+                    lectura.cerrado.get(quien, set()).difference_update(grupo)
+                    for dia in grupo:
+                        dias[dia] = []
                 for dia in grupo:
                     dias.setdefault(dia, []).append(valor)
                 con_horas = True
