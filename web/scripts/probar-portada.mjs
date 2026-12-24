@@ -14,9 +14,17 @@ const controlar = (bien, falla) => bien || fallas.push(falla);
 
 controlar(inicio > 0, "no está la sección de reservas");
 for (const dice of ["Reservas con IA (beta)", "Gratis hasta el 31/3/2027", "$45.000 por mes", "Primer mes $22.500 para los primeros 10 clientes",
-  "Tus pacientes reservan desde Claude, un link o un QR.", "Vos ves todo en tu agenda.", "La seña va a tu Mercado Pago.", "datos inventados"]) {
+  "Tus pacientes reservan desde Claude, un link o un QR.", "Vos ves todo en tu agenda.", "Más adelante, la seña va a ir a tu Mercado Pago.",
+  "el cobro de señas todavía no está activo: lo vamos a activar con cada negocio", "datos inventados"]) {
   controlar(texto.includes(dice), `no dice «${dice}»`);
 }
+// El cobro de señas no está activo: solo se lo nombra en el paso que lo aclara, y la pregunta frecuente lo dice (en la
+// página y en los datos para buscadores).
+controlar(texto.match(/seña/gi)?.length === 2, "habla de señas fuera del paso que aclara que no están activas");
+const FAQ = "Está en beta y es gratis hasta el 31/3/2027. El cobro de señas todavía no está activo";
+const datos = html.match(/<script type="application\/ld\+json">.*?<\/script>/gs)?.join("") ?? "";
+controlar(html.slice(html.indexOf('id="preguntas"'), html.indexOf('id="pedi"')).includes(FAQ), "falta la pregunta sobre Reservas");
+controlar(datos.includes("¿Qué es Reservas con IA?") && datos.includes(FAQ), "falta la pregunta sobre Reservas en los datos para buscadores");
 // Todavía no hay clientes: nada de testimonios ni de resultados.
 controlar(!/te llena|agenda llena|testimonio|nuestros clientes|\d+ ?%/i.test(texto), "promete resultados o habla de clientes");
 

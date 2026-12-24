@@ -65,6 +65,9 @@ const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"];
 const ANUAL_MEDICION = precioAnual(OFERTA_PUBLICA.precio_medicion);
 const ANUAL_GESTION = precioAnual(OFERTA_PUBLICA.precio_gestion);
 
+/** Hasta cuándo es gratis la beta de Reservas. */
+export const BETA_GRATIS_HASTA = "31/3/2027";
+
 /** Preguntas frecuentes de la portada. Las mismas van en el JSON-LD FAQPage: si cambian, cambian juntas. */
 export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
   {
@@ -91,6 +94,10 @@ export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
     pregunta: "¿Para qué negocios sirve?",
     respuesta:
       "Para negocios locales que la gente busca cerca: restaurantes, consultorios, centros de estética, talleres y más. Trabajamos con negocios de habla hispana de cualquier país.",
+  },
+  {
+    pregunta: "¿Qué es Reservas con IA?",
+    respuesta: `Es una función para que te puedan reservar un turno desde Claude (con el conector de Aparecé), un link o un QR, y vos lo veas en tu agenda. Está en beta y es gratis hasta el ${BETA_GRATIS_HASTA}. El cobro de señas todavía no está activo: lo vamos a activar más adelante, con cada negocio.`,
   },
   {
     // Se arma con los precios de arriba: si cambian, esta respuesta cambia sola.

@@ -27,9 +27,6 @@ export const LINK_CONSULTORIO_DEMO = WEB && `${WEB}/reservar/?n=consultorio-demo
 export const LINK_PRIVACIDAD_RESERVAS = WEB && `${WEB}/reservar/privacidad/`;
 export const LINK_PEDIR_DEMO = destinoDeLaDemo();
 
-/** Hasta cuándo es gratis la beta. */
-export const BETA_GRATIS_HASTA = "31/3/2027";
-
 export const PASOS_RESERVAS = [
   {
     titulo: "Tus pacientes reservan desde Claude, un link o un QR.",
@@ -40,7 +37,9 @@ export const PASOS_RESERVAS = [
     detalle: "La abrís en el celular con un link privado. Ahí también ocupás horarios y cerrás días.",
   },
   {
-    titulo: "La seña va a tu Mercado Pago.",
-    detalle: "Decidís qué servicios piden seña. La plata nunca pasa por Aparecé.",
+    // El cobro de señas no está activo para negocios reales: nada de la sección puede prometerlo.
+    titulo: "Más adelante, la seña va a ir a tu Mercado Pago.",
+    detalle:
+      "En la beta, el cobro de señas todavía no está activo: lo vamos a activar con cada negocio. La plata nunca va a pasar por Aparecé.",
   },
 ];

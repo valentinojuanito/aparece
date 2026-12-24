@@ -2,9 +2,8 @@
 // reservar», nunca «te llenan la agenda». Los precios salen de lib/portada.ts, como los de los planes.
 import Image from "next/image";
 import { precioPrimerMes } from "@/lib/informe";
-import { OFERTA_PUBLICA } from "@/lib/portada";
+import { BETA_GRATIS_HASTA, OFERTA_PUBLICA } from "@/lib/portada";
 import {
-  BETA_GRATIS_HASTA,
   LINK_CONSULTORIO_DEMO,
   LINK_PEDIR_DEMO,
   LINK_PRIVACIDAD_RESERVAS,
@@ -22,7 +21,7 @@ export function ReservasBeta() {
             Reservas con IA (beta)
           </h2>
           <p className="mt-3 max-w-[52ch] text-[18px] leading-relaxed text-slate-600">
-            Que te encuentren y también te puedan reservar: turnos con seña para consultorios y centros de estética.
+            Que te encuentren y también te puedan reservar: turnos para consultorios y centros de estética.
           </p>
           <ol className="mt-8 space-y-6">
             {PASOS_RESERVAS.map((p, i) => (
@@ -84,7 +83,7 @@ export function ReservasBeta() {
           <Image
             src="/reservas-agenda.jpg"
             width={780}
-            height={1688}
+            height={1348}
             alt="La agenda del Consultorio Demo en un celular: los turnos de hoy, con el servicio, el estado y de dónde llegó cada uno."
             className="w-full rounded-[28px] border-[6px] border-white shadow-[0_1px_2px_rgba(15,23,42,0.05),0_12px_32px_rgba(91,33,182,0.14)]"
           />
