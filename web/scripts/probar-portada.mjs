@@ -94,7 +94,8 @@ const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con 
   "Las señas a tu Mercado Pago todavía no están activas en la beta", "gratis hasta el 31 de marzo de 2027",
   "No prometemos que la IA te nombre", "$45.000", "$22.500", "$150.000", "$75.000", "$450.000", "$1.500.000", "$15.000",
   "US$29", "US$99", "€27", "€92", "US$290", "US$990", "Mes a mes, sin permanencia", "te devolvemos el primer mes",
-  "Tres planes. Las reservas van incluidas.", "Lo armamos con vos",
+  "Tres planes. Las reservas van incluidas.", "Lo armamos con vos", "El primer mes te ordenamos la ficha de Google",
+  "una sola vez, el primer mes", "la mantenemos al día todos los meses", "nunca tu contraseña",
   "Después quedan incluidas en todos los planes"];
 // El plan Personalizado no muestra ningún importe, en ningún lado: ni pesos, ni dólares, ni euros, ni un número suelto.
 const CON_IMPORTE = /[$€]|\b(?:USD|ARS|pesos|d[oó]lares|euros)\b|\d/i;

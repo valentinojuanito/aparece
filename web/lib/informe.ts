@@ -180,6 +180,9 @@ export function quienReserva(rubro: string): "paciente" | "cliente" {
   return rubro === "odontologia" ? "paciente" : "cliente";
 }
 
+/** En Aparecer la ficha de Google se ordena una sola vez, el primer mes; en Gestión se mantiene todos los meses. */
+const FICHA_PRIMER_MES = "El primer mes te ordenamos la ficha de Google";
+
 /** `quien`: a quién nombran los textos de las reservas. La portada habla de pacientes; el informe, según el rubro. */
 export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): Plan[] {
   return [
@@ -192,6 +195,7 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): P
       puntos: [
         "Qué dicen ChatGPT, Gemini y Claude de tu negocio, cada mes",
         "Tu puntaje y 5 recomendaciones concretas",
+        FICHA_PRIMER_MES,
         "Página de reservas con link y QR",
         "Agenda para vos y tu recepción",
         "Recordatorio por WhatsApp en un toque",
@@ -206,7 +210,7 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): P
       condicion: "Mes a mes, sin mínimo",
       puntos: [
         "Todo lo de Aparecer",
-        "Tu ficha de Google, ordenada por nosotros",
+        "Tu ficha de Google, al día todos los meses",
         "Tus reseñas, respondidas",
         "Directorios y Bing Places al día",
         "Preguntas frecuentes que la IA puede leer",

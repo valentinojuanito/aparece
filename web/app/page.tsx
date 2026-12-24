@@ -10,6 +10,7 @@ import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
   MENSAJES,
+  NOTA_FICHA,
   NOTA_PLANES,
   OFERTA_PUBLICA,
   PREGUNTAS_FRECUENTES,
@@ -297,7 +298,8 @@ export default function Portada() {
                 </LinkWhatsApp>
               </TarjetaPlan>
             </div>
-            <p className="mt-6 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_PLANES}</p>
+            <p className="mt-6 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_FICHA}</p>
+            <p className="mt-3 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_PLANES}</p>
           </div>
         </section>
 

@@ -97,6 +97,11 @@ export const RESERVAS_BETA = {
 /** Lo que se suma por cada profesional, desde el cuarto. */
 export const PRECIO_PROFESIONAL_EXTRA = "$15.000";
 
+/** Qué se hace con la ficha de Google en cada plan: va arriba de la letra chica de los precios y en /llms.txt.
+ * Nunca se pide la contraseña: se pide acceso de administrador. */
+export const NOTA_FICHA =
+  "En Aparecer ordenamos tu ficha de Google una sola vez, el primer mes: categoría, horario, teléfono, dirección y descripción. En Gestión la mantenemos al día todos los meses. Para eso pedimos acceso de administrador, nunca tu contraseña.";
+
 /** La letra chica de los precios de la portada. Se arma con los precios de arriba: si cambian, cambia sola. */
 export const NOTA_PLANES = `Mes a mes, sin permanencia. Pagando el año, 12 meses por el precio de 10: Aparecer ${ANUAL_MEDICION} y Gestión ${ANUAL_GESTION}. El descuento del primer mes es para el pago mensual. Desde el cuarto profesional, ${PRECIO_PROFESIONAL_EXTRA} por mes cada uno. Si el primer informe de Aparecer no te sirve, te devolvemos el primer mes. Fuera de Argentina: Aparecer ${AFUERA_MEDICION.mes} y Gestión ${AFUERA_GESTION.mes} por mes; pagando el año, ${AFUERA_MEDICION.anio} y ${AFUERA_GESTION.anio}. El plan Personalizado no tiene precio de lista: lo armamos con cada negocio.`;
 

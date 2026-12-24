@@ -3,6 +3,7 @@
 import { telefonoLegible } from "@/lib/api";
 import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
 import {
+  NOTA_FICHA,
   NOTA_PRECIOS,
   OFERTA_PUBLICA,
   PRECIO_PROFESIONAL_EXTRA,
@@ -60,6 +61,7 @@ function texto(): string {
 - Plan ${medicion.nombre}: ${listado(medicion.puntos)}.
 - Plan ${gestion.nombre}: ${listado(gestion.puntos)}. ${gestion.nota ?? ""}
 - Plan ${PLAN_PERSONALIZADO.nombre}: ${listado(PLAN_PERSONALIZADO.puntos)}. ${PLAN_PERSONALIZADO.paraQuien}
+- ${NOTA_FICHA}
 - Para el diagnóstico pedimos solo el nombre del negocio y su zona. Nunca pedimos contraseñas: para la ficha de Google se pide acceso de administrador.
 
 ## Zonas
