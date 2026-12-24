@@ -39,7 +39,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 ## Estructura
 
 - modelos.py: tablas res_*
-- disponibilidad.py: horarios libres = reglas - excepciones - bloques ocupados
+- disponibilidad.py: horarios libres = reglas que valen ese día (o su día suelto) - excepciones - bloques ocupados; es
+  el único motor (ver_horarios, buscar_turnos, ver_negocio, /reservar, lista de espera) y sin la turnera aprobada no da nada
 - reservas.py: máquina de estados (retener, confirmar, cancelar, vencer)
 - pagos/: la puerta de pagos (docs/reservas/pagos.md): base.py (la interfaz), mercadopago.py (OAuth del negocio,
   preferencia de seña, firma del aviso), flujo.py (reservar con seña, avisos, búsqueda de pagos; lo único que
@@ -47,6 +48,10 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - mcp_server.py: tools MCP montadas en /mcp (Streamable HTTP, SDK oficial de Python)
 - rutas.py: API REST /api/reservas/... para la web pública, el panel y los avisos
 - alta.py: alta y edición de un negocio real, solo con X-Clave (guía: docs/reservas/alta-negocio.md)
+- turnera.py: «Mis horarios» (la semana con «vale desde», días sueltos, historial, «Deshacer») y la aprobación de la
+  primera turnera; con la llave del dueño o con X-Clave. Cambiar un horario nunca cancela ni mueve un turno dado
+- turnera_texto.py: «Pasame tu horario», de un texto a un borrador con reglas fijas (sin IA: el texto es dato, lo que no
+  se entiende se pregunta) y el JSON de «Pegar turnera». turnera_base.py: las turneras de ejemplo por rubro, sin precios
 - feriados.py: los feriados nacionales (lista fija, con fuentes) y cuáles no atiende un negocio; lo mira disponibilidad.py
 - bloqueos.py: horarios que el dueño dio por fuera y días cerrados; ocupan con reservas.ocupar_bloques()
 - demo_nueva.py: «Dejar la demo como nueva»; lo único que borra reservas, y solo con demo = true (403 si no)
@@ -82,6 +87,10 @@ res_negocios → res_recursos (profesional, sillón, cancha) → res_servicios (
 buffer, precio, seña) → res_reglas (día, desde, hasta, recurso) → res_excepciones
 (vacaciones, cierres) → res_reservas → res_bloques → res_pagos y res_eventos_mp.
 Los feriados nacionales están en el código; res_feriados_abiertos guarda los que un negocio sí atiende.
+La turnera: res_reglas lleva vale_desde y vale_hasta (un cambio «desde el jueves»); res_dias_sueltos, un día puntual con
+otro horario, que reemplaza a la semana; res_cambios_turnera, el historial (quién, cuándo y cómo estaba antes).
+res_negocios.turnera_estado: borrador → para_revisar (la confirmó el dueño) → aprobada (X-Clave). Sin aprobar no se ofrece
+ningún horario; una aprobada no vuelve atrás y desde ahí el dueño cambia solo.
 La ficha suma res_politicas (una fila por versión de la política) y res_preguntas (hasta 5
 preguntas frecuentes por negocio). La lista de espera suma res_espera (quién espera qué servicio
 y qué días), res_espera_codigos (huellas de los links para confirmar el email) y

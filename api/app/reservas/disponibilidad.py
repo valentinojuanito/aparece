@@ -1,4 +1,9 @@
-"""Horarios libres de un servicio = reglas semanales - feriados que no atiende - excepciones - bloques ocupados.
+"""Horarios libres de un servicio = horario semanal (o el del día suelto) - feriados que no atiende - ausencias y
+cierres (excepciones) - bloques ocupados. Un solo motor: lo usan ver_horarios, buscar_turnos, ver_negocio, /reservar y la
+lista de espera.
+
+Nadie carga la turnera mes a mes: el horario semanal se carga una vez y se repite solo, y la ventana de días que se
+ofrecen avanza con el reloj.
 
 Solo lee: mirar horarios no cambia nada en la base. Lo usan igual la tool MCP ver_horarios y la API REST.
 """
@@ -16,7 +21,9 @@ from sqlalchemy import or_, select
 from ..db import _ahora, sesion
 from . import feriados
 from .ajustes import ajustes
-from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
+from .modelos import (
+    MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, DiaSuelto, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio,
+)
 from .textos import limpiar
 
 # Una respuesta trae como mucho esta cantidad de horarios, cortando en días enteros (el primer día entra siempre).
@@ -89,29 +96,70 @@ def _instante(dia: date, minutos: int) -> datetime:
     return local.astimezone(timezone.utc)
 
 
-def _tramos(reglas: list[Regla]) -> dict[tuple[str, int], list[tuple[int, int]]]:
-    """Las reglas de cada recurso y día, unidas cuando se tocan o se pisan: (recurso_id, día) → [(desde, hasta)]."""
-    por_dia: dict[tuple[str, int], list[tuple[int, int]]] = {}
-    for regla in sorted(reglas, key=lambda r: (r.recurso_id, r.dia, r.desde, r.hasta)):
-        tramos = por_dia.setdefault((regla.recurso_id, regla.dia), [])
-        if tramos and regla.desde <= tramos[-1][1]:
-            tramos[-1] = (tramos[-1][0], max(tramos[-1][1], regla.hasta))
+def unir(tramos) -> list[tuple[int, int]]:
+    """Los tramos (desde, hasta) de un día, en orden y unidos cuando se tocan o se pisan."""
+    unidos: list[tuple[int, int]] = []
+    for desde, hasta in sorted(tramos):
+        if unidos and desde <= unidos[-1][1]:
+            unidos[-1] = (unidos[-1][0], max(unidos[-1][1], hasta))
         else:
-            tramos.append((regla.desde, regla.hasta))
-    return por_dia
+            unidos.append((desde, hasta))
+    return unidos
 
 
-def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None) -> list[Horario]:
+class Atencion:
+    """Cuándo atiende cada recurso cada día: su horario semanal (las reglas que valen ese día) o, si ese día tiene uno
+    suelto, ese y no el de la semana. Las ausencias, los cierres y los feriados se restan después."""
+
+    def __init__(self, reglas: list[Regla], sueltos: list[DiaSuelto]):
+        self._semana: dict[tuple[str, int], list[Regla]] = {}
+        for regla in reglas:
+            self._semana.setdefault((regla.recurso_id, regla.dia), []).append(regla)
+        self._sueltos: dict[tuple[str, date], list[tuple[int, int]]] = {}
+        for suelto in sueltos:
+            self._sueltos.setdefault((suelto.recurso_id, suelto.dia), []).append((suelto.desde, suelto.hasta))
+
+    def es_suelto(self, recurso_id: str, dia: date) -> bool:
+        return (recurso_id, dia) in self._sueltos
+
+    def del_dia(self, recurso_id: str, dia: date) -> list[tuple[int, int]]:
+        if (recurso_id, dia) in self._sueltos:
+            return unir(self._sueltos[recurso_id, dia])
+        return unir((r.desde, r.hasta) for r in self._semana.get((recurso_id, dia.weekday()), ()) if r.vale_el(dia))
+
+
+def leer_atencion(s, recurso_ids: list[str], primer_dia: date, ultimo_dia: date) -> Atencion:
+    """La atención de esos recursos entre dos días de Buenos Aires (los dos incluidos)."""
+    reglas = s.scalars(select(Regla).where(
+        Regla.recurso_id.in_(recurso_ids), or_(Regla.vale_desde.is_(None), Regla.vale_desde <= ultimo_dia),
+        or_(Regla.vale_hasta.is_(None), Regla.vale_hasta >= primer_dia))).all()
+    sueltos = s.scalars(select(DiaSuelto).where(
+        DiaSuelto.recurso_id.in_(recurso_ids), DiaSuelto.dia >= primer_dia, DiaSuelto.dia <= ultimo_dia)).all()
+    return Atencion(reglas, sueltos)
+
+
+def vigentes(dia: date) -> tuple:
+    """La condición de las reglas que valen ese día, para quien las lee con SQL (la agenda, la ficha, el alta)."""
+    return (or_(Regla.vale_desde.is_(None), Regla.vale_desde <= dia), or_(Regla.vale_hasta.is_(None), Regla.vale_hasta >= dia))
+
+
+def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None,
+                    sin_aprobar: bool = False) -> list[Horario]:
     """Los horarios en que se puede reservar el servicio entre dos días de Buenos Aires (los dos incluidos), por recurso.
 
     Un horario se ofrece si arranca sobre la grilla del negocio, el turno entra entero en el horario del recurso,
     no cae en un feriado que el negocio no atiende (feriados.py), no lo pisa una excepción, respeta la anticipación mínima y el tope de días, y ninguno de sus bloques de
     5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan como ocupados.
+
+    Mientras la turnera del negocio no está aprobada (turnera.py) no hay ninguno. «sin_aprobar» los calcula igual: es
+    solo para mostrarle al dueño y a Aparecé cómo quedaría, nunca para ofrecerlos.
     """
-    return [horario for _, del_dia in _dia_por_dia(s, servicio, desde, hasta, ahora=ahora) for horario in del_dia]
+    return [horario for _, del_dia in _dia_por_dia(s, servicio, desde, hasta, ahora=ahora, sin_aprobar=sin_aprobar)
+            for horario in del_dia]
 
 
-def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None):
+def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None,
+                 sin_aprobar: bool = False):
     """Lo mismo que horarios_libres, de a un día de Buenos Aires: (día, sus horarios en orden), con los días en orden.
 
     Lee la base una sola vez, cuando le piden el primer día, y calcula cada día recién cuando se lo piden: si quien
@@ -128,7 +176,7 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
         select(Recurso).where(Recurso.negocio_id == servicio.negocio_id, Recurso.activo.is_(True))
         .order_by(Recurso.orden, Recurso.nombre, Recurso.id)
     ).all()
-    if negocio is None or not recursos:
+    if negocio is None or not recursos or (negocio.turnera_estado != "aprobada" and not sin_aprobar):
         return
     ids = [r.id for r in recursos]
     grilla, duracion = negocio.grilla_minutos, servicio.duracion_minutos
@@ -136,7 +184,7 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
     rango_desde, rango_hasta = _instante(primer_dia, 0), _instante(ultimo_dia, 24 * 60)
     minimo = momento + timedelta(minutes=a.anticipacion_minutos)
 
-    tramos = _tramos(s.scalars(select(Regla).where(Regla.recurso_id.in_(ids))).all())
+    atencion = leer_atencion(s, ids, primer_dia, ultimo_dia)
     excepciones = s.execute(
         select(Excepcion.recurso_id, Excepcion.desde, Excepcion.hasta).where(
             Excepcion.negocio_id == servicio.negocio_id, Excepcion.hasta > rango_desde, Excepcion.desde < rango_hasta,
@@ -152,16 +200,18 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
         )
     )}
 
-    # Lo que cierra a cada recurso: los feriados que el negocio no atiende, las excepciones de todo el negocio y las suyas.
-    no_atiende = [(_instante(dia, 0), _instante(dia, 24 * 60))
-                  for dia in sorted(feriados.cerrados(s, servicio.negocio_id, primer_dia, ultimo_dia))]
-    cerrado = {r.id: no_atiende + [(d, h) for r_id, d, h in excepciones if r_id is None or r_id == r.id] for r in recursos}
+    # Lo que cierra a cada recurso: los feriados que el negocio no atiende, las excepciones de todo el negocio y las
+    # suyas. Un feriado no cierra al recurso que ese día tiene un horario suelto: abrió ese día a propósito.
+    no_atiende = sorted(feriados.cerrados(s, servicio.negocio_id, primer_dia, ultimo_dia))
+    cerrado = {r.id: [(_instante(dia, 0), _instante(dia, 24 * 60)) for dia in no_atiende
+                      if not atencion.es_suelto(r.id, dia)]
+               + [(d, h) for r_id, d, h in excepciones if r_id is None or r_id == r.id] for r in recursos}
 
     for n in range((ultimo_dia - primer_dia).days + 1):
         dia = primer_dia + timedelta(days=n)
         libres: list[tuple[datetime, int, Horario]] = []
         for posicion, recurso in enumerate(recursos):
-            for tramo_desde, tramo_hasta in tramos.get((recurso.id, dia.weekday()), ()):
+            for tramo_desde, tramo_hasta in atencion.del_dia(recurso.id, dia):
                 for minuto in range(tramo_desde, tramo_hasta - duracion + 1, grilla):
                     inicio = _instante(dia, minuto)
                     fin = inicio + timedelta(minutes=duracion)

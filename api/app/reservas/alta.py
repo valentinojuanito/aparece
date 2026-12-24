@@ -15,24 +15,24 @@ import re
 from datetime import date, datetime
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import delete, func, select
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from . import avisos, bloqueos, catalogo, categorias, disponibilidad
+from . import avisos, bloqueos, catalogo, categorias, disponibilidad, turnera
 from .clientes import _sin_tildes
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
-from .reservas import _transaccion, _viva
+from .reservas import _transaccion, _viva, se_libero
 from .semilla import DEMOS
 from .textos import limpiar
+from .turnera import Tramo, _Datos, _hhmm, _hora_valida, _minutos, sin_pisarse  # noqa: F401  (los usan las rutas)
 
 LARGO_ID = 32
 _ID_LEGIBLE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # Son de la semilla: aunque todavía no se haya corrido, un negocio real no puede quedarse con su id.
 _IDS_DEL_DEMO = tuple(demo.id for demo in DEMOS)
 _SUELTAS = ("y", "e", "de", "del", "la", "las", "el", "los", "en")
-_HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d|24:00")
 _TELEFONO = re.compile(r"[0-9 +()/.-]{6,40}")
 PRECIO_MAXIMO = 100_000_000
 _NO_EXISTE = "No existe ese negocio."
@@ -81,34 +81,6 @@ def _una_linea(valor: str, que: str) -> str:
     return limpio
 
 
-class _Datos(BaseModel):
-    # Un campo de más se rechaza en todos los niveles (rutas._explicar lo dice sin repetirlo): que nadie crea que quedó
-    # anotado algo que no se guarda.
-    model_config = ConfigDict(extra="forbid")
-
-
-def _hora_valida(valor: str) -> str:
-    if not _HORA.fullmatch(valor) or int(valor[3:]) % MINUTOS_BLOQUE:
-        raise ValueError("va como HH:MM, en múltiplos de 5 minutos")
-    return valor
-
-
-def _minutos(hora: str) -> int:
-    return int(hora[:2]) * 60 + int(hora[3:])
-
-
-class Tramo(_Datos):
-    dia: int = Field(ge=0, le=6, description="0 = lunes … 6 = domingo.")
-    desde: str = Field(description="HH:MM.")
-    hasta: str = Field(description="HH:MM (24:00 = medianoche).")
-
-    _hora = field_validator("desde", "hasta")(_hora_valida)
-
-    @property
-    def minutos(self) -> tuple[int, int]:
-        return _minutos(self.desde), _minutos(self.hasta)
-
-
 class Profesional(_Datos):
     id: str | None = Field(None, max_length=32, description="El suyo si ya existe; sin id, es nuevo.")
     nombre: Annotated[str, Field(max_length=120)]
@@ -121,13 +93,7 @@ class Profesional(_Datos):
 
     @model_validator(mode="after")
     def _sin_pisarse(self) -> Self:
-        tramos = sorted((t.dia, *t.minutos) for t in self.horario)
-        for dia, desde, hasta in tramos:
-            if desde >= hasta:
-                raise ValueError("un horario termina antes de empezar")
-        for (dia, _, hasta), (otro_dia, desde, _) in zip(tramos, tramos[1:]):
-            if dia == otro_dia and desde < hasta:
-                raise ValueError("dos horarios del mismo día se pisan")
+        sin_pisarse([(t.dia, *t.minutos) for t in self.horario])
         return self
 
 
@@ -212,6 +178,14 @@ class DatosDelNegocio(_Datos):
     atiende_feriados: bool | None = Field(None, description="false: no se ofrecen turnos en los feriados nacionales "
                                           "(feriados.py), salvo los que el dueño abra de a uno. Sin mandarlo, queda como "
                                           "está (en un alta, false).")
+    grilla_minutos: int | None = Field(None, ge=MINUTOS_BLOQUE, le=240, multiple_of=MINUTOS_BLOQUE,
+                                       description="Cada cuántos minutos puede empezar un turno. Sin mandarlo, queda "
+                                                   "como está (en un alta, 30).")
+    turnera_de_ejemplo: bool | None = Field(None, description="true: la turnera que se carga es de ejemplo (la de base "
+                                            "del rubro, o una que nadie revisó): no se ofrece ningún horario hasta que el "
+                                            "dueño la confirme y Aparecé la apruebe. Solo cuenta mientras la turnera no "
+                                            "está aprobada; una aprobada no vuelve atrás. Sin mandarlo, queda como está "
+                                            "(en un alta, aprobada: la cargó Aparecé con la clave).")
     profesionales: list[Profesional] = Field(min_length=1, max_length=20)
     servicios: list[ServicioDelAlta] = Field(min_length=1, max_length=40)
     cierres: list[Dias] = Field(default_factory=list, max_length=40, description="Los que se suman.")
@@ -316,6 +290,9 @@ class Ficha(BaseModel):
     atiende_feriados: bool
     mp_conectado: bool
     tiene_link: bool = Field(description="true si ya se sacó un link privado de la agenda.")
+    grilla_minutos: int = Field(30, description="Cada cuántos minutos puede empezar un turno.")
+    turnera_estado: str = Field("aprobada", description="borrador, para_revisar o aprobada (turnera.py). Hasta "
+                                                        "«aprobada» no se ofrece ningún horario.")
     profesionales: list[Profesional]
     servicios: list[ServicioDelAlta]
     cierres: list[Cierre] = Field(description="Los de días enteros y de todo el negocio que no pasaron.")
@@ -360,7 +337,8 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
     s.flush()
     recursos = s.scalars(select(Recurso).where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True))
                          .order_by(Recurso.orden, Recurso.nombre, Recurso.id)).all()
-    reglas = s.scalars(select(Regla).where(Regla.recurso_id.in_([r.id for r in recursos]))
+    hoy = momento.astimezone(ZONA_HORARIA).date()
+    reglas = s.scalars(select(Regla).where(Regla.recurso_id.in_([r.id for r in recursos]), *disponibilidad.vigentes(hoy))
                        .order_by(Regla.dia, Regla.desde)).all()
     servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
                           .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
@@ -376,6 +354,7 @@ def _ficha(s, negocio: Negocio, momento: datetime, avisos_: list[str] | None = N
         mostrador=Mostrador.model_construct(desde=_hhmm(negocio.mostrador_desde), hasta=_hhmm(negocio.mostrador_hasta),
                                             dias=[int(d) for d in negocio.mostrador_dias]),
         mp_conectado=catalogo.mp_conectado(negocio), tiene_link=negocio.agenda_huella is not None,
+        turnera_estado=negocio.turnera_estado or "aprobada", grilla_minutos=negocio.grilla_minutos,
         profesionales=[Profesional.model_construct(id=r.id, nombre=r.nombre, horario=[
             Tramo.model_construct(dia=g.dia, desde=_hhmm(g.desde), hasta=_hhmm(g.hasta))
             for g in reglas if g.recurso_id == r.id]) for r in recursos],
@@ -406,11 +385,21 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
         m = datos.mostrador
         negocio.mostrador_desde, negocio.mostrador_hasta = _minutos(m.desde), _minutos(m.hasta)
         negocio.mostrador_dias = "".join(str(d) for d in sorted(m.dias))
+    if datos.grilla_minutos is not None:
+        negocio.grilla_minutos = datos.grilla_minutos
+    # La turnera nunca vuelve atrás: ni una aprobada, ni una que el dueño ya confirmó («para_revisar»). Destildar
+    # «es de ejemplo» en una que no estaba aprobada la aprueba, y queda en el historial como cualquier aprobación (en un
+    # alta nueva no hay nada que anotar: nace aprobada).
+    if datos.turnera_de_ejemplo is False and negocio.turnera_estado != "aprobada":
+        negocio.turnera_estado = "aprobada"
+        turnera._anotar(s, negocio, "aparece", "aprobo", turnera.APROBADA, momento)
     recursos, servicios = _propios(s, Recurso, negocio), _propios(s, Servicio, negocio)
+    hoy = momento.astimezone(ZONA_HORARIA).date()
 
     quedan = set()
     for orden, dato in enumerate(datos.profesionales):
-        if dato.id is None:
+        nuevo = dato.id is None
+        if nuevo:
             recurso = Recurso(negocio_id=negocio.id, tipo="profesional")
             s.add(recurso)
         elif (recurso := recursos.get(dato.id)) is None:
@@ -418,9 +407,18 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
         recurso.nombre, recurso.orden, recurso.activo = dato.nombre, orden, True
         s.flush()
         quedan.add(recurso.id)
-        s.execute(delete(Regla).where(Regla.recurso_id == recurso.id))
-        s.add_all(Regla(recurso_id=recurso.id, dia=t.dia, desde=t.minutos[0], hasta=t.minutos[1])
-                  for t in dato.horario)
+        # La semana se toca solo si cambió: guardar otro dato del negocio no pisa un horario que el dueño dejó cargado
+        # para más adelante. Va por el mismo camino que «Mis horarios» (turnera.py), y queda en el historial.
+        tramos = sorted((t.dia, *t.minutos) for t in dato.horario)
+        vigentes = sorted((r.dia, r.desde, r.hasta) for r in s.scalars(
+            select(Regla).where(Regla.recurso_id == recurso.id, *disponibilidad.vigentes(hoy))))
+        if tramos != vigentes:
+            antes = None if nuevo else turnera._foto(s, recurso)
+            turnera.poner_reglas(s, recurso, tramos, hoy, hoy, solo_la_de_hoy=True)
+            if not nuevo:
+                turnera._anotar(s, negocio, "aparece", "semana",
+                                f"{limpiar(recurso.nombre)}: {turnera.semana_en_texto(tramos)}.", momento, antes=antes,
+                                raros=turnera._raros(s, negocio, antes, turnera._foto(s, recurso), momento))
     avisos_ = []
     for recurso in recursos.values():
         if recurso.id not in quedan and recurso.activo:
@@ -472,7 +470,9 @@ def _el_mismo(s, negocio_id: str, datos: NegocioNuevo, momento: datetime) -> Fic
 
     def lo_cargado(x) -> tuple:
         m = x.mostrador or ficha.mostrador
-        return (*(getattr(x, campo) for campo in _CAMPOS), bool(x.prueba), bool(x.atiende_feriados),
+        de_ejemplo = x.turnera_estado == "borrador" if isinstance(x, Ficha) else bool(x.turnera_de_ejemplo)
+        return (*(getattr(x, campo) for campo in _CAMPOS), bool(x.prueba), bool(x.atiende_feriados), de_ejemplo,
+                x.grilla_minutos or 30,
                 (m.desde, m.hasta, sorted(m.dias)),
                 [(p.nombre, sorted((t.dia, *t.minutos) for t in p.horario)) for p in x.profesionales],
                 [(v.nombre, v.duracion_minutos, v.precio, v.sena, v.categoria or None) for v in x.servicios],
@@ -488,7 +488,8 @@ def crear(datos: NegocioNuevo, *, ahora: datetime | None = None) -> Ficha:
                "probá con otro id (por ejemplo, con -2 al final).")
     with _transaccion() as s:
         negocio_id = datos.id or _id_libre(s, datos.nombre)
-        negocio = Negocio(id=negocio_id, creado=momento, nombre=datos.nombre, activo=True, demo=False, prueba=False)
+        negocio = Negocio(id=negocio_id, creado=momento, nombre=datos.nombre, activo=True, demo=False, prueba=False,
+                          turnera_estado="borrador" if datos.turnera_de_ejemplo else "aprobada")
         s.add(negocio)
         try:
             s.flush()  # decide la clave primaria, no un chequeo previo
@@ -516,9 +517,13 @@ def editar(negocio_id: object, datos: NegocioEditado, *, ahora: datetime | None 
             if cierre.negocio_id != negocio.id or cierre.recurso_id is not None:
                 raise NoExiste("Ese cierre no es de este negocio: volvé a abrir la edición.")
             s.delete(cierre)
+        sin_aprobar = negocio.turnera_estado != "aprobada"
         avisos_ = _guardar(s, negocio, datos, momento)
         ficha = _ficha(s, negocio, momento, avisos_)
+        se_aprobo = sin_aprobar and negocio.turnera_estado == "aprobada"
         s.commit()
+    if se_aprobo:
+        se_libero(ficha.negocio_id, ahora=momento)  # recién ahora hay horarios: a la lista de espera, como al aprobar
     return ficha
 
 

@@ -1,8 +1,9 @@
 """«Dejar la demo como nueva»: entre una charla y otra, saca lo que se probó en un negocio de demostración.
 
 Borra sus reservas de prueba, su lista de espera, los horarios que se ocuparon a mano, los días cerrados y los feriados
-abiertos, y repone los turnos tomados de la semilla que falten. No toca nada más: ni los servicios, ni la ficha, ni el
-link privado, ni los contadores.
+abiertos, deja la turnera como la de la semilla (la semana de siempre, sin días sueltos ni historial de cambios) y repone
+los turnos tomados de la semilla que falten. No toca nada más: ni los servicios, ni la ficha, ni el link privado, ni los
+contadores.
 
 - Es la única parte del módulo que borra reservas. Se puede porque en un demo son inventadas; un negocio real o de prueba
   recibe NoEsDemo (403), aunque se llame a la función directo.
@@ -63,6 +64,7 @@ def dejar_como_nueva(negocio_id: object, *, ahora: datetime | None = None) -> De
         s.execute(delete(Bloqueo).where(Bloqueo.id.in_(a_mano)))
         s.execute(delete(Excepcion).where(Excepcion.negocio_id == nid))
         s.execute(delete(FeriadoAbierto).where(FeriadoAbierto.negocio_id == nid))
+        semilla.reponer_turnera(s, negocio)
         s.commit()
     try:
         semilla.ocupar_demos(ahora=momento, reponer=nid)

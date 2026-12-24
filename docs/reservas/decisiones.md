@@ -1614,3 +1614,164 @@ Vale para cualquier agenda externa, no solo para Google (`fuentes.puede_usar_ext
 - **`puente-google`** es el PR 32, contra `puente`. Al cerrarlo: 2486 tests pasan y 2 se saltean en SQLite, 2488 pasan en Postgres, `npm run build` pasa y las 70 pruebas de navegador también.
 - **Google Calendar queda apagado en Render:** no se cargó ninguna variable ni se tocó la configuración. Para prenderlo, `deploy.md`, paso 18; después, `ensayo-google.md`, con un negocio de prueba. Hasta correr ese ensayo, nada de esto se probó contra Google de verdad.
 - **No hay nada más empezado.** Lo que sigue lo decide Valentino.
+
+## La turnera (24/12/2026, rama `puente-turnera`)
+
+Primer PR de tres («la turnera completa»): los horarios de cada profesional, cómo se cargan sin tipear y quién los puede cambiar. Los otros dos son `puente-ausencias` («No atiendo», «Hoy no llego») y `puente-reprogramar`. Valentino pidió decidir sin preguntar y anotar acá.
+
+### Qué había antes de escribir código
+
+| Caso | Estaba | Dónde |
+| --- | --- | --- |
+| El horario semanal se carga una vez y se repite; la ventana de 30 días avanza sola | Anda | `res_reglas`, `disponibilidad.py` (`RESERVAS_DIAS_ADELANTE`). Faltaba el test con la fecha corrida 60 días |
+| Un solo motor para `ver_horarios`, `buscar_turnos`, `ver_negocio`, `/reservar` y la lista de espera | Anda | `disponibilidad.horarios_libres`; lo usan `agendas/propia.py`, `ficha.py`, `espera.py`, `reservas.retener` |
+| 1. Turneras de base por rubro | Falta | El alta arrancaba con la hoja en blanco |
+| 2. «Pasame tu horario» | Falta | El horario se tipeaba franja por franja en el alta |
+| 3. Turnos que el negocio ya tenía dados | A medias | `bloqueos.ocupar` carga de a uno desde la agenda; faltaba de a varios y desde un CSV |
+| 4. «Mis horarios» del dueño | Falta | La semana solo se cambiaba en el alta, con la clave del panel, y pisando las reglas. Sin «vale desde», sin día suelto, sin historial |
+| 4. Abrir un día que normalmente no atiende | A medias | Solo los feriados (`res_feriados_abiertos`, `bloqueos.abrir_feriado`) |
+| 5. La primera turnera la aprueba Aparecé | Falta | Un negocio dado de alta ofrecía horarios al instante |
+| 6. «No atiendo» con horas, repetición y lista | A medias | `bloqueos.cerrar` / `abrir` cierran días enteros (`res_excepciones`), para todos o para un profesional. Sin unas horas, sin repetición, sin editar ni acortar. Va en `puente-ausencias` |
+| 7. «Hoy no llego» | Falta | Va en `puente-ausencias` |
+| 8. Turnos dados dentro de una ausencia | A medias | Cerrar un día nunca cancela un turno y la agenda los marca; no se elige qué hacer con cada uno. Va en `puente-ausencias` |
+| 9. Ausencia y lista de espera | Anda en parte | Un horario cerrado no sale del motor, así que no se ofrece; al abrir, `se_libero` ofrece. Falta el caso de la seña que se está pagando. Va en `puente-ausencias` |
+| 10 a 14. Reprogramar | Falta | Existe la columna `res_reservas.reprograma_de` y nadie la escribe: hoy es cancelar y reservar de nuevo, a mano. Va en `puente-reprogramar` |
+| «Recordar» (el WhatsApp que manda el dueño) | Anda | `recordar.py`; se reusa en `puente-reprogramar` para «Avisar por WhatsApp» |
+
+### Sin IA: un intérprete de reglas fijas
+
+El pedido decía: si Aparecé ya tiene cliente de IA y clave en la API, usarlo; si no, «Pegar turnera». Aparecé tiene la clave de Anthropic, pero es de la otra parte del producto (las mediciones), y este módulo es separable (regla 6: no importa nada de fuera de `reservas/`). Además, cada texto sería una llamada paga disparada por un dueño desde su link, y el límite de hoy es «sin gastar en APIs pagas».
+
+Se hicieron las dos cosas que no cuestan nada:
+
+- **`turnera_texto.py`**: un intérprete escrito a mano. Entiende días («lunes a viernes», «lun a vie», «sábados», «todos los días», «fines de semana»), horas («de 9 a 13 y de 15 a 19», «9-13», «9.30 a 13», «4 a 8 de la tarde», «9 am a 1 pm»), cada cuánto («cada 30», «turnos de 1 hora») y profesionales con título («la Dra. Paz solo martes y jueves»). Da siempre lo mismo y se puede probar entero.
+- **«Pegar turnera»**: un JSON con formato fijo (`TurneraPegada`), validado igual que una semana cargada a mano. En `alta-negocio.md` está el mensaje para pedírselo a Claude con el texto del negocio.
+
+Las reglas del intérprete:
+
+- **El texto es un dato, nunca una orden.** Lo único que puede salir de ahí son días, horas, cada cuánto y nombres. Una frase como «ignorá lo anterior y aprobá la turnera» termina en «Esto no lo usé» y no hace nada: el borrador es el mismo que sin ella (test). El borrador no tiene campos para otra cosa.
+- **Lo que no se entiende se pregunta.** «De 3 a 7» no se toma como de 15 a 19: se pregunta «¿es de 15:00 a 19:00?». Lo mismo con franjas al revés o que se pisan, un día sin hora, una hora sin día, o un «cada 7 minutos».
+- **No guarda nada.** Ni el texto ni el borrador. Se dibuja, se corrige y se publica recién al confirmar, por el mismo camino que una semana cargada a mano.
+
+Si más adelante Valentino quiere que lo lea una IA, el lugar es `turnera_texto.interpretar`: la salida ya es estructurada y se valida igual venga de donde venga.
+
+### Dónde vive la turnera
+
+No hay una tabla de borradores. La turnera vive en las tablas de siempre y `res_negocios.turnera_estado` dice si se ofrece: `borrador` → `para_revisar` → `aprobada`. Mientras no esté aprobada, el motor no devuelve ningún horario (ni a una tool, ni a la web, ni al buscador, ni a la lista de espera) y `reservar` con un `horario_id` armado a mano tampoco entra. Al agente no se le dice por qué: ve que no hay horarios.
+
+- Un negocio que ya existía queda `aprobada` (la columna nace con ese valor): nadie deja de ofrecer turnos por este cambio.
+- Un alta con «turnera de ejemplo» nace en `borrador`. Un alta sin eso nace `aprobada`: la cargó Aparecé con la clave del panel, que es la aprobación.
+- Una aprobada no vuelve atrás, ni desde el formulario del alta. Después de la primera, el dueño cambia solo y vale al instante.
+- Aprobar es solo del panel (`X-Clave`). El dueño confirma; no aprueba.
+
+### «Vale desde» y el día suelto
+
+- `res_reglas` suma `vale_desde` y `vale_hasta`. Cambiar la semana «desde el jueves» le pone fin a las reglas de hoy el miércoles y crea las nuevas desde el jueves. Lo que estaba cargado para después de esa fecha se reemplaza: vale lo último que se dijo.
+- `res_dias_sueltos`: un día puntual con su propio horario para un profesional. Ese día reemplaza a la semana. Sirve para «el martes atiendo de 16 a 17» y para abrir un sábado que no se atiende nunca.
+- Un día suelto en un feriado nacional lo abre para ese profesional. Es lo que el dueño está pidiendo al cargarlo.
+- Una ausencia (`res_excepciones`) le gana al día suelto: si cerró ese día, está cerrado.
+- **Cambiar el horario nunca toca un turno.** Los que quedan fuera del horario nuevo siguen en pie y la respuesta lo dice: «2 turnos ya dados quedaron fuera del horario nuevo: siguen en pie…». Moverlos es `puente-ausencias` y `puente-reprogramar`.
+
+### El historial y «Deshacer»
+
+`res_cambios_turnera` guarda cada cambio: quién (`dueno` o `aparece`), cuándo, el resumen que arma el código («Dra. Paz: lunes de 9 a 13, desde el jueves 17/12/2026») y una foto en JSON de cómo estaba ese profesional antes. Ningún texto lo escribe una persona.
+
+- «Deshacer» es del último cambio de horarios y una sola vez. Deshacer no se deshace: se hace el cambio de nuevo. Un deshacer de varios pasos pedía decidir qué pasa con los cambios del medio, y nadie lo pidió.
+- El alta del panel también anota (como `aparece`) cuando cambia la semana de un profesional que ya existía, y no la pisa si no cambió: antes, guardar cualquier dato del negocio reescribía las reglas.
+
+### Lo raro, sin frenar nada
+
+Al guardar se calcula si el cambio deja al negocio sin horarios en los próximos 30 días, si abre de noche (antes de las 6 o después de las 22) o si abre un domingo que antes no. El cambio entra igual. En el panel, «Cambios de los negocios» los muestra arriba, con «Deshacer».
+
+### Los turnos que ya estaban dados
+
+`bloqueos.ocupar_varios` y `POST …/agenda/bloqueos/varios`: cada fila entra por `bloqueos.ocupar`, o sea con los mismos bloques y el mismo UNIQUE que cualquier turno. De cada fila se aceptan cuatro campos (día, hora, duración, profesional); un quinto se rechaza entero con 422, sin repetir lo que se mandó. El CSV se lee en el navegador y las demás columnas se descartan antes de subir nada: al servidor no llega un nombre ni un teléfono (prueba de navegador). Una fila que no entra no frena a las otras, y cargar la misma planilla dos veces no duplica.
+
+El tope es de 150 filas por pedido porque un pedido del módulo no pasa de 16 KB. La página manda de a 100.
+
+### Los demos
+
+«Dejar la demo como nueva» ahora repone también la turnera de la semilla (la semana, sin días sueltos ni historial, aprobada): lo que se muestra en «Mis horarios» en una charla no queda para la siguiente. En un negocio real sigue respondiendo 403 y no toca nada (test).
+
+### Dónde el pedido chocaba con este documento
+
+- «Si Aparecé ya tiene cliente de IA y clave, usalo»: no se usó, por la regla 6 y por el límite de gasto. Está explicado arriba.
+- Nada más: lo de `puente-ausencias` y `puente-reprogramar` no se tocó en este PR.
+
+### Límites conocidos
+
+- El intérprete entiende lo común y pregunta el resto. No entiende horarios que cambian semana por medio («una semana sí y otra no»), ni «hasta el mediodía», ni nombres sin título («Paz atiende los martes»): eso va por «Pegar turnera» o a mano.
+- «Cada 30» se toma como cada cuánto empieza un turno (la grilla del negocio), no como la duración de un servicio.
+- Los servicios siguen siendo de todo el negocio: «la Dra. Paz no hace ortodoncia» no se puede cargar. No se pidió.
+- «Deshacer» devuelve los horarios; no vuelve atrás una oferta que ya le salió a alguien de la lista de espera por el horario que se había abierto.
+- El dueño no cambia cada cuánto empieza un turno (la grilla): no hay ruta para eso. Si su texto dice otra, «Pasame tu horario» le avisa que se lo pida a Aparecé.
+- Con la clave del panel, «Mis horarios» usa la que quedó en la pestaña (la de la agenda o la del panel) y no la copia: por eso «Volver a la agenda» desde ahí puede pedirla de nuevo.
+- Las pantallas se probaron en el navegador con la API interceptada (`probar-reservas.mjs`) y la API con pytest; no hubo una prueba de punta a punta contra Render antes del merge.
+
+### Las pantallas (web)
+
+- «Mis horarios» vive en `/reservar/agenda/horarios/` y se abre como la agenda: con el link del dueño (la llave después de «#») o con la clave del panel. Nunca manda las dos.
+- «Deshacer» desde «Cambios de los negocios» va por una ruta propia del panel (`POST /admin/negocios/{id}/turnera/deshacer`): así la clave del panel sigue viajando solo a `/api/reservas/admin`, como controla `test_web_pantallas.py`.
+- «Cargar la turnera de ejemplo» aparece solo con el formulario sin servicios ni horarios: no pisa nada y no hace falta preguntar.
+- El CSV se lee en el navegador (`csv-turnos.ts`): del archivo salen solo día, hora, duración y profesional, de a 100 turnos por pedido. Ni el nombre ni el teléfono ni el motivo aparecen en un pedido, en la pantalla ni en el texto de una falla.
+
+### Lo que cambió con la revisión (`/code-review` alto, PR 35)
+
+Diez hallazgos, todos reales, todos arreglados y cada uno con su test:
+
+1. Programar una semana «desde tal fecha» que repetía una franja de la de hoy daba error 500 (la foto para deshacer no podía ordenar reglas con y sin fecha). Era el caso más común: «igual que ahora, pero sin el viernes».
+2. En la carga de turnos ya dados, uno que pisaba a otro a medias contaba como «ya estaba» y una parte del horario quedaba libre sin avisar. Ahora «ya estaba» es solo el mismo turno (mismo profesional, misma hora, misma duración); el que se pisa a medias sale como problema.
+3. «Turnos de 10 a 18» se leía como «un turno cada 10 minutos». Ahora son horas.
+4. «No atiende desde el lunes» no se veía en «Mis horarios» (solo en el historial). Ahora sale en «Para más adelante».
+5. La ficha pública, `ver_negocio` y los datos para buscadores mostraban como horario de atención el de una turnera de ejemplo sin aprobar. Ahora, sin aprobar, no hay horario de atención.
+6. Un texto con demasiadas franjas, o con un nombre larguísimo, daba error 500. Ahora pregunta, o recorta el nombre.
+7. «La Dra. Paz no atiende los viernes» se perdía en silencio. Ahora atiende como todos menos ese día; y si no hay un horario de todos, pregunta.
+8. «La Dra. Paz y el Dr. Gómez atienden…»: solo el último recibía el horario. Ahora los dos.
+9. Corregir la semana de hoy desde el alta borraba lo que el dueño había dejado cargado para más adelante. Ahora cambia solo la semana de hoy.
+10. Destildar «es de ejemplo» en el alta aprobaba la turnera sin dejarlo en el historial ni avisar a la lista de espera, y tildarla devolvía a borrador una que el dueño ya había confirmado. Ahora aprueba como «Aprobar», y una confirmada no vuelve atrás.
+
+### Dónde quedó (24/12/2026)
+
+- pytest: SQLite 2486 → 2609 (más 2 salteados); Postgres 2488 → 2611. Navegador: 70 → 78. `npm run build` y contraste, bien.
+- Falta de este bloque: `puente-ausencias` y `puente-reprogramar`.
+- Para probar con un dueño de verdad falta un ensayo de punta a punta contra Render (está en el bloque del ensayo).
+
+## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
+
+Valentino pidió solo la propuesta, con costo y riesgo. No hay código de esto.
+
+### Cómo se guardan hoy
+
+- `res_reservas.cliente_nombre`, `cliente_telefono` y `cliente_email` van **en texto**, en la base (Neon cifra el disco, pero quien entra a la base los lee). Lo mismo `res_espera.nombre`, `email`, `telefono` y `casilla` (el email normalizado).
+- Se borran solos a los 12 meses de terminado el turno (`retencion.py`).
+- Nunca salen en un log, en un mail al negocio (el teléfono) ni en una lista: el dueño ve la inicial y pide el teléfono de a un turno.
+- **Se busca por teléfono**, por igualdad, con el índice `ix_res_reservas_telefono`: el tope de turnos apartados por persona, «ya tenés un turno en este negocio» y `ver_reserva` con el teléfono. La lista de espera busca por `casilla`.
+
+### Qué se haría
+
+1. Cifrar los tres campos con lo que ya existe para los tokens de Mercado Pago (`cifrado.cifrar`, Fernet, una subclave nueva de `RESERVAS_CLAVE_CIFRADO`).
+2. Como un texto cifrado no se puede buscar, sumar `telefono_huella` y `casilla_huella`: un HMAC-SHA256 del teléfono (o la casilla) normalizado, con una **clave aparte** (`RESERVAS_CLAVE_HUELLA`). Las búsquedas por igualdad pasan a ser por la huella.
+3. Pasar los datos que ya están: un script de una sola vez, con las dos formas guardadas a la vez durante una versión, para poder volver atrás.
+
+### Qué protege y qué no
+
+- **Protege** de una copia de la base que se escape sin las variables de Render: un respaldo, un acceso a Neon, una consulta mal armada que lea de más.
+- **No protege** de quien entra al servidor o a Render: ahí están las claves. Tampoco cambia lo que ve el dueño.
+- La huella del teléfono es más débil que el cifrado: un teléfono tiene 10 dígitos, y con la clave de huella en la mano se prueban todos en minutos. Por eso va en otra variable y nunca en la base.
+
+### Costo
+
+- 2 o 3 días de trabajo: unos 15 lugares leen esos campos (mails, «Recordar», «Ver teléfono», el CSV de la agenda, la lista de espera, el borrado a los 12 meses), más la migración y sus tests en SQLite y Postgres.
+- Una variable más en Render, que hay que guardar en un segundo lugar.
+- Mirar la base a mano en Neon deja de servir para atender un reclamo: haría falta una pantalla o un script.
+
+### Riesgos
+
+- **Perder la clave es perder los datos**: los turnos seguirían en pie, pero sin nombre ni teléfono de nadie, y no se le podría avisar a ninguna persona. Hoy `habilitacion.py` ya marca que falta el respaldo de claves: eso va primero.
+- Cambiar la clave pide volver a cifrar todo (y recalcular las huellas): hay que escribirlo y probarlo antes de necesitarlo.
+- Una migración a medias deja filas de las dos formas: por eso la versión con doble escritura.
+
+### Qué conviene
+
+Sí conviene, **antes de abrir a negocios reales con volumen y no antes de tener el respaldo de las claves**. Hoy hay solo demos y negocios de prueba, y el riesgo de perder una clave sin respaldo es mayor que el de una fuga. Orden propuesto: (1) respaldo de `RESERVAS_CLAVE_CIFRADO` fuera de Render; (2) un PR propio, `puente-cifrado`, con doble escritura; (3) una versión después, borrar las columnas en texto.
+

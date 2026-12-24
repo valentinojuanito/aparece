@@ -1,7 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RUBROS } from "../../../reservar/_lib/api";
+import { PasameTuHorario, type Asignado, type Borrador, type Pedido } from "../../../reservar/_lib/pasame";
+import { aSemana, semanaEnTexto } from "../../../reservar/_lib/semana";
 import { AYUDA, BOTON_SECUNDARIO, CAMPO, ETIQUETA, TituloDePaso } from "../../../reservar/_lib/ui";
-import { DIAS, pedir, servicioVacio, type Formulario, type Rato, type Semana } from "../_lib/panel";
+import {
+  DIAS,
+  esDeEjemplo,
+  pedir,
+  servicioVacio,
+  sinTurnera,
+  type Formulario,
+  type Rato,
+  type Semana,
+  type TurneraDeBase,
+} from "../_lib/panel";
 
 // Los tres pasos del alta. Pocos campos por pantalla y valores ya puestos: se completa con el dueño al lado.
 
@@ -10,6 +22,16 @@ type Paso = { f: Formulario; cambiar: (cambio: Partial<Formulario>) => void };
 const TARJETA = "r-tarjeta px-5 py-5";
 const cambiarEn = <T,>(lista: T[], i: number, cambio: Partial<T>): T[] =>
   lista.map((x, j) => (j === i ? { ...x, ...cambio } : x));
+
+// El aviso de la turnera de ejemplo que se cargó: queda a la vista en los tres pasos, mientras se corrige.
+function AvisoDeEjemplo({ f }: { f: Formulario }) {
+  if (!f.avisoDeEjemplo) return null;
+  return (
+    <p role="status" className="r-aviso mb-4 bg-(--r-sena-fondo) text-(--r-sena)">
+      {f.avisoDeEjemplo}
+    </p>
+  );
+}
 
 // --- 1. Negocio ---
 
@@ -33,6 +55,34 @@ export function PasoNegocio({ f, cambiar, clave }: Paso & { clave: string }) {
       window.clearTimeout(t);
     };
   }, [nombre, idAMano, editando, clave]);
+
+  // Las turneras de ejemplo por rubro: se piden una vez, al elegir el rubro. Si no llegan, el alta sigue como siempre.
+  const [bases, setBases] = useState<TurneraDeBase[] | null>(null);
+  const pedirBases = !editando && f.rubro !== "" && bases === null;
+  useEffect(() => {
+    if (!pedirBases) return;
+    let vivo = true;
+    pedir<{ turneras?: unknown } | null>(clave, "/turnera/bases")
+      .then((r) => {
+        const turneras = Array.isArray(r?.turneras) ? (r.turneras as TurneraDeBase[]) : [];
+        if (vivo) setBases(turneras.filter((t) => typeof t?.rubro === "string" && Array.isArray(t.horario) && Array.isArray(t.servicios)));
+      })
+      .catch(() => vivo && setBases([]));
+    return () => {
+      vivo = false;
+    };
+  }, [pedirBases, clave]);
+  // Se ofrece solo con el formulario sin servicios ni horarios: no pisa nada de lo que ya esté escrito.
+  const base = !editando && sinTurnera(f) ? bases?.find((t) => t.rubro === f.rubro) : undefined;
+  const cargarLaDeEjemplo = (t: TurneraDeBase) =>
+    cambiar({
+      servicios: t.servicios.map((s) => ({ id: null, nombre: s.nombre, duracion: String(s.duracion_minutos), precio: "", sena: "" })),
+      // El horario va al primer profesional (con «todos atienden en el mismo horario», es el de todos).
+      profesionales: f.profesionales.map((p, i) => (i === 0 ? { ...p, semana: aSemana(t.horario) } : p)),
+      turneraDeEjemplo: true,
+      grilla: t.grilla_minutos,
+      avisoDeEjemplo: t.aviso,
+    });
 
   return (
     <section aria-labelledby="paso" className={TARJETA}>
@@ -83,6 +133,23 @@ export function PasoNegocio({ f, cambiar, clave }: Paso & { clave: string }) {
             ))}
           </select>
         </label>
+        {base && (
+          <div className="r-aviso r-aparecer bg-(--r-marca-suave)">
+            <p>
+              Para no arrancar de cero, hay una turnera de ejemplo de {RUBROS[base.rubro] ?? base.rubro}:{" "}
+              {semanaEnTexto(base.horario).toLowerCase()}, turnos cada {base.grilla_minutos} minutos y {base.servicios.length}{" "}
+              servicios típicos, sin precios ni señas.
+            </p>
+            <button type="button" className={`${BOTON_SECUNDARIO} mt-2`} onClick={() => cargarLaDeEjemplo(base)}>
+              Cargar la turnera de ejemplo de {RUBROS[base.rubro] ?? base.rubro}
+            </button>
+          </div>
+        )}
+        {f.avisoDeEjemplo && (
+          <p role="status" className="r-aviso r-aparecer bg-(--r-sena-fondo) text-(--r-sena)">
+            {f.avisoDeEjemplo}
+          </p>
+        )}
         <label className={ETIQUETA}>
           Zona
           <input
@@ -184,6 +251,7 @@ const DURACIONES = [10, 15, 20, 30, 40, 45, 60, 75, 90, 120, 150, 180, 240];
 export function PasoServicios({ f, cambiar }: Paso) {
   return (
     <>
+      <AvisoDeEjemplo f={f} />
       <section aria-labelledby="paso" className={TARJETA}>
         <TituloDePaso id="paso" paso={2} de={3} titulo="Servicios" />
         <div className="grid gap-4">
@@ -321,11 +389,38 @@ export function PasoServicios({ f, cambiar }: Paso) {
 
 // --- 3. Horario de atención y días cerrados ---
 
-export function PasoHorario({ f, cambiar }: Paso) {
+const GRILLAS = [5, 10, 15, 20, 30, 40, 45, 60, 90, 120];
+
+export function PasoHorario({ f, cambiar, clave }: Paso & { clave: string }) {
   const varios = f.profesionales.length > 1;
   const conSemana = varios && !f.mismoHorario ? f.profesionales : f.profesionales.slice(0, 1);
+  // A quién le puede tocar un horario de «Pasame tu horario»: los profesionales del formulario, por su lugar.
+  const destinos = f.profesionales.map((p, i) => ({
+    id: String(i),
+    nombre: p.nombre.trim() || (varios ? `Profesional ${i + 1}` : f.nombre.trim() || "El negocio"),
+  }));
+  const armar = (pedido: Pedido) => pedir<Borrador>(clave, "/turnera/borrador", "POST", pedido);
+  // No guarda nada: deja el horario del borrador en el formulario, para corregirlo.
+  async function usar(asignados: Asignado[], borrador: Borrador): Promise<string | null> {
+    const profesionales = f.profesionales.map((p, i) => {
+      const suyo = asignados.find((a) => a.id === String(i));
+      // Con el horario en común, el que no recibe uno nuevo se queda con el que se veía.
+      return suyo ? { ...p, semana: aSemana(suyo.horario) } : f.mismoHorario ? { ...p, semana: f.profesionales[0].semana } : p;
+    });
+    const primera = JSON.stringify(profesionales[0].semana);
+    cambiar({
+      profesionales,
+      mismoHorario: profesionales.every((p) => JSON.stringify(p.semana) === primera),
+      ...(borrador.grilla_minutos ? { grilla: borrador.grilla_minutos } : {}),
+    });
+    return null;
+  }
+  const grillas = [...new Set([...GRILLAS, f.grilla ?? 30])].sort((a, b) => a - b);
+  // En una edición, la casilla está mientras la turnera no se haya aprobado: una aprobada no vuelve atrás.
+  const original = f.turneraEstado !== null && f.turneraEstado !== "aprobada";
   return (
     <>
+      <AvisoDeEjemplo f={f} />
       <section aria-labelledby="paso" className={TARJETA}>
         <TituloDePaso id="paso" paso={3} de={3} titulo="Horario de atención" />
         {varios && (
@@ -357,7 +452,45 @@ export function PasoHorario({ f, cambiar }: Paso) {
             </div>
           ))}
         </div>
+        <label className={`${ETIQUETA} mt-4`}>
+          Cada cuánto empieza un turno
+          <select className={CAMPO} value={String(f.grilla ?? 30)} onChange={(e) => cambiar({ grilla: Number(e.target.value) })}>
+            {grillas.map((g) => (
+              <option key={g} value={g}>
+                Cada {g} minutos
+              </option>
+            ))}
+          </select>
+        </label>
+        {(!f.editando || original) && (
+          <div className="mt-3">
+            <label className="flex min-h-12 items-start gap-3 py-2 text-[16px] leading-snug">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-6 shrink-0 accent-(--r-marca)"
+                checked={esDeEjemplo(f)}
+                // En una edición, volver a como estaba es no decir nada: la turnera queda en el estado que tenía.
+                onChange={(e) => cambiar({ turneraDeEjemplo: f.editando && e.target.checked === original ? null : e.target.checked })}
+              />
+              Es una turnera de ejemplo: no ofrecer turnos hasta que el dueño la confirme y yo la apruebe
+            </label>
+            {f.editando && original && !esDeEjemplo(f) && (
+              <p className="text-[14px] leading-snug text-(--r-texto-2)">
+                Al guardar, la turnera queda aprobada y el negocio empieza a ofrecer turnos.
+              </p>
+            )}
+          </div>
+        )}
       </section>
+      <PasameTuHorario
+        destinos={destinos}
+        armar={armar}
+        aplicar={usar}
+        confirmar="Usar este horario"
+        antes="No guarda nada: deja el horario cargado acá arriba, para corregirlo."
+        despues={() => `Listo: el horario quedó cargado acá arriba. Se guarda recién al ${f.editando ? "guardar los cambios" : "dar de alta"}.`}
+        sobreLaGrilla={(minutos) => `Turnos cada ${minutos} minutos.`}
+      />
       <section className={`${TARJETA} mt-4`} aria-labelledby="mostrador">
         <h2 id="mostrador" className="text-[19px] font-bold">
           Horario del mostrador

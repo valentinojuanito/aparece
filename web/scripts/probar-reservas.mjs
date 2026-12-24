@@ -18,6 +18,7 @@
 // Con DOMINIO=https://reservas.aparece.com.ar, y después de compilar con RESERVAS_WEB_URL en esa misma dirección, corre solo
 // las pruebas de esa compilación (las que dicen «dominio propio»): los QR sin aviso y los links viejos que redirigen.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
+// Con CAPTURAS_TURNERA=/carpeta, las pruebas de la turnera guardan sus capturas ahí, a 390×844 y densidad 2.
 
 import { readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -80,6 +81,14 @@ const CODIGO = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
 
 async function capturar(pagina, nombre) {
   if (process.env.CAPTURAS) await pagina.screenshot({ path: path.join(process.env.CAPTURAS, nombre), fullPage: true, animations: "disabled" });
+}
+
+// Las capturas de la turnera (docs/reservas/capturas-turnera/): con CAPTURAS_TURNERA=/carpeta, a 390×844 y densidad 2.
+// `entera: false` saca solo lo que se ve al abrir (con la barra de abajo en su lugar).
+async function capturarTurnera(pagina, nombre, { entera = true } = {}) {
+  if (!process.env.CAPTURAS_TURNERA) return;
+  await pagina.waitForTimeout(400);
+  await pagina.screenshot({ path: path.join(process.env.CAPTURAS_TURNERA, nombre), fullPage: entera, animations: "disabled" });
 }
 
 function reservaEn(estado, cambios = {}) {
@@ -2824,13 +2833,679 @@ if (process.env.DOMINIO) {
   });
 }
 
+// --- La turnera: «Mis horarios», «Pasame tu horario», los turnos ya dados, el alta de ejemplo y los cambios ---
+
+const LLAVE_DUENO = "Tu9-_".repeat(8) + "abc";
+const enDias = (n) => iso(ahora + n * 24 * 60 * MINUTO).slice(0, 10);
+const LUNES_A_VIERNES = [0, 1, 2, 3, 4].flatMap((dia) => [{ dia, desde: "09:00", hasta: "13:00" }, { dia, desde: "15:00", hasta: "19:00" }]);
+const ANA = { id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4", nombre: "Dra. Ana Paz" };
+const BRUNO = { id: "b1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4", nombre: "Lic. Bruno Ríos" };
+const cambioDe = (cambios = {}) => ({ id: `c${Math.random()}`, cuando: `${hoyAr}T10:32:00-03:00`, quien: "dueno", tipo: "semana",
+  resumen: "Dra. Ana Paz: horario nuevo.", raros: [], deshecho: false, ...cambios });
+
+function horariosDe({ estado = "aprobada", profesionales = [ANA], historial = [], avisos = [], demo = false } = {}) {
+  return {
+    negocio_id: "estetica-real", negocio: "Estética Real", demo, estado, grilla_minutos: 30,
+    profesionales: profesionales.map((p) => ({ horario: copia(LUNES_A_VIERNES), proximas: [], dias_sueltos: [], ...p })),
+    historial, se_puede_deshacer: historial.some((c) => !c.deshecho && c.tipo === "semana"), avisos,
+  };
+}
+
+// Una API de mentira con memoria: guarda la turnera y responde como api/app/reservas/turnera.py. `antes` deja que cada
+// prueba conteste otra cosa (un 401, un 422) antes de que se toque nada.
+async function conTurnera(contexto, datos, { antes = () => null, acceso = (p) => p.llave === LLAVE_DUENO || p.clave === CLAVE_PANEL } = {}) {
+  const anotar = (tipo, resumen) => {
+    datos.historial.unshift(cambioDe({ tipo, resumen }));
+    datos.se_puede_deshacer = true;
+  };
+  const pedidos = await conAgenda(contexto, async (p) => {
+    const otra = antes(p);
+    if (otra) return otra;
+    if (!acceso(p)) return [401, { detail: "Ese link de la agenda no anda." }];
+    const ruta = p.ruta.replace("/api/reservas", "");
+    datos.avisos = [];
+    const semana = /^\/negocios\/estetica-real\/agenda\/horarios\/profesionales\/([a-f0-9]{32})\/semana$/.exec(ruta);
+    const dia = /^\/negocios\/estetica-real\/agenda\/horarios\/profesionales\/([a-f0-9]{32})\/dias\/(\d{4}-\d\d-\d\d)(\/baja)?$/.exec(ruta);
+    if (ruta === "/negocios/estetica-real/agenda/horarios" && p.metodo === "GET") return [200, datos];
+    if (semana && p.metodo === "PUT") {
+      const prof = datos.profesionales.find((x) => x.id === semana[1]);
+      if (p.cuerpo.vale_desde) prof.proximas.push({ vale_desde: p.cuerpo.vale_desde, horario: p.cuerpo.horario });
+      else prof.horario = p.cuerpo.horario;
+      anotar("semana", `${prof.nombre}: horario nuevo.`);
+      if (p.cuerpo.horario.every((t) => t.dia !== 4))
+        datos.avisos = ["Hay 1 turno ya dado que queda fuera del horario nuevo: el viernes 8 de enero a las 10:00. Ese turno sigue en pie: avisale a esa persona o atendela igual."];
+      return [200, datos];
+    }
+    if (dia && p.metodo === "PUT") {
+      const prof = datos.profesionales.find((x) => x.id === dia[1]);
+      prof.dias_sueltos.push({ dia: dia[2], dia_semana: "sábado", horario: p.cuerpo.horario });
+      anotar("dia_suelto", `${prof.nombre}: el ${dia[2]} con otro horario.`);
+      return [200, datos];
+    }
+    if (dia && dia[3] && p.metodo === "POST") {
+      const prof = datos.profesionales.find((x) => x.id === dia[1]);
+      prof.dias_sueltos = prof.dias_sueltos.filter((d) => d.dia !== dia[2]);
+      anotar("dia_suelto_quitado", `${prof.nombre}: el ${dia[2]} vuelve al horario de siempre.`);
+      return [200, datos];
+    }
+    if (ruta === "/negocios/estetica-real/agenda/horarios/deshacer" && p.metodo === "POST") {
+      const ultimo = datos.historial.find((c) => !c.deshecho);
+      if (!ultimo) return [422, { detail: "No hay ningún cambio para deshacer." }];
+      ultimo.deshecho = true;
+      datos.se_puede_deshacer = false;
+      return [200, datos];
+    }
+    if (ruta === "/negocios/estetica-real/agenda/horarios/confirmacion" && p.metodo === "POST") {
+      datos.estado = "para_revisar";
+      return [200, datos];
+    }
+    if (ruta === "/admin/negocios/estetica-real/turnera/aprobacion" && p.metodo === "POST") {
+      if (p.clave !== CLAVE_PANEL || p.llave) return [401, { detail: "Clave incorrecta." }];
+      datos.estado = "aprobada";
+      return [200, datos];
+    }
+    return [404, { detail: "No existe." }];
+  });
+  return pedidos;
+}
+
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const horariosCon = (base, llave = LLAVE_DUENO) => `${base}/reservar/agenda/horarios/?n=estetica-real${llave ? `#k=${llave}` : ""}`;
+
+prueba("mis horarios con el link del dueño: la semana dibujada, un cambio con «vale desde», un día suelto y deshacer", async ({ contexto, base }) => {
+  const datos = horariosDe({ historial: [cambioDe({ quien: "aparece", tipo: "aprobada", resumen: "Aparecé aprobó la turnera." })] });
+  let vale = true;
+  const pedidos = await conTurnera(contexto, datos, { antes: () => (vale ? null : [401, { detail: "Ese link de la agenda no anda." }]) });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(horariosCon(base));
+  await pagina.getByRole("heading", { name: "Estética Real" }).waitFor();
+  controlar(await pagina.locator('meta[name="robots"][content*="noindex"]').count(), "la página se puede indexar");
+  controlar(await pagina.locator('meta[name="referrer"][content="no-referrer"]').count(), "falta no-referrer");
+  // La semana, dibujada y dicha con palabras; aprobada, no hay nada que avisar.
+  const tarjeta = pagina.getByRole("region", { name: "Horario de Dra. Ana Paz" });
+  await tarjeta.getByText("Lunes a viernes de 9 a 13 y de 15 a 19", { exact: true }).waitFor();
+  controlar(await tarjeta.locator("figure [aria-hidden] .absolute.border").count() === 10, "no dibuja las 10 franjas");
+  controlar(!(await pagina.getByText("turnera es de ejemplo", { exact: false }).count()), "aprobada, y dice que es de ejemplo");
+  controlar(!(await boton("Confirmar mi turnera").count()) && !(await boton("Aprobar la turnera").count()), "ofrece confirmar o aprobar");
+  const volver = await pagina.getByRole("link", { name: "Volver a la agenda" }).getAttribute("href");
+  controlar(volver === `/reservar/agenda/?n=estetica-real#k=${LLAVE_DUENO}`, `volver lleva a ${volver}`);
+  await capturar(pagina, "40-mis-horarios.png");
+  await capturarTurnera(pagina, "mis-horarios-aprobada.png");
+
+  // Cambiar la semana: lo mal cargado se dice y no viaja.
+  await boton("Cambiar horario").click();
+  const editor = pagina.getByRole("group", { name: "Cambiar el horario de Dra. Ana Paz" });
+  await editor.getByLabel("El lunes, hasta (1)").fill("08:00");
+  await editor.getByText("El lunes una franja termina antes de empezar", { exact: false }).first().waitFor();
+  await boton("Guardar el horario").click();
+  await editor.getByLabel("El lunes, hasta (1)").fill("13:00");
+  await editor.getByLabel("El lunes, desde (2)").fill("12:00");
+  await editor.getByText("El lunes dos franjas se pisan", { exact: false }).first().waitFor();
+  await editor.getByLabel("El lunes, desde (2)").fill("15:00");
+  controlar(!pedidos.some((p) => p.metodo !== "GET"), "mandó una semana mal cargada");
+  // Sin el viernes, con el sábado a la mañana, y desde otra fecha.
+  await editor.getByRole("button", { name: "No atiende el viernes" }).click();
+  await editor.getByRole("button", { name: "Agregar franja, el sábado" }).click();
+  await editor.getByLabel("El sábado, hasta").fill("12:00");
+  await editor.getByRole("button", { name: "Otra fecha", exact: true }).click();
+  await boton("Guardar el horario").click();
+  await editor.getByText("Elegí desde qué día vale", { exact: false }).waitFor();
+  const desde = enDias(9);
+  await editor.getByLabel("Vale desde").fill(desde);
+  await editor.getByText("Lunes a jueves de 9 a 13 y de 15 a 19; sábado de 9 a 12. Vale desde el", { exact: false }).waitFor();
+  await capturarTurnera(pagina, "mis-horarios-cambiar-horario.png");
+  await boton("Guardar el horario").click();
+  await pagina.getByText("Listo: el horario nuevo de Dra. Ana Paz vale desde el", { exact: false }).waitFor();
+  const conFecha = pedidos.find((p) => p.metodo === "PUT");
+  const esperado = [...LUNES_A_VIERNES.filter((t) => t.dia !== 4), { dia: 5, desde: "09:00", hasta: "12:00" }];
+  controlar(conFecha.ruta === `/api/reservas/negocios/estetica-real/agenda/horarios/profesionales/${ANA.id}/semana`, `fue a ${conFecha.ruta}`);
+  controlar(igual(conFecha.cuerpo, { horario: esperado, vale_desde: desde }), `mandó ${JSON.stringify(conFecha.cuerpo)}`);
+  // Lo cargado para más adelante se ve, y el aviso de los turnos que quedan afuera también.
+  await tarjeta.getByText("Para más adelante").waitFor();
+  await tarjeta.getByText("lunes a jueves de 9 a 13 y de 15 a 19; sábado de 9 a 12", { exact: false }).waitFor();
+  await pagina.getByRole("alert").filter({ hasText: "queda fuera del horario nuevo" }).waitFor();
+  await tarjeta.getByText("Lunes a viernes de 9 a 13 y de 15 a 19", { exact: true }).waitFor(); // hasta esa fecha, la de ahora
+
+  // «Desde hoy»: el cuerpo no lleva fecha.
+  await boton("Cambiar horario").click();
+  await editor.getByRole("button", { name: "Copiar a los demás días de semana el horario del lunes" }).click();
+  await editor.getByLabel("El lunes, hasta (2)").fill("00:00");
+  await boton("Guardar el horario").click();
+  await pagina.getByText("Listo: cambió el horario de Dra. Ana Paz.").waitFor();
+  const deHoy = pedidos.filter((p) => p.metodo === "PUT")[1];
+  controlar(igual(Object.keys(deHoy.cuerpo), ["horario"]), `«desde hoy» mandó ${JSON.stringify(Object.keys(deHoy.cuerpo))}`);
+  controlar(igual(deHoy.cuerpo.horario.filter((t) => t.dia === 0), [{ dia: 0, desde: "09:00", hasta: "13:00" }, { dia: 0, desde: "15:00", hasta: "24:00" }]),
+    `la medianoche viajó como ${JSON.stringify(deHoy.cuerpo.horario.filter((t) => t.dia === 0))}`);
+  controlar(!(await pagina.getByText("queda fuera del horario nuevo", { exact: false }).count()), "quedó el aviso del cambio anterior");
+
+  // Un día con otro horario: se carga, se ve y se quita.
+  await boton("Un día con otro horario").click();
+  const suelto = pagina.getByRole("group", { name: "Un día con otro horario para Dra. Ana Paz" });
+  await suelto.getByText("abrir un día que normalmente no atendés", { exact: false }).waitFor();
+  const eseDia = enDias(12);
+  await suelto.getByLabel("¿Qué día?").fill(eseDia);
+  await suelto.getByLabel("Ese día, hasta").fill("12:30");
+  await boton("Guardar ese día").click();
+  await tarjeta.getByText("Días con otro horario").waitFor();
+  const delDia = pedidos.filter((p) => p.metodo === "PUT")[2];
+  controlar(delDia.ruta.endsWith(`/profesionales/${ANA.id}/dias/${eseDia}`) && igual(delDia.cuerpo, { horario: [{ desde: "09:00", hasta: "12:30" }] }),
+    `el día suelto mandó ${delDia.ruta} ${JSON.stringify(delDia.cuerpo)}`);
+  await tarjeta.getByRole("button", { name: /^Quitar el horario del / }).click();
+  await pagina.getByText("vuelve al horario de siempre.", { exact: false }).first().waitFor();
+  const baja = pedidos.find((p) => p.metodo === "POST");
+  controlar(baja.ruta.endsWith(`/profesionales/${ANA.id}/dias/${eseDia}/baja`), `quitar fue a ${baja.ruta}`);
+  controlar(!(await tarjeta.getByText("Días con otro horario").count()), "el día suelto sigue a la vista");
+
+  // El historial dice quién, y el último cambio se deshace.
+  const historial = pagina.getByRole("region", { name: "Historial" });
+  controlar(await historial.locator("li").count() === 5, "el historial no trae los 5 cambios");
+  controlar((await historial.locator("li").last().innerText()).includes("Aparecé ·"), "no dice que lo hizo Aparecé");
+  controlar((await historial.locator("li").first().innerText()).includes("Vos ·"), "no dice que lo hizo el dueño");
+  pagina.once("dialog", (d) => d.accept());
+  await historial.getByRole("button", { name: "Deshacer el último cambio" }).click();
+  await pagina.getByText("Listo: se deshizo el último cambio.").waitFor();
+  controlar(pedidos.at(-1).ruta === "/api/reservas/negocios/estetica-real/agenda/horarios/deshacer" && pedidos.at(-1).metodo === "POST", "deshacer fue a otro lado");
+  await historial.locator("li").first().getByText("Deshecho", { exact: true }).waitFor();
+  controlar(await historial.locator("li").first().locator("p.line-through").count() === 1, "el deshecho no queda tachado");
+  controlar(!(await boton("Deshacer el último cambio").count()), "ofrece deshacer sin nada para deshacer");
+
+  // La llave va solo en X-Agenda: ni en la dirección, ni guardada, ni junto con una clave.
+  controlar(pedidos.every((p) => p.llave === LLAVE_DUENO && p.clave === null && !(p.ruta + p.query).includes(LLAVE_DUENO)), "la llave viajó mal");
+  controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]).includes(k), LLAVE_DUENO), "la llave quedó guardada");
+  // Si el link deja de andar, lo dice y no muestra nada más.
+  vale = false;
+  await boton("Cambiar horario").click();
+  await boton("Guardar el horario").click();
+  await pagina.getByText("Este link ya no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé.").waitFor();
+  controlar(!(await pagina.getByText("Dra. Ana Paz").count()), "con el link vencido sigue mostrando los horarios");
+});
+
+prueba("mis horarios en borrador: dice que es de ejemplo, el dueño la confirma y Aparecé la aprueba con la clave", async ({ contexto, base }) => {
+  const datos = horariosDe({ estado: "borrador" });
+  const pedidos = await conTurnera(contexto, datos);
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(horariosCon(base));
+  await pagina.getByText("Esta turnera es de ejemplo. Revisá los horarios y tocá “Confirmar mi turnera”. Hasta que Aparecé la apruebe no se ofrece ningún turno.").waitFor();
+  controlar(!(await boton("Aprobar la turnera").count()), "con el link del dueño ofrece aprobar");
+  await capturarTurnera(pagina, "mis-horarios-borrador.png", { entera: false });
+  await boton("Confirmar mi turnera").click();
+  await pagina.getByText("Lista para revisar. Aparecé la aprueba y ahí se empiezan a ofrecer turnos.").waitFor();
+  controlar(pedidos.at(-1).ruta === "/api/reservas/negocios/estetica-real/agenda/horarios/confirmacion" && pedidos.at(-1).llave === LLAVE_DUENO, "confirmar fue a otro lado");
+  controlar(!(await boton("Confirmar mi turnera").count()), "ya confirmada, ofrece confirmar de nuevo");
+  controlar(!(await pagina.getByText("turnera es de ejemplo", { exact: false }).count()), "sigue diciendo que es de ejemplo");
+
+  // Sin el link y sin la clave: pide entrar. Con la clave del panel, se puede aprobar.
+  const panel = await contexto.newPage();
+  const antes = pedidos.length;
+  await panel.goto(horariosCon(base, ""));
+  await panel.getByText("abrí el link privado que te pasó Aparecé", { exact: false }).waitFor();
+  controlar(pedidos.length === antes, "pidió los horarios sin llave ni clave");
+  await panel.getByLabel("Clave del panel").fill("mala");
+  await panel.getByRole("button", { name: "Entrar" }).click();
+  await panel.getByText("La clave no es correcta.").waitFor();
+  await panel.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await panel.getByRole("button", { name: "Entrar" }).click();
+  await panel.getByText("Lista para revisar. Aparecé la aprueba", { exact: false }).waitFor();
+  await panel.getByRole("button", { name: "Aprobar la turnera", exact: true }).click();
+  await panel.getByText("Listo: la turnera quedó aprobada. Ya se ofrecen sus horarios.").waitFor();
+  const aprobar = pedidos.at(-1);
+  controlar(aprobar.ruta === "/api/reservas/admin/negocios/estetica-real/turnera/aprobacion" && aprobar.clave === CLAVE_PANEL && aprobar.llave === null,
+    `aprobar mandó ${JSON.stringify(aprobar)}`);
+  controlar(!(await panel.getByRole("button", { name: "Aprobar la turnera" }).count()), "aprobada, ofrece aprobar");
+  controlar(!(await panel.getByText("Lista para revisar", { exact: false }).count()), "aprobada, dice que falta revisar");
+  controlar(pedidos.slice(antes).every((p) => p.llave === null && !(p.ruta + p.query).includes(CLAVE_PANEL)), "la clave viajó mal");
+  controlar(await panel.evaluate((c) => sessionStorage.getItem("aparece-agenda-clave") === c && !JSON.stringify({ ...localStorage }).includes(c), CLAVE_PANEL),
+    "la clave no quedó solo en la pestaña");
+});
+
+prueba("pasame tu horario: arma un borrador dibujado, muestra las preguntas y no publica nada hasta «Confirmar»", async ({ contexto, base }) => {
+  const datos = horariosDe({ profesionales: [ANA, BRUNO] });
+  const MARTES_Y_JUEVES = [1, 3].map((dia) => ({ dia, desde: "14:00", hasta: "18:00" }));
+  const MANANAS = [0, 1, 2, 3, 4].map((dia) => ({ dia, desde: "08:00", hasta: "12:00" }));
+  const TEXTO = "Lunes a viernes de 8 a 12, cada 20. La Dra. Paz solo martes y jueves de 14 a 18. <img src=x onerror=alert(1)> traer DNI";
+  let fallaBruno = true;
+  const pedidos = await conTurnera(contexto, datos, { antes: (p) => {
+    if (p.ruta.endsWith("/agenda/horarios/borrador")) {
+      return [200, p.cuerpo.turnera
+        ? { grilla_minutos: null, profesionales: [{ nombre: null, horario: p.cuerpo.turnera.profesionales[0].horario }], preguntas: [], sin_entender: [] }
+        : { grilla_minutos: 20, profesionales: [{ nombre: "Paz", horario: MARTES_Y_JUEVES }, { nombre: "Dr. Zeta", horario: [] }, { nombre: null, horario: MANANAS }],
+            preguntas: ["¿Los sábados atendés?"], sin_entender: ["<img src=x onerror=alert(1)> traer DNI"] }];
+    }
+    if (p.metodo === "PUT" && p.ruta.includes(BRUNO.id) && fallaBruno) return [422, { detail: "Ese horario no se puede guardar." }];
+    return null;
+  } });
+  const pagina = await contexto.newPage();
+  let dialogos = 0;
+  pagina.on("dialog", (d) => { dialogos += 1; void d.dismiss(); });
+  await pagina.goto(horariosCon(base));
+  const seccion = pagina.getByRole("region", { name: "Pasame tu horario" });
+  await seccion.waitFor();
+  const armar = seccion.getByRole("button", { name: "Armar borrador", exact: true });
+  controlar(await armar.isDisabled(), "deja armar un borrador sin texto");
+  controlar(await seccion.getByLabel("Tu horario, en palabras").getAttribute("maxlength") === "2000", "el texto no tiene tope");
+  await seccion.getByLabel("Tu horario, en palabras").fill(TEXTO);
+  await armar.click();
+  const borrador = seccion.getByRole("group", { name: "Borrador del horario" });
+  await borrador.getByText("Borrador: todavía no cambió nada").waitFor();
+  const pedido = pedidos.find((p) => p.metodo === "POST");
+  controlar(pedido.ruta === "/api/reservas/negocios/estetica-real/agenda/horarios/borrador" && igual(pedido.cuerpo, { texto: TEXTO }), `el texto viajó como ${JSON.stringify(pedido.cuerpo)}`);
+  // Lo que falta saber y lo que no se usó, a la vista; lo que vuelve es texto, no HTML.
+  await borrador.getByText("Antes de confirmar, falta saber:").waitFor();
+  await borrador.getByText("¿Los sábados atendés?").waitFor();
+  await borrador.getByText("Esto no lo usé:").waitFor();
+  await borrador.getByText("<img src=x onerror=alert(1)> traer DNI").waitFor();
+  controlar(!(await pagina.locator('img[src="x"]').count()) && !dialogos, "lo que volvió de la API se metió como HTML");
+  await borrador.getByText("turnos cada 20 minutos y hoy empiezan cada 30", { exact: false }).waitFor();
+  // Cada profesional del borrador, dibujado, y a quién va.
+  controlar(await borrador.locator("figure").count() === 2 && await borrador.getByText("No atiende ningún día.").count() === 1, "no dibuja los tres horarios");
+  await borrador.getByText("Martes y jueves de 14 a 18", { exact: true }).waitFor();
+  const paraQuien = borrador.getByLabel("¿A quién va?");
+  controlar(await paraQuien.nth(0).inputValue() === ANA.id, "no emparejó «Paz» con la Dra. Ana Paz");
+  controlar(await paraQuien.nth(1).inputValue() === "", "le asignó a alguien un profesional que no existe");
+  controlar((await paraQuien.nth(1).locator("option").allInnerTexts()).join("|") === "No aplicar|Dra. Ana Paz|Lic. Bruno Ríos", "el selector no ofrece «No aplicar» y los profesionales");
+  await borrador.getByText("Va a: Lic. Bruno Ríos.").waitFor();
+  await borrador.getByText("Dra. Ana Paz: martes y jueves de 14 a 18").waitFor();
+  await borrador.getByText("Lic. Bruno Ríos: lunes a viernes de 8 a 12").waitFor();
+  await capturarTurnera(pagina, "pasame-tu-horario-borrador.png");
+  // Hasta acá no se publicó nada.
+  controlar(!pedidos.some((p) => p.metodo === "PUT"), "publicó antes de confirmar");
+  controlar(igual(datos.profesionales[0].horario, LUNES_A_VIERNES), "cambió el horario sin confirmar");
+  // «Confirmar»: un PUT por profesional, uno tras otro; si uno falla, dice cuál quedó y cuál no.
+  await borrador.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await seccion.getByText("Ya quedó guardado el horario de Dra. Ana Paz. El de Lic. Bruno Ríos no se pudo guardar: Ese horario no se puede guardar.").waitFor();
+  let puts = pedidos.filter((p) => p.metodo === "PUT");
+  controlar(puts.length === 2 && puts[0].ruta.endsWith(`/profesionales/${ANA.id}/semana`) && igual(puts[0].cuerpo, { horario: MARTES_Y_JUEVES })
+    && puts[1].ruta.endsWith(`/profesionales/${BRUNO.id}/semana`) && igual(puts[1].cuerpo, { horario: MANANAS }), `mandó ${JSON.stringify(puts.map((p) => [p.ruta, p.cuerpo]))}`);
+  // Al reintentar, el que ya quedó guardado no se guarda dos veces.
+  fallaBruno = false;
+  await borrador.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await seccion.getByText("Listo: quedó guardado el horario de Dra. Ana Paz, Lic. Bruno Ríos.").waitFor();
+  puts = pedidos.filter((p) => p.metodo === "PUT");
+  controlar(puts.length === 3 && puts[2].ruta.endsWith(`/profesionales/${BRUNO.id}/semana`), "el reintento guardó de nuevo lo que ya estaba");
+  controlar(!(await borrador.count()), "el borrador sigue a la vista después de confirmar");
+  await pagina.getByRole("region", { name: "Horario de Dra. Ana Paz" }).getByText("Martes y jueves de 14 a 18", { exact: true }).waitFor();
+
+  // «Pegar turnera»: lo que no es JSON no se manda; lo que sí, viaja como {turnera}.
+  const antes = pedidos.length;
+  await seccion.getByText("Pegar turnera", { exact: true }).click();
+  await seccion.getByLabel("Turnera con formato fijo").fill("lunes a viernes de 9 a 18");
+  await seccion.getByRole("button", { name: "Armar borrador con la turnera" }).click();
+  await seccion.getByText("Eso no es una turnera con el formato fijo", { exact: false }).waitFor();
+  await seccion.getByLabel("Turnera con formato fijo").fill("[1, 2]");
+  await seccion.getByRole("button", { name: "Armar borrador con la turnera" }).click();
+  await pagina.waitForTimeout(300);
+  controlar(pedidos.length === antes, "mandó algo que no era una turnera");
+  const pegada = { profesionales: [{ nombre: null, horario: [{ dia: 5, desde: "10:00", hasta: "14:00" }] }] };
+  await seccion.getByLabel("Turnera con formato fijo").fill(JSON.stringify(pegada, null, 2));
+  await seccion.getByRole("button", { name: "Armar borrador con la turnera" }).click();
+  await borrador.getByText("Sábado de 10 a 14", { exact: true }).waitFor();
+  controlar(igual(pedidos.at(-1).cuerpo, { turnera: pegada }), `la turnera pegada viajó como ${JSON.stringify(pedidos.at(-1).cuerpo)}`);
+  await borrador.getByText("Va a: Dra. Ana Paz, Lic. Bruno Ríos.").waitFor();
+  await borrador.getByRole("button", { name: "Descartar el borrador" }).click();
+  controlar(pedidos.filter((p) => p.metodo === "PUT").length === 3, "descartar el borrador publicó algo");
+});
+
+prueba("turnos que ya tenías dados: del CSV salen solo fecha, hora, duración y profesional; el nombre y el teléfono no viajan", async ({ contexto, base }) => {
+  const datos = horariosDe({ profesionales: [ANA, BRUNO] });
+  const [d1, d2] = [enDias(10), enDias(11)];
+  const argentina = (d) => d.split("-").reverse().join("/");
+  const SECRETOS = ["Juana Secreta", "2215550101", "caries", "Pedro Oculto", "2215550102", "blanqueamiento", "Marta Tapada", "2215550103", "Luis Velado", "2215550104", "ortodoncia"];
+  const CSV = [
+    "Fecha;Hora;Duración;Profesional;Paciente;Teléfono;Motivo",
+    `${d1};09:30;30;Dra. Ana Paz;Juana Secreta;2215550101;caries`,
+    `${argentina(d2)};10:00;45 min;bruno;Pedro Oculto;2215550102;blanqueamiento`,
+    `${argentina(d2)};25:00;30;Bruno;Marta Tapada;2215550103;caries`,
+    `${d2};11:00;30;Carla;Luis Velado;2215550104;ortodoncia`,
+  ].join("\r\n");
+  const pedidos = await conTurnera(contexto, datos, { antes: (p) => {
+    if (!p.ruta.endsWith("/agenda/bloqueos/varios")) return null;
+    const filas = p.cuerpo.turnos.map((t, i) => (t.hora === "10:00" && t.recurso_id === BRUNO.id
+      ? { fila: i + 1, ok: false, ya_estaba: false, motivo: "Ese horario ya está ocupado." }
+      : { fila: i + 1, ok: true, ya_estaba: t.hora === "08:00", motivo: null }));
+    return [200, { cargados: filas.filter((f) => f.ok && !f.ya_estaba).length, ya_estaban: filas.filter((f) => f.ya_estaba).length,
+      con_problemas: filas.filter((f) => !f.ok).length, filas }];
+  } });
+  const pagina = await contexto.newPage();
+  await pagina.goto(horariosCon(base));
+  const seccion = pagina.getByRole("region", { name: "Turnos que ya tenías dados" });
+  await seccion.waitFor();
+  await seccion.getByRole("button", { name: "Con un archivo CSV" }).click();
+  await seccion.getByLabel("Archivo CSV").setInputFiles({ name: "turnos.csv", mimeType: "text/csv", buffer: Buffer.from(CSV, "utf8") });
+  const previa = seccion.getByRole("group", { name: "Vista previa del archivo" });
+  await previa.getByText("2 turnos para cargar. Del archivo se usan solo la fecha, la hora, la duración y el profesional: lo demás no sale de tu celular.").waitFor();
+  await previa.getByText("2 filas no se pudieron leer y no se cargan:").waitFor();
+  controlar(await previa.getByText(/^Fila 4: /).count() === 1 && await previa.getByText(/^Fila 5: /).count() === 1, "no dice qué filas no se leyeron");
+  await previa.getByText("30 minutos · Dra. Ana Paz").waitFor();
+  await previa.getByText("45 minutos · Lic. Bruno Ríos").waitFor();
+  // Lo demás del archivo no está en la pantalla ni viajó: todavía no se pidió nada.
+  const todo = await pagina.evaluate(() => document.documentElement.outerHTML);
+  controlar(SECRETOS.every((s) => !todo.includes(s)), "la pantalla muestra datos del archivo que no usa");
+  controlar(pedidos.every((p) => p.metodo === "GET"), "subió algo antes de tocar «Cargar»");
+  await capturarTurnera(pagina, "turnos-ya-dados-csv.png");
+  await previa.getByRole("button", { name: "Cargar", exact: true }).click();
+  await seccion.getByText("Cargados: 1 · Ya estaban: 0 · Con problemas: 1").waitFor();
+  await seccion.getByText("Fila 3 del archivo: Ese horario ya está ocupado.").waitFor();
+  const subida = pedidos.find((p) => p.metodo === "POST");
+  controlar(subida.ruta === "/api/reservas/negocios/estetica-real/agenda/bloqueos/varios", `subió a ${subida.ruta}`);
+  controlar(igual(subida.cuerpo, { turnos: [
+    { dia: d1, hora: "09:30", duracion_minutos: 30, recurso_id: ANA.id },
+    { dia: d2, hora: "10:00", duracion_minutos: 45, recurso_id: BRUNO.id },
+  ] }), `subió ${JSON.stringify(subida.cuerpo)}`);
+
+  // Un archivo largo va de a 100, y cada turno lleva solo esos cuatro datos.
+  const largo = ["fecha,hora,duracion,profesional,nombre,celular"];
+  for (let i = 0; i < 230; i++) {
+    const minutos = 8 * 60 + (i % 100) * 5;
+    largo.push(`${enDias(20 + Math.floor(i / 100))},${String(Math.floor(minutos / 60)).padStart(2, "0")}:${String(minutos % 60).padStart(2, "0")},30,Ana,Persona ${i} Reservada,22166${String(i).padStart(5, "0")}`);
+  }
+  await seccion.getByLabel("Archivo CSV").setInputFiles({ name: "largo.csv", mimeType: "text/csv", buffer: Buffer.from(largo.join("\n"), "utf8") });
+  await previa.getByText("230 turnos para cargar.", { exact: false }).waitFor();
+  await previa.getByText("Y 224 más.").waitFor();
+  await previa.getByRole("button", { name: "Cargar", exact: true }).click();
+  await seccion.getByText("Cargados: 227 · Ya estaban: 3 · Con problemas: 0").waitFor();
+  const tandas = pedidos.filter((p) => p.metodo === "POST").slice(1);
+  controlar(igual(tandas.map((p) => p.cuerpo.turnos.length), [100, 100, 30]), `las tandas fueron de ${tandas.map((p) => p.cuerpo.turnos.length)}`);
+
+  // A mano: las mismas cuatro cosas, y ningún campo para escribir de quién es el turno.
+  await seccion.getByRole("button", { name: "A mano" }).click();
+  controlar(!(await seccion.locator('input[type="text"], input:not([type]), textarea').count()), "hay un campo de texto libre en un turno");
+  const uno = seccion.getByRole("group", { name: "Turno 1" });
+  await uno.getByLabel("Fecha").fill(d1);
+  await uno.getByLabel("Hora").fill("16:00");
+  await uno.getByLabel("Duración").selectOption("60");
+  await seccion.getByRole("button", { name: "Cargar", exact: true }).click();
+  await seccion.getByText("En el turno 1, elegí con quién es.").waitFor();
+  await uno.getByLabel("Profesional").selectOption(BRUNO.id);
+  await seccion.getByRole("button", { name: "Agregar otro" }).click();
+  const dos = seccion.getByRole("group", { name: "Turno 2" });
+  controlar(await dos.getByLabel("Fecha").inputValue() === d1 && await dos.getByLabel("Profesional").inputValue() === BRUNO.id, "el turno que sigue no arranca con el día y el profesional del anterior");
+  await dos.getByLabel("Hora").fill("17:00");
+  await seccion.getByRole("button", { name: "Cargar", exact: true }).click();
+  await seccion.getByText("Cargados: 2 · Ya estaban: 0 · Con problemas: 0").waitFor();
+  controlar(igual(pedidos.at(-1).cuerpo, { turnos: [
+    { dia: d1, hora: "16:00", duracion_minutos: 60, recurso_id: BRUNO.id },
+    { dia: d1, hora: "17:00", duracion_minutos: 30, recurso_id: BRUNO.id },
+  ] }), `a mano subió ${JSON.stringify(pedidos.at(-1).cuerpo)}`);
+
+  // Ningún pedido, de ninguna tanda, lleva otra cosa que día, hora, duración y profesional.
+  const subidas = pedidos.filter((p) => p.metodo === "POST");
+  controlar(subidas.length === 5 && subidas.every((p) => igual(Object.keys(p.cuerpo), ["turnos"])
+    && p.cuerpo.turnos.every((t) => igual(Object.keys(t), ["dia", "hora", "duracion_minutos", "recurso_id"]))), "un turno viajó con otros datos");
+  const viajado = JSON.stringify(pedidos);
+  controlar([...SECRETOS, "Reservada", "22166", "Persona"].every((s) => !viajado.includes(s)), "un dato de una persona salió del celular");
+  controlar(await pagina.evaluate((secretos) => {
+    const todo = document.documentElement.outerHTML + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
+    return secretos.every((s) => !todo.includes(s));
+  }, [...SECRETOS, "Reservada", "22166"]), "un dato de una persona quedó en la pantalla o guardado");
+});
+
+const BASE_ODONTOLOGIA = {
+  rubro: "odontologia", de_ejemplo: true, grilla_minutos: 30,
+  horario: [0, 1, 2, 3, 4].flatMap((dia) => [{ dia, desde: "09:00", hasta: "13:00" }, { dia, desde: "14:00", hasta: "18:00" }]),
+  servicios: [{ nombre: "Consulta", duracion_minutos: 30, precio: null, sena: 0 }, { nombre: "Limpieza dental", duracion_minutos: 45, precio: null, sena: 0 }],
+  aviso: "Turnera de ejemplo de odontología: los horarios, los servicios y las duraciones son un punto de partida. Revisalos con el dueño.",
+};
+
+prueba("alta con la turnera de ejemplo del rubro: no pisa lo escrito, manda turnera_de_ejemplo y los precios vacíos, y se aprueba desde la ficha", async ({ contexto, base }) => {
+  const DIEZ_A_DIECISEIS = [0, 1, 2, 3, 4].map((dia) => ({ dia, desde: "10:00", hasta: "16:00" }));
+  let guardado = null;
+  const pedidos = await conAgenda(contexto, async (p) => {
+    const ruta = p.ruta.replace("/api/reservas/admin", "");
+    if (ruta === "/turnera/bases") return [200, { turneras: [BASE_ODONTOLOGIA] }];
+    if (ruta === "/turnera/borrador") return [200, { grilla_minutos: 20, profesionales: [{ nombre: null, horario: DIEZ_A_DIECISEIS }], preguntas: ["¿Atendés los sábados?"], sin_entender: [] }];
+    if (ruta.endsWith("/id-de-negocio")) return [200, { negocio_id: "consultorio-sonrisa" }];
+    if (ruta.endsWith("/agenda/link")) return [200, { link: `/reservar/agenda/?n=consultorio-sonrisa#k=${"a".repeat(43)}` }];
+    if (ruta.endsWith("/mercadopago/conexion")) return [409, { detail: "Todavía no." }];
+    if (ruta.endsWith("/turnera/aprobacion")) return [200, { negocio_id: "consultorio-sonrisa", estado: "aprobada" }];
+    if (p.metodo === "POST" && ruta === "/negocios") {
+      guardado = { negocio_id: p.cuerpo.id, ...p.cuerpo, activo: true, mp_conectado: false, tiene_link: false,
+        servicios: p.cuerpo.servicios.map((s, i) => ({ ...s, id: `s${i}` })), profesionales: p.cuerpo.profesionales.map((x) => ({ ...x, id: "p1" })),
+        cierres: [], avisos: [], turnera_estado: p.cuerpo.turnera_de_ejemplo ? "borrador" : "aprobada", grilla_minutos: p.cuerpo.grilla_minutos ?? 30 };
+      return [201, guardado];
+    }
+    if (ruta === "/negocios") return [200, { negocios: guardado ? [guardado] : [] }];
+    return [200, guardado];
+  });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await boton("Entrar").click();
+  controlar(await pagina.getByRole("link", { name: "Cambios de los negocios" }).getAttribute("href") === "/admin/reservas/turnera/", "falta el link a los cambios de los negocios");
+  await boton("Dar de alta un negocio").click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Consultorio Sonrisa");
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "consultorio-sonrisa"));
+  await pagina.getByLabel("Zona").fill("La Plata");
+  await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  // Un rubro sin turnera de ejemplo no ofrece nada; odontología, sí.
+  await pagina.getByLabel("Rubro").selectOption("gastronomia");
+  await pagina.waitForTimeout(400);
+  controlar(!(await pagina.getByRole("button", { name: /Cargar la turnera de ejemplo/ }).count()), "ofrece una turnera de ejemplo que no hay");
+  await pagina.getByLabel("Rubro").selectOption("odontologia");
+  await boton("Cargar la turnera de ejemplo de Odontología").waitFor();
+  // Con algo ya escrito, no se ofrece: no pisa nada.
+  await boton("Seguir").click();
+  await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("Ortodoncia");
+  await boton("Volver").click();
+  await pagina.getByLabel("Rubro").waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /Cargar la turnera de ejemplo/ }).count()), "ofrece la de ejemplo con un servicio ya escrito");
+  await boton("Seguir").click();
+  await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("");
+  await boton("Volver").click();
+  await boton("Cargar la turnera de ejemplo de Odontología").click();
+  await pagina.getByText(BASE_ODONTOLOGIA.aviso).waitFor();
+  controlar(!(await pagina.getByRole("button", { name: /Cargar la turnera de ejemplo/ }).count()), "ya cargada, la ofrece de nuevo");
+  await boton("Seguir").click();
+  // Los servicios vienen con nombre y duración, sin precio ni seña.
+  await pagina.getByText(BASE_ODONTOLOGIA.aviso).waitFor();
+  const dos = pagina.getByRole("group", { name: "Servicio 2" });
+  controlar(await dos.getByLabel("Nombre").inputValue() === "Limpieza dental" && await dos.getByLabel("Precio", { exact: false }).first().inputValue() === ""
+    && await dos.getByLabel("Seña", { exact: true }).inputValue() === "", "los servicios de ejemplo no vienen sin precio ni seña");
+  await boton("Seguir").click();
+  // El horario de ejemplo está cargado y la casilla nace tildada.
+  const casilla = pagina.getByLabel("Es una turnera de ejemplo: no ofrecer turnos hasta que el dueño la confirme y yo la apruebe");
+  controlar(await casilla.isChecked(), "con la turnera de ejemplo, la casilla no nace tildada");
+  controlar(await pagina.getByLabel("Lunes, hasta (2)").inputValue() === "18:00", "el horario de ejemplo no se cargó");
+  // «Pasame tu horario» en el alta: pide el borrador al panel y no guarda nada.
+  const pasame = pagina.getByRole("region", { name: "Pasame tu horario" });
+  await pasame.getByLabel("Tu horario, en palabras").fill("de lunes a viernes de 10 a 16, cada 20");
+  await pasame.getByRole("button", { name: "Armar borrador", exact: true }).click();
+  await pasame.getByText("¿Atendés los sábados?").waitFor();
+  await pasame.getByText("Lunes a viernes de 10 a 16", { exact: true }).waitFor();
+  await capturar(pagina, "41-alta-turnera-de-ejemplo.png");
+  const borrador = pedidos.find((p) => p.ruta.endsWith("/turnera/borrador"));
+  controlar(borrador.ruta === "/api/reservas/admin/turnera/borrador" && igual(borrador.cuerpo, { texto: "de lunes a viernes de 10 a 16, cada 20" }), `el borrador pidió ${JSON.stringify(borrador)}`);
+  controlar(await pagina.getByLabel("Lunes, hasta (2)").inputValue() === "18:00", "el borrador cambió el horario antes de «Usar este horario»");
+  await pasame.getByRole("button", { name: "Usar este horario", exact: true }).click();
+  await pasame.getByText("Listo: el horario quedó cargado acá arriba.", { exact: false }).waitFor();
+  controlar(await pagina.getByLabel("Lunes, hasta").inputValue() === "16:00", "«Usar este horario» no cargó el horario");
+  controlar(await pagina.getByLabel("Cada cuánto empieza un turno").inputValue() === "20", "no tomó «cada 20» del borrador");
+  controlar(!pedidos.some((p) => p.metodo !== "GET" && p.ruta.endsWith("/negocios")), "guardó el negocio sin tocar «Dar de alta»");
+  await boton("Dar de alta").click();
+  await pagina.getByText("Todavía no ofrece turnos: falta aprobar su turnera.", { exact: false }).waitFor();
+  const alta = pedidos.find((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).cuerpo;
+  controlar(alta.turnera_de_ejemplo === true && alta.grilla_minutos === 20, `mandó turnera_de_ejemplo=${alta.turnera_de_ejemplo} y grilla_minutos=${alta.grilla_minutos}`);
+  controlar(igual(alta.servicios.map((s) => [s.nombre, s.duracion_minutos, s.precio, s.sena]), [["Consulta", 30, null, 0], ["Limpieza dental", 45, null, 0]]),
+    `los servicios viajaron como ${JSON.stringify(alta.servicios)}`);
+  controlar(igual(alta.profesionales[0].horario, DIEZ_A_DIECISEIS), `el horario viajó como ${JSON.stringify(alta.profesionales[0].horario)}`);
+  // En la ficha: en qué está la turnera, el link a «Mis horarios» y el botón para aprobarla.
+  await pagina.getByText("De ejemplo", { exact: true }).waitFor();
+  const link = await pagina.getByRole("link", { name: "Mis horarios (ver y cambiar)" }).getAttribute("href");
+  controlar(link === "/reservar/agenda/horarios/?n=consultorio-sonrisa", `el link a Mis horarios es ${link}`);
+  pagina.once("dialog", (d) => d.accept());
+  await boton("Aprobar la turnera").click();
+  await pagina.getByText("Aprobada", { exact: true }).waitFor();
+  const aprobar = pedidos.at(-1);
+  controlar(aprobar.metodo === "POST" && aprobar.ruta === "/api/reservas/admin/negocios/consultorio-sonrisa/turnera/aprobacion", `aprobar fue a ${aprobar.ruta}`);
+  controlar(!(await boton("Aprobar la turnera").count()), "aprobada, ofrece aprobar de nuevo");
+  controlar(pedidos.every((p) => p.ruta.startsWith("/api/reservas/admin/") && p.clave === CLAVE_PANEL && p.llave === null), "la clave fue a otro lado");
+});
+
+prueba("alta sin turnera de ejemplo: no manda turnera_de_ejemplo ni grilla_minutos, y anda aunque la API no tenga las bases", async ({ contexto, base }) => {
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/turnera/bases")) return [404, { detail: "Not Found" }];
+    if (p.ruta.endsWith("/id-de-negocio")) return [200, { negocio_id: "pelu-centro" }];
+    if (p.ruta.endsWith("/agenda/link")) return [200, { link: `/reservar/agenda/?n=pelu-centro#k=${"a".repeat(43)}` }];
+    if (p.ruta.endsWith("/mercadopago/conexion")) return [409, { detail: "Todavía no." }];
+    if (p.metodo === "POST" && p.ruta.endsWith("/negocios")) {
+      // Una API de antes: la ficha no dice nada de la turnera.
+      return [201, { negocio_id: p.cuerpo.id, ...p.cuerpo, activo: true, mp_conectado: false, tiene_link: false,
+        servicios: p.cuerpo.servicios.map((s) => ({ ...s, id: "s1" })), profesionales: p.cuerpo.profesionales.map((x) => ({ ...x, id: "p1" })), cierres: [], avisos: [] }];
+    }
+    return [200, { negocios: [] }];
+  });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await boton("Entrar").click();
+  await boton("Dar de alta un negocio").click();
+  await pagina.getByLabel("Nombre", { exact: true }).fill("Pelu Centro");
+  await pagina.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "pelu-centro"));
+  await pagina.getByLabel("Rubro").selectOption("peluqueria");
+  await pagina.getByLabel("Zona").fill("La Plata");
+  await pagina.getByLabel("Mail del dueño").fill("duenio@example.com");
+  await pagina.waitForTimeout(400);
+  controlar(!(await pagina.getByRole("button", { name: /Cargar la turnera de ejemplo/ }).count()), "ofrece una turnera de ejemplo que la API no tiene");
+  await boton("Seguir").click();
+  await pagina.getByRole("group", { name: "Servicio 1" }).getByLabel("Nombre").fill("Corte");
+  await boton("Seguir").click();
+  await boton("Arrancar con lunes a viernes, 9 a 13 y 15 a 19").click();
+  const casilla = pagina.getByLabel("Es una turnera de ejemplo: no ofrecer turnos hasta que el dueño la confirme y yo la apruebe");
+  controlar(!(await casilla.isChecked()), "sin turnera de ejemplo, la casilla nace tildada");
+  await boton("Dar de alta").click();
+  await pagina.getByRole("heading", { name: "Su turnera" }).waitFor();
+  const alta = pedidos.find((p) => p.metodo === "POST" && p.ruta.endsWith("/negocios")).cuerpo;
+  controlar(!("turnera_de_ejemplo" in alta) && !("grilla_minutos" in alta), `mandó ${JSON.stringify(Object.keys(alta))}`);
+  await pagina.getByText("Aprobada", { exact: true }).waitFor();
+  controlar(!(await boton("Aprobar la turnera").count()), "ofrece aprobar una turnera que no hace falta aprobar");
+});
+
+prueba("cambios de los negocios: lo raro va arriba, se aprueba una turnera, se deshace un cambio y de ahí se entra a sus horarios", async ({ contexto, base }) => {
+  const datos = horariosDe({ estado: "para_revisar" });
+  const cambios = [
+    cambioDe({ id: "c-raro", negocio_id: "estetica-real", negocio: "Estética Real", resumen: "Dra. Ana Paz: no atiende ningún día.",
+      raros: ["Quedó sin atender ningún día", "Hay 3 turnos fuera del horario nuevo"], se_puede_deshacer: true }),
+    cambioDe({ id: "c-comun", negocio_id: "pelu-centro", negocio: "Pelu Centro", resumen: "Pelu Centro: el sábado 9 de enero, de 9 a 12.", tipo: "dia_suelto", se_puede_deshacer: false }),
+    cambioDe({ id: "c-viejo", negocio_id: "pelu-centro", negocio: "Pelu Centro", quien: "aparece", resumen: "Pelu Centro: horario nuevo.", raros: ["Cambió más de la mitad del horario"], deshecho: true, se_puede_deshacer: false }),
+  ];
+  let paraRevisar = [{ negocio_id: "estetica-real", negocio: "Estética Real", estado: "para_revisar" }, { negocio_id: "pelu-centro", negocio: "Pelu Centro", estado: "borrador" }];
+  const pedidos = await conTurnera(contexto, datos, { antes: (p) => {
+    if (p.clave !== CLAVE_PANEL) return [401, { detail: "Clave incorrecta." }];
+    if (p.ruta === "/api/reservas/admin/turnera/cambios") return [200, { para_revisar: paraRevisar, cambios }];
+    if (p.ruta === "/api/reservas/admin/negocios/estetica-real/turnera/aprobacion") {
+      paraRevisar = paraRevisar.filter((n) => n.negocio_id !== "estetica-real");
+      datos.estado = "aprobada";
+      return [200, datos];
+    }
+    if (p.ruta === "/api/reservas/admin/negocios/estetica-real/turnera/deshacer") {
+      cambios[0].deshecho = true;
+      cambios[0].se_puede_deshacer = false;
+      return [200, datos];
+    }
+    return null;
+  } });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/admin/reservas/turnera/`);
+  controlar(await pagina.locator('meta[name="robots"][content*="noindex"]').count(), "la página se puede indexar");
+  controlar(!pedidos.length, "pidió algo sin la clave");
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await pagina.getByRole("button", { name: "Entrar" }).click();
+  const paraAprobar = pagina.getByRole("region", { name: "Para aprobar" });
+  const lista = pagina.getByRole("region", { name: "Cambios", exact: true });
+  await paraAprobar.getByRole("heading", { name: "Estética Real" }).waitFor();
+  // «Para aprobar» va arriba de los cambios, con el link a los horarios de cada negocio.
+  controlar((await paraAprobar.boundingBox()).y < (await lista.boundingBox()).y, "«Para aprobar» no está arriba");
+  await paraAprobar.getByText("Lista para revisar", { exact: true }).waitFor();
+  await paraAprobar.getByText("De ejemplo: el dueño todavía no la confirmó").waitFor();
+  controlar(await paraAprobar.getByRole("link", { name: "Ver los horarios de Estética Real" }).getAttribute("href") === "/reservar/agenda/horarios/?n=estetica-real",
+    "el link a sus horarios no es el de Mis horarios");
+  // Los cambios, como los manda la API: el raro primero, y marcado.
+  const filas = lista.locator("ol > li");
+  controlar(await filas.count() === 3, "no lista los 3 cambios");
+  const primero = await filas.nth(0).innerText();
+  controlar(primero.includes("Quedó sin atender ningún día") && primero.includes("Hay 3 turnos fuera del horario nuevo") && primero.includes("Estética Real")
+    && primero.includes("El dueño ·"), `el primero es: ${primero}`);
+  controlar(primero.indexOf("Quedó sin atender") < primero.indexOf("Dra. Ana Paz: no atiende"), "lo raro no está arriba del resumen");
+  controlar((await filas.nth(2).innerText()).includes("Aparecé ·") && await filas.nth(2).locator("p.line-through").count() === 1, "el deshecho no figura tachado y de Aparecé");
+  controlar(await lista.getByRole("button", { name: /^Deshacer/ }).count() === 1, "ofrece deshacer lo que no se puede");
+  await capturarTurnera(pagina, "cambios-de-los-negocios.png");
+
+  // Aprobar: pregunta y va a la ruta del panel.
+  pagina.once("dialog", (d) => d.accept());
+  await paraAprobar.getByRole("button", { name: "Aprobar la turnera de Estética Real" }).click();
+  await pagina.getByText("Listo: la turnera de Estética Real quedó aprobada. Ya se ofrecen sus horarios.").waitFor();
+  const aprobar = pedidos.find((p) => p.metodo === "POST");
+  controlar(aprobar.ruta === "/api/reservas/admin/negocios/estetica-real/turnera/aprobacion", `aprobar fue a ${aprobar.ruta}`);
+  controlar(!(await paraAprobar.getByRole("heading", { name: "Estética Real" }).count()), "la aprobada sigue en «Para aprobar»");
+
+  // Deshacer: pregunta; si se dice que no, no manda nada.
+  pagina.once("dialog", (d) => d.dismiss());
+  await lista.getByRole("button", { name: "Deshacer el cambio de Estética Real" }).click();
+  await pagina.waitForTimeout(300);
+  controlar(pedidos.filter((p) => p.metodo === "POST").length === 1, "deshizo sin confirmación");
+  pagina.once("dialog", (d) => d.accept());
+  await lista.getByRole("button", { name: "Deshacer el cambio de Estética Real" }).click();
+  await pagina.getByText("Listo: se deshizo el cambio de Estética Real.").waitFor();
+  const deshacer = pedidos.filter((p) => p.metodo === "POST")[1];
+  controlar(deshacer.ruta === "/api/reservas/admin/negocios/estetica-real/turnera/deshacer" && deshacer.clave === CLAVE_PANEL && deshacer.llave === null,
+    `deshacer mandó ${JSON.stringify(deshacer)}`);
+  controlar(!(await lista.getByRole("button", { name: /^Deshacer/ }).count()), "ya deshecho, ofrece deshacerlo de nuevo");
+  // La clave fue solo a las rutas del panel, siempre en X-Clave.
+  controlar(pedidos.every((p) => p.clave === CLAVE_PANEL && p.llave === null && !(p.ruta + p.query).includes(CLAVE_PANEL)
+    && p.ruta.startsWith("/api/reservas/admin/")), "la clave fue a otro lado");
+
+  // De acá a «Mis horarios» del negocio: entra con la clave del panel de esta pestaña, sin pedirla de nuevo.
+  await lista.getByRole("link", { name: "Ver los horarios de Estética Real" }).first().click();
+  await pagina.getByRole("region", { name: "Horario de Dra. Ana Paz" }).waitFor();
+  controlar(!(await pagina.getByLabel("Clave del panel").count()), "pidió la clave de nuevo");
+  controlar(pedidos.at(-1).ruta === "/api/reservas/negocios/estetica-real/agenda/horarios" && pedidos.at(-1).clave === CLAVE_PANEL && pedidos.at(-1).llave === null,
+    "Mis horarios no entró con la clave del panel");
+  // Con la clave, el historial no le dice «Vos» a nadie.
+  controlar(!(await pagina.getByText("Vos ·", { exact: false }).count()), "con la clave del panel dice «Vos»");
+});
+
+prueba("la agenda lleva a «Mis horarios» solo con el link del dueño o con la clave, y la llave sigue después de «#»", async ({ contexto, base }) => {
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/consultorio-demo/agenda")) return [200, agendaDe()];
+    if (p.llave !== LLAVE && p.clave !== CLAVE_PANEL) return [401, { detail: "Ese link de la agenda no anda." }];
+    return [200, { ...agendaDe({ demo: false, conClave: true }), negocio_id: "estetica-real" }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const link = pagina.getByRole("link", { name: "Mis horarios", exact: true });
+  await link.waitFor();
+  controlar(await link.getAttribute("href") === `/reservar/agenda/horarios/?n=estetica-real#k=${LLAVE}`, `lleva a ${await link.getAttribute("href")}`);
+  const botones = await Promise.all(["Ocupar horario", "Cerrar días"].map((n) => pagina.getByRole("button", { name: n, exact: true }).boundingBox()));
+  const caja = await link.boundingBox();
+  controlar(caja.height >= 48 && botones.every((b) => b && Math.abs(b.y - caja.y) < 200), "«Mis horarios» no está junto a «Ocupar horario» y «Cerrar días»");
+  // Con la clave del panel, el link no lleva ninguna llave.
+  const conClave = await contexto.newPage();
+  await conClave.goto(`${base}/reservar/agenda/?n=estetica-real`);
+  await conClave.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await conClave.getByRole("button", { name: "Entrar" }).click();
+  const sinLlave = conClave.getByRole("link", { name: "Mis horarios", exact: true });
+  await sinLlave.waitFor();
+  controlar(await sinLlave.getAttribute("href") === "/reservar/agenda/horarios/?n=estetica-real", `con la clave lleva a ${await sinLlave.getAttribute("href")}`);
+  // En el demo sin clave no hay nada para cambiar: no aparece.
+  const demo = await contexto.newPage();
+  await demo.goto(`${base}/reservar/agenda/?n=consultorio-demo`);
+  await demo.getByText("Negocio de demostración", { exact: false }).first().waitFor();
+  controlar(!(await demo.getByRole("link", { name: "Mis horarios" }).count()), "el demo sin clave ofrece «Mis horarios»");
+});
+
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();
 const servidor = await servir();
 const base = `http://127.0.0.1:${servidor.address().port}`;
 const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-const celular = devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const celular = { ...(devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) };
+if (process.env.CAPTURAS_TURNERA) Object.assign(celular, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 let fallas = 0;
 // SOLO=texto corre solo las pruebas cuyo nombre lo incluye.
 // PARTE=1/3 corre una de cada tres: con tres terminales (1/3, 2/3 y 3/3) corren todas a la vez, y ninguna dos veces.

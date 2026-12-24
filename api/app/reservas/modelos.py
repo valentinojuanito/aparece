@@ -134,6 +134,10 @@ class Negocio(Base):
     # leer. El motivo es un código fijo: sin_permiso (hay que conectar de nuevo) | sin_respuesta.
     agenda_pausa: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     agenda_pausa_motivo: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # La turnera (turnera.py): borrador (de ejemplo, o todavía sin confirmar) → para_revisar (el dueño la confirmó) →
+    # aprobada (la aprobó Aparecé con la clave del panel). Mientras no esté aprobada no se ofrece ningún horario. Una vez
+    # aprobada no vuelve atrás: el dueño cambia horarios y ausencias solo, y vale al instante.
+    turnera_estado: Mapped[str] = mapped_column(String(20), default="aprobada", server_default="aprobada")
 
     @property
     def direccion_visible(self) -> str | None:
@@ -199,6 +203,57 @@ class Regla(Base):
     # Minutos desde la medianoche de Buenos Aires: 540 = 9:00, 1080 = 18:00, 1440 = fin del día.
     desde: Mapped[int] = mapped_column(Integer)
     hasta: Mapped[int] = mapped_column(Integer)
+    # Desde y hasta qué día de Buenos Aires vale, los dos incluidos («vale desde tal fecha», turnera.py). Vacío: sin
+    # tope de ese lado. Así un cambio de horario para más adelante convive con el horario de hoy.
+    vale_desde: Mapped[date | None] = mapped_column(Date, nullable=True)
+    vale_hasta: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    def vale_el(self, dia: date) -> bool:
+        return (self.vale_desde is None or self.vale_desde <= dia) and (self.vale_hasta is None or dia <= self.vale_hasta)
+
+
+class DiaSuelto(Base):
+    """Un día puntual en que un recurso atiende en otro horario que el de su semana, o atiende un día que normalmente no
+    (turnera.py). Varias filas el mismo día = horario cortado. Ese día valen estas filas y no las reglas de la semana.
+
+    Solo abre o cambia: para no atender un día está la ausencia (Excepcion), que gana siempre.
+    """
+    __tablename__ = "res_dias_sueltos"
+    __table_args__ = (
+        Index("ix_res_dias_sueltos_recurso_dia", "recurso_id", "dia"),
+        CheckConstraint(f"desde >= 0 AND desde < hasta AND hasta <= 1440 AND {_multiplo('desde')} AND {_multiplo('hasta')}",
+                        name="ck_res_dias_sueltos_horas"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    recurso_id: Mapped[str] = mapped_column(ForeignKey("res_recursos.id"))
+    dia: Mapped[date] = mapped_column(Date)  # el día en hora de Argentina
+    desde: Mapped[int] = mapped_column(Integer)
+    hasta: Mapped[int] = mapped_column(Integer)
+
+
+class CambioDeTurnera(Base):
+    """El historial de la turnera de un negocio (turnera.py): qué cambió, cuándo y quién (el dueño o Aparecé).
+
+    El resumen lo arma el código con datos del negocio (nombres de profesionales, días, horas): nunca texto libre.
+    «antes» es cómo estaba lo que se tocó, para «Deshacer»; no lleva nada de ninguna persona.
+    """
+    __tablename__ = "res_cambios_turnera"
+    __table_args__ = (Index("ix_res_cambios_turnera_negocio", "negocio_id", "creado"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
+    quien: Mapped[str] = mapped_column(String(10))  # dueno | aparece
+    # semana | dia_suelto | dia_suelto_quitado | confirmo | aprobo | deshizo (turnera.TIPOS)
+    tipo: Mapped[str] = mapped_column(String(30))
+    resumen: Mapped[str] = mapped_column(String(400))
+    antes: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON; None: no se puede deshacer
+    # Lo raro que dejó el cambio, para mirarlo en el panel sin frenar nada: códigos de turnera.RAROS separados por coma.
+    raro: Mapped[str] = mapped_column(String(100), default="")
+    deshecho: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
 
 
 class Excepcion(Base):

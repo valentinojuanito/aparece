@@ -27,11 +27,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import (
     agenda, alta, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas, llave_agenda,
-    metricas, pagina, recordar, reservas, resumen, salud, ver_telefono,
+    metricas, pagina, recordar, reservas, resumen, salud, turnera, turnera_base, turnera_texto, ver_telefono,
 )
 from .agendas import flujo as agendas, google_conexion, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
@@ -659,6 +659,162 @@ def cambiar_mi_link(negocio_id: str, response: Response, x_agenda: str | None = 
     return link
 
 
+# --- «Mis horarios»: la turnera, con la llave del dueño o con la clave del panel (turnera.py) ---
+
+
+def _dueno_o_aparece(negocio_id: str, x_agenda: str | None, x_clave: str | None) -> turnera.Quien:
+    """Quién pide: el dueño (la llave de su link privado) o Aparecé (la clave del panel). Sin ninguna de las dos, 401."""
+    if x_agenda is not None:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return "dueno"
+    _solo_admin(x_clave)
+    return "aparece"
+
+
+class TurnoYaDado(BaseModel):
+    """Una fila de «turnos que ya tenía dados». Nada de la persona: un campo de más (un nombre, un teléfono) se rechaza
+    entero. La página descarta esas columnas antes de mandar nada."""
+    model_config = ConfigDict(extra="forbid")
+    dia: date = Field(description="AAAA-MM-DD, Argentina.")
+    hora: str = Field(max_length=5, description="HH:MM de inicio, en múltiplos de 5 minutos.")
+    duracion_minutos: int = Field(description="Cuánto dura, en múltiplos de 5 minutos y hasta 12 horas.")
+    recurso_id: str | None = Field(None, max_length=32, description="De quién es la agenda. Hace falta si atiende más de uno.")
+
+
+class TurnosYaDados(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    turnos: list[TurnoYaDado] = Field(min_length=1, max_length=bloqueos.TOPE_DE_UNA_CARGA)
+
+
+class TextoDelHorario(BaseModel):
+    """O el texto como lo escribió el negocio, o el JSON de «Pegar turnera»: uno de los dos."""
+    model_config = ConfigDict(extra="forbid")
+    texto: str | None = Field(None, max_length=turnera_texto.LARGO_MAXIMO, description="El horario en palabras. Es un "
+                              "dato: lo único que sale de ahí son días, horas y nombres. No se guarda.")
+    turnera: turnera_texto.TurneraPegada | None = Field(None, description="La turnera con formato fijo.")
+
+
+def _borrador(cuerpo: TextoDelHorario) -> turnera_texto.BorradorDeTurnera:
+    if (cuerpo.texto is None) == (cuerpo.turnera is None):
+        raise HTTPException(422, "Mandá el texto del horario o la turnera con formato fijo: uno de los dos.")
+    try:
+        return turnera_texto.interpretar(cuerpo.texto) if cuerpo.turnera is None else \
+            turnera_texto.de_la_pegada(cuerpo.turnera)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+    except ValidationError:
+        # El intérprete armó algo que el borrador no acepta: es un texto que no se pudo leer, no una falla nuestra. Sin
+        # repetir lo que decía el texto.
+        raise HTTPException(422, "No pudimos armar un horario con ese texto. Escribilo más simple: los días y, por "
+                                 "cada uno, de qué hora a qué hora.") from None
+
+
+@router.get("/negocios/{negocio_id}/agenda/horarios", response_model=turnera.MisHorarios,
+            dependencies=[Depends(_limite_lectura)])
+def ver_mis_horarios(negocio_id: str, response: Response, x_agenda: str | None = Header(None, alias="X-Agenda"),
+                     x_clave: str | None = Header(None, alias="X-Clave")):
+    """La turnera del negocio: la semana de cada profesional, lo que está cargado para más adelante, los días sueltos y
+    el historial de cambios. Con la llave del dueño o la clave del panel."""
+    try:
+        _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        response.headers["Cache-Control"] = "no-store"
+        return turnera.ver(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.put("/negocios/{negocio_id}/agenda/horarios/profesionales/{recurso_id}/semana", response_model=turnera.MisHorarios,
+            dependencies=[Depends(_limite_escritura)])
+def cambiar_la_semana(negocio_id: str, recurso_id: str, datos: turnera.SemanaNueva,
+                      x_agenda: str | None = Header(None, alias="X-Agenda"),
+                      x_clave: str | None = Header(None, alias="X-Clave")):
+    """Cambia el horario semanal de un profesional, desde hoy o desde «vale_desde». No cancela ni mueve ningún turno ya
+    dado: en «avisos» dice cuántos quedaron fuera del horario nuevo."""
+    try:
+        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        return turnera.poner_semana(negocio_id, recurso_id, datos, quien=quien)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.put("/negocios/{negocio_id}/agenda/horarios/profesionales/{recurso_id}/dias/{dia}",
+            response_model=turnera.MisHorarios, dependencies=[Depends(_limite_escritura)])
+def poner_un_dia_suelto(negocio_id: str, recurso_id: str, dia: date, datos: turnera.DiaNuevo,
+                        x_agenda: str | None = Header(None, alias="X-Agenda"),
+                        x_clave: str | None = Header(None, alias="X-Clave")):
+    """Ese día puntual, ese profesional atiende en ese horario: un día con otro horario, o uno que normalmente no
+    atiende. Para no atender un día está «cerrar el día»."""
+    try:
+        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        return turnera.poner_dia(negocio_id, recurso_id, dia, datos, quien=quien)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/horarios/profesionales/{recurso_id}/dias/{dia}/baja",
+             response_model=turnera.MisHorarios, dependencies=[Depends(_limite_escritura)])
+def quitar_un_dia_suelto(negocio_id: str, recurso_id: str, dia: date,
+                         x_agenda: str | None = Header(None, alias="X-Agenda"),
+                         x_clave: str | None = Header(None, alias="X-Clave")):
+    """Saca el horario suelto de ese día: vuelve a valer el de la semana."""
+    try:
+        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        return turnera.quitar_dia(negocio_id, recurso_id, dia, quien=quien)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/horarios/confirmacion", response_model=turnera.MisHorarios,
+             dependencies=[Depends(_limite_escritura)])
+def confirmar_la_turnera(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda"),
+                         x_clave: str | None = Header(None, alias="X-Clave")):
+    """El dueño confirma su primera turnera: queda «para revisar» y no se ofrece nada hasta que Aparecé la apruebe."""
+    try:
+        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        return turnera.dar_por_lista(negocio_id, quien=quien)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/horarios/deshacer", response_model=turnera.MisHorarios,
+             dependencies=[Depends(_limite_escritura)])
+def deshacer_el_ultimo_cambio(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda"),
+                              x_clave: str | None = Header(None, alias="X-Clave")):
+    """Deshace el último cambio de horarios. Solo el último y una vez; 422 si no hay nada para deshacer."""
+    try:
+        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        return turnera.deshacer(negocio_id, quien=quien)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/horarios/borrador", response_model=turnera_texto.BorradorDeTurnera,
+             dependencies=[Depends(_limite_escritura)])
+def interpretar_un_horario(negocio_id: str, cuerpo: TextoDelHorario, response: Response,
+                           x_agenda: str | None = Header(None, alias="X-Agenda"),
+                           x_clave: str | None = Header(None, alias="X-Clave")):
+    """«Pasame tu horario»: arma un borrador de turnera con el texto del negocio (o valida el JSON de «Pegar turnera»).
+    No guarda nada, ni el texto: el borrador se dibuja y se publica recién al confirmar."""
+    _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+    response.headers["Cache-Control"] = "no-store"
+    return _borrador(cuerpo)
+
+
+@router.post("/negocios/{negocio_id}/agenda/bloqueos/varios", response_model=bloqueos.TurnosCargados,
+             dependencies=[Depends(_limite_escritura)])
+def cargar_turnos_ya_dados(negocio_id: str, cuerpo: TurnosYaDados,
+                           x_agenda: str | None = Header(None, alias="X-Agenda"),
+                           x_clave: str | None = Header(None, alias="X-Clave")):
+    """Los turnos que el negocio ya tenía dados, de a varios: entran como horarios ocupados, sin nombre ni teléfono (un
+    campo de más se rechaza). Dice fila por fila cuál entró y cuál no."""
+    try:
+        _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        return bloqueos.ocupar_varios(negocio_id, [t.model_dump() for t in cuerpo.turnos])
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+
 @router.post("/reservas", response_model=ReservaDeLaWeb, status_code=201,
              dependencies=[Depends(_limite_escritura)])
 def reservar(pedido: PedidoDeReserva, response: Response):
@@ -1063,6 +1219,47 @@ def revocar_link_de_la_agenda(negocio_id: str):
     try:
         with reservas.errores_de_la_base():
             return llave_agenda.revocar(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/turnera/bases", response_model=turnera_base.TurnerasDeBase)
+def ver_turneras_de_base():
+    """Las turneras de ejemplo por rubro, para arrancar el alta con algo cargado. Sin precios."""
+    return turnera_base.de_base()
+
+
+@admin_router.post("/turnera/borrador", response_model=turnera_texto.BorradorDeTurnera)
+def interpretar_un_horario_en_el_alta(cuerpo: TextoDelHorario, response: Response):
+    """«Pasame tu horario» para un negocio que todavía no está cargado. No guarda nada."""
+    response.headers["Cache-Control"] = "no-store"
+    return _borrador(cuerpo)
+
+
+@admin_router.get("/turnera/cambios", response_model=turnera.CambiosDeLosNegocios)
+def ver_cambios_de_los_negocios():
+    """«Cambios de los negocios»: qué turnera cambió, quién y cuándo, con lo raro arriba; y los que esperan aprobación."""
+    try:
+        return turnera.cambios_del_panel()
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios/{negocio_id}/turnera/aprobacion", response_model=turnera.MisHorarios)
+def aprobar_la_turnera(negocio_id: str):
+    """Aparecé aprueba la primera turnera de un negocio: desde acá se ofrecen sus horarios."""
+    try:
+        return turnera.aprobar(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.post("/negocios/{negocio_id}/turnera/deshacer", response_model=turnera.MisHorarios)
+def deshacer_desde_el_panel(negocio_id: str):
+    """Desde «Cambios de los negocios»: deshace el último cambio de horarios de ese negocio, como Aparecé. Es lo mismo que
+    hace el dueño desde «Mis horarios»; va acá para que la clave del panel viaje solo a /admin."""
+    try:
+        return turnera.deshacer(negocio_id, quien="aparece")
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

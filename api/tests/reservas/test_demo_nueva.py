@@ -8,11 +8,11 @@ import pytest
 from sqlalchemy import func, select, text
 
 from app.db import sesion
-from app.reservas import bloqueos, demo_nueva, disponibilidad, llave_agenda, reservas, semilla
+from app.reservas import bloqueos, demo_nueva, disponibilidad, llave_agenda, reservas, semilla, turnera
 from app.reservas.disponibilidad import NoExiste
 from app.reservas.modelos import (
-    Acceso, Aviso, Bloque, Bloqueo, CodigoDeEspera, Contador, Envio, Espera, Excepcion, FeriadoAbierto, Negocio, Pago,
-    Recurso, Reserva, Servicio,
+    Acceso, Aviso, Bloque, Bloqueo, CambioDeTurnera, CodigoDeEspera, Contador, DiaSuelto, Envio, Espera, Excepcion,
+    FeriadoAbierto, Negocio, Pago, Recurso, Regla, Reserva, Servicio,
 )
 
 from . import ayudas as A
@@ -20,7 +20,7 @@ from .ayudas import JUEVES, MARTES, MIERCOLES, bsas
 
 AHORA = bsas(MARTES, "10:00")
 DEMO, OTRO_DEMO, REAL, PRUEBA = "consultorio-demo", "estetica-demo", "estetica-real", "negocio-de-prueba"
-CON_NEGOCIO = (Reserva, Acceso, Aviso, Envio, Espera, Bloqueo, Excepcion, FeriadoAbierto, Pago)
+CON_NEGOCIO = (Reserva, Acceso, Aviso, Envio, Espera, Bloqueo, Excepcion, FeriadoAbierto, Pago, DiaSuelto, CambioDeTurnera)
 
 
 @pytest.fixture()
@@ -48,6 +48,9 @@ def _foto(negocio: str) -> dict:
         foto = {c.__tablename__: sorted(s.scalars(select(c.id).where(c.negocio_id == negocio))) for c in CON_NEGOCIO}
         foto["bloques"] = sorted((r, inicio) for r, inicio in s.execute(select(Bloque.recurso_id, Bloque.inicio).join(
             Recurso, Recurso.id == Bloque.recurso_id).where(Recurso.negocio_id == negocio)))
+        foto["turnera"] = (s.get(Negocio, negocio).turnera_estado, sorted(
+            (r.recurso_id, r.dia, r.desde, r.hasta, r.vale_desde, r.vale_hasta) for r in s.scalars(select(Regla).join(
+                Recurso, Recurso.id == Regla.recurso_id).where(Recurso.negocio_id == negocio))))
         foto["codigos"] = s.scalar(select(func.count()).select_from(CodigoDeEspera).where(
             CodigoDeEspera.espera_id.in_(select(Espera.id).where(Espera.negocio_id == negocio))))
         return foto
@@ -79,6 +82,7 @@ def _usar(negocio: str, *, dia=MIERCOLES) -> str:
     bloqueos.ocupar(negocio, dia=JUEVES, hora="21:00", duracion_minutos=30, recurso_id=recurso_id, ahora=AHORA)
     bloqueos.cerrar(negocio, desde=JUEVES + timedelta(days=5), ahora=AHORA)
     bloqueos.abrir_feriado(negocio, semilla.date(2026, 12, 25), ahora=AHORA)
+    _tocar_la_turnera(negocio)
     return una_id
 
 
@@ -193,3 +197,43 @@ def test_no_se_traba_con_una_reserva_que_se_esta_cancelando(base):
             finally:
                 s.rollback()
             assert reinicio.result(timeout=30).quedan == 0
+
+
+def _tocar_la_turnera(negocio: str) -> None:
+    """Lo que se prueba en «Mis horarios» en una charla: otra semana, una para más adelante y un día suelto."""
+    with sesion() as s:
+        recurso = s.scalars(select(Recurso.id).where(Recurso.negocio_id == negocio).order_by(Recurso.orden)).first()
+    turnera.poner_semana(negocio, recurso, turnera.SemanaNueva(horario=[{"dia": 0, "desde": "14:00", "hasta": "16:00"}]),
+                         quien="dueno", ahora=AHORA)
+    turnera.poner_semana(negocio, recurso, turnera.SemanaNueva(horario=[{"dia": 6, "desde": "22:00", "hasta": "23:00"}],
+                                                               vale_desde=JUEVES + timedelta(days=7)),
+                         quien="dueno", ahora=AHORA)
+    turnera.poner_dia(negocio, recurso, JUEVES, turnera.DiaNuevo(horario=[{"desde": "07:00", "hasta": "08:00"}]),
+                      quien="dueno", ahora=AHORA)
+
+
+def test_la_turnera_del_demo_vuelve_a_la_de_la_semilla(base):
+    antes = _foto(DEMO)
+    _tocar_la_turnera(DEMO)
+    with sesion() as s:
+        s.get(Negocio, DEMO).turnera_estado = "para_revisar"
+        s.commit()
+    assert _foto(DEMO)["turnera"] != antes["turnera"]
+    assert _reiniciar(base).status_code == 200
+    despues = _foto(DEMO)
+    assert despues["turnera"] == antes["turnera"] and despues["turnera"][0] == "aprobada"
+    assert despues["res_dias_sueltos"] == [] == despues["res_cambios_turnera"]
+    datos = base.get(f"/api/reservas/negocios/{DEMO}/agenda/horarios",
+                     headers={"X-Agenda": llave_agenda.generar(DEMO).llave}).json()
+    assert datos["historial"] == [] and not datos["se_puede_deshacer"]
+    assert all(len(p["horario"]) == 6 and not p["proximas"] and not p["dias_sueltos"] for p in datos["profesionales"])
+
+
+def test_la_turnera_de_un_negocio_real_no_se_toca(base):
+    _tocar_la_turnera(REAL)
+    antes = _foto(REAL)
+    assert antes["res_dias_sueltos"] and len(antes["res_cambios_turnera"]) == 3
+    assert _reiniciar(base, REAL).status_code == 403
+    with pytest.raises(demo_nueva.NoEsDemo):
+        demo_nueva.dejar_como_nueva(REAL, ahora=AHORA)
+    assert _foto(REAL) == antes

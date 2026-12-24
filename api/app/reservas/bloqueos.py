@@ -34,6 +34,7 @@ DIAS_ADELANTE = 366
 # Hasta cuándo se le muestran los feriados al dueño en su agenda.
 DIAS_DE_FERIADOS = 90
 _NO_EXISTE = "No existe ese negocio."
+_YA_LO_TENIAS = "Ese horario ya lo tenías ocupado."
 
 
 class BloqueoDeLaAgenda(BaseModel):
@@ -177,6 +178,65 @@ def ocupar(negocio_id: object, *, dia: date, hora: str, duracion_minutos: int | 
     return hecho
 
 
+class FilaCargada(BaseModel):
+    fila: int = Field(description="Qué fila de las que se mandaron, desde 1.")
+    ok: bool
+    ya_estaba: bool = Field(False, description="true: ese horario ya lo tenía ocupado el negocio (la misma carga dos veces).")
+    motivo: str | None = Field(None, description="Por qué no entró, para mostrárselo al dueño.")
+
+
+class TurnosCargados(BaseModel):
+    cargados: int
+    ya_estaban: int
+    con_problemas: int
+    filas: list[FilaCargada]
+
+
+TOPE_DE_UNA_CARGA = 150  # lo que entra en un pedido de 16 KB (rutas.LARGO_MAXIMO_PEDIDO)
+
+
+def ocupar_varios(negocio_id: object, turnos: list[dict], *, ahora: datetime | None = None) -> TurnosCargados:
+    """Los turnos que el negocio ya tenía dados antes de usar el puente, de a varios: cada uno entra como un horario
+    ocupado, por el camino de «ocupar» (los mismos bloques, el mismo UNIQUE). Sin nombre ni teléfono: de cada fila se
+    acepta solo dia, hora, duracion_minutos y recurso_id. Una fila que no entra no frena a las demás: se dice cuál y por
+    qué. Cargar lo mismo dos veces no duplica nada."""
+    momento = ahora or disponibilidad._ahora()
+    if len(turnos) > TOPE_DE_UNA_CARGA:
+        raise DatoInvalido(f"Hasta {TOPE_DE_UNA_CARGA} turnos por vez: cargalos en partes.")
+    with _transaccion(escribe=False) as s:
+        _negocio(s, negocio_id)
+    filas = []
+    for numero, turno in enumerate(turnos, start=1):
+        try:
+            ocupar(negocio_id, dia=turno["dia"], hora=turno["hora"], duracion_minutos=turno["duracion_minutos"],
+                   recurso_id=turno.get("recurso_id"), ahora=momento)
+            filas.append(FilaCargada(fila=numero, ok=True))
+        except HorarioOcupado as falla:
+            # «Ya estaba» es solo el mismo turno cargado dos veces: mismo profesional, misma hora y misma duración. Uno
+            # que pisa a otro a medias es un problema: si no, una parte quedaría libre sin que nadie lo vea.
+            ya_estaba = str(falla) == _YA_LO_TENIAS and _es_el_mismo(negocio_id, turno)
+            motivo = _SE_PISA if str(falla) == _YA_LO_TENIAS and not ya_estaba else str(falla)
+            filas.append(FilaCargada(fila=numero, ok=False, ya_estaba=ya_estaba, motivo=motivo))
+        except (DatoInvalido, NoExiste) as falla:
+            filas.append(FilaCargada(fila=numero, ok=False, motivo=str(falla)))
+    return TurnosCargados(cargados=sum(f.ok for f in filas), ya_estaban=sum(f.ya_estaba for f in filas),
+                          con_problemas=sum(not f.ok and not f.ya_estaba for f in filas), filas=filas)
+
+
+_SE_PISA = ("Se pisa con otro horario que ya tenías ocupado, pero no es el mismo: empieza o termina a otra hora. Revisá "
+            "cuál de los dos vale y corregilo desde la agenda.")
+
+
+def _es_el_mismo(negocio_id: object, turno: dict) -> bool:
+    """¿Ya hay un horario ocupado igual a esta fila (mismo inicio, misma duración y, si lo dice, mismo profesional)?"""
+    inicio = _instante(turno["dia"], _minutos_de(turno["hora"]))
+    fin = inicio + timedelta(minutes=turno["duracion_minutos"])
+    de_quien = (Bloqueo.recurso_id == turno["recurso_id"],) if turno.get("recurso_id") else ()
+    with _transaccion(escribe=False) as s:
+        return s.scalar(select(Bloqueo.id).where(Bloqueo.negocio_id == negocio_id, Bloqueo.inicio == inicio,
+                                                 Bloqueo.fin == fin, *de_quien).limit(1)) is not None
+
+
 def _quien_esta(s, *, recurso_id: str, desde: datetime, hasta: datetime, momento: datetime) -> str:
     vivas = set(s.execute(select(Reserva.estado, Reserva.espera_id).join(Bloque, Bloque.reserva_id == Reserva.id).where(
         Bloque.recurso_id == recurso_id, Bloque.inicio >= desde, Bloque.inicio < hasta, _viva(momento))).all())
@@ -191,7 +251,7 @@ def _quien_esta(s, *, recurso_id: str, desde: datetime, hasta: datetime, momento
             Bloque.recurso_id == recurso_id, Bloque.inicio >= desde, Bloque.inicio < hasta,
             Bloque.bloqueo_id.is_not(None))):
         return "Ya hay una reserva a esa hora."
-    return "Ese horario ya lo tenías ocupado."
+    return _YA_LO_TENIAS
 
 
 def liberar(bloqueo_id: object, *, negocio_id: str) -> Hecho:

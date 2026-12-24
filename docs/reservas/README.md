@@ -150,7 +150,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | --- | --- |
 | `__init__.py` | Registra el router y `/mcp` en la app de Aparecé, y arranca la tarea periódica (pagos sin aviso, permisos, mails pendientes). |
 | `modelos.py` | Las tablas `res_*` (ver [`modelo-de-datos.md`](modelo-de-datos.md)). |
-| `disponibilidad.py` | Horarios libres: reglas semanales menos excepciones menos bloques ocupados. |
+| `disponibilidad.py` | Horarios libres: la semana que vale ese día (o su día suelto) menos excepciones menos bloques ocupados, y solo con la turnera aprobada. |
 | `reservas.py` | La máquina de estados (retener, confirmar, cancelar, vencer) y `ocupar_bloques()`. |
 | `catalogo.py` | Buscar negocios y ver sus servicios. |
 | `buscador.py` | El buscador entre negocios (`buscar_turnos`): filtra en la base por categoría, zona y precio, pide los horarios por la puerta de agendas a como mucho 40 negocios, ordena con el orden fijo y explica cada resultado (`por_que`). Sin resultados, sugiere qué filtro cambiar. No retiene ni reserva. |
@@ -175,10 +175,13 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `ver_telefono.py` | «Ver teléfono»: el teléfono de la persona de un turno, para el dueño, de a uno y nunca en un demo. No va en ningún mail. |
 | `resumen.py` | El resumen semanal por mail al dueño: los números, cuándo toca y la baja. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
-| `bloqueos.py` | Los horarios que el dueño ocupa por fuera, los días que cierra y los feriados que abre, desde su agenda. |
-| `demo_nueva.py` | «Dejar la demo como nueva»: borra lo que se probó en un negocio de demostración, y solo ahí. |
+| `bloqueos.py` | Los horarios que el dueño ocupa por fuera (de a uno, o de a varios los que ya tenía dados), los días que cierra y los feriados que abre, desde su agenda. |
+| `demo_nueva.py` | «Dejar la demo como nueva»: borra lo que se probó en un negocio de demostración y repone su turnera, y solo ahí. |
 | `feriados.py` | Los feriados nacionales de 2026 y 2027, con sus fuentes, y cuáles no atiende un negocio. |
 | `alta.py` | El alta y la edición de un negocio real, y el id legible. |
+| `turnera.py` | «Mis horarios»: la semana de cada profesional con «vale desde», los días sueltos, el historial de cambios, «Deshacer» y la aprobación de la primera turnera. Cambiar un horario nunca toca un turno dado. |
+| `turnera_texto.py` | «Pasame tu horario»: de un texto a un borrador de turnera, con reglas fijas (sin IA), y el JSON de «Pegar turnera». No guarda nada. |
+| `turnera_base.py` | Las turneras de ejemplo por rubro (odontología, estética, peluquería, kinesiología), sin precios. |
 | `ficha.py` | La ficha de confianza de un negocio: lo que ve un agente (`ver_negocio`) y la web, la asistencia propia de los últimos 90 días, y lo que carga el panel (barrio, ubicación, matrícula, coberturas, política y preguntas frecuentes). |
 | `espera.py` | La lista de espera: anotarse, confirmar el email, salir, a quién se le ofrece un horario que quedó libre (en orden de llegada, con `ocupar_bloques()` en la misma transacción), qué pasa cuando la oferta vence y los turnos recuperados que ve el dueño. |
 | `politica.py` | La política de cancelación en datos: las versiones (`res_politicas`), las frases que arma el código y lo que queda guardado en cada reserva. |
@@ -206,6 +209,9 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `web/app/reservar/buscar/` | El buscador entre negocios en la web: los mismos filtros que `buscar_turnos`, mobile primero. Muestra las opciones en el orden fijo, con su porqué, y cada horario lleva a `/reservar` del negocio con ese horario elegido. Sin resultados, las sugerencias y «Avisame si se libera». No guarda nada, y lo que se escribe va en el cuerpo del pedido, no en la dirección. |
 | `web/app/reservar/compartir/` | La página para compartir de cada negocio: links con su `via`, QR (PNG y SVG), cartel A5 o A6 y la imagen para historia. |
 | `web/app/reservar/agenda/` | La agenda del negocio (día 7): hoy y mañana, se actualiza sola. La única pantalla del módulo que manda la clave del panel (en `X-Clave`, guardada solo en la pestaña) o la llave del link del dueño (en `X-Agenda`, leída del `#k=` del link). |
+| `web/app/reservar/agenda/horarios/` | «Mis horarios» (`/reservar/agenda/horarios/?n=negocio#k=llave`): la semana de cada profesional, «Cambiar horario» con «vale desde», «Un día con otro horario», «Pasame tu horario», «Turnos que ya tenías dados» (a mano o CSV) y el historial con «Deshacer». Se abre con el link del dueño (`X-Agenda`) o con la clave del panel (`X-Clave`); nunca las dos. `profesional.tsx` y `ya-dados.tsx` no hablan con la API. |
+| `web/app/reservar/_lib/semana.tsx`, `pasame.tsx`, `csv-turnos.ts` | La semana dibujada y su editor; «Pasame tu horario» (lo usan «Mis horarios» y el alta); y el lector del CSV de turnos ya dados, que corre en el navegador y deja solo día, hora, duración y profesional (`web/scripts/probar-csv.mjs` lo prueba sin navegador). |
+| `web/app/admin/reservas/turnera/` | «Cambios de los negocios»: las turneras para aprobar y lo que cambió cada negocio en 30 días, con lo raro arriba; «Aprobar» y «Deshacer». Con la clave del panel, que va solo a `/api/reservas/admin`. `_lib/entrada.tsx` es el formulario de la clave, común con el alta. |
 | `web/app/reservar/avisame.tsx`, `oferta.tsx` | La lista de espera en la página del negocio: el botón «Avisame si se libera» (aparece solo cuando no hay horarios) con su formulario, y la pantalla del turno que se liberó, a la que se llega con el link del mail (`/reservar/?n=negocio#o=…&c=…`): el turno, hasta qué hora está guardado, la política de cancelación y el botón para tomarlo. |
 | `web/app/reservar/espera/` | Los links de los mails de la lista de espera: confirmar el email (`#c=…`) y salir de la lista (`#k=…`). Cada uno pide tocar un botón: abrirlo no hace nada. |
 | `web/app/admin/reservas/alta/primeros-pasos.tsx` | Los primeros pasos del dueño, con casillas, en «Listo». Guarda lo marcado en `localStorage` y nada más. |
@@ -228,6 +234,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `docs/reservas/capturas-agenda/` | Capturas de la agenda con la tasa de faltas y con «Recordar», del alta con los campos nuevos, del mail del resumen y de la baja, con datos inventados. |
 | `docs/reservas/capturas-ficha/` | Capturas de la página del negocio (presentación, política y preguntas frecuentes), de la política antes de pagar y de «Ficha y política» en el alta, con datos inventados. |
 | `docs/reservas/capturas-espera/` | Capturas de la lista de espera: «Avisame si se libera», el formulario, confirmar el email, la pantalla del turno que se liberó, la baja y la agenda con los turnos recuperados, con datos inventados. |
+| `docs/reservas/capturas-turnera/` | Capturas de «Mis horarios» (borrador y aprobada), «Cambiar horario», «Pasame tu horario» con su borrador, los turnos ya dados por CSV y «Cambios de los negocios», en 390×844 y con datos inventados. Se regeneran con `CAPTURAS_TURNERA=carpeta node scripts/probar-reservas.mjs`. |
 | `docs/reservas/capturas-buscar/` | Capturas del buscador en 390×844: una búsqueda con tres negocios de demostración y una sin resultados, con datos inventados. |
 | `docs/reservas/capturas-diseno/` | Antes y después del diseño, en 390×844: `/reservar` (tres pasos), `/turnos`, compartir, agenda y privacidad. |
 | `docs/reservas/` | Este README, `demo.md` (cómo mostrarlo en vivo y grabar el video), `guion-demo-enero.md` (la demo de 5 minutos para vender, paso por paso), `decisiones.md`, `contrato-mcp.md` (las tools y la API REST), `modelo-de-datos.md`, `pagos.md` (la puerta de pagos y cómo se suma un proveedor), `agendas.md` (la puerta de agendas y cómo se suma una), `deploy.md` (cómo publicarlo en Render), `alta-negocio.md` (dar de alta un negocio con el dueño al lado), `ensayo-render.md` (el ensayo general en Render: qué se probó y qué dio), `ensayo-google.md` (el ensayo de Google Calendar con un calendario real, que todavía no se corrió) y `ejemplo-json-ld.json` (el JSON-LD de un negocio real inventado, tal como lo arma `pagina.py`: lo escribe un test y sirve para pasarlo por la prueba de resultados enriquecidos de Google). |

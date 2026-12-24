@@ -1,17 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { conDemora } from "../../../reservar/_lib/api";
-import {
-  AvisoLento,
-  BOTON_PRINCIPAL,
-  BOTON_SECUNDARIO,
-  CAMPO,
-  Cargando,
-  ETIQUETA,
-  Falla,
-  Marco,
-} from "../../../reservar/_lib/ui";
+import { AvisoLento, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Cargando, Falla, Marco } from "../../../reservar/_lib/ui";
+import { Entrada } from "../_lib/entrada";
 import {
   claveGuardada,
   borradorGuardado,
@@ -64,6 +57,7 @@ export default function Pagina() {
   if (!clave)
     return (
       <Entrada
+        titulo="Alta de negocios"
         aviso={avisoDeClave}
         alEntrar={(c) => {
           guardarClave(c);
@@ -82,39 +76,6 @@ export default function Pagina() {
         setClave("");
       }}
     />
-  );
-}
-
-function Entrada({ aviso, alEntrar }: { aviso: string | null; alEntrar: (clave: string) => void }) {
-  const [valor, setValor] = useState("");
-  return (
-    <Marco>
-      <form
-        className="r-tarjeta px-5 py-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valor.trim()) alEntrar(valor.trim());
-        }}
-      >
-        <p className="r-estado r-estado-marca">Equipo de Aparecé</p>
-        <h1 className="titular mt-2 text-[26px] leading-tight font-bold">Alta de negocios</h1>
-        <label className={`${ETIQUETA} mt-4`}>
-          Clave del panel
-          <input
-            type="password"
-            autoComplete="current-password"
-            className={CAMPO}
-            value={valor}
-            onChange={(e) => setValor(e.target.value)}
-          />
-        </label>
-        <p className="mt-1.5 text-[14px] text-(--r-texto-2)">Queda guardada solo en esta pestaña.</p>
-        <button type="submit" className={`${BOTON_PRINCIPAL} mt-4`}>
-          Entrar
-        </button>
-        <Falla texto={aviso} />
-      </form>
-    </Marco>
   );
 }
 
@@ -281,7 +242,7 @@ function Panel({
         <div ref={titulo} tabIndex={-1} className="outline-none">
           {paso === 1 && <PasoNegocio f={f} cambiar={cambiar} clave={clave} />}
           {paso === 2 && <PasoServicios f={f} cambiar={cambiar} />}
-          {paso === 3 && <PasoHorario f={f} cambiar={cambiar} />}
+          {paso === 3 && <PasoHorario f={f} cambiar={cambiar} clave={clave} />}
         </div>
         <Falla texto={falla} />
         <AvisoLento lento={lento} />
@@ -302,6 +263,11 @@ function Panel({
             Seguir con lo que quedó a medias{borrador.nombre ? `: ${borrador.nombre}` : ""}
           </button>
         )}
+        <p className="mt-1">
+          <Link className="r-enlace" href="/admin/reservas/turnera/">
+            Cambios de los negocios
+          </Link>
+        </p>
       </header>
       <Falla texto={falla} accion={{ texto: "Probar de nuevo", alTocar: () => void cargarLista() }} />
       <AvisoLento lento={lento} />

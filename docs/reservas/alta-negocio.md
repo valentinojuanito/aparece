@@ -32,12 +32,75 @@ No le pidas contraseñas de nada. No anotes nada de sus pacientes ni motivos de 
 1. Abrí la pantalla de alta, poné la clave y tocá *Dar de alta un negocio*.
 2. **Paso 1, Negocio.** Al escribir el nombre se arma solo el identificador, por ejemplo `consultorio-dra-perez`. Va en su link y en su QR: miralo bien con el dueño. **Después de guardar no se puede cambiar.**
 3. **Paso 2, Servicios.** Nombre, minutos, precio y seña. Poné nombres como los diría un paciente («Limpieza dental»).
-4. **Paso 3, Horario.** Los días que atiende, con el corte del mediodía si lo hay, el horario del mostrador (no cambia cuándo hay turnos) y los días cerrados. **Atiende los feriados** va sin marcar, salvo que trabaje todos: así no se ofrecen turnos en los feriados nacionales. Los feriados de la provincia o de la ciudad y los días «puente» no están en la lista: si cierra, cargalos como días cerrados.
+4. **Paso 3, Horario.** Los días que atiende, con el corte del mediodía si lo hay (para no tipearlo, ver «Armar la turnera en 5 minutos», abajo), el horario del mostrador (no cambia cuándo hay turnos) y los días cerrados. **Atiende los feriados** va sin marcar, salvo que trabaje todos: así no se ofrecen turnos en los feriados nacionales. Los feriados de la provincia o de la ciudad y los días «puente» no están en la lista: si cierra, cargalos como días cerrados.
 5. *Dar de alta*. Aparece la pantalla **Listo**, con todo lo que se lleva el dueño y un botón *Copiar* en cada cosa.
 
 Si se corta a la mitad, lo cargado queda en esa pestaña (no la cierres): *Seguir con lo que quedó a medias*. Para cambiar algo después, entrá a la misma pantalla y tocá el negocio. Los turnos que ya estaban reservados conservan el servicio, el precio y la seña que tenían.
 
 Apenas guardás, los servicios **sin seña** ya se pueden reservar. Los que tienen seña, recién cuando conecta su Mercado Pago.
+
+## Armar la turnera en 5 minutos
+
+La turnera es el horario de cada profesional. Se carga una vez y se repite sola: nadie la carga mes a mes.
+
+**1. Arrancá con la de ejemplo (1 minuto).** En el alta, elegí el rubro y tocá *Cargar la turnera de ejemplo de…* (el botón nombra el rubro y aparece mientras no haya ningún servicio ni horario escrito: nunca pisa lo que ya cargaste). Deja cargados los días, las franjas con el corte del mediodía y los servicios típicos con su duración. Los precios y las señas van vacíos a propósito: los dice el negocio. Hay de odontología, estética, peluquería y kinesiología.
+
+**2. O pegá el horario como te lo mandó (1 minuto).** Si el dueño te escribió el horario por WhatsApp, tocá *Pasame tu horario*, pegá el texto tal cual y tocá *Armar borrador*. Por ejemplo:
+
+> lunes a viernes de 9 a 13 y de 15 a 19, sábados de 9 a 12, cada 30, la Dra. Paz solo martes y jueves
+
+Aparece la semana dibujada, por profesional. No se guarda nada hasta que toques *Usar este horario* (en el alta) o *Confirmar* (en «Mis horarios»).
+
+- Si algo no se entiende, **pregunta en vez de inventar**: «de 3 a 7: ¿es de 15:00 a 19:00?». Preguntale al dueño y corregí el texto o la franja.
+- Lo que no es un horario queda en «Esto no lo usé» y no hace nada. El texto es un dato: no puede cambiar precios, aprobar nada ni tocar turnos.
+- El texto no se guarda.
+
+**Si el texto es muy enredado**, pasáselo a Claude con este mensaje y pegá la respuesta en *Pegar turnera*:
+
+```
+Convertí este horario de un negocio a JSON con este formato exacto y nada más (sin texto antes ni después):
+
+{"grilla_minutos": 30,
+ "profesionales": [
+   {"nombre": "Dra. Paz", "horario": [{"dia": 1, "desde": "09:00", "hasta": "13:00"}]},
+   {"nombre": null, "horario": [{"dia": 0, "desde": "09:00", "hasta": "13:00"}]}
+ ]}
+
+Reglas: "dia" va de 0 (lunes) a 6 (domingo). Las horas van en 24 horas, "HH:MM", en múltiplos de 5 minutos.
+Una franja por cada tramo: si corta al mediodía son dos franjas ese día. "nombre": null es el horario de todos los que
+no tienen uno propio. "grilla_minutos" es cada cuánto empieza un turno (múltiplo de 5); si el texto no lo dice, null.
+No inventes nada: si algo no está claro, dejalo afuera y decime qué falta preguntar, en una línea aparte del JSON.
+No pongas nombres de pacientes, precios ni ningún otro dato.
+
+El horario:
+(pegá acá el texto del negocio)
+```
+
+«Pegar turnera» valida todo de nuevo (franjas al revés, que se pisan, campos de más): lo que diga Claude no entra sin pasar por ahí.
+
+**3. Cargá los turnos que ya tenía dados (2 minutos).** En «Mis horarios» → *Turnos que ya tenías dados*. De a varios, o desde una planilla guardada como CSV con columnas de fecha, hora, duración y profesional. Entran como horarios ocupados, **sin nombre ni teléfono**: de la planilla se usan solo esas cuatro columnas y el resto no sale del celular. Si no los cargás, alguien puede reservar esa misma hora.
+
+**4. Que el dueño la mire y la confirme (1 minuto).** Mandale el link privado de su agenda. En *Mis horarios* ve la semana de cada profesional. Si está bien, toca *Confirmar mi turnera*. Queda «lista para revisar».
+
+**5. Aprobala vos.** En el panel, *Cambios de los negocios* → *Para aprobar* → *Aprobar*. También está en la ficha del negocio (*Su turnera* → *Aprobar la turnera*) y en sus «Mis horarios», si entraste con la clave. **Hasta ese momento no se ofrece ningún turno**, ni en su página ni a un asistente. Es una sola vez por negocio: después el dueño cambia sus horarios solo y vale al instante.
+
+Si en el alta no marcás «Es una turnera de ejemplo», el negocio nace aprobado: es para cuando cargaste el horario con el dueño al lado.
+
+«Cada cuánto empieza un turno» (cada 15, 20, 30 minutos) se elige en el paso 3 del alta. El dueño no lo cambia desde «Mis horarios»: si su texto dice otra cosa, la pantalla le avisa que te lo pida.
+
+Cómo se ve: `docs/reservas/capturas-turnera/`.
+
+### Después: «Mis horarios»
+
+Desde el link privado de su agenda, el dueño puede:
+
+- **Cambiar el horario de un profesional**, desde hoy o «desde tal fecha» (por ejemplo, el horario de verano desde el 2 de enero).
+- **Un día con otro horario**: «el martes 15 atiendo de 16 a 18». También sirve para abrir un día que normalmente no atiende, como un sábado.
+- **Ver el historial** (qué cambió, cuándo, y si fue él o Aparecé) y **deshacer el último cambio**.
+
+Cambiar el horario **nunca cancela ni mueve un turno que ya estaba dado**. Si queda alguno fuera del horario nuevo, lo avisa ahí mismo: sigue en pie hasta que el dueño lo mueva o lo cancele desde la agenda.
+
+Vos ves todos los cambios en *Cambios de los negocios*. Arriba aparecen los raros, sin frenar nada: un negocio que quedó sin horarios en los próximos 30 días, o que abre de noche o un domingo que antes no atendía. Desde ahí también podés deshacer.
 
 ## 3. Conectar su Mercado Pago
 

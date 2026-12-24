@@ -185,10 +185,10 @@ def es_demo(negocio_id: object) -> bool:
         return bool(s.scalar(select(Negocio.demo).where(Negocio.id == negocio_id)))
 
 
-def _para_ocupar(s, negocio: Negocio) -> ParaOcupar:
+def _para_ocupar(s, negocio: Negocio, hoy: date) -> ParaOcupar:
     recursos = s.scalars(select(Recurso).where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True))
                          .order_by(Recurso.orden, Recurso.nombre, Recurso.id)).all()
-    reglas = s.scalars(select(Regla).where(Regla.recurso_id.in_([r.id for r in recursos]))
+    reglas = s.scalars(select(Regla).where(Regla.recurso_id.in_([r.id for r in recursos]), *disponibilidad.vigentes(hoy))
                        .order_by(Regla.dia, Regla.desde)).all()
     servicios = s.scalars(select(Servicio).where(Servicio.negocio_id == negocio.id, Servicio.activo.is_(True))
                           .order_by(Servicio.orden, Servicio.nombre, Servicio.id)).all()
@@ -262,7 +262,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
             ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]
         los_feriados = bloqueos.feriados_proximos(s, negocio, hoy)
-        para_ocupar = _para_ocupar(s, negocio) if con_clave else None
+        para_ocupar = _para_ocupar(s, negocio, hoy) if con_clave else None
         recuperados = espera.recuperados(s, negocio.id, momento) if con_clave else None
         nombre, demo, de_prueba = limpiar(negocio.nombre), bool(negocio.demo), bool(negocio.demo or negocio.prueba)
 
