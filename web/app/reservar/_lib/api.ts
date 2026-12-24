@@ -606,7 +606,9 @@ export function olvidarPedido(horario: string) {
   escribir(datos);
 }
 
-export function guardarReserva(r: ReservaPublica, codigo: string) {
+// Solo usa el número, hasta cuándo vale y si hay un link de pago: sirve también para un turno que llegó sin los
+// datos de la persona (por el link del negocio).
+export function guardarReserva(r: Pick<ReservaPublica, "reserva_id" | "fin" | "vence" | "link_pago">, codigo: string) {
   const datos = leer();
   const previa = datos.reservas[r.reserva_id];
   const conLink = Boolean(previa?.conLink || r.link_pago);
@@ -617,7 +619,7 @@ export function guardarReserva(r: ReservaPublica, codigo: string) {
 
 // El turno se pasó a otro horario: es otra reserva, que se abre con el mismo código. Queda en la pestaña y, si este
 // navegador tenía guardada la de antes (se reservó acá), también guardada, para verla después de cerrar la pestaña.
-export function codigoAlTurnoNuevo(anterior: string, nueva: ReservaPublica, codigo: string) {
+export function codigoAlTurnoNuevo(anterior: string, nueva: Pick<ReservaPublica, "reserva_id" | "fin">, codigo: string) {
   aPestana(CLAVE_PESTANA + nueva.reserva_id, codigo);
   const datos = leer();
   if (!datos.reservas[anterior]) return;
