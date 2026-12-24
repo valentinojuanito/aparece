@@ -28,7 +28,8 @@ _CIUDADES = {
     "quilmes", "berisso", "ensenada", "lomas de zamora", "lanus", "avellaneda", "san isidro", "vicente lopez",
     "olivos", "tigre", "pilar", "moron", "ramos mejia", "necochea", "miramar", "san bernardo", "santa teresita",
     "mar de ajo", "san clemente", "bariloche", "salta", "tucuman", "neuquen", "santa fe", "parana", "montevideo",
-    "punta del este", "madrid", "barcelona", "chascomus", "brandsen", "magdalena", "junin", "olavarria", "azul",
+    "punta del este", "madrid", "barcelona", "guadalajara", "ciudad de mexico", "monterrey", "santiago de chile",
+    "bogota", "medellin", "asuncion", "miami", "sevilla", "valparaiso", "chascomus", "brandsen", "magdalena", "junin", "olavarria", "azul",
 }
 _ALIAS = {"caba": "buenos aires", "capital federal": "buenos aires", "ciudad de buenos aires": "buenos aires"}
 _CIUDAD_DE = {barrio: ciudad for ciudad, barrios in _BARRIOS.items() for barrio in barrios}

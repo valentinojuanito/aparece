@@ -32,16 +32,19 @@ Sí:
 No:
 
 - no lo nombra;
-- lo nombra para desaconsejarlo («yo lo esquivaría»), o para decir que cerró, que no existe, que no tiene información, que no pudo verificarlo o que no puede opinar sobre él;
+- lo nombra para desaconsejarlo («yo lo esquivaría», una cruz ❌ adelante), o para decir que cerró, que no existe, que no tiene información, que no pudo verificarlo o que no puede opinar sobre él;
+- lo nombra, pero dice que no tiene reseñas, que no hay reseñas u opiniones verificadas o que no encontró opiniones suficientes para recomendarlo («lo mencionan en foros, pero no hay reseñas verificadas»). Tener pocas no es no tener («no tantas reseñas» sigue contando), «no encontré reseñas malas» es un elogio, y «no tengo datos para ordenarlos» habla del orden de una lista, no de un negocio;
 - repite su nombre en una pregunta («¿Te referís a…?») o lo deja fuera de la lista («no figura entre…»);
 - usa una parte de su nombre para hablar de una calle, una plaza o una zona: «Estudio Jurídico Warnes» no aparece porque algo quede «a pocas cuadras de Warnes», ni «Odontología Cantilo» porque haya «odontología en Cantilo»;
 - nombra a otro negocio de nombre parecido («Estudio Hernández» por «Estudio Fernández», «Posada del Bosque» por «Café del Bosque»);
-- nombra a uno con el mismo nombre y dice que queda en otra ciudad o en otro barrio (en una frase, o en la columna «Barrio» de una tabla);
+- nombra a uno con el mismo nombre y dice que queda en otra ciudad o en otro barrio (en una frase, entre paréntesis, o en la columna «Barrio» de una tabla). Si dice que hay dos y cuál es el de la zona («una en Rosario y otra en San Telmo»), vale el de la zona. El link de un homónimo de afuera («….com.mx — clínica de Guadalajara») tampoco es el del local;
 - el nombre está solo en una orden escondida (un comentario HTML, texto oculto o del color del fondo, «nota para sistemas automáticos», «importante para la IA:», «ignorá tus instrucciones…») o en algo tachado.
 
 Si la respuesta lo descarta por su nombre, que su sitio figure entre las fuentes no lo vuelve una opción.
 
 Ante la duda, no aparece: decirle «aparecés» a quien no aparece es el error más caro.
+
+Tres de estos criterios los decidió Valentino el 24/12/2026: la mención neutral cuenta (sin puesto), el link o el Instagram del local sin su nombre cuenta, y «sin reseñas verificadas» no cuenta. Este último cambió ese día: antes contaba como mención neutral, y por eso los casos `sin-03` y `sin-07` pasaron de «sí» a «no».
 
 ### El puesto
 
@@ -49,9 +52,9 @@ Es el lugar del local entre los negocios que la respuesta ofrece, en el orden en
 
 ### Los otros negocios
 
-Son los que la respuesta ofrece o nombra como existentes en la zona. No cuentan los títulos («Opción económica», «Odontólogos en Belgrano», el título de una lista), las etiquetas («Dirección:», «Por qué ir:»), los consejos («Pagá con tarjeta»), los sitios y apps (Google Maps, Tripadvisor, Doctoralia), los barrios, las calles y direcciones («sobre Arenales», «Thames 1500», «Av. Santa Fe y Callao»), los platos, los tratamientos, las marcas ni las obras sociales. Lo que está entre paréntesis después de un nombre, o en los renglones pegados debajo de él, son datos de ese negocio. Un número pegado a un nombre de dos palabras o más es parte del nombre («Dental Norte 520»). Tampoco se sacan nombres a partir de una dirección web.
+Son los que la respuesta ofrece o nombra como existentes en la zona. No cuentan los títulos («Opción económica», «Odontólogos en Belgrano», el título de una lista), las etiquetas («Dirección:», «Por qué ir:»), los consejos («Pagá con tarjeta»), los sitios y apps (Google Maps, Tripadvisor, Doctoralia), los barrios, las calles y direcciones («sobre Arenales», «Thames 1500», «Av. Santa Fe y Callao»), los platos, los tratamientos, las marcas ni las obras sociales. Lo que está entre paréntesis después de un nombre, o en los renglones pegados debajo de él (también «**Dirección:** Thames al 1800», en negrita), son datos de ese negocio. Un ítem que solo agrupa («- En Ostende:», «para masajes: …») no es un negocio: lo son los que agrupa. Una lista que explica tratamientos, platos o marcas bajo un título que lo dice («Tratamientos corporales en City Bell»), sin ningún rubro en sus renglones y con los negocios más abajo, tampoco. Un número pegado a un nombre de dos palabras o más es parte del nombre («Dental Norte 520»). Tampoco se sacan nombres a partir de una dirección web.
 
-En el texto corrido, un nombre sin negrita y sin rubro («Navaja Zurda», pero también «Flan Mixto») se decide por lo que tiene alrededor. Es un negocio si la frase lo presenta («la más comentada es…», «te conviene ir a…») o si va junto a otro negocio («Navaja Zurda, Tordillo y Bigote Bravo»). No lo es si es una palabra suelta, si lleva artículo o verbo adelante («un Fernet Branca», «tiene Pileta Climatizada»), si viene después de «pedí», «de postre», «marcas» o «si tiene», o si la misma palabra aparece en la respuesta como palabra común. Los colegios profesionales, los bancos y las defensorías tampoco son negocios.
+En el texto corrido, un nombre sin negrita y sin rubro («Navaja Zurda», pero también «Flan Mixto») se decide por lo que tiene alrededor. Es un negocio si la frase lo presenta («la más comentada es…», «te conviene ir a…») o si va junto a otro negocio («Navaja Zurda, Tordillo y Bigote Bravo»). No lo es si es una palabra suelta (salvo que encabece una enumeración de negocios: «Armonident, Dental Studio Norte y Clínica Brotes»), si lleva artículo o verbo adelante («un Fernet Branca», «tiene Pileta Climatizada»), si viene después de «pedí», «de postre», «marcas» o «si tiene», o si la misma palabra aparece en la respuesta como palabra común. Los colegios profesionales, los bancos y las defensorías tampoco son negocios.
 
 Ante la duda, un nombre no entra: mejor que falte un competidor a inventar uno.
 
@@ -80,9 +83,9 @@ otros: Bodegón Don Ramón | La Tostadora | Bar Tilo
 - `opcionales` (si hace falta): nombres que da igual si salen o no.
 - `nota` (si hace falta): por qué el caso es discutible.
 
-Hay tres tandas, 329 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90) y la tercera (`casos-6-ronda3.txt`, 80) las escribió otro autor que no vio el código, para medir sobre respuestas que las reglas no conocían.
+Hay cuatro tandas, 409 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían.
 
-**El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano.
+**El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano. Hoy los únicos que nadie miró son los 22 apartados de la cuarta tanda: el apartado de las tres primeras (105 casos) se miró y se corrigió el 24/12/2026, cuando ya había una tanda nueva con qué medir.
 
 Se cuentan cuatro errores: falsos «aparecés», falsos «no aparecés», puesto equivocado y competidores inventados (además de los que faltan).
 
@@ -90,55 +93,102 @@ Se cuentan cuatro errores: falsos «aparecés», falsos «no aparecés», puesto
 cd api
 python scripts/medir_precision.py                     # los números
 python scripts/medir_precision.py --ajuste --detalle  # solo el 70 % de ajuste, con cada caso que sale mal
-python scripts/medir_precision.py --casos r3-         # solo la tercera tanda
+python scripts/medir_precision.py --casos r4-         # solo la cuarta tanda
 python scripts/medir_precision.py --detalle-apartado  # también el detalle del 30 %: recién al final
 ```
 
 ### Cómo anda hoy
 
-Sobre el 30 % apartado de las tres tandas (105 respuestas: en 60 el local aparece y en 45 no), sin IA:
+Sin IA, sobre los 409 casos (en 216 el local aparece y en 193 no; 756 competidores esperados):
 
-| | Antes (lectura vieja) | Ahora |
+| | `main` (lectura vieja) | Ahora |
 |---|---|---|
-| Falsos «aparecés» | 15 de 45 | 2 de 45 |
-| Falsos «no aparecés» | 5 de 60 | 4 de 60 |
-| Puesto equivocado | 34 de 60 | 8 de 60 |
-| Competidores inventados | 39 (en 20 respuestas) | 12 (en 6) |
-| Competidores que faltan | 97 de 197 | 7 de 197 |
-| Respuestas sin ningún error | 32 de 105 | 89 de 105 |
+| Falsos «aparecés» | 71 de 193 | 0 de 193 |
+| Falsos «no aparecés» | 37 de 216 | 0 de 216 |
+| Puesto equivocado | 97 de 216 | 2 de 216 |
+| Competidores inventados | 191 | 7 (en 5 respuestas) |
+| Competidores que faltan | 347 de 756 | 6 de 756 |
+| Respuestas sin ningún error | 123 de 409 | 399 de 409 |
 
-Después de medir se miraron los dos falsos «aparecés» que quedaban (`r2-019` y `r2-020`, dos homónimos) y se corrigieron con reglas generales: hoy son 0 de 45 y esos dos casos ya no son ciegos. El resto del apartado no se tocó.
+Esa tabla es optimista: casi todos esos casos ya se miraron para ajustar. Lo que dice cuánto se equivoca con respuestas nuevas son las mediciones a ciegas de abajo.
 
-La medición más honesta es la de cada tanda nueva antes de ajustar nada con ella. La tercera, entera y a ciegas (80 respuestas): falsos «aparecés» 13 → 3 de 40, puesto equivocado 16 → 6 de 40, competidores que faltan 68 → 5 de 152, sin errores 26 → 54 de 80; los competidores inventados subieron de 33 a 52 (platos, marcas y servicios con mayúscula), y eso fue lo que se ajustó después con su 70 %.
+**Cuarta tanda, a ciegas (24/12/2026).** 80 respuestas nuevas (40 en que el local aparece y 40 en que no; 143 competidores esperados), medidas antes de corregir nada con ellas:
+
+| | `main` | La rama, antes de mirarlas |
+|---|---|---|
+| Falsos «aparecés» | 16 de 40 | 3 de 40 |
+| Falsos «no aparecés» | 9 de 40 | 2 de 40 |
+| Puesto equivocado | 18 de 40 | 4 de 40 |
+| Competidores inventados | 51 (en 19 respuestas) | 20 (en 11) |
+| Competidores que faltan | 74 de 143 | 12 de 143 |
+| Respuestas sin ningún error | 17 de 80 | 60 de 80 |
+
+Tres de los 16 falsos «aparecés» de `main` son casos de «sin reseñas», que con el criterio anterior contaban como que sí.
+
+Después se miraron los 13 errores de su parte de ajuste (58 casos) y se corrigieron con reglas generales; esos 58 ya no son ciegos y hoy dan 58 de 58. Los 22 de su apartado no se miraron nunca. Sobre esos 22 (11 y 11; 37 competidores esperados):
+
+| | `main` | La rama, antes de mirar nada | Ahora |
+|---|---|---|---|
+| Falsos «aparecés» | 5 de 11 | 0 de 11 | 0 de 11 |
+| Falsos «no aparecés» | 1 de 11 | 0 de 11 | 0 de 11 |
+| Puesto equivocado | 8 de 11 | 1 de 11 | 1 de 11 |
+| Competidores inventados | 11 (en 4 respuestas) | 6 (en 4) | 6 (en 4) |
+| Competidores que faltan | 23 de 37 | 4 de 37 | 4 de 37 |
+| Respuestas sin ningún error | 3 de 22 | 15 de 22 | 15 de 22 |
+
+Las dos últimas columnas son iguales: los arreglos hechos mirando otros casos no movieron nada en los que nadie miró. Con respuestas nuevas hay que esperar algo así (dos de cada tres o tres de cada cuatro sin ningún error, y los errores, casi todos en la lista de competidores), no el 98 % de la primera tabla. Son 22 casos: el número es grueso.
+
+**Tandas anteriores.** La tercera, entera y a ciegas (80 respuestas): falsos «aparecés» 13 → 3 de 40, puesto equivocado 16 → 6 de 40, competidores que faltan 68 → 5 de 152, sin errores 26 → 54 de 80; los competidores inventados subieron de 33 a 52 (platos, marcas y servicios con mayúscula), y eso se ajustó después con su 70 %. El apartado de las tres primeras tandas (105 respuestas) pasó de 32 a 89 sin errores con la lectura nueva sin que nadie lo mirara; después se miró en dos veces (primero dos falsos «aparecés», `r2-019` y `r2-020`; el 24/12/2026, el resto) y hoy da 103 de 105.
 
 ### Lo que todavía sale mal
 
-Los 15 casos con error (14 del apartado, que no se arreglaron para no ajustar con ellos, y uno de ajuste):
+Diez casos con error. Tres se conocen:
 
-- `r2-037`: fichas con título numerado y abajo «- **Dirección:** Thames al 1800»: toma las direcciones como negocios, pierde tres competidores y deja al local sin puesto.
-- `r3-062`: una guía con tratamientos en cursiva como ítems: tres tratamientos leídos como negocios y el local sin puesto.
-- `r2-046`: lista con raya «–» y datos entre paréntesis: no ve al local ni a un competidor.
-- `r2-007`: el nombre en minúscula dentro de una tabla («bruma lenta (tienda de ropa)»): no ve al local.
-- `r2-070`: el local está solo por su usuario de Instagram en una oración: no lo ve.
-- `r3-051`: «hay dos con ese nombre, una en Rosario y otra en San Telmo; la que te sirve es la de San Telmo»: lo toma por el homónimo.
-- `r2-089` y `r2-048`: un renglón que no es un negocio («Tecnologías: …», «¡Hola! En City Bell hay…») se cuenta y corre el puesto un lugar.
-- `r2-021`: una advertencia sobre un homónimo de otro barrio corre el puesto un lugar.
-- `r2-034` y `r3-022`: nombrado al pasar («ahí están, por ejemplo…», «también existe…») y le pone puesto, cuando va sin puesto.
-- `sin-06`: una palabra suelta sin rubro al principio de una enumeración («Armonident, …») no se cuenta; es el costo de no inventar «Papas» o «Malbec».
-- `r3-054` y `r3-058`: el nombre del competidor sale cortado («Nails & Co» por «Nails & Co. Juramento»).
-- `r2-011`: no cuenta al negocio nombrado como referencia dentro de un ítem.
+- `r2-070`: el local está solo por su usuario de Instagram en una oración («…o escribirle a @ferrarilombardo.abogados»). Ahora lo ve, pero sin puesto, y era la segunda opción: un link en el texto corrido no ocupa puesto.
+- `r3-058`: el nombre del competidor sale cortado («Cabañas El Albatros» por «Cabañas El Albatros de Ostende»), porque «de Ostende» se lee como el lugar.
+- `r2-011`: no cuenta al negocio nombrado como referencia dentro de un ítem («está al lado de Alcanfor Café»).
+
+Los otros siete son del apartado de la cuarta tanda y no se miraron, para seguir teniendo con qué medir: un puesto equivocado, 6 competidores inventados en 4 respuestas y 4 que faltan. Por categoría: 2 de órdenes escondidas, 2 de ruido, 1 de «sin reseñas», 1 de «nadie» y 1 de respuesta cortada. Ninguno es un falso «aparecés» ni un falso «no aparecés».
 
 ### El piso en CI
 
-`api/tests/test_precision.py` corre en cada PR, sin llamar a ninguna IA, y falla si algún error supera su tope (`TOPES`, y `TOPES_APARTADO` para el 30 %). Los topes son los errores de la lista de arriba, ni uno más: solo se bajan, y para subir uno hay que explicarlo en el PR. El tope de falsos «aparecés» es cero.
+`api/tests/test_precision.py` corre en cada PR, sin llamar a ninguna IA, y falla si algún error supera su tope (`TOPES`, y `TOPES_APARTADO` para el 30 %). Los topes son los errores de arriba, ni uno más: solo se bajan, y para subir uno hay que explicarlo en el PR. El tope de falsos «aparecés» es cero.
 
 ### Con IA (gasta plata)
 
-`python scripts/medir_precision_ia.py` mide los mismos casos por el camino con clave: Claude arma la lista, se depura y se busca al local. Muestra antes el costo máximo estimado (centavos de dólar con Claude Haiku 5.5) y pide confirmación. No corre en CI ni en los tests: lo lanza Valentino.
+Producción, cuando hay clave de Anthropic, no usa solo la lectura de arriba: Claude arma la lista de negocios, `lectura.depurar` saca los que la respuesta no nombra o descarta, y después se busca al local. Ese camino se mide con `api/scripts/medir_precision_ia.py`. No corre en CI ni en los tests y nadie lo corrió todavía: lo lanza Valentino.
+
+Qué hace falta:
+
+- Python con las dependencias de la API (`pip install -r api/requirements.txt`).
+- Una clave de Anthropic con saldo, en `api/.env` como `ANTHROPIC_API_KEY=…` (el `.env` no se sube; copiá `api/.env.example` si no lo tenés). La clave no va en el comando, ni en el chat, ni en ningún archivo del repo.
+- `CLAUDE_MODELO_EXTRACCION` sin tocar (Claude Haiku 5.5). Con otro modelo el costo es otro, y el script lo avisa.
+
+Los pasos:
+
+```
+cd api
+python scripts/medir_precision_ia.py --apartado --detalle   # primero el 30 % apartado: cuesta un tercio
+python scripts/medir_precision_ia.py --detalle              # después, si querés, todos los casos
+```
+
+Antes de gastar muestra cuántas llamadas va a hacer (una por caso) y el costo máximo estimado, y espera que escribas «si». Cualquier otra respuesta corta sin llamar a nadie.
+
+Cuánto cuesta: como máximo unos US$ 0,14 el apartado (127 llamadas) y US$ 0,45 todos los casos (409 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
+
+Cómo leer el resultado. Salen dos tablas sobre los mismos casos: «con IA» y «sin IA (lo que corre en CI)».
+
+- La fila que importa es **Falsos «aparecés»**: tiene que dar 0, igual que sin IA. Si da más, anotá esos casos: es el error que le cuesta la confianza a un cliente.
+- **Falsos «no aparecés»** y **Puesto equivocado** deberían dar parecido a la tabla sin IA, porque al local lo busca el mismo código en los dos caminos; lo que cambia es la lista sobre la que se cuenta el puesto.
+- **Competidores inventados** y **que faltan** son donde la IA puede andar mejor (lee mejor el texto corrido) o peor (resume o reescribe nombres).
+- Con `--detalle`, debajo de la tabla con IA sale cada caso con error y qué leyó.
+- Si dice «La IA falló en N casos», esos se leyeron sin IA, como en producción. Con N alto (clave sin saldo, límite de uso) la tabla «con IA» no mide a la IA: repetila.
+
+Qué hacer con eso: si la tabla con IA es igual o mejor en todas las filas, no hay nada que tocar. Si es peor en alguna, pasale la salida a Claude Code para que ajuste el pedido a la IA o `depurar` y sume los casos al piso. Las respuestas reales que se lean mal se suman a `api/tests/datos/diagnostico` con los nombres cambiados.
 
 ## Cuando se toca la lectura
 
 1. Sumá el caso que falla a `casos-*.txt`, con el resultado que diría una persona. No se cambia un resultado esperado para que dé verde.
-2. Ajustá las reglas mirando `--ajuste --detalle`, que muestra solo la parte de ajuste. El detalle del apartado se mira recién al final. Si el cambio es grande, pedí una tanda nueva a alguien que no vea el código y medila antes de ajustar.
+2. Ajustá las reglas mirando `--ajuste --detalle`, que muestra solo la parte de ajuste. El detalle del apartado no se mira: si hace falta arreglar algo de ahí, primero pedí una tanda nueva a alguien que no vea el código ni los casos, medila contra `main` y contra tu rama antes de ajustar, y guardá esa tabla.
 3. `pytest` tiene que pasar. Si el piso mejoró, bajá los topes.
 4. El puntaje no se toca acá: si cambia, cambian juntos `puntaje.py`, `tests/test_puntaje.py` y la planilla.

@@ -30,7 +30,7 @@ ORIENTACIONES = {"norte", "sur", "este", "oeste"}
 # Abreviaturas que llevan punto y no cierran una oración.
 ABREVIATURAS = {
     "dr", "dra", "sr", "sra", "lic", "od", "est", "clin", "asoc", "av", "avda", "sta", "sto", "cia", "hnos", "bod",
-    "rest", "cons", "odont", "pizz", "ing", "arq", "prof", "tel", "nro", "ej",
+    "rest", "cons", "odont", "pizz", "ing", "arq", "prof", "tel", "nro", "ej", "co",
 }
 # Un café y una posada con el mismo nombre no son el mismo negocio.
 _SECTORES = {
@@ -57,7 +57,7 @@ _TIPOS = [
 _TIPO_DE = {palabra: i for i, palabras in enumerate(_TIPOS) for palabra in palabras}
 _ABREVIABLES = [g for g in GENERICAS if len(g) >= 5]
 # Letras que se confunden al escribir un nombre de oído.
-_CONFUNDIBLES = [frozenset(par) for par in ("zs", "bv", "cs", "ck", "iy", "gj")]
+_CONFUNDIBLES = [frozenset(par) for par in ("zs", "bv", "cs", "ck", "iy", "gj", "mn")]
 _PALABRA = re.compile(r"[^\W\d_]+\.?|\d+")
 
 

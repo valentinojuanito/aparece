@@ -13,13 +13,13 @@ from tests.precision import cargar, medir
 # Los demás son los errores que hoy quedan (están listados en docs/precision-diagnostico.md): ni uno más.
 TOPES = {
     "falsos_aparece": 0,
-    "falsos_no_aparece": 4,
-    "puestos_mal": 8,
-    "inventados": 12,
-    "faltan": 8,
+    "falsos_no_aparece": 0,
+    "puestos_mal": 2,
+    "inventados": 7,
+    "faltan": 6,
 }
-# Lo mismo sobre el 30 % apartado, que no se mira al ajustar las reglas.
-TOPES_APARTADO = {**TOPES, "faltan": 7}
+# Lo mismo sobre el 30 % apartado. De ese apartado, lo de la cuarta tanda no se mira al ajustar las reglas.
+TOPES_APARTADO = {**TOPES, "faltan": 5}
 
 NOMBRES = {
     "falsos_aparece": "falsos «aparecés»",
@@ -40,7 +40,7 @@ def _fallas(medida: dict) -> str:
 
 
 def test_el_dataset_esta_completo(casos):
-    assert len(casos) >= 320
+    assert len(casos) >= 400
     apartados = [c for c in casos if c.apartado]
     assert 0.2 <= len(apartados) / len(casos) <= 0.4, "el apartado tiene que rondar el 30 %"
     # Los dos resultados tienen que estar bien representados, en todo y en el apartado.

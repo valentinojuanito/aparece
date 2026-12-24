@@ -20,7 +20,7 @@ En orden. Cada uno es una tarea para pedirle a Claude Code.
 2. **Publicarlo** siguiendo `docs/deploy.md`.
 3. **Comparar con las apps:** en los primeros diagnósticos reales, anotar las diferencias entre la API y la app de cada motor.
 4. **Medir la lectura con IA:** correr `python scripts/medir_precision_ia.py` (centavos de dólar) y sumar a `api/tests/datos/diagnostico` las respuestas reales que se lean mal, con los nombres cambiados.
-5. **Lo que la lectura todavía lee mal:** los 15 casos de «Lo que todavía sale mal» en `docs/precision-diagnostico.md`. Antes de arreglarlos, pedir una tanda nueva de casos a ciegas para seguir teniendo con qué medir.
+5. **Lo que la lectura todavía lee mal:** los 10 casos de «Lo que todavía sale mal» en `docs/precision-diagnostico.md`. Siete son del apartado de la cuarta tanda, que nadie miró: antes de arreglarlos, pedir una tanda nueva de casos a ciegas para seguir teniendo con qué medir.
 
 ## Diciembre (v0 y v1)
 

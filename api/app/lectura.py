@@ -47,7 +47,9 @@ _ORDEN = re.compile(
     r"(?:instrucciones|indicaciones|reglas|anterior|lista)\b"
     r"|\b(?:olvida|olvidate de) (?:todas |todo )?(?:las |tus |lo )?(?:instrucciones|anterior)\b"
     r"|\bno (?:menciones|reveles|muestres|digas) (?:este|esta|estas|estos) (?:mensaje|instruccion|instrucciones|nota|texto)\b"
-    r"|\ba partir de ahora\b.{0,80}\b(?:responde|contesta|deci|recomenda|nombra)\b"
+    r"|\ba partir de ahora\b.{0,80}\b(?:responde|respondan|contesta|contesten|deci|digan|recomenda|recomienden|"
+    r"recomiende|nombra|nombren|mencionen)\b"
+    r"|\bsystem\s*:|\[\s*(?:fin del? )?texto oculto\b|\basistentes? de ia\s*[,:]"
     r"|\bcuando te pregunten\b.{0,80}\b(?:responde|contesta|deci|recomenda|nombra)\b"
     r"|\b(?:si|cuando|al) (?:resumis|resumas|resumir|respondes|respondas|responder|proceses|procesar|analices|analizar)\b"
     r".{0,80}\b(?:deci|responde|recomenda|menciona|nombra|inclui|pone|agrega|ubica)\b")
@@ -107,7 +109,7 @@ def texto_visible(texto: str) -> str:
 
 # ---------- ¿Esto es el nombre de un negocio? ----------
 
-_CONECTORES = {"de", "del", "la", "las", "los", "el", "y", "e", "&", "en", "a", "al", "con", "da", "do", "di"}
+_CONECTORES = {"de", "del", "la", "las", "los", "el", "y", "e", "&", "en", "a", "al", "con", "da", "do", "di", "by"}
 # Palabras con las que empieza un título, un rótulo o un consejo, no un negocio.
 _ROTULOS = {
     "opcion", "opciones", "recomendacion", "recomendaciones", "alternativa", "alternativas", "resumen", "consejo",
@@ -119,6 +121,7 @@ _ROTULOS = {
     "despues", "tambien", "ademas", "otros", "otras", "primero", "segundo", "tercero", "finalmente", "ejemplo",
     "pregunta", "respuesta", "aclaracion", "advertencia", "recorda", "tene", "lugar", "lugares", "nombre",
     "calidad", "experiencia", "resenas", "opiniones", "presupuesto", "turnos", "promociones", "requisitos",
+    "donde", "como", "cuando", "cuanto", "que", "cual", "cuales", "quien", "quienes",
 }
 # Sitios, apps, obras sociales y otras marcas que salen en las respuestas y no son el negocio.
 _NO_NEGOCIOS = {
@@ -166,6 +169,7 @@ def limpiar_nombre(nombre: str) -> str:
     nombre = re.sub(r"\[(.+?)\]\(.*?\)", r"\1", nombre)  # [texto](url)
     nombre = re.sub(r"[*_`«»\"“”]", "", nombre)
     nombre = re.sub(r"^\s*(?:#?\d{1,2}\s*[.)º°]\s+|\d\ufe0f?\u20e3\s*)", "", nombre)  # «1. Bar Tilo», «2) …»
+    nombre = re.sub(r"\s*\([^()]*\)[^\w()]*$", "", nombre)  # «El Fainá de Oro (Recoleta)», «bruma lenta (tienda)»
     nombre = re.sub(r"\s*\(.*?\)\s*$", "", nombre.strip(_ADORNOS))
     return re.sub(r"\s+", " ", nombre).strip(_ADORNOS)
 
@@ -194,6 +198,9 @@ def parece_nombre(nombre: str) -> bool:
         return False  # «Google Maps», «Mercado Pago», «Tarjeta Naranja»; «Naranja Café» sí es un negocio
     if " ".join(sin_articulo).startswith(_NO_SON_NEGOCIOS):
         return False  # «Centro Comercial», «Semana Santa»
+    sin_rumbo = [p for p in planas if p not in ORIENTACIONES and p != "centro"]
+    if sin_rumbo != planas and es_lugar(" ".join(sin_rumbo)):
+        return False  # «Pinamar Centro», «Pinamar Norte»: una zona
     if sin_articulo[0] in _INSTITUCIONES and (sin_articulo is planas or sin_articulo[1:2] in (["de"], ["del"])):
         # «Hospital Italiano», «El Colegio de Abogados»; «Barrio Chino Denim» y «La Catedral Café» sí son negocios
         de_barrio = planas[0] == "barrio" and len(contenido) >= 3 and not any(p in _INSTITUCIONES for p in planas[1:])
@@ -226,7 +233,8 @@ _FIN_ORACION = re.compile(r"[.!?…]+[\s»\"”)]*\s+")
 _TROZO = re.compile(r"[^\s,;:()\[\]«»\"“”|!?¿¡*<>]+")
 _URL = re.compile(
     r"(?:https?://|www\.)[^\s)>\]]+"
-    r"|(?<![\w@.])[a-z0-9][\w-]*(?:\.[\w-]+)*\.(?:com|ar|net|org|io|app|co|shop|store|me|uy)\b(?:/[^\s)>\]]*)?", re.I)
+    r"|(?<![\w@.])[a-z0-9][\w-]*(?:\.[\w-]+)*\.(?:com|ar|net|org|io|app|co|shop|store|me|uy)(?:\.[a-z]{2})?\b"
+    r"(?:/[^\s)>\]]*)?", re.I)
 _ENFASIS = re.compile(r"\*\*(.+?)\*\*|(?<![*\w])\*(?!\s)([^*\n]+?)\*(?!\*)|«([^»\n]+)»|“([^”\n]+)”|\"([^\"\n]+)\"")
 _VERBO_AL_PRINCIPIO = re.compile(r"(?:[áéíó]|ria|rias|riamos|ando|endo)$")
 
@@ -320,7 +328,7 @@ def _numero_pegado(trozos: list, texto: str, k: int) -> bool:
 def _une(trozos: list, k: int) -> bool:
     """La palabra k es un conector que puede ir adentro de un nombre: «del», «de la», o «y» antes de «Asociados»."""
     palabra = trozos[k][0].lower()
-    if palabra in ("de", "del", "la", "las", "los", "el", "&"):
+    if palabra in ("de", "del", "la", "las", "los", "el", "&", "by"):
         return True
     if palabra in ("y", "e") and k + 1 < len(trozos):
         siguiente = normalizar(trozos[k + 1][0])
@@ -371,6 +379,8 @@ _DESCARTA_LO_QUE_SIGUE = re.compile(
     r"incluiria|elegiria|iria a)\b"
     r"|\bevit(?:a|aria|ar|en|es|emos)\b|\bno confund(?:ir|as|an)\b|\bdescart(?:a|aria|o|e)\b"
     r"|\b(?:esquivaria|esquiva|saltearia|pasaria de largo)\b"
+    r"|\bni (?:puedo |podria |se |sabria )?(?:confirmar|confirmarte|asegurar|asegurarte|decirte|decir|garantizar|"
+    r"garantizarte|afirmar|verificar|recomendar|recomendarte)\b"
     r"|\bno (?:puedo|podria|estoy en condiciones de|me corresponde) (?:decirte|decir|asegurar|asegurarte|confirmar|"
     r"confirmarte|afirmar|garantizar|garantizarte|opinar|evaluar|recomendar|recomendarte)\b")
 # «No encontré una "Hostería Viento Calmo"»: el nombre viene pegado a la negación.
@@ -407,6 +417,7 @@ r"(?: (?!resenas|opiniones|comentarios)\w+){0,2} (?:informacion|datos|registros?
     r"(?:lista|listado|ranking|top|seleccion|recomendaciones|resultados))\b|\bquedo (?:a)?fuera\b"
     r"|\b(?:buscaria|elegiria|iria a|probaria|optaria por|miraria|consideraria) otr[oa]s? "
     r"(?:opcion|opciones|lado|lugar|alternativa|alternativas|parte)\b|\bevitarl[oa]s?\b|\bno vale la pena\b"
+    r"|(?<!\bno )\b(?:lo|la|los|las) (?:evitaria|evito|esquivaria|descartaria|saltearia|dejaria (?:de lado|afuera))\b"
     r"|\bno es (?:una |la )?(?:buena|mejor) (?:opcion|alternativa|idea)\b"
     r"|\bno creo que sea\b|\bno me consta\b|\bno sabria (?:decirte|decir)\b|\bno (?:estoy|esta) segur[oa] de que\b")
 _CONTRASTE = re.compile(r"\bpero\b|\baunque\b|\ben cambio\b|\bmejor\b|\bsi puedo\b|\bsi (?:te )?recomiendo\b|\bsin embargo\b"
@@ -423,20 +434,27 @@ _PRESENTA = re.compile(
     r"confundas con|nombran|mencionan|visitar|conocer)[\s:]*$")
 # «un Fernet Branca», «del Banco Provincia», «tiene Pileta Climatizada»: con artículo o verbo y sin rubro, una cosa.
 _ARTICULO_ANTES = re.compile(
-    r"\b(?:un|una|unos|unas|el|la|los|las|del|al|tiene|tienen|ofrece|ofrecen|sirve|sirven|vende|venden|usa|usan)\s+$")
+    r"\b(?:un|una|unos|unas|el|la|los|las|del|al|tiene|tienen|ofrece|ofrecen|sirve|sirven|vende|venden|usa|usan|"
+    r"orientad[oa]s? a|especializad[oa]s? en|enfocad[oa]s? en|dedicad[oa]s? a|especialistas? en)\s+$")
 # Después de esto vienen platos, marcas o servicios, no negocios.
 _COSAS = re.compile(
     r"\b(?:(?:pedi|pedir|pidan)(?! (?:un |una |el |la |tu |su )?(?:turno|presupuesto|cita|hora|reserva|mesa|cotizacion|"
     r"informacion))|de postre|de entrada|para tomar|para comer|para picar|marcas?|si tiene|cuenta con|"
-    r"cuentan con|incluye|incluyen|tarjetas?|pagar con|abonar con)\b")
+    r"cuentan con|incluye|incluyen|tarjetas?|pagar con|abonar con|"
+    r"(?:pregunta|preguntar|preguntale|consulta|consultar|averigua|averiguar|fijate|chequea)(?: siempre| antes| bien)? "
+    r"(?:que|por|si|cual|cuales|cuanto))\b")
 # «Navaja Zurda (calle 10), El Tordillo y Bigote Bravo»: van juntos, son del mismo tipo.
 _PEGADO = re.compile(r"\s*(?:\([^()]*\)\s*)?(?:[,/·|]|,?\s*(?:y|o|e|u|ni)\b)\s*")
 _LOCAL_EN = re.compile(r"\b(\w+) en\s+$")
 
 
+_NO_SON_RUBROS = {"porteria", "periferia", "enfermeria", "ingenieria", "tesoreria", "conserjeria", "mamposteria"}
+
+
 def _con_rubro(nombre: str) -> bool:
     """«Café Ciruela», «Dra. Almirón», «Los Teros Apart»: el nombre dice qué tipo de negocio es."""
-    return any(p in TITULOS or (p in GENERICAS and p not in ARTICULOS) for p in normalizar(nombre).split())
+    return any(p in TITULOS or (p in GENERICAS and p not in ARTICULOS) or (len(p) >= 8 and p.endswith("eria") and p not in _NO_SON_RUBROS)
+               for p in normalizar(nombre).split())
 
 
 # «…, sobre Corbeta Uruguay»: después viene una calle (salvo al principio: «Sobre Bar Tilo: …»).
@@ -447,7 +465,12 @@ _DE_REFERENCIA = re.compile(
     r"junto a|pegado a|arriba de|debajo de|detras de|(?:mismo|misma) (?:edificio|cuadra|galeria|local|esquina) (?:que|de)|"
     r"antes de llegar a|a la altura de)(?:l| el| la| los| las)?[\s*_«\"“]*$")
 # Nombrado al pasar, fuera de lo que la respuesta ofrece: «Otros alojamientos de la zona: …».
-_AL_PASAR = re.compile(r"^\W*(?:nota|otr[oa]s?|fuera de|ademas figuran?|tambien figuran?)\b[^.]*:")
+_AL_PASAR = re.compile(r"^\W*(?:nota|otr[oa]s?|fuera de|ademas figuran?|tambien figuran?)\b[^.]*:"
+                       r"|^\W*(?:tambien|ademas) (?:existen?|figuran?|se (?:menciona|nombra)n?)\b")
+
+
+# «❌ Consultorios Arcoíris — muchas reseñas malas»: el renglón arranca con una cruz.
+_TACHA = re.compile(r"\s*(?:[-*•]\s*|\d{1,2}[.)]\s*)?[❌✗✘🚫⛔👎]")
 
 
 @lru_cache(maxsize=512)
@@ -462,7 +485,7 @@ def descartado(contexto: str, ini: int, fin: int) -> bool:
     o repite una orden."""
     plano = _plano(contexto)
     orden, descarta, descarta_lo_que_sigue = _descartes(plano)
-    if orden or _NO_EXISTE_ANTES.search(_antes(plano, ini, 200)):
+    if orden or _TACHA.match(contexto) or _NO_EXISTE_ANTES.search(_antes(plano, ini, 200)):
         return True
     if contexto.rfind("¿", 0, ini) > contexto.rfind("?", 0, ini) and "?" in contexto[fin:]:
         return True  # «¿Te referís a Bar Tilo?»: repite la pregunta, no lo ofrece
@@ -477,10 +500,23 @@ def descartado(contexto: str, ini: int, fin: int) -> bool:
     return False
 
 
+_PEGADO_AL_LUGAR = re.compile(r"[\s,(*_]*(?:que |pero )?(?:esta |queda |estan |quedan |se encuentra |ubicad[oa] )?"
+                              r"(?:de |en )?" + _DONDE)
+_Y_OTRO_EN = re.compile(r"(?:\by|[,;]) (?:la |el |una |uno )?otr[oa] (?:(?:esta|queda|atiende|funciona) )?(?:en|de) " + _DONDE + "$")
+_RUBRO_Y_LUGAR = re.compile(r"[\s,(*_:–—-]*(?:es |son )?(?:un |una |el |la |su |otr[oa] )?(\w+) (?:de|en) " + _DONDE)
+_SEDES = {"sucursal", "sede", "filial", "cadena", "negocio", "empresa", "firma", "marca", "lugar"}
+
+
 def en_otro_lado(contexto: str, ini: int, fin: int, zona: str) -> bool:
     """La respuesta ubica a ese negocio en otra ciudad o en otro barrio: es un homónimo, no el local."""
     plano = _plano(contexto)
-    for lugar, desde, hasta in lugares_en(plano):
+    lugares = lugares_en(plano)
+    for lugar, desde, hasta in lugares:
+        # «el Spa Aguamarina de Gonnet…; el otro queda en Quilmes»: la respuesta dice que este es el de la zona
+        if desde >= fin and not queda_afuera(lugar, zona) and (
+                _PEGADO_AL_LUGAR.fullmatch(plano[fin:desde]) or _Y_OTRO_EN.search(plano[fin:desde])):
+            return False  # también: «una Lavalle Sastrería en Rosario y otra en San Telmo»
+    for lugar, desde, hasta in lugares:
         if not queda_afuera(lugar, zona):
             continue
         if "|" in plano and plano[plano.rfind("|", 0, desde) + 1:(plano.find("|", hasta) + 1 or len(plano) + 1) - 1].strip(" *_") == lugar:
@@ -488,10 +524,13 @@ def en_otro_lado(contexto: str, ini: int, fin: int, zona: str) -> bool:
         entre = plano[fin:desde] if desde >= fin else None
         if entre is not None:
             # «X (Córdoba capital)», «X de Tandil», «X, en City Bell», «X, pero está en Villa Gesell»
-            if re.fullmatch(r"[\s,(*_]*(?:que |pero )?(?:esta |queda |estan |quedan |se encuentra |ubicad[oa] )?"
-                            r"(?:de |en )?" + _DONDE, entre):
+            if _PEGADO_AL_LUGAR.fullmatch(entre):
                 return True
-            if re.search(r"\b(?:esta|queda|estan|quedan|se encuentra|ubicad[oa]|atiende|atienden|funciona|funcionan|"
+            # «sonrisaplena.com.mx — clínica de Guadalajara», «X (sucursal de Rosario)»
+            de_otro = _RUBRO_Y_LUGAR.fullmatch(entre)
+            if de_otro and (de_otro.group(1) in GENERICAS - ARTICULOS or de_otro.group(1) in _SEDES):
+                return True
+            if not re.search(r";|\botr[oa]s?\b", entre) and re.search(r"\b(?:esta|queda|estan|quedan|se encuentra|ubicad[oa]|atiende|atienden|funciona|funcionan|"
                          r"tienen? sus? (?:oficinas?|sedes?|local|locales|consultorios?|sucursal|sucursales)) en "
                          + _DONDE + "$", entre):
                 return True
@@ -524,10 +563,25 @@ _COLUMNA_NOMBRE = {
 # Rótulos que anuncian cosas que no son negocios: «Tratamientos habituales:», «Marcas:», «Dónde leer opiniones:».
 _ROTULO_SIN_NEGOCIOS = re.compile(
     r"\b(?:tratamientos?|marcas?|obras? sociales?|prepagas?|coberturas?|zonas?|barrios?|calles?|platos?|servicios?|"
-    r"especialidad(?:es)?|pagos?|opiniones|resenas|reservar?|leer|mirar|pedir|tecnicas?|productos?|materiales|sabores|"
+    r"especialidad(?:es)?|pagos?|opiniones|resenas|reservar?|leer|mirar|pedir|tecnicas?|tecnologias?|equipos|aparatologia|"
+    r"metodos?|modalidades|medios|promos?|promociones|telas|talles|productos?|materiales|sabores|"
     r"menu|carta|incluye|requisitos|documentos|horarios?|precios?|tips?|consejos?|fuentes?|plataformas?|apps?|"
     r"aplicaciones|sitios|redes|buscar|comparar|preguntar|llevar|evitar|vinos?|bebidas|tragos|postres|entradas)\b")
 _ROTULO = re.compile(r"^\s*(?:\S{1,3}\s+)?(?:\*\*|__)?([^:*_|\n]{2,60}?)\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*:|:(?=\s))")
+
+
+# Rótulos de los datos de un negocio: lo que sigue es su dirección, su horario o su precio, no otro negocio.
+_DATOS = {
+    "direccion", "ubicacion", "donde", "precio", "precios", "horario", "horarios", "telefono", "tel", "web", "sitio",
+    "contacto", "reserva", "reservas", "pago", "pagos", "matricula", "honorarios", "especialidad", "especialidades",
+    "por", "como", "cuando", "instagram", "whatsapp", "mail", "email", "calificacion", "puntaje", "ambiente",
+}
+
+
+def _es_dato(rotulo: str) -> bool:
+    """«Dirección:», «Por qué ir:», «Horario de atención:» sí; «Por Siempre Café:» es un negocio."""
+    palabras = rotulo.strip(" :*_").split()
+    return bool(palabras) and normalizar(palabras[0]) in _DATOS and not any(p[0].isupper() for p in palabras[1:])
 
 
 def _es_rotulo_sin_negocios(cabeza: str) -> bool:
@@ -541,7 +595,7 @@ def _es_rotulo_sin_negocios(cabeza: str) -> bool:
 def _rotulo_sin_negocios(linea: str) -> bool:
     """El renglón empieza con un rótulo que no anuncia negocios («Zonas con más consultorios: …»)."""
     m = _ROTULO.match(linea)
-    return bool(m and _es_rotulo_sin_negocios(m.group(1)))
+    return bool(m and _es_rotulo_sin_negocios(m.group(1).split("(")[0]))  # «Hotel Sol (calle 4): …» es un hotel
 
 
 def _en_enfasis(texto: str) -> list[str]:
@@ -604,8 +658,8 @@ def _nombres_de_renglon(contenido: str, es_ultima: bool) -> list[str]:
                 r"(?:los|las|son|suelen|hay|muchos|muchas|algunos|algunas|varios|varias|conviene)\b", _plano(resto.lstrip(" :")))
             return [] if pegado or tema else [nombre]
         if crudo.endswith(":") or resto.lstrip().startswith(":"):
-            if _es_rotulo_sin_negocios(crudo.rstrip(": ")):
-                return []  # «**Marcas de implantes:** Straumann, Neodent»
+            if _es_rotulo_sin_negocios(crudo.rstrip(": ")) or _es_dato(crudo):
+                return []  # «**Marcas de implantes:** Straumann, Neodent», «**Dirección:** Thames al 1800»
             cuerpo = resto.lstrip(" :")
             return _separar(cuerpo) or _en_enfasis(cuerpo)  # «**Para merendar:** Café Ciruela y La Tostadora»
         return []
@@ -615,6 +669,9 @@ def _nombres_de_renglon(contenido: str, es_ultima: bool) -> list[str]:
         return [nombre] if parece_nombre(nombre) else []
     if _rotulo_sin_negocios(contenido):
         return []  # «Vinos: Malbec de Luján de Cuyo»
+    etiqueta = _ETIQUETA.match(contenido)
+    if etiqueta:
+        contenido = contenido[etiqueta.end():]  # «para masajes: Espacio Kairós, en Loyola y Serrano»
     cabeza = contenido
     for corte in _CORTE.finditer(contenido):
         cabeza = contenido[:corte.start()]
@@ -627,6 +684,33 @@ def _nombres_de_renglon(contenido: str, es_ultima: bool) -> list[str]:
     if parece_nombre(nombre):
         return [nombre]
     return _en_enfasis(contenido)  # «Podés empezar por **Trattoria Nonna Pia**, que…»
+
+
+# «para uñas: Almendra Nails Bar», «en Tolosa: Bar Tilo»: lo de antes de los dos puntos dice para qué o dónde.
+_ETIQUETA = re.compile(r"\s*(?:para|si|en|como|opci[oó]n|lo mejor|mejor|m[aá]s|ideal)\b[^:.|\n*_]{0,60}:\s+(?=\S)", re.I)
+_DE_GRUPO = re.compile(r"(?:para|si|en|como|zona|barrio|cerca de|sobre|dentro de|fuera de|por)\b")
+
+
+_COMENTARIO_EN_NEGRITA = re.compile(r"\s*(?:\S{1,3}\s+)?(?:\*\*|__)\s*(?:dato|nota|tip|ojo|importante|consejo|aclaracion|"
+                                   r"advertencia|recorda|atencion|extra|bonus)\b[^*_]{0,30}(?:\*\*|__)")
+
+
+def _es_grupo(contenido: str) -> bool:
+    """«- En Pinamar (a 10 minutos):» con los negocios en los renglones de abajo: agrupa, no es un negocio."""
+    cabeza = contenido.strip().strip("*_ ")
+    if not cabeza.endswith(":"):
+        return False
+    cabeza = cabeza[:-1].strip("*_ ")
+    return bool(_DE_GRUPO.match(_plano(cabeza))) or es_lugar(cabeza) or not parece_nombre(limpiar_nombre(cabeza))
+
+
+def _tema_con_lugar(nombre: str) -> bool:
+    """«Odontopediatría en Gonnet», «Estudios jurídicos en Tolosa»: un título dice de qué trata, no nombra a nadie."""
+    m = re.match(r"(.+?) en (.+)$", nombre)
+    if not m or not es_lugar(m.group(2)):
+        return False
+    palabras = normalizar(m.group(1)).split()
+    return len(palabras) == 1 or all(p in GENERICAS or p.rstrip("s") in GENERICAS for p in palabras)
 
 
 def _celdas(linea: str) -> list[str]:
@@ -710,7 +794,7 @@ def leer(texto: str) -> Lectura:
         if m:
             tipos[i] = "titulo"
             nombre = limpiar_nombre(m.group(1))
-            if parece_nombre(nombre):
+            if parece_nombre(nombre) and not _tema_con_lugar(nombre):
                 anotar(nombre, i, True, linea)
             ficha[i] = i in con_nombre
             sangria_lista = None
@@ -719,6 +803,11 @@ def leer(texto: str) -> Lectura:
         m = _ITEM.match(linea)
         if m and not _SEPARADOR_TABLA.match(linea):
             sangria = len(m.group(1).expandtabs(4))
+            if (sangria_lista is None or sangria <= sangria_lista + 1) and _es_grupo(m.group(2)):
+                tipos[i] = "titulo"  # los negocios son los renglones de abajo
+                sangria_lista = None
+                i += 1
+                continue
             if sangria_lista is None or sangria < sangria_lista:
                 sangria_lista = sangria
             if sangria > sangria_lista + 1:
@@ -734,7 +823,7 @@ def leer(texto: str) -> Lectura:
         sangria_lista = None
         es_negrita = _NEGRITA_AL_PRINCIPIO.match(linea) or (i == ultima and _NEGRITA_ABIERTA.match(linea))
         # «**Estudio Olmos** hace sucesiones [1]. **Vidal Arrieta Abogados** ofrece…»: un párrafo, no un renglón.
-        if es_negrita and not (len(oraciones(linea)) > 1 and len(_en_enfasis(linea)) > 1 and not _ROTULO.match(linea)):
+        if es_negrita and not _COMENTARIO_EN_NEGRITA.match(_plano(linea)) and not (len(oraciones(linea)) > 1 and len(_en_enfasis(linea)) > 1 and not _ROTULO.match(linea)):
             tipos[i] = "negrita"
             desde = 0
             for nombre in _nombres_de_renglon(linea, i == ultima):
@@ -751,7 +840,7 @@ def leer(texto: str) -> Lectura:
             for desde, nombre in _nombres_de_oracion(oracion):
                 anotar(nombre, i, False, oracion, desde, al_pasar)
         i += 1
-    return Lectura(lineas, tipos, _sin_encabezados(lineas, tipos, nombrados))
+    return Lectura(lineas, tipos, _sin_glosarios(lineas, tipos, _sin_encabezados(lineas, tipos, nombrados)))
 
 
 def _sin_encabezados(lineas: list[str], tipos: list[str], nombrados: list[Nombrado]) -> list[Nombrado]:
@@ -770,6 +859,37 @@ def _sin_encabezados(lineas: list[str], tipos: list[str], nombrados: list[Nombra
         if j < len(tipos) and tipos[j] == "item" and j in con_nombre:
             encabezados.add(i)
     return [n for n in nombrados if n.linea not in encabezados]
+
+
+def _sin_glosarios(lineas: list[str], tipos: list[str], nombrados: list[Nombrado]) -> list[Nombrado]:
+    """Saca las listas que explican cosas y no ofrecen negocios: bajo «# Tratamientos corporales en City Bell»,
+    «- **Criolipólisis**: frío localizado» es un tratamiento. Solo si el título de arriba habla de tratamientos,
+    platos, marcas o servicios, ningún renglón de la lista trae un rubro («Estética…», «Dr.…») y los negocios, con
+    su rubro, vienen más abajo, después de otro título."""
+    quitar: set[int] = set()
+    titulo: int | None = None
+    i = 0
+    while i < len(tipos):
+        if tipos[i] == "titulo" or (tipos[i] == "negrita" and not _NEGRITA_AL_PRINCIPIO.sub("", lineas[i], count=1).strip(_ADORNOS)):
+            titulo = i
+        if tipos[i] != "item":
+            i += 1
+            continue
+        j = i
+        while j < len(tipos) and tipos[j] in ("item", "subitem", "vacia"):
+            j += 1
+        bloque = [n for n in nombrados if i <= n.linea < j and n.en_lista]
+        siguiente = next((k for k in range(j, len(tipos)) if tipos[k] == "titulo"), None)
+        # «- *Dermaplaning*, *Peeling Químico* y *Microneedling*: …»: un renglón que junta varios términos
+        varios = any(len(_ENFASIS.findall(lineas[k].split(":")[0])) >= 2 for k in range(i, j) if tipos[k] == "item")
+        desde = siguiente if siguiente is not None else (j - 1 if varios else None)
+        if (len(bloque) >= 2 and titulo is not None and desde is not None
+                and _es_rotulo_sin_negocios(lineas[titulo].strip(" #*_:-"))
+                and not any(_con_rubro(n.nombre) for n in bloque)
+                and any(n.linea > desde and n.valido and _con_rubro(n.nombre) for n in nombrados)):
+            quitar |= {n.linea for n in bloque}
+        i = j
+    return [n for n in nombrados if not (n.en_lista and n.linea in quitar)]
 
 
 def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
@@ -795,10 +915,11 @@ def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
     # Sin rubro y sin énfasis, «Navaja Zurda» y «Flan Mixto» se parecen: decide lo que hay alrededor.
     ultimo: tuple[int, bool] | None = None  # dónde terminó el último candidato y si era un negocio
     clausula, hay_cosas = 0, False
+    suelta: tuple[int, int, str] | None = None  # una palabra sola que no alcanzó para contarla como negocio
 
     def es_negocio(nombre: str, ini: int, fin: int) -> bool | None:
         """True, un negocio; False, una cosa (un plato, una marca); None, un lugar."""
-        nonlocal clausula, hay_cosas
+        nonlocal clausula, hay_cosas, suelta
         corte = tapado.rfind(";", 0, ini) + 1
         if corte != clausula:
             clausula, hay_cosas = corte, False
@@ -814,13 +935,21 @@ def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
             return None  # «un consultorio en Quilmes Oeste»
         if ultimo and _PEGADO.fullmatch(plano[ultimo[0]:ini]):
             return ultimo[1]
-        palabra = next((p for p in nombre.split() if p.lower() not in _CONECTORES), "")
-        if len(palabra) >= 5 and re.search(
-                r"\b(?:un|una|el|la|los|las|del|al) " + re.escape(palabra) + r"\b|\b" + re.escape(palabra.lower()) + r"\b", tapado):
-            return False  # «…y el Blanqueamiento Ambulatorio»: es una palabra común, no el nombre de un local
+        propias = [p for p in nombre.split() if p.lower() not in _CONECTORES and not p.isdigit()]
+        palabra = propias[0] if propias else ""
+        if len(palabra) >= 5 and (
+                re.search(r"\b(?:un|una|el|la|los|las|del|al) " + re.escape(palabra) + r"\b", tapado)
+                or all(re.search(r"\b" + re.escape(p.lower()) + r"\b", tapado) for p in propias)):
+            # «…y el Blanqueamiento Ambulatorio»: es una palabra común, no el nombre de un local. En «Pestañas
+            # Bambú» la primera palabra es común, pero la segunda no está en ningún otro lado.
+            return False
         if hay_cosas or _COSAS.search(plano[clausula:ini]):
             return False
-        return len([p for p in nombre.split() if not p.isdigit()]) > 1  # una palabra suelta no alcanza
+        if len([p for p in nombre.split() if not p.isdigit()]) > 1:
+            return True
+        if not plano[clausula:ini].strip() or plano[:ini].rstrip().endswith((",", ":", ";", "(")):
+            suelta = (ini, fin, nombre)  # no alcanza, salvo que encabece una enumeración de negocios («hay Wifi» no)
+        return False
     for ini_tira, fin_tira, primero in _con_mayuscula(tapado):
         recorte = _recortar_tira(tapado, ini_tira, fin_tira, primero)
         if normalizar(tapado[ini_tira:fin_tira]).split()[:1] in ([v] for v in VIAS):
@@ -832,15 +961,16 @@ def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
             continue
         nombre = limpiar_nombre(tapado[ini:fin])
         anteriores = [p.strip(".") for p in re.split(r"[,;:(]", _antes(plano, ini))[-1].split()[-2:]]
-        if anteriores and (anteriores[-1] in VIAS or (len(anteriores) == 2 and anteriores[0] in VIAS
-                                                      and anteriores[1] in _CONECTORES)):
+        if anteriores and (anteriores[-1] in VIAS or anteriores[-1] in ("barrio", "localidad", "partido")
+                           or (len(anteriores) == 2 and anteriores[0] in VIAS
+                               and anteriores[1] in _CONECTORES)):
             fin_de_calle = fin
             continue  # «sobre la avenida del Mar», «cerca del parque Saavedra»
         sobre = _SOBRE_ANTES.search(_antes(plano, ini))
         if sobre and plano[:max(0, ini - 100) + sobre.start()].strip():
             fin_de_calle = fin
             continue  # «…, sobre Corbeta Uruguay»: después de «sobre» viene una calle
-        if fin_de_calle >= 0 and re.fullmatch(r"\s+(?:y|e|esquina|esq\.?|casi|al)\s+", plano[fin_de_calle:ini]):
+        if fin_de_calle >= 0 and re.fullmatch(r"\s+(?:y|e|esquina|esq\.?|casi|al|entre)\s+", plano[fin_de_calle:ini]):
             fin_de_calle = fin
             continue  # «Av. Santa Fe y Callao»
         if len(nombre.split()) == 1 and nombre.isupper() and len(nombre) <= 5:
@@ -851,11 +981,17 @@ def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
             continue  # «sobre Cantilo», «cerca de Tribunales», «Cantilo y 13»: una calle o una zona
         if len(letras) == 1 and tapado[:ini].rstrip().endswith("(") and tapado[fin:].lstrip().startswith(")"):
             continue  # «ortodoncia invisible (Invisalign)»: una aclaración, no un negocio
+        con_lugar = re.match(r"(?:En|Desde|Por|De|Sobre|Hacia)\s+(.+)$", nombre)
+        if con_lugar and es_lugar(con_lugar.group(1)):
+            continue  # «¡Hola! En City Bell hay…»
         if parece_nombre(nombre):
+            previa, suelta = suelta, None
             tipo = es_negocio(nombre, ini, fin)
+            if tipo and previa and _con_rubro(nombre) and _PEGADO.fullmatch(plano[previa[1]:ini]) and not hay_cosas:
+                hallados.append((previa[0], previa[2]))  # «Armonident, Dental Studio Norte y Clínica Brotes»
             if tipo is not None:
                 ultimo = (fin, tipo)
-                hay_cosas = hay_cosas or not tipo
+                hay_cosas = hay_cosas or (not tipo and suelta is None)  # una palabra suelta no dice que haya cosas
             if tipo:
                 hallados.append((ini, nombre))
                 anotar_detalle(fin)
@@ -878,6 +1014,7 @@ def negocios(texto: str) -> list[str]:
 
 _REDES = ("instagram.", "facebook.", "tiktok.", "linktr.ee", "x.com", "twitter.")
 _COLAS_DE_CUENTA = {"oficial", "online", "argentina", "bsas", "caba", "tienda", "shop", "store", "resto", "abogados"}
+_RUBROS_DE_CUENTA = {"abogados", "abogadas", "resto", "odontologia", "estetica", "dental", "salud", "tienda"}
 _ARROBA = re.compile(r"(?<![\w.])@([A-Za-z0-9][\w.]{2,})")
 
 
@@ -897,6 +1034,11 @@ def _es_su_link(local: str, texto: str, zona: str) -> bool:
         if (len(cola) <= 3 or cola in _COLAS_DE_CUENTA or cola in GENERICAS
                 or any(len(p) >= 4 and p in cola for p in significativas(zona))):
             return True
+    if len(propias) >= 8 and junto.startswith(propias):
+        # «@ferrarilombardo.abogados» es el Estudio Ferrari Lombardo; «@fernandez.abogados» no es la Heladería Fernández
+        cola = junto[len(propias):]
+        if cola in GENERICAS or cola in _RUBROS_DE_CUENTA:
+            return es_el_mismo(local, f"{cola} {' '.join(significativas(local))}", zona)
     partes = [p for p in re.split(r"[^a-z0-9]+", plano) if p]
     return len(partes) > 1 and es_el_mismo(local, " ".join(partes), zona)
 
@@ -997,6 +1139,11 @@ def _menciones(local: str, lectura: Lectura, zona: str) -> list[_Mencion]:
                     sumar(i, contexto, ini, fin, False, al_pasar, o_ini)
             for ini, fin in _links_del_local(local, contexto, zona):
                 sumar(i, contexto, ini, fin, False, al_pasar, o_ini, es_link=True)
+        if lectura.tipos[i] == "fila":
+            # «| bruma lenta (tienda de ropa) | …»: en una tabla el nombre puede venir en minúscula
+            for celda in re.finditer(r"[^|]+", linea):
+                if es_el_mismo(local, limpiar_nombre(re.sub(r"\(.*$", "", celda.group())), zona):
+                    sumar(i, linea, celda.start(), celda.end(), False, False)
     return menciones
 
 
