@@ -71,6 +71,14 @@ TEXTOS = {
                  "acordar otro horario con la persona, que ya recibió un mail si dejó su email.",
     "turno_para_revisar": "Un turno confirmado ya no está en la agenda externa del negocio, o está a otra hora. No se "
                           "canceló: el negocio tiene que decidir si lo mantiene (y volver a anotarlo) o lo cancela.",
+    "agenda_sin_permiso": "La agenda externa del negocio ya no le da permiso a Aparecé (lo quitaron, venció, o borraron "
+                          "el calendario). El negocio quedó en pausa: no se ofrecen horarios ni se toman reservas online "
+                          "hasta que vuelva a conectar su agenda.",
+    "agenda_sin_respuesta": "La agenda externa del negocio no responde hace varios minutos. El negocio quedó en pausa: no "
+                            "se ofrecen horarios ni se toman reservas online hasta que vuelva a responder. Sale sola de "
+                            "la pausa.",
+    "agenda_volvio": "La agenda externa del negocio volvió a responder: salió de la pausa y se toman reservas online de "
+                     "nuevo.",
 }
 # Los que piden devolver o revisar plata que ya entró. Con RESERVAS_SOLO_DEMO cerrado no se pierden: esperan (ver
 # _preparar). Solo existen si el negocio cobró con el interruptor abierto.
@@ -551,6 +559,11 @@ def _vigente(s, envio: Envio, negocio: Negocio, reserva: Reserva | None, e: Espe
     if envio.tipo == "turno_para_revisar":
         return reserva is not None and reserva.estado == "confirmada" and reserva.agenda_revisar is not None \
             and reserva.inicio > momento
+    if envio.tipo in ("agenda_sin_permiso", "agenda_sin_respuesta"):
+        # Sigue siendo cierto mientras siga en pausa por eso mismo: si ya volvió, o volvió a la agenda propia, no.
+        return negocio.agenda_pausa is not None and f"agenda_{negocio.agenda_pausa_motivo}" == envio.tipo
+    if envio.tipo == "agenda_volvio":
+        return negocio.agenda_pausa is None and negocio.fuente_agenda != "propia"
     if envio.tipo == OFERTA:
         # «Te lo guardamos hasta…» vale mientras la oferta siga retenida y no haya vencido.
         return reserva is not None and reserva.estado == "retenida" and reserva.vence is not None \

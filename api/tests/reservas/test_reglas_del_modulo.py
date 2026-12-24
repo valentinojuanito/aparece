@@ -18,7 +18,7 @@ CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
           "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos",
-          "res_agenda_vinculos", "res_feriados_abiertos"}
+          "res_agenda_vinculos", "res_feriados_abiertos", "res_conexiones_agenda", "res_agenda_canales"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -91,7 +91,9 @@ TEXTOS = {
                      "localidad", "barrio", "coberturas", "matricula",
                      # Puerta de agendas: qué agenda usa (un código de agendas/fuentes.py), con qué se entra (cifrado) y
                      # hasta dónde se leyeron sus cambios (lo da esa agenda).
-                     "fuente_agenda", "agenda_conexion_cifrada", "agenda_cursor"},
+                     "fuente_agenda", "agenda_conexion_cifrada", "agenda_cursor",
+                     # Por qué están en pausa las reservas online: un código fijo (sin_permiso | sin_respuesta).
+                     "agenda_pausa_motivo"},
     "res_recursos": {"id", "negocio_id", "tipo", "nombre"},
     "res_servicios": {"id", "negocio_id", "nombre", "descripcion", "categoria"},
     "res_reglas": {"id", "recurso_id"},
@@ -115,6 +117,10 @@ TEXTOS = {
                      "id_externo_agenda"},
     # Puerta de agendas: qué servicio de allá es cada servicio de acá. Solo ids.
     "res_agenda_vinculos": {"id", "negocio_id", "servicio_id", "recurso_id", "id_externo"},
+    # Google Calendar: el link para dar el permiso (el id es el nonce; fuente y resultado son códigos fijos) y los pedidos
+    # de avisos (ids que da Google o que arma el código). Ningún texto libre, y nada de la persona.
+    "res_conexiones_agenda": {"id", "negocio_id", "fuente", "resultado"},
+    "res_agenda_canales": {"id", "negocio_id", "fuente", "calendario", "recurso"},
     # Mejora 3: la lista de espera. De la persona, lo mismo que en una reserva (nombre, email y teléfono) y nada más:
     # casilla es el email normalizado (para el tope de 3), estado y origen son códigos de listas fijas y baja_llave la
     # genera el código. No hay dónde escribir para qué quiere el turno.
@@ -254,14 +260,23 @@ def test_regla_1_sin_pago_solo_se_confirma_una_reserva_sin_sena():
 
 def test_la_interfaz_de_agendas_no_sabe_de_ningun_sistema_y_la_simulada_no_esta_en_la_app():
     assert sorted(a.name for a in (CARPETA / "agendas").glob("*.py")) == [
-        "__init__.py", "base.py", "conexion.py", "flujo.py", "fuentes.py", "panel.py", "propia.py"]
-    for archivo in ("agendas/base.py", "agendas/flujo.py", "agendas/panel.py"):
-        nombres = {a.name for n in ast.walk(ast.parse((CARPETA / archivo).read_text(encoding="utf-8")))
-                   if isinstance(n, ast.ImportFrom) for a in n.names}
-        assert not nombres & {"propia", "Propia", "httpx"}, archivo
+        "__init__.py", "base.py", "conexion.py", "flujo.py", "fuentes.py", "google.py", "google_api.py",
+        "google_conexion.py", "panel.py", "propia.py"]
+    for archivo in ("agendas/base.py", "agendas/flujo.py", "agendas/panel.py", "agendas/conexion.py"):
+        arbol = ast.parse((CARPETA / archivo).read_text(encoding="utf-8"))
+        nombres = {a.name for n in ast.walk(arbol) if isinstance(n, ast.ImportFrom) for a in n.names}
+        modulos = {n.module for n in ast.walk(arbol) if isinstance(n, ast.ImportFrom) and n.module}
+        assert not nombres & {"propia", "Propia", "httpx", "google", "google_api", "google_conexion", "Google"}, archivo
+        assert not any("google" in modulo for modulo in modulos), archivo
+    # A Google le habla un solo archivo, y es el único del módulo de agendas que sale a la red.
+    for archivo in (CARPETA / "agendas").glob("*.py"):
+        importa_httpx = any(isinstance(n, ast.Import) and any(a.name == "httpx" for a in n.names)
+                            for n in ast.walk(ast.parse(archivo.read_text(encoding="utf-8"))))
+        assert importa_httpx == (archivo.name == "google_api.py"), archivo.name
     from app.reservas.agendas import fuentes
 
-    assert list(fuentes.FUENTES) == ["propia"]
+    assert list(fuentes.FUENTES) == ["propia", "google"]
+    assert fuentes.disponibles() == ["propia"]  # sin las variables de Google, como antes de que existiera
 
 
 def test_afuera_no_va_ningun_dato_de_la_persona():

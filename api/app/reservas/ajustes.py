@@ -157,6 +157,43 @@ def faltan_para_cobrar() -> list[str]:
     return faltan + ([] if hay_clave() else ["RESERVAS_CLAVE_CIFRADO"])
 
 
+@dataclass(frozen=True)
+class AjustesGoogle:
+    """El cliente OAuth de Aparecé en Google Cloud, para que cada negocio conecte SU Google Calendar (agendas/google.py).
+    Sin estas variables Google Calendar no existe: ni el botón, ni las rutas, ni los avisos. El secreto no sale en el repr."""
+    client_id: str
+    client_secret: str = field(repr=False)
+    # Adonde vuelve el dueño después de dar el permiso: https://<la API>/api/reservas/agendas/google/oauth/vuelta. Tiene
+    # que estar cargada igual en el cliente OAuth de Google. Con un dominio propio sale de RESERVAS_WEB_URL.
+    redirect_uri: str
+
+    @property
+    def avisos_url(self) -> str:
+        """Adonde avisa Google cuando cambia un calendario. Vacío si la vuelta no es https de esa ruta."""
+        return direccion.avisos_de_google(self.redirect_uri)
+
+
+def ajustes_google() -> AjustesGoogle:
+    return AjustesGoogle(client_id=_texto("GOOGLE_RESERVAS_CLIENT_ID"),
+                         client_secret=_texto("GOOGLE_RESERVAS_CLIENT_SECRET"),
+                         redirect_uri=direccion.vuelta_de_google(_texto("GOOGLE_RESERVAS_REDIRECT_URI")))
+
+
+def faltan_para_google() -> list[str]:
+    """Las variables que faltan para usar Google Calendar (vacío = está todo). Solo los nombres, nunca los valores. La
+    dirección de vuelta cuenta como que falta si no es https o no termina en la ruta de la vuelta."""
+    from .cifrado import hay_clave
+
+    a = ajustes_google()
+    # La dirección de vuelta tiene que estar cargada aunque después salga de RESERVAS_WEB_URL: sin las tres variables,
+    # Google Calendar está apagado.
+    vuelta = a.avisos_url if _texto("GOOGLE_RESERVAS_REDIRECT_URI") else ""
+    faltan = [nombre for nombre, valor in (("GOOGLE_RESERVAS_CLIENT_ID", a.client_id),
+                                           ("GOOGLE_RESERVAS_CLIENT_SECRET", a.client_secret),
+                                           ("GOOGLE_RESERVAS_REDIRECT_URI", vuelta)) if not valor]
+    return faltan + ([] if hay_clave() else ["RESERVAS_CLAVE_CIFRADO"])
+
+
 def nombrar_faltantes(faltan: list[str]) -> str:
     """Las variables que faltan, para un texto. Si RESERVAS_CLAVE_CIFRADO está cargada pero es corta, lo dice (no
     falta: le faltan caracteres)."""

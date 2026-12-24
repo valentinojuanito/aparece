@@ -10,6 +10,8 @@ La regla de oro: el puente es el dueño de la reserva y la agenda externa, de qu
 - Nunca se habla con la agenda con una transacción abierta. Mientras se habla por una reserva, agenda_en_uso le avisa a
   los demás que esperen.
 - Si algo queda a medias (se cortó el proceso, la agenda se cayó), lo arregla la conciliación: cada paso se puede repetir.
+- Si la agenda deja de dar permiso, o no se la puede leer por un rato, el negocio queda en pausa: no se ofrece ningún
+  horario, se le avisa al dueño, y la conciliación la saca de la pausa cuando la vuelve a leer.
 """
 
 import logging
@@ -26,8 +28,8 @@ from app.reservas import avisos, disponibilidad, reservas
 from app.reservas.agendas import conexion as conexiones
 from app.reservas.agendas import fuentes
 from app.reservas.agendas.base import (
-    Agenda, AgendaCaida, AgendaEnUso, Conexion, CursorVencido, FaltaConfigurar, FirmaInvalida, HorarioTomado,
-    NoSoportado, QuePaso, TurnoAfuera, TurnoDelPuente,
+    Agenda, AgendaCaida, AgendaEnUso, AgendaSinPermiso, Conexion, CursorVencido, FaltaConfigurar, FirmaInvalida,
+    HorarioTomado, NoSoportado, QuePaso, SinPermiso, TurnoAfuera, TurnoDelPuente,
 )
 from app.reservas.ajustes import ajustes
 from app.reservas.disponibilidad import Horario, HorarioInvalido, es_id, leer_horario_id
@@ -50,6 +52,13 @@ FALLAS_SEGUIDAS = 3
 
 _CAIDA = ("No pudimos consultar la agenda del negocio en este momento, así que no sabemos si ese horario está libre. No se "
           "reservó nada: probá de nuevo en unos minutos.")
+# Cuánto tiempo seguido sin poder leer la agenda hace falta para poner al negocio en pausa y avisarle. Si es el permiso
+# (lo quitaron, venció), no se espera: no se arregla solo.
+PAUSA_SIN_RESPUESTA = timedelta(minutes=10)
+SIN_PERMISO, SIN_RESPUESTA = "sin_permiso", "sin_respuesta"
+# Empieza igual que _CAIDA: la web reconoce el aviso por ese comienzo.
+_EN_PAUSA = ("No pudimos consultar la agenda del negocio, así que por ahora no se pueden hacer reservas online. No se "
+             "reservó nada: probá más tarde o comunicate con el negocio.")
 _ESPERA = "Estamos terminando de anotar ese turno en la agenda del negocio: probá de nuevo en unos segundos."
 
 
@@ -129,6 +138,10 @@ def _hablando(negocio_id: str, que: str):
         yield
     except (HorarioTomado, CursorVencido, AgendaCaida, reservas.BaseOcupada):
         raise
+    except SinPermiso as error:
+        registro.warning("Reservas: la agenda del negocio %s ya no da permiso para %s (%s)", negocio_id, que,
+                         type(error).__name__)
+        raise AgendaSinPermiso(_CAIDA) from None
     except Exception as error:  # noqa: BLE001
         registro.warning("Reservas: la agenda del negocio %s no se pudo %s (%s)", negocio_id, que, type(error).__name__)
         raise AgendaCaida(_CAIDA) from None
@@ -153,6 +166,8 @@ def mirar(negocio: Negocio, servicio: Servicio, desde: date, hasta: date, *, aho
     Nunca con una transacción abierta. «fresco»: sin usar la caché, para reservar en una agenda que no aparta."""
     if not fuentes.externa(negocio):
         return PROPIA
+    if negocio.agenda_pausa is not None:
+        return Mirada(externa=True, falla=_EN_PAUSA)  # sin preguntarle nada a la agenda
     hoy = ahora.astimezone(ZONA_HORARIA).date()
     primero, ultimo = max(desde, hoy), min(hasta, hoy + timedelta(days=ajustes().dias_adelante))
     dias = [primero + timedelta(days=n) for n in range((ultimo - primero).days + 1)]
@@ -618,16 +633,63 @@ def conciliar(negocio_id: str, *, ahora: datetime | None = None) -> bool:
         soltar_pendientes(negocio_id, ahora=momento)
         hubo = _leer_cambios(negocio, momento) or a_medias
         _anotar_las_que_faltan(negocio, momento, reloj)
-    except AgendaCaida:
-        return False  # ya quedó en el log
+    except AgendaCaida as error:  # ya quedó en el log
+        _no_se_pudo_leer(negocio_id, momento, sin_permiso=isinstance(error, AgendaSinPermiso))
+        return False
     except Exception as error:  # noqa: BLE001
         registro.warning("Reservas: falló la conciliación de la agenda del negocio %s (%s)", negocio_id,
                          type(error).__name__)
         return False
+    hubo |= _se_pudo_leer(negocio, momento)
     if hubo:
         olvidar(negocio_id)
         reservas.se_libero(negocio_id, ahora=ahora)
     return True
+
+
+def _no_se_pudo_leer(negocio_id: str, momento: datetime, *, sin_permiso: bool) -> None:
+    """La conciliación no pudo leer la agenda. Si es el permiso, o si ya van PAUSA_SIN_RESPUESTA sin poder, el negocio
+    queda en pausa y se le avisa al dueño, una vez. Nunca levanta."""
+    try:
+        with reservas._transaccion() as s:
+            negocio = s.scalars(select(Negocio).where(Negocio.id == negocio_id).with_for_update()).first()
+            if negocio is None or not fuentes.externa(negocio):
+                return
+            if negocio.agenda_falla_desde is None:
+                negocio.agenda_falla_desde = momento
+            motivo = SIN_PERMISO if sin_permiso else SIN_RESPUESTA \
+                if momento - negocio.agenda_falla_desde >= PAUSA_SIN_RESPUESTA else None
+            # De «no responde» a «sin permiso» se avisa de nuevo: ahora tiene algo que hacer. Al revés, no.
+            if motivo is not None and negocio.agenda_pausa_motivo not in (motivo, SIN_PERMISO):
+                negocio.agenda_pausa, negocio.agenda_pausa_motivo = momento, motivo
+                avisos.anotar(s, negocio.id, f"agenda_{motivo}", ahora=momento)
+            s.commit()
+    except Exception as error:  # noqa: BLE001
+        registro.warning("Reservas: no se pudo anotar la falla de la agenda del negocio %s (%s)", negocio_id,
+                         type(error).__name__)
+        return
+    olvidar(negocio_id)
+
+
+def _se_pudo_leer(negocio: Negocio, momento: datetime) -> bool:
+    """La conciliación leyó la agenda: si venía fallando, ya no; si estaba en pausa, sale y se le avisa al dueño. Devuelve
+    si estaba en pausa. Nunca levanta: si no se pudo anotar, lo hace la vuelta que sigue."""
+    if negocio.agenda_falla_desde is None and negocio.agenda_pausa is None:
+        return False
+    try:
+        with reservas._transaccion() as s:
+            ahora = s.scalars(select(Negocio).where(Negocio.id == negocio.id).with_for_update()).first()
+            estaba = ahora is not None and ahora.agenda_pausa is not None
+            if ahora is not None:
+                ahora.agenda_falla_desde = ahora.agenda_pausa = ahora.agenda_pausa_motivo = None
+                if estaba:
+                    avisos.anotar(s, ahora.id, "agenda_volvio", ahora=momento)
+            s.commit()
+    except Exception as error:  # noqa: BLE001
+        registro.warning("Reservas: no se pudo sacar de la pausa a la agenda del negocio %s (%s)", negocio.id,
+                         type(error).__name__)
+        return False
+    return estaba
 
 
 def _confirmadas_por_venir(negocio_id: str, momento: datetime):
@@ -712,7 +774,7 @@ def _leer_cambios(negocio: Negocio, momento: datetime) -> bool:
                 else Negocio.agenda_conexion_cifrada == negocio.agenda_conexion_cifrada)
                 .values(agenda_cursor=cambios.cursor).execution_options(synchronize_session=False))
             s.commit()
-    return cambios.completo or bool(cambios.turnos)
+    return cambios.completo or bool(cambios.turnos) or cambios.otros
 
 
 def _del_puente(negocio_id: str, turno: TurnoAfuera, momento: datetime) -> str | None:

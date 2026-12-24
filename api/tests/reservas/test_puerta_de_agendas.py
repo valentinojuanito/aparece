@@ -26,6 +26,7 @@ from app.reservas.reservas import HorarioOcupado, TransicionInvalida
 
 from . import ayudas as A
 from .agendas_simulada import Simulada, firmar
+from .google_falso import PRINCIPAL, dar_permiso
 from .ayudas import AHORA, LUN, LUNES, MAR, bsas
 from .mp_falso import conectar
 from .test_espera import ANA, BEA, anotar, estado, ofertas, tomar
@@ -105,9 +106,10 @@ def bloques(reserva_id) -> int:
 # --- El contrato: vale para cualquier agenda ---
 
 
-@pytest.fixture(params=["propia", "simulada"])
-def a(request, e):
-    """Cada adaptador, con dos reservas retenidas para el mismo horario, sin ocupar nada todavía."""
+@pytest.fixture(params=["propia", "simulada", "google"])
+def a(request, e, google):
+    """Cada adaptador, con dos reservas retenidas para el mismo horario, sin ocupar nada todavía. Google, con su API
+    simulada (google_falso.py)."""
     usar(e, "propia")
     with sesion() as s:
         neg = s.get(Negocio, e.id)
@@ -122,6 +124,8 @@ def a(request, e):
         e.negocio, e.servicio = neg, s.get(disponibilidad.Servicio, e.consulta)
     e.agenda, e.nombre = fuentes.la(request.param), request.param
     e.conexion = Conexion(e.id, CONEXION, (Vinculo(e.consulta, None, "allá"),))
+    if request.param == "google":
+        e.conexion = Conexion(e.id, dar_permiso(google), (Vinculo(e.consulta, None, PRINCIPAL),))
     return e
 
 

@@ -19,6 +19,9 @@ from urllib.parse import urlsplit
 VARIABLE = "RESERVAS_WEB_URL"
 DOMINIO = "aparece.com.ar"
 VUELTA_MP = "/api/reservas/mp/oauth/vuelta"
+# Google Calendar (agendas/google.py): adonde vuelve el dueño después de dar el permiso y adonde avisa Google un cambio.
+VUELTA_GOOGLE = "/api/reservas/agendas/google/oauth/vuelta"
+AVISOS_GOOGLE = "/api/reservas/agendas/google/avisos"
 
 
 def _host(url: str | None) -> str:
@@ -84,8 +87,27 @@ def vuelta_de_mp(cargada: str) -> str:
 
     Con un dominio propio en RESERVAS_WEB_URL sale de ahí, aunque MP_RESERVAS_REDIRECT_URI siga con la de onrender.com: se
     cambia (y se vuelve atrás) una sola variable. Si MP_RESERVAS_REDIRECT_URI tiene otro dominio, alguien lo eligió y manda."""
+    return _vuelta(cargada, VUELTA_MP)
+
+
+def _vuelta(cargada: str, camino: str) -> str:
     api = api_url()
-    return api + VUELTA_MP if api and (not cargada or es_de_render(cargada)) else cargada
+    return api + camino if api and (not cargada or es_de_render(cargada)) else cargada
+
+
+def vuelta_de_google(cargada: str) -> str:
+    """Adonde vuelve el dueño después de dar el permiso en Google (GOOGLE_RESERVAS_REDIRECT_URI). Como la de Mercado Pago:
+    con un dominio propio en RESERVAS_WEB_URL sale de ahí."""
+    return _vuelta(cargada, VUELTA_GOOGLE)
+
+
+def avisos_de_google(vuelta: str) -> str:
+    """Adonde manda Google los avisos de un calendario: la misma API que recibe la vuelta. Vacío si esa dirección no es
+    https y de esa ruta: Google solo avisa a una dirección https."""
+    partes = urlsplit(vuelta or "")
+    if partes.scheme != "https" or not partes.hostname or partes.path != VUELTA_GOOGLE or partes.query or partes.fragment:
+        return ""
+    return f"https://{partes.netloc}{AVISOS_GOOGLE}"
 
 
 def hosts_del_mcp() -> list[str]:

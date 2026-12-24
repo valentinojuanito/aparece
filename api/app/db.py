@@ -191,6 +191,9 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_negocios", "fuente_agenda", "NOT NULL DEFAULT 'propia'"),
     ("res_negocios", "agenda_conexion_cifrada", ""),
     ("res_negocios", "agenda_cursor", ""),
+    ("res_negocios", "agenda_falla_desde", ""),
+    ("res_negocios", "agenda_pausa", ""),
+    ("res_negocios", "agenda_pausa_motivo", ""),
     ("res_reservas", "id_externo_agenda", ""),
     # Los feriados nacionales: nadie los atiende hasta que lo marque. La tabla res_feriados_abiertos se crea sola.
     ("res_negocios", "atiende_feriados", "NOT NULL DEFAULT FALSE"),

@@ -10,16 +10,17 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
 
-from .direccion import origenes_cors  # noqa: F401  main.py lo usa para CORS
+from .direccion import VUELTA_GOOGLE, origenes_cors  # noqa: F401  main.py usa origenes_cors para CORS
 
 _VUELTA = "/api/reservas/mp/oauth/vuelta"
-# El buscador entre negocios por GET lleva en la query lo que escribió la persona y, a veces, su ubicación.
-_SIN_QUERY_EN_EL_LOG = (_VUELTA, "/api/reservas/buscar")
+# El buscador entre negocios por GET lleva en la query lo que escribió la persona y, a veces, su ubicación. La vuelta
+# de Google trae el code y el state, como la de Mercado Pago.
+_SIN_QUERY_EN_EL_LOG = (_VUELTA, VUELTA_GOOGLE, "/api/reservas/buscar")
 
 
 class SinCodigoEnElLog(logging.Filter):
     """El log de accesos de uvicorn escribe cada dirección con su query: en la vuelta del OAuth trae el code de Mercado
-    Pago y el state (regla 8), y en el buscador entre negocios, lo que buscó la persona. Se tapan. Solo cambian esas
+    Pago o de Google y el state (regla 8), y en el buscador entre negocios, lo que buscó la persona. Se tapan. Solo cambian esas
     líneas: el resto del log queda igual."""
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -80,6 +81,7 @@ async def ciclo():
 async def _periodica() -> None:
     from . import avisos, espera, retencion, semilla
     from .agendas import flujo as agendas
+    from .agendas import google_conexion
     from .ajustes import ajustes_mp
     from .pagos import flujo
 
@@ -100,6 +102,11 @@ async def _periodica() -> None:
             await asyncio.to_thread(agendas.tarea_periodica)
         except Exception as error:  # noqa: BLE001
             logging.getLogger(__name__).warning("Reservas: falló la conciliación de agendas (%s)", type(error).__name__)
+        # Google Calendar: pedir de nuevo los avisos que están por vencer. Sin sus variables no hace nada.
+        try:
+            await asyncio.to_thread(google_conexion.tarea_periodica)
+        except Exception as error:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Reservas: falló la tarea de Google Calendar (%s)", type(error).__name__)
         # La lista de espera: las esperas y las ofertas que vencieron, y lo que quedó libre sin que nadie avise (una
         # retención que no se pagó). Antes de los avisos, así los de las ofertas nuevas salen en esta misma vuelta.
         try:
