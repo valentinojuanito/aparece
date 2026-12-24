@@ -23,6 +23,18 @@ GENERICAS = {
     "pastas", "gabinete", "instituto", "complejo", "atelier", "suplementos", "suplemento", "suples",
 }
 ARTICULOS = {"la", "el", "los", "las", "de", "del", "en", "y", "e", "and"}
+# Palabras que dicen a qué se dedica el negocio y que muchos llevan en el nombre: «Fitness», «Nails», «Moda». Son
+# parte del nombre («Punto Fit» no es «Punto Proteico»), pero una sola no alcanza para decir que dos negocios son el
+# mismo: «Suplementos Fitness City Bell» no es «Fitness Lumen Protein».
+DE_RUBRO = {
+    "fitness", "fit", "sport", "sports", "gym", "nutrition", "nutricion", "nutri", "protein", "proteina", "proteinas",
+    "proteico", "proteica", "suplementacion", "supplements", "supplement", "deportes", "deportivo", "deportiva",
+    "nails", "lashes", "hair", "peluqueria", "barberia", "barber", "depilacion", "laser", "skin", "makeup",
+    "moda", "modas", "indumentaria", "fashion", "jeans", "denim", "outlet", "calzados", "calzado",
+    "legal", "legales", "consultores", "gourmet", "delivery", "express", "market", "salud", "natural", "naturales",
+    "implantes", "ortodoncia", "suites", "resort", "pilates", "yoga", "crossfit", "training", "wellness", "dietetica",
+    "farmacia", "almacen", "cocina", "unas", "pestanas", "cejas", "masajes", "abogado", "abogada", "juridica", "lodge",
+}
 TITULOS = {"dr", "dra", "doctor", "doctora", "lic", "od"}
 _GENERO = {"dr": "m", "doctor": "m", "odontologo": "m", "dra": "f", "doctora": "f", "odontologa": "f"}
 # Dicen dónde queda, no cómo se llama: «Odontología Integral Sur» y «… Norte» son dos consultorios.
@@ -150,11 +162,41 @@ def _es_sigla(local: str, candidato: str) -> bool:
     return normalizar(sigla) == "".join(p[0] for p in normalizar(local).split() if p not in ARTICULOS)
 
 
+@lru_cache(maxsize=4096)
+def _despegar(nombre: str, otro: str) -> str:
+    """«FitnessLumen» por «Fitness Lumen»: si una palabra de `nombre` es dos o más palabras seguidas de `otro` escritas
+    todo junto, se la separa igual que en `otro`. Lo demás queda como está. Con un título adelante no se toca: «Dra.
+    Casanova» es un apellido, no «Casa Nova» sin el espacio."""
+    palabras = normalizar(otro).split()
+    if TITULOS & set(palabras) or TITULOS & set(normalizar(nombre).split()):
+        return nombre
+    juntas = {"".join(palabras[i:j]): " ".join(palabras[i:j])
+              for i in range(len(palabras)) for j in range(i + 2, len(palabras) + 1)}
+
+    def separar(m: re.Match) -> str:
+        cruda = m.group()
+        suelta = juntas.get(normalizar(cruda))
+        return suelta if suelta and len(suelta) >= 7 else cruda
+
+    return _PALABRA.sub(separar, nombre) if juntas else nombre
+
+
+def _nucleo(nombre: str, zona: str) -> list[str]:
+    """Las palabras del nombre, sin artículos ni zona y en orden alfabético: lo que se compara cuando ninguna palabra
+    lo distingue."""
+    lugar = set(significativas(zona))
+    return sorted(p for p in normalizar(nombre).split() if p not in ARTICULOS and p not in lugar)
+
+
 def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
     a, b = normalizar(local), normalizar(candidato)
     if not a or not b:
         return False
     if a == b or _es_sigla(local, candidato):
+        return True
+    # «FitnessLumen», como en un usuario de Instagram o en un link: las mismas palabras, sin el espacio.
+    local, candidato = _despegar(local, candidato), _despegar(candidato, local)
+    if normalizar(local) == normalizar(candidato):
         return True
     # Se comparan las palabras propias del nombre: ni el rubro ni la zona distinguen a un negocio
     # («Consultorio Odontológico Caballito» y «Centro Odontológico Caballito» son otros).
@@ -183,6 +225,14 @@ def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
             return False
         return len(sobran) <= len(la.iniciales) and all(any(p.startswith(i) for i in la.iniciales) for p in sobran)
     faltan = [p for i, p in enumerate(la.propias) if i not in pares]
+    seguidas = len(pares) >= 2 and all(y == x + 1 for x, y in zip(pares, pares[1:]))
+    # Las palabras compartidas que distinguen al negocio: las del rubro no («Fitnes», mal escrita, tampoco).
+    distintivas = [p for p, i in zip(lb.propias, pares) if p not in DE_RUBRO and la.propias[i] not in DE_RUBRO]
+    if not distintivas and not seguidas:
+        # Lo único que comparten es una palabra del rubro («Fitness», «Nails»): no alcanza, salvo que los dos nombres
+        # digan lo mismo palabra por palabra. Dos seguidas sí son un nombre («Sport Nutrition» por «Sport Nutrition
+        # Center»).
+        return _nucleo(local, zona) == _nucleo(candidato, zona)
     if not faltan:
         return True  # «La Esquina» y «Pizzería La Esquina»: solo cambia el rubro
     if lb.iniciales and not any(p.startswith(i) for p in faltan for i in lb.iniciales):
@@ -191,6 +241,6 @@ def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
         return False  # «Pérez» a secas no alcanza para «Dr. Juan Pérez»: hace falta el título, el nombre o el rubro
     # El candidato es una forma corta del local («La Esquina» por «La Esquina de Juan»). Una palabra corta no
     # alcanza, salvo el apellido con el título adelante («Dr. Paz» por «Dr. Julián Paz»).
-    if sum(len(p) for p in lb.propias) >= 5:
-        return True
+    if sum(len(p) for p in distintivas) >= 5 or (seguidas and sum(len(p) for p in lb.propias) >= 5):
+        return True  # con una palabra propia de 5 letras o más, o con dos palabras seguidas del nombre
     return lb.titulo and pares == [len(la.propias) - 1]

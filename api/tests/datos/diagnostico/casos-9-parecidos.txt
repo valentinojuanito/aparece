@@ -1,0 +1,147 @@
+# Casos de precisión del diagnóstico: negocios que comparten una palabra del rubro con el local, y el local
+# escrito todo junto. Salen de un error visto en una corrida real (24/12/2026): una tienda que compartía
+# «Fitness» con el local se contó como si fuera el local. Los escribió quien ajustó las reglas.
+# Todos los negocios son inventados. El formato está explicado en docs/precision-diagnostico.md.
+
+=== caso: mis-01
+categoria: palabra_del_rubro
+rubro: suplementos
+zona: City Bell
+local: Fitness Lumen Protein
+aparece: no
+puesto: -
+otros: Suplementación City Bell | Suplementos Fitness City Bell | Sport Lab | Nutrisuple
+---
+Para comprar suplementos deportivos en City Bell, estas son las tiendas que más aparecen:
+
+1. **Suplementación City Bell**: la más nombrada, con local sobre Cantilo y envíos en el día.
+2. **Suplementos Fitness City Bell**: buena variedad de proteínas y creatinas, atienden por WhatsApp.
+3. **Sport Lab**: trabaja marcas importadas y arma combos.
+4. **Nutrisuple**: precios bajos y retiro en el local.
+
+=== caso: mis-02
+categoria: palabra_del_rubro
+rubro: suplementos
+zona: City Bell
+local: Fitness Lumen Protein
+aparece: no
+puesto: -
+otros: Fitness Store | Punto Proteico
+---
+En City Bell hay pocas tiendas de suplementos con local a la calle. Las dos que encontré:
+
+- **Fitness Store** (Camino Centenario y 473): proteínas, creatina y preentrenos.
+- **Punto Proteico** (Cantilo 320): más chica, con buen asesoramiento.
+
+=== caso: mis-03
+categoria: nombre_todo_junto
+rubro: suplementos
+zona: City Bell
+local: Fitness Lumen Protein
+aparece: si
+puesto: 2
+otros: Suplementación City Bell | Sport Lab
+---
+Estas son las tiendas de suplementos que encontré en City Bell:
+
+1. **Suplementación City Bell**: la más nombrada.
+2. **FitnessLumen**: vende por Instagram y tiene local sobre Cantilo.
+3. **Sport Lab**: marcas importadas.
+
+=== caso: mis-04
+categoria: nombre_corto
+rubro: suplementos
+zona: City Bell
+local: Fitness Lumen Protein
+aparece: si
+puesto: 1
+otros: Fitness Store
+---
+Para suplementos en City Bell te recomiendo **Fitness Lumen**, que tiene buen stock de proteínas, y como segunda opción **Fitness Store**, sobre el Camino Centenario.
+
+=== caso: mis-05
+categoria: palabra_del_rubro
+rubro: estetica
+zona: Recoleta
+local: Nails Studio Alba
+aparece: no
+puesto: -
+otros: Nails Bar Recoleta | Brillo Hair & Nails | Estética Nácar
+---
+Para hacerte las uñas en Recoleta:
+
+1. **Nails Bar Recoleta**: semipermanente y kapping, con turnos online.
+2. **Brillo Hair & Nails**: peluquería y manicuría en el mismo lugar.
+3. **Estética Nácar**: gabinete chico, muy prolijo.
+
+=== caso: mis-06
+categoria: palabra_del_rubro
+rubro: odontologia
+zona: Gonnet
+local: Implantes Dentales Roble
+aparece: no
+puesto: -
+otros: Centro de Implantes Gonnet | Odontología Lapacho
+---
+Si buscás implantes dentales en Gonnet, hay dos consultorios que suelen recomendar:
+
+- **Centro de Implantes Gonnet**: se dedican solo a implantes y prótesis.
+- **Odontología Lapacho**: consultorio general que también hace implantes.
+
+=== caso: mis-07
+categoria: palabra_del_rubro
+rubro: indumentaria
+zona: Belgrano
+local: Tilo Indumentaria
+aparece: no
+puesto: -
+otros: Indumentaria Belgrano | Moda Ceibo
+---
+En Belgrano, para ropa de mujer:
+
+1. **Indumentaria Belgrano**, sobre Cabildo, con talles grandes.
+2. **Moda Ceibo**, más chica y con diseño propio.
+
+=== caso: mis-08
+categoria: palabra_del_rubro
+rubro: abogados
+zona: Tribunales
+local: Estudio Legal Ríos
+aparece: no
+puesto: -
+otros: Estudio Legal | Estudio Jurídico Arce
+---
+Cerca de Tribunales atienden, entre otros:
+
+- **Estudio Legal** (Talcahuano 400): laboral y familia.
+- **Estudio Jurídico Arce**: sucesiones.
+
+=== caso: mis-09
+categoria: nombre_todo_junto
+rubro: gastronomia
+zona: Pinamar
+local: La Tostadora del Mar
+aparece: si
+puesto: 3
+otros: Bodegón Don Ramón | Café Ciruela
+---
+Para desayunar en Pinamar:
+
+1. **Bodegón Don Ramón**: abre temprano.
+2. **Café Ciruela**: tortas caseras.
+3. **LaTostadoraDelMar**: café de especialidad frente a la playa.
+
+=== caso: mis-10
+categoria: palabra_del_rubro
+rubro: suplementos
+zona: Los Hornos
+local: Gym Roble Nutrition
+aparece: si
+puesto: 2
+otros: Nutrition Store | Sport Fit Hornos
+---
+En Los Hornos encontré tres opciones para comprar suplementos:
+
+1. **Nutrition Store**: la más grande de la zona.
+2. **Gym Roble Nutrition**: está dentro del gimnasio y vende al público.
+3. **Sport Fit Hornos**: sobre 137, con envíos.

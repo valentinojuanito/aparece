@@ -93,3 +93,44 @@ def test_nombres_genericos_de_salud_y_estetica():
     negocios = ["Centro Odontológico Caballito", "Armonident"]
     assert buscar_local("Consultorio Odontológico Caballito", negocios, "", zona="Caballito") == (False, None)
     assert tipo_de_fuente("doctoralia.com.ar") == "Directorios"
+
+
+def test_una_palabra_del_rubro_no_alcanza_para_ser_el_mismo_local():
+    """Visto en una corrida real: otra tienda que compartía «Fitness» con el local se contó como si fuera el local."""
+    local, zona = "Fitness Lumen Protein", "City Bell"
+    assert not es_el_mismo(local, "Suplementos Fitness City Bell", zona)
+    assert not es_el_mismo(local, "Fitness Store", zona)
+    assert not es_el_mismo(local, "Fitnes Store", zona), "mal escrita sigue siendo la palabra del rubro"
+    assert not es_el_mismo(local, "Protein Fitness", zona), "dos del rubro salteadas tampoco"
+    # Pasa en todos los rubros, no solo en suplementos.
+    assert not es_el_mismo("Gym Roble Nutrition", "Nutrition Store")
+    assert not es_el_mismo("Nails Studio Alba", "Nails Bar")
+    assert not es_el_mismo("Implantes Dentales Roble", "Centro de Implantes Gonnet", "Gonnet")
+    assert not es_el_mismo("Tilo Indumentaria", "Indumentaria Belgrano", "Belgrano")
+    assert not es_el_mismo("Estudio Legal Ríos", "Estudio Legal")
+    assert not es_el_mismo("Estética Laser", "Centro Laser")
+
+    # Lo que tiene que seguir siendo el mismo local.
+    assert es_el_mismo(local, "Fitness Lumen", zona)
+    assert es_el_mismo(local, "Lumen", zona)
+    assert es_el_mismo(local, "Tienda Fitness Lumen Protein", zona)
+    assert es_el_mismo("Sport Nutrition Center", "Sport Nutrition"), "dos palabras seguidas del nombre sí alcanzan"
+    assert es_el_mismo("Sport Nutrition", "Sport Nutrition City Bell", zona)
+    assert es_el_mismo("Punto Fit", "Suplementos Punto Fit")
+    assert es_el_mismo("Nails", "Nails Recoleta", "Recoleta"), "si la palabra del rubro es todo el nombre, vale"
+    assert es_el_mismo("Sport Nutrition", "Nutrition Sport"), "las mismas palabras en otro orden"
+    # Ante la duda, no: la respuesta le suma una palabra al nombre cargado.
+    assert not es_el_mismo("Fitness Lumen", "Fitness Lumen Protein", zona)
+
+
+def test_el_nombre_todo_junto_es_el_mismo_local():
+    assert es_el_mismo("Fitness Lumen Protein", "FitnessLumen", "City Bell")
+    assert es_el_mismo("Fitness Lumen Protein", "@fitnesslumen", "City Bell")
+    assert es_el_mismo("Fitness Lumen Protein", "FitnessLumenProtein")
+    assert es_el_mismo("La Tostadora del Mar", "LaTostadoraDelMar")
+    assert es_el_mismo("Bar Tilo", "BarTilo")
+    assert es_el_mismo("Casablanca", "Casa Blanca"), "también al revés: el local cargado todo junto"
+    assert not es_el_mismo("Fitness Lumen Protein", "FitnessStore")
+    assert not es_el_mismo("Fitness Lumen Protein", "LumenStudioPilates")
+    assert not es_el_mismo("La Casa de Juan", "Lacasa"), "todo junto no vuelve suficiente a un nombre corto"
+    assert not es_el_mismo("Estética Casa Nova", "Dra. Casanova"), "con un título adelante es un apellido"
