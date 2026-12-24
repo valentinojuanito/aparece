@@ -54,3 +54,7 @@ services:
         sync: false
       - key: NEXT_PUBLIC_WHATSAPP_NUMERO
         value: "5492216065005"
+      # Dirección pública de las reservas: de ahí salen «Probalo como paciente», el QR y «Privacidad» de la portada.
+      # Se carga a mano en el panel (docs/deploy.md); sin ella, la portada no los muestra.
+      - key: RESERVAS_WEB_URL
+        sync: false

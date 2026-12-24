@@ -1,0 +1,57 @@
+# Tests de la API, compilación de la web y pruebas de la portada en cada PR a «main».
+name: Tests de Aparecé
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: El codificador de QR
+        run: node --experimental-strip-types scripts/probar-qr.mjs
+      # Playwright no va en package.json: se instala solo para esta corrida.
+      - name: Playwright y su Chromium
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Sin la dirección de las reservas (no salen el QR ni «Probalo como paciente»)
+        run: npm run build && node --experimental-strip-types scripts/probar-portada.mjs
+      - name: Con la dirección de las reservas (inventada)
+        env:
+          RESERVAS_WEB_URL: https://reservas.example.com
+        run: npm run build && node --experimental-strip-types scripts/probar-portada.mjs

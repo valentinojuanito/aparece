@@ -20,11 +20,12 @@ import {
   numeroContacto,
   planes,
   precioPrimerMes,
+  quienReserva,
   textoContratar,
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
-import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA } from "@/lib/portada";
+import { ID_EJEMPLO, MENSAJE_DIAGNOSTICO, NOTA_PRECIOS, OFERTA_PUBLICA, PRECIOS_AFUERA, RESERVAS_BETA } from "@/lib/portada";
 
 // Informe público para el dueño del local. Se abre desde el link que le llega por WhatsApp,
 // se descarga como PDF desde el celular y se imprime en A4.
@@ -400,7 +401,7 @@ function Informe() {
               </p>
             )}
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              {planes(oferta).map((p) => (
+              {planes(oferta, quienReserva(d.rubro)).map((p) => (
                 <div key={p.nombre} className="flex flex-col rounded-2xl bg-white/10 p-5">
                   <h3 className="titular text-lg font-semibold">Plan {p.nombre}</h3>
                   <p className="mt-1 text-[26px] font-bold tabular-nums">
@@ -417,13 +418,13 @@ function Informe() {
                       Primer mes: <strong className="tabular-nums">{precioPrimerMes(p.precio)}</strong> con la promo
                     </p>
                   )}
-                  {esEjemplo && PRECIOS_AFUERA[p.nombre] && (
+                  {esEjemplo && PRECIOS_AFUERA[p.clave] && (
                     <p className="mt-1 text-sm text-white/85">
-                      Fuera de Argentina: <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].mes}</span> por
+                      Fuera de Argentina: <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.clave].mes}</span> por
                       mes
                       <span className="block">
                         Primer mes:{" "}
-                        <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].primerMes}</span> con
+                        <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.clave].primerMes}</span> con
                         el 50% de descuento
                       </span>
                     </p>
@@ -451,7 +452,10 @@ function Informe() {
                 </div>
               ))}
             </div>
-            {esEjemplo && <p className="mt-4 max-w-[70ch] text-sm leading-relaxed text-white/75">{NOTA_PRECIOS}</p>}
+            <p className="mt-4 max-w-[70ch] text-sm leading-relaxed text-white/85">
+              {RESERVAS_BETA.titulo}. {RESERVAS_BETA.detalle}
+            </p>
+            {esEjemplo && <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-white/75">{NOTA_PRECIOS}</p>}
             {esEjemplo && contacto && (
               <a
                 href={linkWhatsApp(MENSAJE_DIAGNOSTICO, contacto)}

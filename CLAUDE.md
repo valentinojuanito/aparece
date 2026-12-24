@@ -1,13 +1,15 @@
 # Aparecé
 
-Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía, odontología y estética en La Plata y CABA, y gastronomía en Pinamar. Planes: Medición ($45.000 por mes) y Gestión ($150.000 por mes), mes a mes y sin mínimo, con 50% de descuento el primer mes para los primeros 10 clientes en el plan mensual. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. Gestión es ficha de Google, reseñas, preguntas frecuentes y directorios: no armamos webs ni manejamos redes.
+Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora si un negocio aparece en las respuestas de ChatGPT, Gemini, Claude, Copilot y el Modo IA de Google. Primeros clientes: gastronomía, odontología y estética en La Plata y CABA, y gastronomía en Pinamar. Planes: Aparecer ($45.000 por mes; antes «Medición», que sigue siendo su nombre en el código) y Gestión ($150.000 por mes), mes a mes y sin mínimo, con 50% de descuento el primer mes para los primeros 10 clientes en el plan mensual. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. Las reservas (link, QR o IA) están en beta: gratis hasta el 31/3/2027 y después incluidas en los dos planes; desde el cuarto profesional, $15.000 por mes cada uno. Gestión es ficha de Google, reseñas, preguntas frecuentes y directorios: no armamos webs ni manejamos redes.
 
 ## Sitio
 
 - `/`: portada pública para clientes (se vende 100% online). Estática, sin llamadas a la API. Precios y condiciones en `web/lib/portada.ts`.
 - `/admin`: panel interno con la clave (`ADMIN_CLAVE`).
 - `/informe/?id=…`: informe público del dueño; esos links no se rompen nunca. `?id=ejemplo` lee `web/public/informe-ejemplo.json`.
-- Si cambian precios o condiciones, cambian juntos `web/lib/portada.ts` (incluye `PRECIOS_AFUERA`, en dólares y euros), `planes()` en `web/lib/informe.ts`, la API (`PRECIO_*`, `PROMO`) y el kit. El precio anual lo calcula `precioAnual()` (10 meses). `/llms.txt` (`web/app/llms.txt/route.ts`) y la pregunta frecuente de precios se arman solos con `portada.ts`. La garantía de devolución es solo para Medición.
+- Si cambian precios o condiciones, cambian juntos `web/lib/portada.ts` (incluye `PRECIOS_AFUERA`, en dólares y euros), `planes()` en `web/lib/informe.ts`, la API (`PRECIO_*`, `PROMO`) y el kit. El precio anual lo calcula `precioAnual()` (10 meses). `/llms.txt` (`web/app/llms.txt/route.ts`) y la pregunta frecuente de precios se arman solos con `portada.ts`. La garantía de devolución es solo para Aparecer.
+- El plan de $45.000 se llama «Aparecer» en todo lo que ve un cliente (`Plan.nombre`). «Medición» queda solo como clave interna: `Plan.clave`, `PRECIOS_AFUERA`, `precio_medicion` y `PRECIO_MEDICION` no se renombran.
+- Reservas en la portada: son dibujos con los datos del Consultorio Demo, y lo dicen. El botón «Probalo como paciente», el QR y el link de privacidad salen de `RESERVAS_WEB_URL` (`web/lib/reservas.ts`, `docs/deploy.md`); sin esa variable no se muestran. Las reservas con IA hoy funcionan con Claude: no sumar otros motores. Las señas todavía no están activas en la beta. No mostrar funciones que no estén publicadas, ni testimonios, ni cifras de resultados. Lo controla `web/scripts/probar-portada.mjs`.
 - Redes de Aparecé: `REDES` en `web/lib/portada.ts` (pie de la portada, JSON-LD y `/llms.txt`). En la bio de cada red va el link con `?r=`: `aparece.com.ar/?r=tiktok` (también `instagram`, `youtube`, `linkedin` o `tt`, `ig`, `yt`, `li`); así el WhatsApp de la portada dice «vengo de TikTok…» y se sabe de dónde llega cada consulta. Sin `?r=` queda el mensaje de siempre.
 - Imagen para compartir: `web/public/compartir.png` (1200×630).
 
@@ -22,6 +24,7 @@ Producto de Oblicua Labs, el venture studio de Valentino. Aparecé mide y mejora
 - API: `cd api && uvicorn app.main:app --reload --port 8000`
 - Tests: `cd api && pytest` (tienen que pasar antes de dar algo por terminado)
 - Web: `cd web && npm run dev`; antes de terminar, `npm run build` (incluye lint y tipos)
+- Portada: después de `npm run build`, `node scripts/probar-qr.mjs` y `node scripts/probar-portada.mjs` (este usa Playwright, que no está en `package.json`: `npm i --no-save playwright` o `PLAYWRIGHT=/ruta`)
 
 ## Reglas del producto
 

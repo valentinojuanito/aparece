@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   output: "export",
   trailingSlash: true,
   images: { unoptimized: true },
+  // La dirección pública del puente de reservas: la misma variable que en sus servicios, sin NEXT_PUBLIC_ (no es
+  // secreta). Queda fija al compilar; la usa web/lib/reservas.ts.
+  env: { RESERVAS_WEB_URL: process.env.RESERVAS_WEB_URL ?? "" },
 };
 
 export default nextConfig;

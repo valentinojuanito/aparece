@@ -1,0 +1,435 @@
+/* Portada (/). Las medidas salen del diseño aprobado. Los colores son los del sitio (globals.css) más los tonos de las
+   ilustraciones; el coral (--color-coral) es solo fondo o borde, nunca color de texto.
+   Todo lo que se repite está acá con el prefijo «p-»; lo que aparece una sola vez va con clases de Tailwind en el JSX. */
+
+.portada {
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--color-tinta);
+  background: #ffffff;
+  overflow-x: clip;
+}
+
+/* El foco se ve en los dos fondos: violeta sobre lo claro, coral sobre lo oscuro. */
+.portada :focus-visible {
+  outline: 3px solid var(--color-marca);
+  outline-offset: 3px;
+}
+.portada .p-oscuro :focus-visible {
+  outline-color: var(--color-coral);
+}
+
+.p-contenedor {
+  box-sizing: border-box;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding-left: max(5vw, 20px);
+  padding-right: max(5vw, 20px);
+}
+
+.p-seccion {
+  padding-top: clamp(68px, 9vw, 128px);
+  padding-bottom: clamp(68px, 9vw, 128px);
+}
+
+.p-h1 {
+  margin: 0;
+  font-size: clamp(44px, 7vw, 92px);
+  line-height: 0.98;
+  font-weight: 770;
+  font-variation-settings: "wdth" 114;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.p-h2 {
+  margin: 0;
+  font-size: clamp(33px, 4.7vw, 60px);
+  line-height: 1.04;
+  font-weight: 750;
+  font-variation-settings: "wdth" 112;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.p-h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+/* --- Botones --- */
+
+.p-boton {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 12px 26px;
+  border: 0;
+  border-radius: 16px;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  background: #ffffff;
+  color: var(--color-marca);
+  transition: transform 0.15s;
+}
+.p-boton:active {
+  transform: scale(0.98);
+}
+.p-boton-contorno {
+  background: transparent;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+.p-boton-plan {
+  box-shadow: inset 0 0 0 2px #d9c8fb;
+}
+.p-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* --- El celular de las ilustraciones: todo en em, para que se achique entero en pantallas angostas --- */
+
+.p-celu {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 23em;
+  max-width: 100%;
+  height: 43em;
+  /* En menos de 385 px de ancho, el celular entra justo entre los márgenes de la página. */
+  font-size: min(15px, calc((100vw - 40px) / 23));
+  line-height: 1.35;
+  color: var(--color-tinta);
+  border-radius: 3.2em;
+  background: #17102a;
+  padding: 0.5em;
+  box-shadow:
+    inset 0 0 0 0.12em #6b5f86,
+    0 2.4em 4.5em -1.2em rgba(18, 10, 40, 0.75);
+}
+.p-celu-pantalla {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 2.7em;
+  background: var(--color-papel);
+}
+.p-celu-camara {
+  position: absolute;
+  top: 0.85em;
+  left: 50%;
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: -0.42em;
+  border-radius: 50%;
+  background: #17102a;
+}
+
+.p-etiqueta {
+  display: inline-block;
+  border-radius: 2em;
+  padding: 0.2em 0.75em;
+  font-size: 0.82em;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* La agenda del dueño */
+.p-agenda {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.7em;
+  padding: 2.7em 1.1em 1.3em;
+}
+.p-agenda-dia {
+  font-size: 1.36em;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.p-chico {
+  font-size: 0.9em;
+  color: var(--color-tinta-2);
+}
+.p-fila {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: 0.55em;
+}
+.p-fila-hora {
+  padding-top: 0.6em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.p-turno {
+  border: 1px solid var(--color-borde);
+  border-radius: 1em;
+  padding: 0.6em 0.85em;
+  background: #ffffff;
+}
+.p-turno-nuevo {
+  border-color: var(--color-marca);
+  background: var(--color-marca);
+  color: #ffffff;
+  box-shadow: 0 0 0 0.26em var(--color-coral);
+}
+.p-turno-nuevo .p-chico {
+  color: var(--color-marca-claro);
+}
+.p-turno-ocupado {
+  border-color: #cfc4e4;
+  background: #ece6f7;
+}
+.p-turno-rayado {
+  border: 1px dashed #b9add2;
+  background: repeating-linear-gradient(135deg, #ece6f7 0, #ece6f7 0.5em, var(--color-papel) 0.5em, var(--color-papel) 1em);
+  color: var(--color-tinta-2);
+}
+.p-turno-arriba {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  font-weight: 700;
+}
+
+/* La hoja que sube desde abajo (ocupar un horario, recordar) */
+.p-velo {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(28, 21, 48, 0.55);
+}
+.p-hoja {
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.8em;
+  width: 100%;
+  border-radius: 1.6em 1.6em 0 0;
+  padding: 1.3em 1.1em 1.6em;
+  background: #ffffff;
+}
+.p-opcion {
+  box-sizing: border-box;
+  border: 1px solid #a79dbd;
+  border-radius: 0.8em;
+  padding: 0.66em 0;
+  background: #ffffff;
+  font-weight: 650;
+  text-align: center;
+}
+.p-opcion-elegida,
+.p-accion {
+  border-color: var(--color-marca);
+  background: var(--color-marca);
+  color: #ffffff;
+}
+.p-accion {
+  box-sizing: border-box;
+  border: 1px solid var(--color-marca);
+  border-radius: 0.95em;
+  padding: 0.85em 0.6em;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* El chat con el asistente */
+.p-globo {
+  border-radius: 1.25em 1.25em 1.25em 0.35em;
+  border: 1px solid var(--color-borde);
+  padding: 0.85em 0.95em;
+  background: #ffffff;
+  color: var(--color-tinta);
+  display: grid;
+  gap: 0.65em;
+}
+.p-globo-mio {
+  align-self: flex-end;
+  max-width: 86%;
+  border: 0;
+  border-radius: 1.25em 1.25em 0.35em 1.25em;
+  padding: 0.72em 0.95em;
+  background: var(--color-marca);
+  color: #ffffff;
+  display: block;
+}
+.p-hora {
+  min-height: 44px;
+  border: 1px solid #a79dbd;
+  border-radius: 0.8em;
+  padding: 0;
+  background: #ffffff;
+  color: var(--color-tinta);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.p-hora[aria-pressed="true"] {
+  border-color: var(--color-marca);
+  background: var(--color-marca);
+  color: #ffffff;
+}
+
+/* --- La escena del encabezado: chat, tarjeta coral y agenda --- */
+
+.p-escena {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 640px;
+  margin-top: 52px;
+}
+.p-escena-celu {
+  align-self: flex-start;
+  max-width: 100%;
+}
+.p-ticket {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 250px;
+  margin: 0 -10px;
+  transform: rotate(-3deg);
+}
+.p-ticket-tarjeta {
+  border-radius: 26px;
+  padding: 20px 22px 22px;
+  background: var(--color-coral);
+  color: var(--color-tinta);
+  box-shadow: 0 26px 54px -10px rgba(18, 10, 40, 0.7);
+  animation: p-cae 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+@keyframes p-cae {
+  from {
+    transform: translateY(-26px) rotate(-9deg);
+    opacity: 0.3;
+  }
+}
+
+@media (max-width: 1020px) {
+  .p-escena {
+    flex-direction: column;
+    height: auto;
+  }
+  .p-escena-celu {
+    align-self: center;
+  }
+  .p-ticket {
+    margin: -96px 0 34px;
+  }
+  /* De la agenda se ven las seis filas, hasta el turno de las 17:15: lo que sigue lo tapa el borde del encabezado. */
+  .p-escena-corte {
+    height: 34.6em;
+    overflow: hidden;
+    font-size: min(15px, calc((100vw - 40px) / 23));
+  }
+}
+
+/* --- Tu día: los cuatro botones --- */
+
+.p-paso {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 22px;
+  padding: 18px 22px;
+  background: transparent;
+  color: var(--color-tinta);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.p-paso[aria-pressed="true"] {
+  background: #ffffff;
+}
+.p-paso-titulo {
+  display: block;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.p-paso[aria-pressed="true"] .p-paso-titulo {
+  color: var(--color-marca);
+}
+.p-paso-detalle {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--color-tinta-2);
+}
+
+/* --- Preguntas --- */
+
+.p-pregunta {
+  border-top: 1px solid #c9bfdc;
+}
+.p-pregunta summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 68px;
+  padding: 14px 0;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+.p-pregunta summary::-webkit-details-marker {
+  display: none;
+}
+.p-pregunta-mas {
+  flex: none;
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 400;
+  color: var(--color-marca);
+  transition: transform 0.15s;
+}
+.p-pregunta[open] .p-pregunta-mas {
+  transform: rotate(45deg);
+}
+
+/* --- En el celular: una columna y botones de ancho completo --- */
+
+@media (max-width: 700px) {
+  .p-menu {
+    display: none;
+  }
+  .p-boton {
+    width: 100%;
+  }
+}
+
+.p-adorno-hora::before {
+  content: attr(data-hora);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portada *,
+  .portada *::before,
+  .portada *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

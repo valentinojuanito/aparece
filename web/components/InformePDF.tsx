@@ -15,11 +15,12 @@ import {
   numeroContacto,
   planes,
   precioPrimerMes,
+  quienReserva,
   textoContratar,
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
-import { ID_EJEMPLO, NOTA_PRECIOS, PRECIOS_AFUERA } from "@/lib/portada";
+import { ID_EJEMPLO, NOTA_PRECIOS, PRECIOS_AFUERA, RESERVAS_BETA } from "@/lib/portada";
 
 const MARCA = "#5b21b6";
 const TINTA = "#0f172a";
@@ -340,7 +341,7 @@ export function InformePDF({ d }: { d: Diagnostico }) {
               </Text>
             ) : null}
             <View style={[s.fila, { marginTop: 10 }]}>
-              {planes(oferta).map((p, i) => (
+              {planes(oferta, quienReserva(d.rubro)).map((p, i) => (
                 <View
                   key={p.nombre}
                   style={{ flex: 1, backgroundColor: "#6d3cc4", borderRadius: 8, padding: 10, marginLeft: i ? 10 : 0 }}
@@ -356,10 +357,10 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                       Primer mes: {precioPrimerMes(p.precio)} con la promo
                     </Text>
                   ) : null}
-                  {esEjemplo && PRECIOS_AFUERA[p.nombre] ? (
+                  {esEjemplo && PRECIOS_AFUERA[p.clave] ? (
                     <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 3, lineHeight: 1.35 }}>
-                      Fuera de Argentina: {PRECIOS_AFUERA[p.nombre].mes} por mes. Primer mes:{" "}
-                      {PRECIOS_AFUERA[p.nombre].primerMes} con el 50% de descuento
+                      Fuera de Argentina: {PRECIOS_AFUERA[p.clave].mes} por mes. Primer mes:{" "}
+                      {PRECIOS_AFUERA[p.clave].primerMes} con el 50% de descuento
                     </Text>
                   ) : null}
                   {p.condicion ? (
@@ -386,8 +387,11 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                 </View>
               ))}
             </View>
+            <Text style={{ fontSize: 8, color: "#ede9fe", marginTop: 8, lineHeight: 1.35 }}>
+              {RESERVAS_BETA.titulo}. {RESERVAS_BETA.detalle}
+            </Text>
             {esEjemplo ? (
-              <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 8, lineHeight: 1.35 }}>
+              <Text style={{ fontSize: 8, color: "#ddd6fe", marginTop: 4, lineHeight: 1.35 }}>
                 {NOTA_PRECIOS}
               </Text>
             ) : null}
