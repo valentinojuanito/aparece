@@ -30,8 +30,8 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    agenda, alta, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas, llave_agenda,
-    metricas, pagina, recordar, reservas, resumen, salud, turnera, turnera_base, turnera_texto, ver_telefono,
+    agenda, alta, ausencias, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas,
+    llave_agenda, metricas, pagina, recordar, reservas, resumen, salud, turnera, turnera_base, turnera_texto, ver_telefono,
 )
 from .agendas import flujo as agendas, google_conexion, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
@@ -616,6 +616,122 @@ def abrir_dias_desde_la_agenda(negocio_id: str, cierre_id: str, x_agenda: str | 
     try:
         _solo_el_dueno(negocio_id, x_agenda)
         return bloqueos.abrir(cierre_id, negocio_id=negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+# --- «No atiendo» (ausencias.py): todo con la llave del dueño ---
+
+
+@router.get("/negocios/{negocio_id}/agenda/ausencias", response_model=ausencias.Ausencias,
+            dependencies=[Depends(_limite_lectura)])
+def ver_ausencias(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Las ausencias que vienen (del negocio o de un profesional) y los turnos que hay que mover."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.ver(negocio_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/ausencias/vista", response_model=ausencias.VistaPrevia,
+             dependencies=[Depends(_limite_escritura)])
+def ver_antes_de_guardar_una_ausencia(negocio_id: str, cuerpo: ausencias.AusenciaNueva,
+                                      x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Antes de guardar: el resumen («Dr. Luis no atiende del 11 al 22 de enero») y los turnos ya dados que caen
+    adentro, con la hora, el servicio y la inicial. No cambia nada."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.vista_previa(negocio_id, cuerpo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/ausencias", response_model=ausencias.Ausencias, status_code=201,
+             dependencies=[Depends(_limite_escritura)])
+def cargar_una_ausencia(negocio_id: str, cuerpo: ausencias.AusenciaConTurnos,
+                        x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """«No atiendo»: quién, desde, hasta, todo el día o unas horas, y si se repite. Ningún turno ya dado se cancela ni
+    se mueve solo: con «turnos» se dice qué se hace con cada uno."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.cargar(negocio_id, cuerpo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/ausencias/hoy", response_model=ausencias.HoyNoLlego,
+             dependencies=[Depends(_limite_escritura)])
+def hoy_no_llego(negocio_id: str, cuerpo: ausencias.QuienNoLlega,
+                 x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """«Hoy no llego»: cierra desde ahora hasta el fin del día, para un profesional o para todos, y devuelve los turnos
+    de hoy por hora. No cancela ninguno ni le avisa a nadie: cada aviso lo manda el dueño."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.hoy_no_llego(negocio_id, cuerpo.recurso_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.put("/negocios/{negocio_id}/agenda/ausencias/{ausencia_id}", response_model=ausencias.Ausencias,
+            dependencies=[Depends(_limite_escritura)])
+def cambiar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo: ausencias.AusenciaConTurnos,
+                         x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Editar una ausencia: valen los datos nuevos enteros."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.cambiar(negocio_id, ausencia_id, cuerpo)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/ausencias/{ausencia_id}/vista", response_model=ausencias.VistaPrevia,
+             dependencies=[Depends(_limite_escritura)])
+def ver_antes_de_cambiar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo: ausencias.AusenciaNueva,
+                                      x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Lo mismo que la vista de antes de guardar, para una ausencia que se está editando (puede haber empezado ya)."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.vista_previa(negocio_id, cuerpo, ausencia_id=ausencia_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/ausencias/{ausencia_id}/acortar", response_model=ausencias.Ausencias,
+             dependencies=[Depends(_limite_escritura)])
+def acortar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo: ausencias.HastaCuando,
+                         x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """«Vuelvo antes»: el nuevo último día. Lo que se abre se le ofrece a la lista de espera."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.acortar(negocio_id, ausencia_id, cuerpo.hasta)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/ausencias/{ausencia_id}/baja", response_model=ausencias.Ausencias,
+             dependencies=[Depends(_limite_escritura)])
+def borrar_una_ausencia(negocio_id: str, ausencia_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Borra una ausencia: esos horarios vuelven a ofrecerse y sus turnos dejan de estar pendientes."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        return ausencias.borrar(negocio_id, ausencia_id)
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/ausencia", response_model=ausencias.Ausencias,
+             dependencies=[Depends(_limite_escritura)])
+def elegir_que_se_hace_con_un_turno(negocio_id: str, reserva_id: str, cuerpo: ausencias.Eleccion,
+                                    x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """Desde los pendientes de la agenda: «Lo atiendo igual», «Lo atiende otro profesional» o «Hay que moverlo» para un
+    turno de SU negocio que cae en una ausencia. Pasarlo a otro profesional no le avisa a la persona: eso lo hace el
+    dueño."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        if cuerpo.reserva_id != reserva_id:
+            raise HTTPException(422, "El turno del cuerpo no es el de la dirección.")
+        return ausencias.elegir(negocio_id, reserva_id, cuerpo)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

@@ -143,6 +143,36 @@ def vigentes(dia: date) -> tuple:
     return (or_(Regla.vale_desde.is_(None), Regla.vale_desde <= dia), or_(Regla.vale_hasta.is_(None), Regla.vale_hasta >= dia))
 
 
+def veces(excepcion: Excepcion, desde: datetime, hasta: datetime):
+    """Cada vez [inicio, fin) que esa excepción toca el rango [desde, hasta). Una que no se repite da una sola o ninguna;
+    una que se repite, una por semana (o cada dos) hasta su último día. En Argentina no hay cambio de hora: sumar días
+    en UTC es sumar días de Buenos Aires."""
+    if not excepcion.repite_cada:
+        if excepcion.hasta > desde and excepcion.desde < hasta:
+            yield excepcion.desde, excepcion.hasta
+        return
+    paso = timedelta(days=excepcion.repite_cada)
+    n = max(0, (desde - excepcion.hasta) // paso)
+    while True:
+        inicio, fin = excepcion.desde + paso * n, excepcion.hasta + paso * n
+        if inicio >= hasta or (excepcion.repite_hasta is not None
+                               and inicio.astimezone(ZONA_HORARIA).date() > excepcion.repite_hasta):
+            return
+        if fin > desde:
+            yield inicio, fin
+        n += 1
+
+
+def cierres_entre(s, negocio_id: str, desde: datetime, hasta: datetime, *, de: tuple = ()) -> list[tuple]:
+    """(excepción, inicio, fin) de cada vez que una excepción del negocio toca [desde, hasta), con las que se repiten ya
+    abiertas. Es la única lectura de «cuándo no se atiende»: la usan el motor, la agenda y las ausencias. «de» suma
+    condiciones (por ejemplo, de qué recurso)."""
+    excepciones = s.scalars(select(Excepcion).where(
+        Excepcion.negocio_id == negocio_id, Excepcion.desde < hasta,
+        or_(Excepcion.repite_cada > 0, Excepcion.hasta > desde), *de).order_by(Excepcion.desde, Excepcion.id)).all()
+    return [(e, inicio, fin) for e in excepciones for inicio, fin in veces(e, desde, hasta)]
+
+
 def horarios_libres(s, servicio: Servicio, desde: date, hasta: date, *, ahora: datetime | None = None,
                     sin_aprobar: bool = False) -> list[Horario]:
     """Los horarios en que se puede reservar el servicio entre dos días de Buenos Aires (los dos incluidos), por recurso.
@@ -185,12 +215,9 @@ def _dia_por_dia(s, servicio: Servicio, desde: date, hasta: date, *, ahora: date
     minimo = momento + timedelta(minutes=a.anticipacion_minutos)
 
     atencion = leer_atencion(s, ids, primer_dia, ultimo_dia)
-    excepciones = s.execute(
-        select(Excepcion.recurso_id, Excepcion.desde, Excepcion.hasta).where(
-            Excepcion.negocio_id == servicio.negocio_id, Excepcion.hasta > rango_desde, Excepcion.desde < rango_hasta,
-            or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id.in_(ids)),
-        )
-    ).all()
+    excepciones = [(e.recurso_id, inicio, fin) for e, inicio, fin in cierres_entre(
+        s, servicio.negocio_id, rango_desde, rango_hasta,
+        de=(or_(Excepcion.recurso_id.is_(None), Excepcion.recurso_id.in_(ids)),))]
     # Ocupado = cualquier bloque, salvo los de una retenida vencida (los mismos que ocupar_bloques puede pisar).
     ocupados = {(recurso_id, inicio) for recurso_id, inicio in s.execute(
         select(Bloque.recurso_id, Bloque.inicio).outerjoin(Reserva, Reserva.id == Bloque.reserva_id).where(
