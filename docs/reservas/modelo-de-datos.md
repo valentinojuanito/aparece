@@ -159,7 +159,9 @@ Un turno que ya estaba en un feriado no cambia: no hay ninguna marca guardada, l
 | `asistencia_deshecha` | Cuándo se deshizo una marca por última vez. Vacía si nunca. |
 | `recordatorio_abierto` | Cuándo tocó el dueño «Recordar» por última vez. Ni el texto ni si lo mandó, que no lo sabemos. Vacía si nunca. |
 | `cliente_nombre`, `cliente_telefono`, `cliente_email` | Lo único que se guarda del cliente final. Al `cliente_email`, si lo dejó, le llegan el turno confirmado (con el código para ver y cancelar) y la cancelación. No hay campos de texto libre: nada de motivos de consulta ni notas. El teléfono se guarda normalizado (`+549` y 10 dígitos) y se muestra enmascarado (`+549******1234`). Entero sale en dos lugares, los dos con la llave del dueño, de a un turno y nunca en un demo: la redirección de «Recordar» y la respuesta de «Ver teléfono». En ningún mail. |
-| `reprograma_de` | Si es una reprogramación, la reserva anterior. |
+| `reprograma_de` | Si es un turno que se pasó de horario (`reprogramar.py`), la reserva anterior. |
+| `reemplazada_por` | (Reprogramar.) En la reserva anterior, el número de la que la reemplazó. Queda `cancelada`, pero no es una cancelación: no cuenta en las métricas ni sale en la agenda. |
+| `cambios` | (Reprogramar.) Cuántas veces la persona ya cambió este turno por su cuenta, contando toda la cadena. Puede una. Los cambios que pide el negocio con su link no suman. |
 | `se_atiende_igual` | Cuándo dijo el dueño «Lo atiendo igual» de un turno que cae en una ausencia suya (`ausencias.py`). Vacío: si cae en una ausencia, hay que moverlo y la agenda lo muestra arriba de todo. |
 | `espera_id` | (Lista de espera.) Si el turno salió de la lista de espera, la espera a la que se le ofreció. Vacía en todas las demás. Una reserva `retenida` con `espera_id` y sin `confirmada_en` es una **oferta**: el horario está guardado 20 minutos para esa persona y todavía no lo tomó. No es clave foránea (SQLite no deja sacar después una columna que lo sea); el número lo pone solo `espera.py`. |
 | `proveedor_pago`, `id_externo`, `clave_idempotencia` | (Puerta de pagos.) El cobro de la seña: con qué proveedor se creó (hoy siempre `mercadopago`), su id allá (la preferencia; el id del pago está en `res_pagos.mp_payment_id`) y la clave con la que se pidió (`sena-<id>`), que hace que pedirlo de nuevo dé el mismo. Los escribe `reservas.guardar_link` junto con el pago `pendiente`. Vacías en las que no tienen cobro (sin seña, seña simulada) y en las de antes de estas columnas, que si tienen link es de Mercado Pago. |
@@ -222,6 +224,18 @@ Un renglón por cada mail para confirmar que se intentó mandar (`accesos.py`). 
 | `devuelto` | Mercado Pago avisó que ese pago se devolvió o tuvo un contracargo. Si era el `aprobado` de una reserva confirmada cuyo turno todavía no empezó, la reserva sigue confirmada (decide el negocio), `sena_pagada` pasa a `false` y se le avisa (`sena_devuelta`). Si la reserva ya estaba cancelada o el turno ya empezó, queda `devuelto` sin aviso (día 5). Si la reserva tenía además un `pago_doble`, ese pasa a ser el `aprobado`: `sena_pagada` sigue en `true` y no se avisa (día 5). |
 
 Los que no confirman nada (rechazados, de otro monto, moneda o cobrador) no se guardan acá: quedan en el `resultado` del aviso en `res_eventos_mp`. La plata va directo al Mercado Pago del negocio; acá solo queda el registro. Aparecé nunca devuelve plata: anota el pago y le avisa al negocio (`res_avisos`).
+
+Reprogramar (rama `puente-reprogramar`) suma tres columnas, y ninguna toca Mercado Pago:
+
+| Columna | Para qué |
+| --- | --- |
+| `movido_de` | Si la seña pasó a otro turno, el número de la reserva para la que se pagó (la que sigue nombrando Mercado Pago). El pago cambia de `reserva_id` en la misma transacción que cancela la anterior: un pago es de un solo turno a la vez. |
+| `devolver_pedido` | Cuándo la persona canceló, con el link del negocio, un turno con la seña paga que el negocio no podía atender. Mientras no esté hecha, la agenda muestra «Devolver la seña de $X». |
+| `devolucion_hecha` | Cuándo el dueño marcó que ya la devolvió desde su Mercado Pago. Aparecé no la devuelve ni lo comprueba; si Mercado Pago avisa la devolución, el pago pasa a `devuelto` y deja de estar pendiente solo. |
+
+### res_links_de_cambio: el link que manda el negocio para cambiar un turno
+
+Uno por reserva (`reserva_id` único): `negocio_id`, `huella` (sha256 de negocio, reserva y llave; la llave, de 43 caracteres al azar, no se guarda), `vence` (cuando empieza el turno) y `usado`. Lo crea «Avisar por WhatsApp» y lo borra el aviso siguiente. Sirve para una cosa: que esa persona pase ese turno a otro horario o lo cancele.
 
 ### res_eventos_mp: avisos de Mercado Pago
 

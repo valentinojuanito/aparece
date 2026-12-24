@@ -25,7 +25,8 @@ from sqlalchemy import delete, or_, select, update
 from . import disponibilidad, semilla
 from .disponibilidad import ErrorDeConsulta, NoExiste, es_id
 from .modelos import (
-    Acceso, Aviso, Bloque, Bloqueo, CodigoDeEspera, Envio, Espera, Excepcion, FeriadoAbierto, Negocio, Pago, Reserva,
+    Acceso, Aviso, Bloque, Bloqueo, CodigoDeEspera, Envio, Espera, Excepcion, FeriadoAbierto, LinkDeCambio, Negocio,
+    Pago, Reserva,
 )
 from .reservas import _transaccion
 
@@ -58,6 +59,7 @@ def dejar_como_nueva(negocio_id: object, *, ahora: datetime | None = None) -> De
         s.execute(delete(CodigoDeEspera).where(CodigoDeEspera.espera_id.in_(esperas)))
         s.execute(delete(Envio).where(Envio.negocio_id == nid, Envio.espera_id.in_(esperas)))
         s.execute(delete(Espera).where(Espera.negocio_id == nid))
+        s.execute(delete(LinkDeCambio).where(LinkDeCambio.negocio_id == nid))  # también los de reservas que quedan
         a_mano = [b for b in s.scalars(select(Bloqueo.id).where(Bloqueo.negocio_id == nid))
                   if not semilla.es_tomado(nid, b)]
         s.execute(delete(Bloque).where(Bloque.bloqueo_id.in_(a_mano)))
@@ -87,8 +89,11 @@ def _borrar_reservas(s, nid: str) -> tuple[int, int]:
         s.execute(delete(Envio).where(or_(Envio.reserva_id.in_(tanda), Envio.aviso_id.in_(avisos))))
         s.execute(delete(Aviso).where(Aviso.reserva_id.in_(tanda)))
         s.execute(delete(Acceso).where(Acceso.reserva_id.in_(tanda)))
+        s.execute(delete(LinkDeCambio).where(LinkDeCambio.reserva_id.in_(tanda)))
         s.execute(delete(Bloque).where(Bloque.reserva_id.in_(tanda)))
         s.execute(update(Reserva).where(Reserva.reprograma_de.in_(tanda)).values(reprograma_de=None)
+                  .execution_options(synchronize_session=False))
+        s.execute(update(Reserva).where(Reserva.reemplazada_por.in_(tanda)).values(reemplazada_por=None)
                   .execution_options(synchronize_session=False))
         s.execute(delete(Reserva).where(Reserva.id.in_(tanda)))
     return len(ids), len(todas) - len(ids)

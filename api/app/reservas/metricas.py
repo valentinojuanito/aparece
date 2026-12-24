@@ -309,8 +309,10 @@ def _contadores(s, filas, ids, de_prueba, primero: date, ultimo: date) -> None:
 
 
 def _reservas(s, filas, ids, de_prueba, primero: date, ultimo: date, momento: datetime) -> None:
+    # Un turno que se pasó de horario (reprogramar.py) es una sola reserva: cuenta la que quedó, con la fecha en que se
+    # hizo la primera, y no la reemplazada (que no es una cancelación).
     en_rango = and_(Reserva.negocio_id.in_(ids), Reserva.creado >= _a_utc(primero),
-                    Reserva.creado < _a_utc(ultimo + timedelta(days=1)))
+                    Reserva.creado < _a_utc(ultimo + timedelta(days=1)), Reserva.reemplazada_por.is_(None))
     # Los horarios semanales de cada negocio, para saber si se reservó a una hora en que no atiende.
     atiende: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
     for negocio, dia, regla_desde, regla_hasta in s.execute(

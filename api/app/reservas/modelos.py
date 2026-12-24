@@ -350,6 +350,12 @@ class Reserva(Base):
     precio: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sena: Mapped[int] = mapped_column(Integer, default=0)
     reprograma_de: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
+    # Reprogramar (reprogramar.py) = esta reserva se cancela y nace otra con reprograma_de. Acá queda cuál la reemplazó:
+    # así una reprogramada no se cuenta como cancelación ni como reserva nueva. Sin clave foránea (ver espera_id).
+    reemplazada_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Cuántas veces la persona ya cambió este turno por su cuenta, contando toda la cadena. Puede una (reprogramar.py);
+    # los cambios que pide el negocio por una ausencia no suman.
+    cambios: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Cuándo dijo el dueño «Lo atiendo igual» de un turno que cae en una ausencia suya (ausencias.py). Vacío: si cae en
     # una ausencia, hay que moverlo y queda entre los pendientes de la agenda. Nunca cancela ni mueve nada solo.
     se_atiende_igual: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
@@ -617,6 +623,28 @@ class Pago(Base):
     # El link para pagar la seña (el de la preferencia): se guarda para volver a mostrarlo mientras dura la retención.
     link_pago: Mapped[str | None] = mapped_column(Text, nullable=True)
     pagado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # Al reprogramar, la seña pagada pasa al turno nuevo: cambia reserva_id y acá queda el número de la reserva para la
+    # que se pagó. No se toca Mercado Pago ni se crea otro pago: un pago es de un solo turno a la vez.
+    movido_de: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # «Devolver la seña de $X»: la persona canceló desde el link que le mandó el negocio por una ausencia. La devuelve
+    # el dueño desde su Mercado Pago y la marca hecha (Aparecé no mueve plata: regla 1).
+    devolver_pedido: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    devolucion_hecha: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+
+
+class LinkDeCambio(Base):
+    """El link que el dueño le manda a la persona, por WhatsApp, para que pase a otro día un turno que él no va a poder
+    atender (reprogramar.py). Largo, de un solo turno y de un solo uso; se guarda solo su huella y vence cuando empieza
+    el turno. Uno vivo por reserva: pedir otro deja sin efecto el anterior."""
+    __tablename__ = "res_links_de_cambio"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    reserva_id: Mapped[str] = mapped_column(ForeignKey("res_reservas.id"), unique=True)
+    huella: Mapped[str] = mapped_column(String(64))
+    vence: Mapped[datetime] = mapped_column(FechaUTC)
+    usado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
 
 
 class EventoMP(Base):

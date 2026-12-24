@@ -31,7 +31,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import (
     agenda, alta, ausencias, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas,
-    llave_agenda, metricas, pagina, recordar, reservas, resumen, salud, turnera, turnera_base, turnera_texto, ver_telefono,
+    llave_agenda, metricas, pagina, recordar, reprogramar, reservas, resumen, salud, turnera, turnera_base, turnera_texto,
+    ver_telefono,
 )
 from .agendas import flujo as agendas, google_conexion, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
@@ -48,6 +49,7 @@ from .reservas import (
     BaseOcupada, CodigoVencido, ErrorInterno, HorarioOcupado, LimiteDeRetenidas, LimiteSinSena, PoliticaCambio,
     ReservaPublica, TransicionInvalida,
 )
+from .reprogramar import LinkInvalido
 from .textos import limpiar
 
 registro = logging.getLogger(__name__)
@@ -147,6 +149,8 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         # Aparte del 404: solo lo recibe quien tiene el código de esa reserva, y así la página distingue «terminó el
         # turno» de «no existe» sin comparar textos (y no manda a buscar con el teléfono, que tampoco sirve ya).
         return HTTPException(410, str(error))
+    if isinstance(error, LinkInvalido):
+        return HTTPException(401, str(error))
     if isinstance(error, NoExiste):
         return HTTPException(404, str(error))
     if isinstance(error, demo_nueva.NoEsDemo):
@@ -532,6 +536,88 @@ def recordar_desde_la_agenda(negocio_id: str, reserva_id: str, request: Request,
     pagina = _PAGINA.format(titulo="No abrimos WhatsApp", texto=html.escape(f"{error.detail} Cerrá esta pestaña para "
                                                                             "volver a tu agenda."))
     return HTMLResponse(pagina, error.status_code, headers={**(error.headers or {}), **sin_guardar})
+
+
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/aviso-de-cambio", status_code=303,
+             response_class=RedirectResponse)
+def avisar_un_cambio_desde_la_agenda(negocio_id: str, reserva_id: str, request: Request,
+                                     llave: str = Depends(_llave_del_formulario)) -> Response:
+    """«Avisar por WhatsApp»: el dueño abre WhatsApp con el aviso de que no va a poder atender UN turno de SU negocio,
+    ya escrito, con un link para que la persona lo pase a otro horario o lo cancele. No manda nada: lo manda él.
+
+    El mismo mecanismo que el recordatorio: un formulario con la llave de su link en `llave`, que responde 303 a wa.me.
+    El link del mensaje es de ese turno solo, de un solo uso, vence cuando empieza el turno y acá queda solo su huella;
+    pedir el aviso otra vez arma uno nuevo y deja sin efecto el anterior. De a un turno: no hay aviso masivo."""
+    sin_guardar = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    try:
+        _limite_escritura(request)
+        _solo_el_dueno(negocio_id, llave)
+        with reservas.errores_de_la_base():
+            return RedirectResponse(reprogramar.avisar(negocio_id, reserva_id), 303, headers=sin_guardar)
+    except (reservas.ErrorDeConsulta, HTTPException) as falla:
+        error = falla if isinstance(falla, HTTPException) else _http(falla)
+    pagina = _PAGINA.format(titulo="No abrimos WhatsApp", texto=html.escape(f"{error.detail} Cerrá esta pestaña para "
+                                                                            "volver a tu agenda."))
+    return HTMLResponse(pagina, error.status_code, headers={**(error.headers or {}), **sin_guardar})
+
+
+@router.post("/negocios/{negocio_id}/agenda/devoluciones/{pago_id}/hecha", response_model=reprogramar.Devoluciones,
+             dependencies=[Depends(_limite_escritura)])
+def marcar_una_devolucion_hecha(negocio_id: str, pago_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño marca que ya devolvió, desde su Mercado Pago, la seña de un turno que no pudo atender y la persona
+    canceló. Aparecé no mueve plata: solo deja de mostrarla como pendiente. Devuelve las que quedan."""
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        with reservas.errores_de_la_base():
+            return reprogramar.devolucion_hecha(negocio_id, pago_id)
+    except ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+class HorarioNuevo(_Cuerpo):
+    horario_id: str = Field(max_length=200)
+    codigo: str = Field(max_length=64, description="El código para ver y cancelar que la página arma para el turno "
+                                                   "nuevo, como al reservar.")
+
+
+@router.get("/negocios/{negocio_id}/cambios/{reserva_id}", response_model=reprogramar.TurnoParaCambiar,
+            dependencies=[Depends(_limite_lectura)])
+def ver_el_turno_a_cambiar(negocio_id: str, reserva_id: str, response: Response,
+                           x_cambio: str | None = Header(None, alias="X-Cambio")):
+    """El turno que el negocio le pidió mover a la persona, con la llave del link que recibió en X-Cambio (no viaja en
+    la dirección). 401 si la llave no es de ese negocio y ese turno, ya se usó o venció: no dice si el turno existe."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        with reservas.errores_de_la_base():
+            return reprogramar.ver_con_el_link(negocio_id, reserva_id, x_cambio)
+    except ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/cambios/{reserva_id}", response_model=reprogramar.TurnoCambiado,
+             dependencies=[Depends(_limite_escritura)])
+def cambiar_con_el_link(negocio_id: str, reserva_id: str, cuerpo: HorarioNuevo,
+                        x_cambio: str | None = Header(None, alias="X-Cambio")):
+    """La persona pasa ese turno a otro horario del mismo servicio, con su seña si la había pagado. Una sola operación:
+    si el horario nuevo ya no está (409), el turno queda como estaba y el link sigue sirviendo."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        with reservas.errores_de_la_base():
+            return reprogramar.con_el_link(negocio_id, reserva_id, x_cambio, cuerpo.horario_id, codigo=cuerpo.codigo)
+    except ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/cambios/{reserva_id}/cancelacion", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
+def cancelar_con_el_link(negocio_id: str, reserva_id: str, x_cambio: str | None = Header(None, alias="X-Cambio")):
+    """La persona cancela, con el link, el turno que el negocio le pidió mover. Si había pagado la seña, al dueño le
+    queda como pendiente devolverla."""
+    try:
+        with reservas.errores_de_la_base():
+            return reprogramar.cancelar_con_el_link(negocio_id, reserva_id, x_cambio)
+    except ErrorDeConsulta as falla:
+        raise _http(falla) from None
 
 
 class ResumenPorMail(_Cuerpo):
@@ -979,6 +1065,26 @@ def cancelar_reserva(reserva_id: str, cuerpo: CodigoDeLaReserva):
     _sin_campos_de_mas(cuerpo)
     try:
         return reservas.cancelar(reserva_id, codigo=cuerpo.codigo)
+    except ErrorDeConsulta as error:
+        raise _http(error) from None
+
+
+class CambioDeHorario(_Cuerpo):
+    codigo: str = Field(description=_CODIGO)
+    horario_id: str = Field(max_length=200, description="El horario nuevo, de ver_horarios o buscar_turnos.")
+
+
+@router.post("/reservas/{reserva_id}/cambio", response_model=ReservaPublica,
+             dependencies=[Depends(_limite_escritura)])
+def reprogramar_reserva(reserva_id: str, cuerpo: CambioDeHorario):
+    """Pasa un turno confirmado a otro horario del mismo servicio, como la tool reprogramar_reserva: con el número de
+    reserva y el código para ver y cancelar. Una vez por turno, hasta las horas de aviso de la política del negocio (24
+    si no dice) y a un horario de los próximos 30 días. Devuelve la reserva nueva (otro número; el mismo código). 409
+    si el horario ya no está (el turno queda como estaba), si ya se cambió una vez o si pasó el plazo."""
+    _sin_campos_de_mas(cuerpo)
+    try:
+        with reservas.errores_de_la_base():
+            return reprogramar.de_la_persona(reserva_id, cuerpo.horario_id, codigo=cuerpo.codigo)
     except ErrorDeConsulta as error:
         raise _http(error) from None
 

@@ -91,10 +91,13 @@ class Turno:
     cliente_email: str | None
     canal: str
     demo: bool
+    reemplaza: str | None = None  # «lunes 14/12 a las 9:00»: el horario que tenía este turno antes de cambiarse
 
 
-def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
+def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool, antes: datetime | None = None) -> Turno:
+    """antes: cuándo era este turno antes de pasarse de horario (reprogramar.py), si es uno que se cambió."""
     inicio: datetime = reserva.inicio.astimezone(ZONA_HORARIA)
+    era = antes.astimezone(ZONA_HORARIA) if antes is not None else None
     # El teléfono de la persona no entra acá a propósito: ningún mail lo lleva (el negocio lo ve en su agenda, con
     # «Ver teléfono»; ver ver_telefono.py).
     return Turno(
@@ -106,7 +109,8 @@ def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
         sena=reserva.sena, sena_pagada=sena_pagada, cliente_nombre=_sin_links(reserva.cliente_nombre, 80),
         # El email ya pasó por validar_email (solo letras, números y ._%+-): queda como es, para poder escribirle.
         cliente_email=reserva.cliente_email or None,
-        canal=limpiar(reserva.origen, 40), demo=negocio.demo)
+        canal=limpiar(reserva.origen, 40), demo=negocio.demo,
+        reemplaza=f"{DIAS_SEMANA[era.weekday()]} {era:%d/%m} a las {era.hour}:{era:%M}" if era else None)
 
 
 # --- El armado ---
@@ -197,6 +201,10 @@ def a_la_persona_confirmada(t: Turno, *, codigo: str, responder_a: str | None) -
         filas.append(("Seña", pesos(t.sena) + (" (pagada)" if t.sena_pagada else "")))
     filas += [("Número de reserva", t.reserva_id), ("Código para ver y cancelar", codigo)]
     parrafos = [f"Hola, {t.cliente_nombre}. Tu turno quedó confirmado."]
+    if t.reemplaza:
+        parrafos = [f"Hola, {t.cliente_nombre}. Tu turno del {t.reemplaza} pasó a este horario y quedó confirmado. El de "
+                    "antes ya no corre." + (" La seña que pagaste vale para este: no hay que pagar de nuevo."
+                                            if t.sena and t.sena_pagada else "")]
     if link:
         parrafos.append("Con el botón de abajo ves el turno y, si no podés ir, lo cancelás y el horario se libera.")
     else:
@@ -204,7 +212,8 @@ def a_la_persona_confirmada(t: Turno, *, codigo: str, responder_a: str | None) -
                         "cancelar.")
     parrafos.append("No reenvíes este mail: con este código se cancela el turno. El código vence cuando termina el "
                     "turno.")
-    return _armar(asunto=f"Tu turno del {t.dia} a las {t.hora} en {t.negocio}", titulo="Tu turno está confirmado",
+    return _armar(asunto=f"Tu turno del {t.dia} a las {t.hora} en {t.negocio}",
+                  titulo="Tu turno cambió de horario" if t.reemplaza else "Tu turno está confirmado",
                   filas=filas, parrafos=parrafos, boton=("Ver o cancelar el turno", link) if link else None,
                   pie=[_contacto_del_negocio(t, responder_a), _NO_FUISTE, _ENVIA], demo=t.demo,
                   datos=_datos(t, link) | {"codigo": codigo}, responder_a=responder_a)
@@ -361,6 +370,11 @@ def al_negocio_reserva(t: Turno, tipo: str) -> Mensaje:
     if tipo == "reserva_confirmada":
         asunto, titulo = f"Turno confirmado: {t.dia} a las {t.hora}", "Tenés un turno nuevo confirmado"
         parrafos = []
+        if t.reemplaza:
+            asunto, titulo = f"Turno cambiado: {t.dia} a las {t.hora}", "Un turno cambió de horario"
+            parrafos = [f"Antes era el {t.reemplaza}: ese horario quedó libre otra vez. No es un turno nuevo ni una "
+                        "cancelación." + (" La seña ya pagada vale para este horario." if t.sena and t.sena_pagada
+                                          else "")]
     else:
         asunto, titulo = f"Turno cancelado: {t.dia} a las {t.hora}", "Se canceló un turno"
         parrafos = ["El horario quedó libre otra vez para reservar."]
