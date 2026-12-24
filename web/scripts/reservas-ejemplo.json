@@ -1056,5 +1056,233 @@
     "radio_maximo_km": 15,
     "dias_maximos": 14,
     "limite_maximo": 10
+  },
+  "ausencias": {
+    "negocio_id": "consultorio-demo",
+    "negocio": "Consultorio Demo",
+    "demo": true,
+    "hoy": "2026-12-28",
+    "rotulos": [
+      {
+        "id": "vacaciones",
+        "nombre": "Vacaciones"
+      },
+      {
+        "id": "curso",
+        "nombre": "Curso o congreso"
+      },
+      {
+        "id": "tramite",
+        "nombre": "Trámite"
+      },
+      {
+        "id": "personal",
+        "nombre": "Personal"
+      }
+    ],
+    "profesionales": [
+      {
+        "recurso_id": "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "nombre": "Dr. Luis Demo"
+      },
+      {
+        "recurso_id": "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "nombre": "Dra. Ana Demo"
+      }
+    ],
+    "ausencias": [
+      {
+        "id": "a9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "recurso_id": "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "profesional": "Dr. Luis Demo",
+        "desde": "2027-01-11",
+        "hasta": "2027-01-22",
+        "hora_desde": null,
+        "hora_hasta": null,
+        "repite_cada_dias": 0,
+        "repite_hasta": null,
+        "rotulo": "vacaciones",
+        "resumen": "Dr. Luis Demo no atiende del 11 al 22 de enero de 2027.",
+        "se_puede_acortar": true
+      }
+    ],
+    "pendientes": [
+      {
+        "reserva_id": "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "dia": "2027-01-15",
+        "hora": "16:00",
+        "hora_fin": "16:30",
+        "servicio": "Consulta",
+        "profesional": "Dr. Luis Demo",
+        "inicial": "M.",
+        "estado": "confirmada",
+        "eleccion": "mover",
+        "otros": []
+      }
+    ],
+    "avisos": []
+  },
+  "ausencia_vista": {
+    "resumen": "Dr. Luis Demo no atiende del 11 al 22 de enero de 2027.",
+    "turnos": [
+      {
+        "reserva_id": "e1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "dia": "2027-01-13",
+        "hora": "10:00",
+        "hora_fin": "10:45",
+        "servicio": "Limpieza dental",
+        "profesional": "Dr. Luis Demo",
+        "inicial": "J.",
+        "estado": "confirmada",
+        "eleccion": "mover",
+        "otros": [
+          {
+            "recurso_id": "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+            "nombre": "Dra. Ana Demo"
+          }
+        ]
+      },
+      {
+        "reserva_id": "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "dia": "2027-01-15",
+        "hora": "16:00",
+        "hora_fin": "16:30",
+        "servicio": "Consulta",
+        "profesional": "Dr. Luis Demo",
+        "inicial": "M.",
+        "estado": "confirmada",
+        "eleccion": "mover",
+        "otros": []
+      }
+    ]
+  },
+  "hoy_no_llego": {
+    "negocio_id": "consultorio-demo",
+    "negocio": "Consultorio Demo",
+    "demo": true,
+    "hoy": "2026-12-28",
+    "rotulos": [
+      {
+        "id": "vacaciones",
+        "nombre": "Vacaciones"
+      },
+      {
+        "id": "curso",
+        "nombre": "Curso o congreso"
+      },
+      {
+        "id": "tramite",
+        "nombre": "Trámite"
+      },
+      {
+        "id": "personal",
+        "nombre": "Personal"
+      }
+    ],
+    "profesionales": [
+      {
+        "recurso_id": "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "nombre": "Dr. Luis Demo"
+      },
+      {
+        "recurso_id": "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "nombre": "Dra. Ana Demo"
+      }
+    ],
+    "ausencias": [
+      {
+        "id": "c9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "recurso_id": "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "profesional": "Dr. Luis Demo",
+        "desde": "2026-12-28",
+        "hasta": "2026-12-28",
+        "hora_desde": "14:35",
+        "hora_hasta": "24:00",
+        "repite_cada_dias": 0,
+        "repite_hasta": null,
+        "rotulo": null,
+        "resumen": "Dr. Luis Demo no atiende el lunes 28 de diciembre, desde las 14:35.",
+        "se_puede_acortar": false
+      },
+      {
+        "id": "a9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "recurso_id": "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "profesional": "Dr. Luis Demo",
+        "desde": "2027-01-11",
+        "hasta": "2027-01-22",
+        "hora_desde": null,
+        "hora_hasta": null,
+        "repite_cada_dias": 0,
+        "repite_hasta": null,
+        "rotulo": "vacaciones",
+        "resumen": "Dr. Luis Demo no atiende del 11 al 22 de enero de 2027.",
+        "se_puede_acortar": true
+      }
+    ],
+    "pendientes": [
+      {
+        "reserva_id": "b9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "dia": "2026-12-28",
+        "hora": "17:30",
+        "hora_fin": "18:00",
+        "servicio": "Consulta",
+        "profesional": "Dr. Luis Demo",
+        "inicial": "R.",
+        "estado": "confirmada",
+        "eleccion": "mover",
+        "otros": [
+          {
+            "recurso_id": "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+            "nombre": "Dra. Ana Demo"
+          }
+        ]
+      },
+      {
+        "reserva_id": "f1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "dia": "2027-01-15",
+        "hora": "16:00",
+        "hora_fin": "16:30",
+        "servicio": "Consulta",
+        "profesional": "Dr. Luis Demo",
+        "inicial": "M.",
+        "estado": "confirmada",
+        "eleccion": "mover",
+        "otros": []
+      }
+    ],
+    "avisos": [],
+    "ausencia": {
+      "id": "c9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+      "recurso_id": "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+      "profesional": "Dr. Luis Demo",
+      "desde": "2026-12-28",
+      "hasta": "2026-12-28",
+      "hora_desde": "14:35",
+      "hora_hasta": "24:00",
+      "repite_cada_dias": 0,
+      "repite_hasta": null,
+      "rotulo": null,
+      "resumen": "Dr. Luis Demo no atiende el lunes 28 de diciembre, desde las 14:35.",
+      "se_puede_acortar": false
+    },
+    "turnos_de_hoy": [
+      {
+        "reserva_id": "b9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "dia": "2026-12-28",
+        "hora": "17:30",
+        "hora_fin": "18:00",
+        "servicio": "Consulta",
+        "profesional": "Dr. Luis Demo",
+        "inicial": "R.",
+        "estado": "confirmada",
+        "eleccion": "mover",
+        "otros": [
+          {
+            "recurso_id": "d1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+            "nombre": "Dra. Ana Demo"
+          }
+        ]
+      }
+    ]
   }
 }

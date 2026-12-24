@@ -7,14 +7,17 @@ import { destinoDeLosLinks } from "../_lib/direccion";
 import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
 import { Avisos, bajarA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, CAMPO, Cargando, ETIQUETA, Falla, Marco, Mensaje } from "../_lib/ui";
+import { HayQueMoverlos, type Eleccion, type TurnoAfectado } from "./ausencias/turnos";
 import { TasaDeFaltas, type Faltas } from "./faltas";
+import { PanelHoyNoLlego, type Cerrado } from "./hoy-no-llego";
 import { TurnosRecuperados, type Recuperados } from "./recuperados";
 import { diaConNombre, PanelCerrar, PanelOcupar, rangoDeDias, ROTULOS } from "./ocupar";
 import type { Bloqueo, Cierre, Feriado, ParaOcupar } from "./ocupar";
 
 // Agenda del negocio: /reservar/agenda/?n=ID. Los turnos de hoy y mañana (hora de Argentina) y los números del día,
 // sin datos de las personas (solo la inicial). Se actualiza sola cada 15 segundos.
-// Con el link del dueño, además: ocupar un horario que dio por fuera, cerrar días y cambiar su link.
+// Con el link del dueño, además: ocupar un horario que dio por fuera, cerrar días y cambiar su link; «No atiendo» (su
+// pantalla, /reservar/agenda/ausencias/), «Hoy no llego» y, arriba de todo, los turnos que hay que mover.
 // La del demo se ve sin clave. La de un negocio real, y las acciones (vino o faltó, cancelar, bajar el CSV), piden:
 // - el link privado del dueño (/reservar/agenda/?n=ID#k=LLAVE): la llave va después de «#», que no viaja en la
 //   dirección, y se manda solo en X-Agenda a la agenda de ese negocio (ver api/app/reservas/llave_agenda.py). Queda en
@@ -62,7 +65,7 @@ type Turno = {
   ejemplo_de_recordatorio?: string | null;
 };
 
-type Vuelta = { texto: string; ruta: string; listo: string };
+type Vuelta = { texto: string; ruta: string; listo: string; cuerpo?: unknown };
 
 type DatosDeLaAgenda = {
   negocio_id: string;
@@ -84,6 +87,9 @@ type DatosDeLaAgenda = {
   // Falta en una API que todavía no publicó la versión nueva.
   feriados?: Feriado[];
   para_ocupar: ParaOcupar | null;
+  // Los turnos que hay que mover: caen en una ausencia y nadie dijo que se atienden igual. null sin clave; falta en una
+  // API que todavía no publicó la versión nueva.
+  por_mover?: TurnoAfectado[] | null;
   hoy: {
     visitas: number;
     busquedas: number;
@@ -247,7 +253,8 @@ function Agenda() {
   const refAnteriores = useRef<HTMLDetailsElement>(null);
   // Lo último que ocupó, cerró o marcó, para deshacerlo con un toque desde el mismo aviso.
   const [deshacer, setDeshacer] = useState<Vuelta | null>(null);
-  const [panel, setPanel] = useState<"ocupar" | "cerrar" | null>(null);
+  const [panel, setPanel] = useState<"ocupar" | "cerrar" | "hoy" | null>(null);
+  const refPorMover = useRef<HTMLDivElement>(null);
   const [linkNuevo, setLinkNuevo] = useState<string | null>(null);
   // Cada pedido lleva su número: solo vale la respuesta del último. Así un refresco que salió antes (con otra clave, o
   // antes de marcar o cancelar) no pisa lo que pasó después.
@@ -405,11 +412,41 @@ function Agenda() {
     enviar(`${rutaAgenda}/cierres`, cuerpo, (r) => {
       const { cierre: c, turnos_en_pie: n } = r as { cierre: Cierre; turnos_en_pie: number };
       const quedan =
-        n === 1 ? " Queda 1 turno en pie: si no lo atendés, cancelalo." : ` Quedan ${n} turnos en pie: si no los atendés, cancelalos.`;
+        n === 1 ? " Queda 1 turno en pie: está arriba, en «Hay que moverlos»." : ` Quedan ${n} turnos en pie: están arriba, en «Hay que moverlos».`;
       const dias = rangoDeDias(c);
       setAviso(`Listo, cerrado: ${dias[0].toLowerCase()}${dias.slice(1)}.${n ? quedan : ""}`);
       if (c.id) setDeshacer({ texto: "Volver a abrir", ruta: `${rutaAgenda}/cierres/${c.id}/apertura`, listo: ABIERTO });
     });
+
+  // «Hoy no llego»: el panel queda abierto con lo que se cerró y los turnos de hoy que quedaron adentro.
+  async function noLlego(recursoId: string | null): Promise<Cerrado | string> {
+    setOcupado("hoy");
+    setAviso(null);
+    setDeshacer(null);
+    try {
+      const r = await pedir(`${rutaAgenda}/ausencias/hoy`, { llave, clave }, "POST", recursoId ? { recurso_id: recursoId } : {});
+      const { ausencia, turnos_de_hoy: turnos } = (await r.json()) as { ausencia: { resumen: string }; turnos_de_hoy: TurnoAfectado[] };
+      return { resumen: ausencia.resumen, turnos };
+    } catch (e) {
+      return (e as Error).message;
+    } finally {
+      await cargar();
+      setOcupado(null);
+    }
+  }
+
+  // Qué se hace con un turno que hay que mover: vale al instante. «Lo atiendo igual» se puede deshacer desde el aviso.
+  function resolver(t: TurnoAfectado, eleccion: Eleccion) {
+    const ruta = `${rutaAgenda}/reservas/${encodeURIComponent(t.reserva_id)}/ausencia`;
+    if (eleccion.eleccion === "otro") {
+      const quien = t.otros.find((o) => o.recurso_id === eleccion.recurso_id)?.nombre ?? "otro profesional";
+      const listo = `Listo: el turno de las ${t.hora} lo atiende ${quien}. A la persona no le llega ningún aviso: avisale vos.`;
+      void actuar(`${t.reserva_id}-otro`, listo, ruta, eleccion);
+    } else {
+      const vuelta = { texto: "Deshacer", ruta, listo: "Listo: quedó para mover.", cuerpo: { reserva_id: t.reserva_id, eleccion: "mover" } };
+      void actuar(`${t.reserva_id}-atiendo`, `Listo: el turno de las ${t.hora} lo atendés igual.`, ruta, eleccion, vuelta);
+    }
+  }
 
   async function cambiarLink() {
     if (!window.confirm("¿Cambiar tu link? El de ahora deja de andar al instante, también en otros celulares.")) return;
@@ -524,11 +561,20 @@ function Agenda() {
   const [hoy, manana] = datos.dias.map((d) => d.fecha);
   // Ocupar, cerrar y cambiar el link son del dueño: solo con su link, no con la clave del panel.
   const para = llave && datos.con_clave ? datos.para_ocupar : null;
+  const porMover = datos.con_clave ? (datos.por_mover ?? []) : [];
+  const idsPorMover = new Set(porMover.map((t) => t.reserva_id));
+  const noAtiendo = `/reservar/agenda/ausencias/?n=${encodeURIComponent(datos.negocio_id)}#k=${llave}`;
+  // «Ver teléfono» en un turno que hay que mover, si ese turno lo permite (nunca en un demo): para avisarle.
+  const telefonoDe = (t: TurnoAfectado) =>
+    llave && [...datos.dias.flatMap((d) => d.turnos), ...datos.despues].some((x) => x.reserva_id === t.reserva_id && x.se_puede_llamar) ? (
+      <VerTelefono ruta={`${rutaAgenda}/reservas/${encodeURIComponent(t.reserva_id)}`} llave={llave} />
+    ) : null;
   const fila = (t: Turno, i: number) => (
     <FilaDeTurno
       key={t.reserva_id ?? `${t.dia}-${t.hora}-${i}`}
       turno={t}
       nuevo={nuevos.has(claveDelTurno(t))}
+      paraMover={!!t.reserva_id && idsPorMover.has(t.reserva_id)}
       conClave={datos.con_clave}
       rutas={llave ? `${rutaAgenda}/reservas/` : `/admin/reservas/`}
       llave={llave}
@@ -627,6 +673,11 @@ function Agenda() {
         )}
       </header>
 
+      {/* Los turnos que hay que mover van arriba de todo hasta resolverlos. Elegir es del dueño: solo con su link. */}
+      <div ref={refPorMover} className={datos.demo ? "scroll-mt-28" : "scroll-mt-4"}>
+        <HayQueMoverlos turnos={porMover} ocupado={ocupado !== null} alElegir={llave ? resolver : undefined} extra={telefonoDe} />
+      </div>
+
       <Falla texto={falla} accion={{ texto: "Probar de nuevo", alTocar: () => void cargar() }} />
       {para && (
         <div className="mt-4 grid grid-cols-2 gap-2">
@@ -650,6 +701,22 @@ function Agenda() {
               {texto}
             </button>
           ))}
+          {/* «No atiendo» tiene su pantalla; la llave sigue después de «#», que no viaja en la dirección. */}
+          <a className={`${BOTON_SECUNDARIO} w-full px-3`} href={noAtiendo}>
+            No atiendo
+          </a>
+          <button
+            type="button"
+            aria-expanded={panel === "hoy"}
+            className={`${BOTON_SECUNDARIO} w-full px-3`}
+            onClick={() => {
+              setPanel(panel === "hoy" ? null : "hoy");
+              setAviso(null);
+              setDeshacer(null);
+            }}
+          >
+            Hoy no llego
+          </button>
         </div>
       )}
       {datos.con_clave && (llave || clave) && (
@@ -688,6 +755,18 @@ function Agenda() {
           alCerrar={() => setPanel(null)}
         />
       )}
+      {para && panel === "hoy" && (
+        <PanelHoyNoLlego
+          ahora={datos.ahora}
+          profesionales={para.profesionales}
+          enviando={ocupado !== null}
+          enviar={noLlego}
+          noAtiendo={noAtiendo}
+          alVerPendientes={() => bajarA(refPorMover.current)}
+          alCerrar={() => setPanel(null)}
+          extra={telefonoDe}
+        />
+      )}
       {aviso && (
         <div role="status" className="r-aviso r-aparecer mt-4 bg-(--r-marca-suave)">
           <p>{aviso}</p>
@@ -696,7 +775,7 @@ function Agenda() {
               type="button"
               className="r-enlace"
               disabled={ocupado !== null}
-              onClick={() => void actuar(deshacer.ruta, deshacer.listo, deshacer.ruta)}
+              onClick={() => void actuar(deshacer.ruta, deshacer.listo, deshacer.ruta, deshacer.cuerpo)}
             >
               {deshacer.texto}
             </button>
@@ -980,6 +1059,7 @@ function FilaDeBloqueo({
 function FilaDeTurno({
   turno: t,
   nuevo,
+  paraMover,
   conClave,
   rutas,
   llave,
@@ -988,6 +1068,8 @@ function FilaDeTurno({
 }: {
   turno: Turno;
   nuevo: boolean;
+  // Cae en una ausencia y nadie dijo que se atiende igual: está también arriba, en «Hay que moverlos».
+  paraMover: boolean;
   conClave: boolean;
   rutas: string;
   llave: string;
@@ -1035,6 +1117,7 @@ function FilaDeTurno({
           {laSena && <span className={`r-estado ${t.sena_pagada ? "r-estado-ok" : "r-estado-sena"}`}>{laSena}</span>}
           <span className="r-estado r-estado-neutro">{deDonde(t)}</span>
           {t.es_feriado && <span className="r-estado r-estado-sena">Es feriado</span>}
+          {paraMover && <span className="r-estado r-estado-sena">Hay que moverlo</span>}
           {t.para_revisar && <span className="r-estado r-estado-sena">Revisá tu agenda</span>}
           {t.de_la_lista_de_espera && !ofrecido && <span className="r-estado r-estado-marca">Lista de espera</span>}
         </div>
