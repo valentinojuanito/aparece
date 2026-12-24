@@ -10,13 +10,28 @@ import { destinoDeLosLinks, type Destino } from "../../../reservar/_lib/direccio
 import { AvisoDePrueba, Bloque, Copiar, Texto } from "../../../reservar/_lib/copiar";
 import { IconoDescargar } from "../../../reservar/_lib/iconos";
 import { BOTON_PRINCIPAL, BOTON_SECUNDARIO, Falla, Marco } from "../../../reservar/_lib/ui";
-import { pedir, type Ficha } from "../_lib/panel";
+import { pedir, type EstadoDeLaTurnera, type Ficha } from "../_lib/panel";
 import { GoogleCalendar } from "./google-calendar";
 import { PrimerosPasos } from "./primeros-pasos";
 
 // Una falla que nombra variables del servidor (MP_RESERVAS_CLIENT_ID, RESERVAS_SOLO_DEMO) es para el equipo: esta pantalla
 // se le muestra al dueño, así que va plegada y arriba se dice en castellano qué pasa.
 const PARA_EL_EQUIPO = /\b[A-Z]{2,}(_[A-Z]+)+\b/;
+
+// En qué está la turnera del negocio, con color y con texto (api/app/reservas/turnera.py).
+const TURNERA: Record<EstadoDeLaTurnera, { chip: string; clase: string; texto: string }> = {
+  borrador: {
+    chip: "De ejemplo",
+    clase: "r-estado-sena",
+    texto: "Es de ejemplo: no ofrece ningún turno. Falta que el dueño revise los horarios y la confirme, y que la apruebes.",
+  },
+  para_revisar: {
+    chip: "Lista para revisar",
+    clase: "r-estado-marca",
+    texto: "El dueño ya la confirmó. Todavía no ofrece turnos: mirá sus horarios y aprobala.",
+  },
+  aprobada: { chip: "Aprobada", clase: "r-estado-ok", texto: "Ya se ofrecen sus horarios. El dueño los cambia desde «Mis horarios»." },
+};
 
 // «Listo»: todo lo que se lleva el dueño, cada cosa con su botón Copiar. El link privado de la agenda se ve una sola
 // vez (en la base va solo su huella): en un alta se saca solo; al volver a entrar, hay que cambiarlo para verlo.
@@ -39,7 +54,23 @@ export function Listo({
   const [qr, setQr] = useState<string | null>(null);
   const [agenda, setAgenda] = useState<{ link?: string; falla?: string; pidiendo?: boolean }>({});
   const [mp, setMp] = useState<{ link?: string; vence?: string; falla?: string; pidiendo?: boolean }>({});
+  // Sin el dato (una API que todavía no publicó la turnera), es como siempre: aprobada.
+  const [turnera, setTurnera] = useState<{ estado: EstadoDeLaTurnera; falla?: string; pidiendo?: boolean }>({
+    estado: ficha.turnera_estado ?? "aprobada",
+  });
   const arrancado = useRef(false);
+
+  async function aprobarLaTurnera() {
+    if (turnera.estado === "borrador" && !window.confirm("El dueño todavía no la confirmó. ¿Aprobarla igual? El negocio empieza a ofrecer turnos."))
+      return;
+    setTurnera({ estado: turnera.estado, pidiendo: true });
+    try {
+      const { estado } = await pedir<{ estado: EstadoDeLaTurnera }>(clave, `${ruta}/turnera/aprobacion`, "POST");
+      setTurnera({ estado });
+    } catch (e) {
+      setTurnera({ estado: turnera.estado, falla: alFallar(e) });
+    }
+  }
 
   const pedirAgenda = useCallback(async () => {
     setAgenda({ pidiendo: true });
@@ -95,7 +126,9 @@ export function Listo({
         <p className="mt-2 text-[15px] leading-snug text-(--r-texto-2)">
           {!ficha.activo
             ? "Está desactivado: su link de reservas no abre hasta que lo vuelvas a activar."
-            : conSena && !ficha.mp_conectado
+            : turnera.estado !== "aprobada"
+              ? "Todavía no ofrece turnos: falta aprobar su turnera. Esto es lo que se lleva el dueño."
+              : conSena && !ficha.mp_conectado
               ? ficha.servicios.every((s) => s.sena > 0)
                 ? "Todavía no toma turnos: todos sus servicios llevan seña. Empieza cuando conecte su Mercado Pago."
                 : "Ya se pueden reservar los servicios sin seña. Los que tienen seña, cuando conecte su Mercado Pago."
@@ -108,6 +141,23 @@ export function Listo({
           {a}
         </p>
       ))}
+
+      <Bloque titulo="Su turnera" ayuda="Los días y los horarios en que atiende.">
+        <p className={`r-estado ${TURNERA[turnera.estado].clase}`}>{TURNERA[turnera.estado].chip}</p>
+        <p className="mt-2 text-[15px] leading-snug">{TURNERA[turnera.estado].texto}</p>
+        {turnera.estado !== "aprobada" && (
+          <button type="button" className={`${BOTON_SECUNDARIO} mt-3`} disabled={turnera.pidiendo} onClick={() => void aprobarLaTurnera()}>
+            {turnera.pidiendo ? "Aprobando…" : "Aprobar la turnera"}
+          </button>
+        )}
+        <Falla texto={turnera.falla ?? null} />
+        <p>
+          {/* En esta misma pestaña: «Mis horarios» entra con la clave del panel que quedó guardada acá. */}
+          <a className="r-enlace" href={`/reservar/agenda/horarios/?n=${encodeURIComponent(id)}`}>
+            Mis horarios (ver y cambiar)
+          </a>
+        </p>
+      </Bloque>
 
       <Bloque titulo="Su link de reservas" ayuda="Para la bio de Instagram, WhatsApp o donde quiera.">
         <Texto>{links.reservas}</Texto>

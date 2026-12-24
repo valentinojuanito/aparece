@@ -235,7 +235,11 @@ def _mis_horarios(s, negocio: Negocio, momento: datetime, avisos: list[str] | No
     profesionales = []
     for recurso in recursos:
         suyas = [r for r in reglas if r.recurso_id == recurso.id]
-        futuras = sorted({r.vale_desde for r in suyas if r.vale_desde is not None and r.vale_desde > hoy})
+        # Cada día en que cambia algo: empieza una semana nueva o termina la que vale (un «no atiende desde el lunes»
+        # solo le pone fin a las reglas de hoy: sin esto no se vería en ningún lado).
+        futuras = sorted({r.vale_desde for r in suyas if r.vale_desde is not None and r.vale_desde > hoy}
+                         | {r.vale_hasta + timedelta(days=1) for r in suyas
+                            if r.vale_hasta is not None and r.vale_hasta >= hoy})
         dias = sorted({d.dia for d in sueltos if d.recurso_id == recurso.id})
         profesionales.append(ProfesionalDeLaTurnera(
             id=recurso.id, nombre=limpiar(recurso.nombre), horario=_tramos(r for r in suyas if r.vale_el(hoy)),
@@ -304,8 +308,11 @@ def _foto(s, recurso: Recurso) -> dict:
     reglas = s.scalars(select(Regla).where(Regla.recurso_id == recurso.id)).all()
     sueltos = s.scalars(select(DiaSuelto).where(DiaSuelto.recurso_id == recurso.id)).all()
     return {"recurso_id": recurso.id,
-            "reglas": sorted([r.dia, r.desde, r.hasta, r.vale_desde and r.vale_desde.isoformat(),
-                              r.vale_hasta and r.vale_hasta.isoformat()] for r in reglas),
+            # Se ordena con «sin fecha» como texto vacío: dos reglas con el mismo día y la misma franja (la de hoy y
+            # la que empieza más adelante) se comparan por sus fechas, y None no se compara con un texto.
+            "reglas": sorted(([r.dia, r.desde, r.hasta, r.vale_desde and r.vale_desde.isoformat(),
+                               r.vale_hasta and r.vale_hasta.isoformat()] for r in reglas),
+                             key=lambda regla: (regla[0], regla[1], regla[2], regla[3] or "", regla[4] or "")),
             "sueltos": sorted([d.dia.isoformat(), d.desde, d.hasta] for d in sueltos)}
 
 
@@ -416,10 +423,26 @@ def _anotar(s, negocio: Negocio, quien: str, tipo: str, resumen: str, momento: d
     return cambio
 
 
-def poner_reglas(s, recurso: Recurso, tramos: list[tuple[int, int, int]], desde: date, hoy: date) -> None:
+def poner_reglas(s, recurso: Recurso, tramos: list[tuple[int, int, int]], desde: date, hoy: date, *,
+                 solo_la_de_hoy: bool = False) -> None:
     """Pone la semana de un profesional desde ese día. Lo que valía antes de ese día queda; lo que estaba cargado para
-    después se reemplaza: vale lo último que se dijo."""
-    for regla in s.scalars(select(Regla).where(Regla.recurso_id == recurso.id)).all():
+    después se reemplaza: vale lo último que se dijo.
+
+    solo_la_de_hoy (el alta, que muestra y corrige solo la semana que vale hoy): cambia esa semana y nada más. Lo que
+    el dueño dejó cargado para más adelante queda, y la semana corregida termina cuando terminaba la de antes."""
+    reglas = s.scalars(select(Regla).where(Regla.recurso_id == recurso.id)).all()
+    if solo_la_de_hoy:
+        de_hoy = [r for r in reglas if r.vale_el(hoy)]
+        fines = [r.vale_hasta for r in de_hoy if r.vale_hasta is not None]
+        futuras = [r.vale_desde for r in reglas if r.vale_desde is not None and r.vale_desde > hoy]
+        hasta = min(fines) if fines else min(futuras) - timedelta(days=1) if futuras else None
+        for regla in de_hoy:
+            s.delete(regla)
+        s.flush()
+        s.add_all(Regla(recurso_id=recurso.id, dia=dia, desde=d, hasta=h, vale_hasta=hasta) for dia, d, h in tramos)
+        s.flush()
+        return
+    for regla in reglas:
         if regla.vale_hasta is not None and regla.vale_hasta < desde:
             continue
         if desde <= hoy or (regla.vale_desde is not None and regla.vale_desde >= desde):
@@ -568,6 +591,9 @@ def dar_por_lista(negocio_id: object, *, quien: Quien, ahora: datetime | None = 
     return respuesta
 
 
+APROBADA = "Aparecé aprobó la turnera: ya se ofrecen sus horarios."
+
+
 def aprobar(negocio_id: object, *, ahora: datetime | None = None) -> MisHorarios:
     """Aparecé aprueba la turnera (solo con la clave del panel): desde acá se ofrecen sus horarios. Aprobar una
     aprobada no cambia nada."""
@@ -577,7 +603,7 @@ def aprobar(negocio_id: object, *, ahora: datetime | None = None) -> MisHorarios
         cambio = negocio.turnera_estado != "aprobada"
         if cambio:
             negocio.turnera_estado = "aprobada"
-            _anotar(s, negocio, "aparece", "aprobo", "Aparecé aprobó la turnera: ya se ofrecen sus horarios.", momento)
+            _anotar(s, negocio, "aparece", "aprobo", APROBADA, momento)
         respuesta = _mis_horarios(s, negocio, momento)
         nid = negocio.id
         s.commit()

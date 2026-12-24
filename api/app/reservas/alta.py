@@ -23,7 +23,7 @@ from . import avisos, bloqueos, catalogo, categorias, disponibilidad, turnera
 from .clientes import _sin_tildes
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Excepcion, Negocio, Recurso, Regla, Reserva, Servicio
-from .reservas import _transaccion, _viva
+from .reservas import _transaccion, _viva, se_libero
 from .semilla import DEMOS
 from .textos import limpiar
 from .turnera import Tramo, _Datos, _hhmm, _hora_valida, _minutos, sin_pisarse  # noqa: F401  (los usan las rutas)
@@ -388,9 +388,12 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
         negocio.mostrador_dias = "".join(str(d) for d in sorted(m.dias))
     if datos.grilla_minutos is not None:
         negocio.grilla_minutos = datos.grilla_minutos
-    # Una turnera aprobada no vuelve atrás; la que todavía no lo está pasa a borrador o a aprobada según se diga.
-    if datos.turnera_de_ejemplo is not None and negocio.turnera_estado != "aprobada":
-        negocio.turnera_estado = "borrador" if datos.turnera_de_ejemplo else "aprobada"
+    # La turnera nunca vuelve atrás: ni una aprobada, ni una que el dueño ya confirmó («para_revisar»). Destildar
+    # «es de ejemplo» en una que no estaba aprobada la aprueba, y queda en el historial como cualquier aprobación (en un
+    # alta nueva no hay nada que anotar: nace aprobada).
+    if datos.turnera_de_ejemplo is False and negocio.turnera_estado != "aprobada":
+        negocio.turnera_estado = "aprobada"
+        turnera._anotar(s, negocio, "aparece", "aprobo", turnera.APROBADA, momento)
     recursos, servicios = _propios(s, Recurso, negocio), _propios(s, Servicio, negocio)
     hoy = momento.astimezone(ZONA_HORARIA).date()
 
@@ -412,7 +415,7 @@ def _guardar(s, negocio: Negocio, datos: DatosDelNegocio, momento: datetime) -> 
             select(Regla).where(Regla.recurso_id == recurso.id, *disponibilidad.vigentes(hoy))))
         if tramos != vigentes:
             antes = None if nuevo else turnera._foto(s, recurso)
-            turnera.poner_reglas(s, recurso, tramos, hoy, hoy)
+            turnera.poner_reglas(s, recurso, tramos, hoy, hoy, solo_la_de_hoy=True)
             if not nuevo:
                 turnera._anotar(s, negocio, "aparece", "semana",
                                 f"{limpiar(recurso.nombre)}: {turnera.semana_en_texto(tramos)}.", momento, antes=antes,
@@ -515,9 +518,13 @@ def editar(negocio_id: object, datos: NegocioEditado, *, ahora: datetime | None 
             if cierre.negocio_id != negocio.id or cierre.recurso_id is not None:
                 raise NoExiste("Ese cierre no es de este negocio: volvé a abrir la edición.")
             s.delete(cierre)
+        sin_aprobar = negocio.turnera_estado != "aprobada"
         avisos_ = _guardar(s, negocio, datos, momento)
         ficha = _ficha(s, negocio, momento, avisos_)
+        se_aprobo = sin_aprobar and negocio.turnera_estado == "aprobada"
         s.commit()
+    if se_aprobo:
+        se_libero(ficha.negocio_id, ahora=momento)  # recién ahora hay horarios: a la lista de espera, como al aprobar
     return ficha
 
 

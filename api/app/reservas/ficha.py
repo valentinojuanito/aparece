@@ -260,7 +260,11 @@ def asistencia(s, negocio: Negocio, momento: datetime) -> Asistencia:
 
 
 def _horario_de_atencion(s, negocio: Negocio, momento: datetime) -> list[TramoDeAtencion]:
-    """Cuándo atiende el negocio hoy: la semana que vale de todos sus recursos activos, unida por día."""
+    """Cuándo atiende el negocio hoy: la semana que vale de todos sus recursos activos, unida por día. Vacío mientras
+    su turnera no esté aprobada: una de ejemplo no es el horario de nadie, y de acá lo leen la ficha pública,
+    ver_negocio y los datos para buscadores de su página."""
+    if negocio.turnera_estado != "aprobada":
+        return []
     reglas = s.execute(
         select(Regla.dia, Regla.desde, Regla.hasta).join(Recurso, Recurso.id == Regla.recurso_id)
         .where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True),

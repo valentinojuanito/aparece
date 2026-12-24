@@ -652,6 +652,15 @@ function Agenda() {
           ))}
         </div>
       )}
+      {datos.con_clave && (llave || clave) && (
+        // Con el link del dueño o con la clave: la llave sigue después de «#», que no viaja en la dirección.
+        <a
+          className={`${BOTON_SECUNDARIO} mt-2 w-full`}
+          href={`/reservar/agenda/horarios/?n=${encodeURIComponent(datos.negocio_id)}${llave ? `#k=${llave}` : ""}`}
+        >
+          Mis horarios
+        </a>
+      )}
       {para && panel === "ocupar" && (
         <PanelOcupar
           hoy={hoy}

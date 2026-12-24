@@ -30,6 +30,8 @@ from .ayudas import AHORA, LUNES, VIERNES
 WEB = Path(__file__).resolve().parents[3] / "web"
 PANTALLAS = WEB / "app"
 AGENDA = PANTALLAS / "reservar" / "agenda" / "page.tsx"
+# «Mis horarios» (la turnera): se abre como la agenda, con el link del dueño o con la clave del panel.
+HORARIOS = PANTALLAS / "reservar" / "agenda" / "horarios" / "page.tsx"
 # El paso de la dirección de onrender.com a la propia: manda la dirección entera a la nueva, sin decidir nada con ella. Tiene
 # su propio test (test_la_mudanza_…) y por eso queda afuera de los que miran que las pantallas no la lean.
 MUDANZA = PANTALLAS / "reservar" / "_lib" / "mudanza.tsx"
@@ -55,23 +57,66 @@ def test_las_pantallas_estan_dentro_del_modulo():
         # Regla 6: no usa el cliente ni los textos de la API de diagnósticos de Aparecé.
         assert "@/lib/" not in codigo, archivo
         assert "ADMIN_CLAVE" not in codigo, archivo
-        # La clave del panel la manda solo la agenda (día 7), que la pide para un negocio real y para actuar.
-        if archivo != AGENDA:
+        # La clave del panel la mandan solo la agenda (día 7), que la pide para un negocio real y para actuar, y «Mis
+        # horarios», que se abre igual (tiene su test más abajo).
+        if archivo not in (AGENDA, HORARIOS):
             assert "x-clave" not in codigo.lower(), archivo
 
 
 def test_la_agenda_manda_la_clave_solo_a_la_agenda_y_al_panel():
     codigo = _codigo(AGENDA)
-    # Las únicas rutas que arma: la agenda del negocio, las del panel para marcar la asistencia o cancelar, y el link a
-    # la página para compartir (de la web, sin clave ni llave).
+    # Las únicas rutas que arma: la agenda del negocio, las del panel para marcar la asistencia o cancelar, y los links
+    # a la página para compartir (de la web, sin clave ni llave) y a «Mis horarios» (con la llave después de «#»).
     rutas = set(re.findall(r"`(/[a-z/]+)", codigo))
-    assert rutas == {"/negocios/", "/admin/reservas/", "/reservar/compartir/"}, rutas
+    assert rutas == {"/negocios/", "/admin/reservas/", "/reservar/compartir/", "/reservar/agenda/horarios/"}, rutas
+    assert "/reservar/agenda/horarios/?n=${encodeURIComponent(datos.negocio_id)}${llave ? `#k=${llave}` : \"\"}" in codigo
     assert codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
     # Los paneles de ocupar y cerrar no hablan con la API ni ven la llave: los manda la página.
     paneles = _codigo(AGENDA.parent / "ocupar.tsx")
     assert not [p for p in ("fetch(", "X-Agenda", "llave", "Storage", "location.") if p in paneles]
     # La clave queda solo en la pestaña: nunca en localStorage ni en una cookie.
     assert "sessionStorage" in codigo and "localStorage" not in codigo and "document.cookie" not in codigo
+
+
+def test_mis_horarios_manda_la_llave_o_la_clave_solo_a_la_turnera_de_ese_negocio():
+    codigo = _codigo(HORARIOS)
+    # Lo único que arma: las rutas de la agenda de ese negocio y, con la clave, la de aprobar su turnera.
+    # Y el link para volver a la agenda, con la llave después de «#».
+    assert set(re.findall(r"`(/[a-z/]+)", codigo)) == {"/negocios/", "/admin/negocios/", "/reservar/agenda/"}
+    assert codigo.count("fetch(") == codigo.count("`${API_RESERVAS}/api/reservas${ruta}`") == 1
+    # Nunca las dos en el mismo pedido, y con el link del dueño la clave no viaja.
+    assert 'if (acceso.llave) encabezados["X-Agenda"] = acceso.llave;' in codigo
+    assert 'else if (acceso.clave) encabezados["X-Clave"] = acceso.clave;' in codigo
+    assert codigo.count("X-Agenda") == codigo.count("X-Clave") == 1
+    # La llave sale solo de lo que va después de «#» y no se guarda; la clave, solo en la pestaña.
+    assert "/^#k=([A-Za-z0-9_-]{43})$/.exec(window.location.hash)" in codigo
+    assert "location.search" not in codigo and "location.href" not in codigo
+    assert "localStorage" not in codigo and "document.cookie" not in codigo
+    assert re.findall(r"sessionStorage\.setItem\(([^)]*)\)", codigo) == ["DE_LA_AGENDA, clave"]
+    layout = _codigo(HORARIOS.parent / "layout.tsx")
+    assert "index: false" in layout and 'referrer: "no-referrer"' in layout
+    # Lo demás de la pantalla no habla con la API ni ve la llave: lo manda la página. Y nada de HTML sin limpiar.
+    piezas = [HORARIOS.parent / "profesional.tsx", HORARIOS.parent / "ya-dados.tsx",
+              PANTALLAS / "reservar" / "_lib" / "pasame.tsx", PANTALLAS / "reservar" / "_lib" / "semana.tsx",
+              PANTALLAS / "reservar" / "_lib" / "csv-turnos.ts"]
+    for pieza in piezas:
+        texto = _codigo(pieza)
+        assert not [p for p in ("fetch(", "X-Agenda", "X-Clave", "Storage", "location.") if p in texto], pieza.name
+    for archivo in (HORARIOS, *piezas, *ALTA):
+        assert "dangerouslySetInnerHTML" not in _codigo(archivo), archivo.name
+
+
+def test_del_csv_de_turnos_ya_dados_salen_solo_cuatro_datos():
+    """El lector corre en el navegador y de cada fila deja solo el día, la hora, la duración y el profesional: lo demás
+    (el nombre, el teléfono, el motivo) no sale de ahí. El recorrido con un archivo de verdad está en
+    web/scripts/probar-reservas.mjs y en web/scripts/probar-csv.mjs."""
+    lector = _codigo(PANTALLAS / "reservar" / "_lib" / "csv-turnos.ts")
+    assert "export type TurnoParaCargar = { dia: string; hora: string; duracion_minutos: number; recurso_id: string };" \
+        in lector
+    assert not [p for p in ("fetch(", "XMLHttpRequest", "sendBeacon", "Storage", "console.", "import ") if p in lector]
+    # Lo que la pantalla manda es lo que devolvió el lector, tal cual.
+    ya_dados = _codigo(HORARIOS.parent / "ya-dados.tsx")
+    assert "leerCsv" in ya_dados and "TurnoParaCargar" in ya_dados
 
 
 def test_el_alta_guarda_la_clave_solo_en_la_pestana_y_la_manda_solo_al_panel_de_reservas():

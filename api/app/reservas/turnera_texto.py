@@ -27,12 +27,13 @@ from .turnera import Tramo, _Datos, _hhmm, sin_pisarse
 LARGO_MAXIMO = 2000
 GRILLA_MAXIMA = 240
 TOPE_DE_AVISOS = 12
+TOPE_DE_FRANJAS = 42  # por profesional: 6 por día
 
 
 class ProfesionalDelBorrador(_Datos):
     nombre: Annotated[str, Field(max_length=120)] | None = Field(
         None, description="A quién le toca. null: a todos los que no se nombran aparte.")
-    horario: list[Tramo] = Field(max_length=42)
+    horario: list[Tramo] = Field(max_length=TOPE_DE_FRANJAS)
 
     @field_validator("nombre")
     @classmethod
@@ -114,7 +115,9 @@ _PIEZAS = (
     ("resto", re.compile(r"\b(?:el\s+resto|los\s+demas|las\s+demas|los\s+otros|todos\s+los\s+demas)\b")),
     ("profesional", re.compile(r"\b(?:(?:el|la)\s+)?(" + "|".join(sorted(_TITULOS, key=len, reverse=True)) + r")\s+")),
     ("grilla", re.compile(r"\b(?:cada|turnos?\s+(?:de|cada))\s+(?:(hora\s+y\s+media)|(media\s+hora)|(?:una\s+)?(hora)\b"
-                          r"|(\d)\s*(?:horas?|hs|h)\b(\s+y\s+media)?|(\d{1,3})\s*(?:minutos|min|m|')?(?![\d:]))")),
+                          r"|(\d)\s*(?:horas?|hs|h)\b(\s+y\s+media)?|(\d{1,3})\s*(?:minutos|min|m|')?(?![\d:])"
+                          # «turnos de 10 a 18» son horas, no una grilla de 10 minutos.
+                          r"(?!\s*(?:a|al|hasta|-|–|—)\s*(?:las?\s+)?\d))")),
     ("horas", re.compile(r"(?:\b(?:de|desde)\s+(?:las?\s+)?)?(?<![\d:])" + _H.format() + r"\s*(?:a|al|hasta|-|–|—)\s*"
                          r"(?:las?\s+)?" + _H.format() + r"(?![\d:])(?:\s+de\s+la\s+(manana|tarde|noche))?")),
     ("dias", re.compile(r"\b(?:de\s+)?(" + _DIA + r")\s+(?:a|al|hasta(?:\s+el)?)\s+(" + _DIA + r")\b")),
@@ -252,6 +255,7 @@ class _Lectura:
             self.preguntas.append(pregunta)
 
     def quien(self, nombre: str) -> str:
+        nombre = limpiar(nombre, 120)  # el tope del borrador: uno más largo no es un nombre
         return self.nombres.setdefault(_plano(nombre), nombre)
 
 
@@ -276,6 +280,30 @@ def _leer_oracion(original: str, llano: str, lectura: _Lectura) -> None:
             cosas[-1] = ("dias", sorted({*cosas[-1][1], *valor}))
         else:
             cosas.append((tipo, valor))
+    for variante in _por_profesional(cosas):
+        _aplicar(variante, lectura)
+
+
+def _por_profesional(cosas: list[tuple[str, object]]) -> list[list[tuple[str, object]]]:
+    """«La Dra. Paz y el Dr. Gómez atienden martes y jueves»: lo que sigue vale para los dos. La oración se lee una vez
+    por cada profesional nombrado de corrido."""
+    variantes: list[list[tuple[str, object]]] = [[]]
+    i = 0
+    while i < len(cosas):
+        j = i
+        while j < len(cosas) and cosas[j][0] == "profesional":
+            j += 1
+        if j - i > 1 and len(variantes) * (j - i) <= 20:
+            variantes = [v + [nombrado] for v in variantes for nombrado in cosas[i:j]]
+            i = j
+        else:
+            for v in variantes:
+                v.append(cosas[i])
+            i += 1
+    return variantes
+
+
+def _aplicar(cosas: list[tuple[str, object]], lectura: _Lectura) -> None:
     primero = next((tipo for tipo, _ in cosas if tipo in ("horas", "dias")), None)
     quien: str | None = None
     grupo: list[int] | None = None  # los días de los que se está hablando
@@ -361,12 +389,20 @@ def interpretar(texto: object) -> BorradorDeTurnera:
         desde = corte + 1
 
     general = lectura.horario.get(None, {})
+    for dia in lectura.cerrado.get(None, ()):  # «domingos cerrado» vale para todos
+        for dias in lectura.horario.values():
+            dias.pop(dia, None)
     for quien, cerrados in lectura.cerrado.items():
+        if quien is None:
+            continue
+        if not lectura.horario.get(quien) and quien not in lectura.dias_sin_hora and quien not in lectura.horas_sin_dia:
+            # «La Dra. Paz no atiende los viernes», sin más: atiende como todos, menos esos días.
+            if general:
+                lectura.horario[quien] = {dia: list(ratos) for dia, ratos in general.items()}
+            else:
+                lectura.preguntar(f"¿Qué días y en qué horario atiende {quien}? El texto solo dice cuándo no.")
         for dia in cerrados:
             lectura.horario.get(quien, {}).pop(dia, None)
-            if quien is None:  # «domingos cerrado» vale para todos
-                for dias in lectura.horario.values():
-                    dias.pop(dia, None)
     # Los días que se nombraron sin hora: a un profesional le valen las horas de todos («solo martes y jueves»).
     for quien, dias in lectura.dias_sin_hora.items():
         sueltas = lectura.horas_sin_dia.pop(quien, [])
@@ -396,6 +432,11 @@ def interpretar(texto: object) -> BorradorDeTurnera:
                                   "¿cuál vale?")
                 continue
             tramos += [Tramo(dia=dia, desde=_hhmm(d), hasta=_hhmm(h)) for d, h in ratos]
+        if len(tramos) > TOPE_DE_FRANJAS:
+            de_quien = f" de {quien}" if quien else ""
+            lectura.preguntar(f"El horario{de_quien} quedó con demasiadas franjas ({len(tramos)}): si atiende de "
+                              "corrido, escribilo con una sola hora de inicio y una de fin por día.")
+            tramos = []
         if tramos or quien is not None:
             profesionales.append(ProfesionalDelBorrador(nombre=quien, horario=tramos))
     profesionales.sort(key=lambda p: p.nombre is None)  # los nombrados primero; «todos los demás» al final

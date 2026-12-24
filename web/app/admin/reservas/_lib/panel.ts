@@ -106,6 +106,20 @@ export type Ficha = {
   servicios: { id: string | null; nombre: string; duracion_minutos: number; precio: number | null; sena: number }[];
   cierres: { id: string; desde: string; hasta: string }[];
   avisos: string[];
+  // En qué está su turnera (api/app/reservas/turnera.py): hasta «aprobada» no se ofrece ningún horario. Faltan en una
+  // API que todavía no publicó la versión nueva: entonces es como siempre, aprobada.
+  turnera_estado?: EstadoDeLaTurnera;
+  grilla_minutos?: number;
+};
+export type EstadoDeLaTurnera = "borrador" | "para_revisar" | "aprobada";
+// La turnera de ejemplo de un rubro (api/app/reservas/turnera_base.py): un punto de partida, sin precios ni señas.
+export type TurneraDeBase = {
+  rubro: string;
+  de_ejemplo: boolean;
+  grilla_minutos: number;
+  horario: Tramo[];
+  servicios: { nombre: string; duracion_minutos: number; precio: null; sena: number }[];
+  aviso: string;
 };
 export type NegocioDelPanel = {
   negocio_id: string;
@@ -144,6 +158,15 @@ export type Formulario = {
   mismoHorario: boolean;
   cierres: { id: string | null; desde: string; hasta: string }[];
   quitarCierres: string[];
+  // true: la turnera es de ejemplo y el negocio no ofrece turnos hasta que el dueño la confirme y Aparecé la apruebe.
+  // null: no se dijo nada (en una edición, queda como está).
+  turneraDeEjemplo: boolean | null;
+  // En una edición, en qué está la turnera del negocio. En un alta, null.
+  turneraEstado: EstadoDeLaTurnera | null;
+  // Cada cuántos minutos puede empezar un turno. null: lo que tenga el negocio (30 en uno nuevo).
+  grilla: number | null;
+  // El aviso de la turnera de ejemplo que se cargó, para tenerlo a la vista mientras se corrige. Vacío si no se cargó.
+  avisoDeEjemplo: string;
 };
 
 const semanaVacia = (): Semana => Array.from({ length: 7 }, () => []);
@@ -170,6 +193,10 @@ export const formularioVacio = (): Formulario => ({
   mismoHorario: true,
   cierres: [],
   quitarCierres: [],
+  turneraDeEjemplo: null,
+  turneraEstado: null,
+  grilla: null,
+  avisoDeEjemplo: "",
 });
 
 // La medianoche del final del día es «24:00» en la API y «00:00» en un campo de hora.
@@ -214,6 +241,8 @@ export function deLaFicha(f: Ficha): Formulario {
     profesionales: profesionales.length ? profesionales : formularioVacio().profesionales,
     mismoHorario: profesionales.every((p) => JSON.stringify(p.semana) === primera),
     cierres: f.cierres,
+    turneraEstado: f.turnera_estado ?? "aprobada",
+    grilla: f.grilla_minutos ?? null,
   };
 }
 
@@ -228,6 +257,14 @@ export function plata(texto: string): number | null {
 export const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
 // Qué falta en cada paso, en palabras. La API vuelve a mirar todo: esto es para no llegar al final con algo vacío.
+// ¿La casilla «Es una turnera de ejemplo» está tildada? Lo que se dijo; si no se dijo nada, lo que tiene el negocio.
+export const esDeEjemplo = (f: Formulario): boolean =>
+  f.turneraDeEjemplo ?? (f.turneraEstado !== null && f.turneraEstado !== "aprobada");
+
+// Todavía no hay ningún servicio ni ningún horario escrito: cargar la turnera de ejemplo no pisa nada.
+export const sinTurnera = (f: Formulario): boolean =>
+  f.servicios.every((s) => !s.nombre.trim()) && f.profesionales.every((p) => p.semana.every((ratos) => !ratos.length));
+
 export function loQueFalta(f: Formulario, paso: number): string | null {
   if (paso === 1) {
     if (!f.nombre.trim()) return "Falta el nombre del negocio.";
@@ -298,6 +335,9 @@ export function paraLaApi(f: Formulario) {
       ),
     })),
     cierres: f.cierres.filter((c) => !c.id).map((c) => ({ desde: c.desde, hasta: c.hasta || c.desde })),
+    // Solo si se dijo algo: una API que todavía no publicó la turnera no acepta campos que no conoce.
+    ...(f.turneraDeEjemplo === null ? {} : { turnera_de_ejemplo: f.turneraDeEjemplo }),
+    ...(f.grilla === null ? {} : { grilla_minutos: f.grilla }),
   };
   return f.editando ? { ...datos, quitar_cierres: f.quitarCierres } : { ...datos, id: f.id || null };
 }
