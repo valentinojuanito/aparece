@@ -48,6 +48,8 @@ type Turno = {
   // Falta en una API que todavía no publicó la versión nueva, igual que las tres de más abajo.
   se_puede_deshacer?: boolean;
   se_puede_recordar?: boolean;
+  // El dueño puede pedir el teléfono de ese turno con «Ver teléfono». El teléfono no viene nunca en esta lista.
+  se_puede_llamar?: boolean;
   recordatorio_abierto?: string | null;
   // El turno salió de la lista de espera. Si además está retenida, todavía no lo tomaron: el horario está guardado
   // unos minutos para esa persona.
@@ -67,6 +69,9 @@ type DatosDeLaAgenda = {
   negocio: string;
   demo: boolean;
   con_clave: boolean;
+  // Con el link del dueño y en un negocio que no es un demo: se puede pedir el teléfono de un turno, de a uno.
+  // Falta en una API que todavía no publicó la versión nueva: entonces no se ofrece.
+  se_puede_llamar?: boolean;
   ahora: string;
   dias: { fecha: string; nombre: string; turnos: Turno[] }[];
   despues: Turno[];
@@ -841,6 +846,8 @@ function Agenda() {
         </section>
       )}
 
+      {llave && datos.se_puede_llamar && <BuscarTelefono rutas={`${rutaAgenda}/reservas/`} llave={llave} />}
+
       {datos.demo && llave && (
         <section className="r-tarjeta mt-8 px-5 py-4" aria-label="Reiniciar la demo">
           <h2 className="text-[18px] font-bold">Para la próxima charla</h2>
@@ -1034,6 +1041,8 @@ function FilaDeTurno({
         )}
         {/* Recordar es del dueño: solo con su link, no con la clave del panel. */}
         {llave && id && t.se_puede_recordar && <Recordar ruta={ruta} llave={llave} abierto={t.recordatorio_abierto} />}
+        {/* Ver el teléfono, también: de a un turno y solo cuando lo pide. */}
+        {llave && id && t.se_puede_llamar && <VerTelefono ruta={ruta} llave={llave} />}
         {t.ejemplo_de_recordatorio && (
           <a
             href={t.ejemplo_de_recordatorio}
@@ -1107,6 +1116,139 @@ function Recordar({ ruta, llave, abierto }: { ruta: string; llave: string; abier
       </button>
       {abierto && <p className="mt-1 text-[14px] text-(--r-texto-2)">Abriste el recordatorio el {abierto}.</p>}
     </form>
+  );
+}
+
+// --- «Ver teléfono» ---
+// El teléfono de la persona no viene en la agenda ni va en los mails: el dueño lo pide de a un turno, con la llave de su
+// link (la clave del panel no alcanza). Queda solo en la memoria de esta página, nunca en el navegador, y se oculta solo
+// al minuto: la agenda suele quedar abierta en el mostrador.
+const TELEFONO_A_LA_VISTA_MS = 60_000;
+
+function useTelefono(llave: string) {
+  const [telefono, setTelefono] = useState<string | null>(null);
+  const [falla, setFalla] = useState<string | null>(null);
+  const [pidiendo, setPidiendo] = useState(false);
+  const reloj = useRef<number | null>(null);
+  const pedido = useRef(0);
+
+  const ocultar = useCallback(() => {
+    pedido.current++; // una respuesta que todavía viaja ya no se muestra
+    if (reloj.current !== null) window.clearTimeout(reloj.current);
+    reloj.current = null;
+    setTelefono(null);
+    setFalla(null);
+  }, []);
+
+  // Con otra llave (o al irse de la página) lo que se veía se olvida.
+  useEffect(() => ocultar, [llave, ocultar]);
+
+  async function ver(ruta: string) {
+    ocultar();
+    const este = pedido.current;
+    setPidiendo(true);
+    try {
+      const r = await pedir(`${ruta}/telefono`, { llave, clave: "" }, "POST");
+      const { telefono: numero } = (await r.json()) as { telefono: string };
+      if (este !== pedido.current) return;
+      setTelefono(numero);
+      reloj.current = window.setTimeout(ocultar, TELEFONO_A_LA_VISTA_MS);
+    } catch (e) {
+      if (este === pedido.current) setFalla((e as Error).message);
+    } finally {
+      setPidiendo(false);
+    }
+  }
+
+  return { telefono, falla, pidiendo, ver, ocultar };
+}
+
+function TelefonoALaVista({ telefono, ocultar }: { telefono: string; ocultar: () => void }) {
+  // Para llamar con un toque, solo con lo que es número: lo que escribió la persona se muestra como texto.
+  const paraLlamar = telefono.replace(/[^+\d]/g, "");
+  return (
+    <p className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[16px]" role="status">
+      <span className="text-(--r-texto-2)">Teléfono:</span>
+      {paraLlamar.length >= 6 ? (
+        <a className="r-enlace font-semibold" href={`tel:${paraLlamar}`}>
+          {telefono}
+        </a>
+      ) : (
+        <strong>{telefono}</strong>
+      )}
+      <button type="button" className="r-enlace text-[15px]" onClick={ocultar}>
+        Ocultar
+      </button>
+    </p>
+  );
+}
+
+function VerTelefono({ ruta, llave }: { ruta: string; llave: string }) {
+  const { telefono, falla, pidiendo, ver, ocultar } = useTelefono(llave);
+  if (telefono) return <TelefonoALaVista telefono={telefono} ocultar={ocultar} />;
+  return (
+    <div className="mt-1">
+      <button type="button" className="r-enlace text-[15px]" disabled={pidiendo} onClick={() => void ver(ruta)}>
+        {pidiendo ? "Buscando…" : "Ver teléfono"}
+      </button>
+      {falla && <p className="mt-1 text-[14px] text-(--r-error)" role="alert">{falla}</p>}
+    </div>
+  );
+}
+
+// El mail de un turno trae el número de reserva y no el teléfono. Con ese número se lo busca acá, también si el turno
+// ya no está en la lista (uno cancelado, o una seña que entró sin turno).
+function BuscarTelefono({ rutas, llave }: { rutas: string; llave: string }) {
+  const [numero, setNumero] = useState("");
+  const { telefono, falla, pidiendo, ver, ocultar } = useTelefono(llave);
+  const [mal, setMal] = useState(false);
+  return (
+    <section className="mt-8" aria-label="Buscar el teléfono de un turno">
+      <details className="r-tarjeta px-5 py-1">
+        <summary className="r-enlace cursor-pointer">Buscar el teléfono de un turno</summary>
+        <form
+          className="pt-2 pb-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const limpio = numero.trim();
+            if (!FORMA_ID.test(limpio)) {
+              ocultar();
+              setMal(true);
+              return;
+            }
+            setMal(false);
+            void ver(rutas + encodeURIComponent(limpio));
+          }}
+        >
+          <p className="text-[14px] leading-snug text-(--r-texto-2)">
+            El teléfono no va en los mails. Copiá el número de reserva del mail del turno y lo ves acá. En los turnos de
+            la lista, tocá «Ver teléfono».
+          </p>
+          <label className={`${ETIQUETA} mt-3`}>
+            Número de reserva
+            <input
+              className={CAMPO}
+              value={numero}
+              onChange={(e) => setNumero(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              inputMode="text"
+            />
+          </label>
+          <button type="submit" className={`${BOTON_SECUNDARIO} mt-3`} disabled={pidiendo || !numero.trim()}>
+            {pidiendo ? "Buscando…" : "Ver teléfono"}
+          </button>
+          {mal && (
+            <p className="mt-2 text-[14px] text-(--r-error)" role="alert">
+              Ese número de reserva no es válido: copialo entero del mail, sin espacios.
+            </p>
+          )}
+          {falla && <p className="mt-2 text-[14px] text-(--r-error)" role="alert">{falla}</p>}
+          {telefono && <TelefonoALaVista telefono={telefono} ocultar={ocultar} />}
+        </form>
+      </details>
+    </section>
   );
 }
 

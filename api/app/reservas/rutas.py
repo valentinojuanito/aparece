@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
     agenda, alta, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas, llave_agenda,
-    metricas, pagina, recordar, reservas, resumen, salud,
+    metricas, pagina, recordar, reservas, resumen, salud, ver_telefono,
 )
 from .agendas import flujo as agendas, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
@@ -399,7 +399,7 @@ def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "cs
             _solo_admin(x_clave)
             con_clave = True
         with reservas.errores_de_la_base():
-            datos = agenda.ver(negocio_id, con_clave=con_clave)
+            datos = agenda.ver(negocio_id, con_clave=con_clave, del_dueno=x_agenda is not None)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
     if formato in ("csv", "csv_ar"):
@@ -479,6 +479,28 @@ def deshacer_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str,
         return _como_quedo(reservas.deshacer_asistencia(reserva_id, negocio_id=negocio_id))
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
+
+
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/telefono",
+             response_model=ver_telefono.TelefonoDelTurno, dependencies=[Depends(_limite_escritura)])
+def ver_telefono_desde_la_agenda(negocio_id: str, reserva_id: str, response: Response,
+                                 x_agenda: str | None = Header(None, alias="X-Agenda")):
+    """El dueño ve el teléfono de la persona de UN turno de SU negocio, con la llave de su link en X-Agenda.
+
+    Es el único lugar donde sale el teléfono: no va en la lista de la agenda, en la planilla ni en ningún mail. La clave
+    del panel no alcanza. En un demo, 409 aunque traiga su llave. Una reserva de otro negocio da 404, y una que no llegó a
+    ser un turno (nunca se confirmó ni entró un pago), 409. Es un POST para que nada lo guarde ni lo pida solo: no cambia
+    nada."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        _solo_el_dueno(negocio_id, x_agenda)
+        with reservas.errores_de_la_base():
+            return ver_telefono.ver(reserva_id, negocio_id=negocio_id)
+    except (reservas.ErrorDeConsulta, HTTPException) as falla:
+        # Los errores tampoco se guardan: FastAPI no les pone lo que se cargó en «response».
+        error = falla if isinstance(falla, HTTPException) else _http(falla)
+        raise HTTPException(error.status_code, error.detail,
+                            headers={**(error.headers or {}), "Cache-Control": "no-store"}) from None
 
 
 async def _llave_del_formulario(request: Request) -> str:

@@ -2,8 +2,8 @@
 
 Un recorrido entero por la API en memoria (REST y MCP), con los logs de todo el proceso anotados desde DEBUG (en Render
 se ve WARNING y el log de accesos de uvicorn, así que es más estricto que producción): conectar Mercado Pago, reservar
-con seña, pagar, el aviso firmado, los mails, ver con el código y con el teléfono, cancelar, y los errores de un agente
-que manda datos mal escritos. Después se busca cada dato personal y cada secreto en lo que quedó escrito.
+con seña, pagar, el aviso firmado, los mails, ver con el código y con el teléfono, «Ver teléfono» del dueño, cancelar, y
+los errores de un agente que manda datos mal escritos. Después se busca cada dato personal y cada secreto en lo que quedó escrito.
 """
 
 import logging
@@ -85,6 +85,12 @@ def test_los_logs_de_un_recorrido_entero_no_llevan_datos_personales_ni_secretos(
     llamar("cancelar_reserva", {"reserva_id": reserva_id, "codigo": codigo_web[::-1]})
     cliente.post("/api/reservas/reservas", json={"horario_id": otro_horario, "nombre": NOMBRE, "telefono": "x" * 50,
                                                  "email": EMAIL, "motivo": "dolor de muela"})
+    # El dueño mira el teléfono de ese turno desde su agenda: sale en la respuesta y en ningún log.
+    llave = cliente.post(f"/api/reservas/admin/negocios/{negocio_id}/agenda/link",
+                         headers={"X-Clave": CONFIG["ADMIN_CLAVE"]}).json()["llave"]
+    visto = cliente.post(f"/api/reservas/negocios/{negocio_id}/agenda/reservas/{reserva_id}/telefono",
+                         headers={"X-Agenda": llave})
+    assert visto.status_code == 200 and visto.json()["telefono"].endswith("44447777"), visto.text
     assert cliente.post(f"/api/reservas/reservas/{reserva_id}/cancelacion",
                         json={"codigo": codigo_del_mail}).status_code == 200
     avisos.despachar(ahora=AHORA + timedelta(minutes=2))
@@ -94,7 +100,7 @@ def test_los_logs_de_un_recorrido_entero_no_llevan_datos_personales_ni_secretos(
     assert "Reservas:" in escrito  # el recorrido dejó logs: el test mira algo
     personales = [NOMBRE, "Quiroga", TELEFONO, "44447777", "4444-7777", EMAIL, "zoe.quiroga", "zoe@@correo",
                   codigo_web, codigo_del_mail, NEGOCIO_EMAIL, "dolor de muela"]
-    claves = [*mp.emitidos, CLAVE_DE_RESEND, *(CONFIG[k] for k in (
+    claves = [*mp.emitidos, CLAVE_DE_RESEND, llave, *(CONFIG[k] for k in (
         "MP_RESERVAS_CLIENT_SECRET", "MP_RESERVAS_WEBHOOK_SECRET", "RESERVAS_CLAVE_CIFRADO", "ADMIN_CLAVE"))]
     encontrados = [dato for dato in personales + claves if dato in escrito]
     assert encontrados == [], encontrados

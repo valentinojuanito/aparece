@@ -1647,6 +1647,84 @@ prueba("agenda del dueño: «Recordar» abre WhatsApp en otra pestaña y la agen
   controlar(!(await panel.getByText("Recordar").count()), "ofrece recordar con la clave del panel");
 });
 
+prueba("agenda del dueño: «Ver teléfono» lo pide de a un turno, con la llave, y no lo deja guardado", async ({ contexto, base }) => {
+  const id = "a7b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const delMail = id.replace("a7", "b8");
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/telefono")) {
+      if (p.llave !== LLAVE || p.clave) return [401, { detail: "Ese link de la agenda no anda." }];
+      if (p.ruta.includes(id)) return [200, { reserva_id: id, telefono: "+5491155551234" }];
+      if (p.ruta.includes(delMail)) return [200, { reserva_id: delMail, telefono: "+5491144447777" }];
+      return [404, { detail: "No encontramos esa reserva en tu agenda." }];
+    }
+    // La lista nunca trae el teléfono: solo dice en qué turnos se puede pedir.
+    return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [
+      turnoDe({ reserva_id: id, se_puede_llamar: true }),
+      turnoDe({ reserva_id: id.replace("a7", "c9"), hora: "16:00", estado: "retenida", sena: 5000, se_puede_llamar: false }),
+    ] }), se_puede_llamar: Boolean(p.llave) }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const turno = pagina.locator("li", { hasText: "09:00" });
+  const boton = turno.getByRole("button", { name: "Ver teléfono" });
+  await boton.waitFor();
+  controlar(!(await pagina.locator("li", { hasText: "16:00" }).getByRole("button", { name: "Ver teléfono" }).count()),
+    "ofrece el teléfono de una reserva que todavía no es un turno");
+  controlar(!/5555/.test(await pagina.content()), "el teléfono está en la página antes de pedirlo");
+  await boton.click();
+  const link = turno.getByRole("link", { name: "+5491155551234" });
+  await link.waitFor();
+  controlar(await link.getAttribute("href") === "tel:+5491155551234", "el teléfono no sirve para llamar con un toque");
+  await capturar(pagina, "73-agenda-ver-telefono.png");
+  const guardado = await pagina.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+  controlar(!guardado.includes("5555"), `el teléfono quedó guardado en el navegador: ${guardado}`);
+  // Sigue a la vista después de un refresco de la agenda (15 s) y se saca con «Ocultar».
+  await turno.getByRole("button", { name: "Ocultar" }).click();
+  await boton.waitFor();
+  controlar(!/5555/.test(await pagina.content()), "después de ocultarlo, el teléfono sigue en la página");
+
+  // Con el número de reserva del mail, también uno que no está en la lista.
+  await pagina.getByText("Buscar el teléfono de un turno").click();
+  const buscar = pagina.getByRole("region", { name: "Buscar el teléfono de un turno" });
+  await buscar.getByLabel("Número de reserva").fill("no vale!");
+  await buscar.getByRole("button", { name: "Ver teléfono" }).click();
+  await buscar.getByText("Ese número de reserva no es válido", { exact: false }).waitFor();
+  await buscar.getByLabel("Número de reserva").fill(`  ${delMail} `);
+  await buscar.getByRole("button", { name: "Ver teléfono" }).click();
+  await buscar.getByRole("link", { name: "+5491144447777" }).waitFor();
+  await buscar.getByLabel("Número de reserva").fill("0".repeat(32));
+  await buscar.getByRole("button", { name: "Ver teléfono" }).click();
+  await buscar.getByText("No encontramos esa reserva en tu agenda.").waitFor();
+  controlar(!/4444/.test(await pagina.content()), "al buscar otra reserva, queda a la vista el teléfono de la anterior");
+
+  const telefonos = pedidos.filter((p) => p.ruta.endsWith("/telefono"));
+  const ruta = (r) => `/api/reservas/negocios/estetica-real/agenda/reservas/${r}/telefono`;
+  controlar(JSON.stringify(telefonos.map((p) => p.ruta)) === JSON.stringify([ruta(id), ruta(delMail), ruta("0".repeat(32))]),
+    `pedidos: ${telefonos.map((p) => p.ruta)}`);
+  controlar(telefonos.every((p) => p.metodo === "POST" && p.llave === LLAVE && !p.clave && !p.query && p.cuerpo === null),
+    `la llave va solo en X-Agenda, sin clave ni nada en la dirección: ${JSON.stringify(telefonos)}`);
+
+  // Con la clave del panel no se ofrece: es del dueño.
+  const panel = await contexto.newPage();
+  await panel.addInitScript((c) => sessionStorage.setItem("aparece-agenda-clave", c), CLAVE_PANEL);
+  await panel.goto(`${base}/reservar/agenda/?n=estetica-real`);
+  await panel.getByText("Más opciones").first().waitFor();
+  controlar(!(await panel.getByText("Ver teléfono").count()) && !(await panel.getByText("Buscar el teléfono").count()),
+    "ofrece el teléfono con la clave del panel");
+});
+
+prueba("agenda con una API que todavía no publicó «Ver teléfono»: no lo ofrece", async ({ contexto, base }) => {
+  const LLAVE = "Ab3-_".repeat(8) + "xyz";
+  await conAgenda(contexto, async () => [200, agendaDe({ demo: false, conClave: true, turnos: [
+    turnoDe({ reserva_id: "a7b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4" })] })]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  await pagina.getByText("Más opciones").first().waitFor();
+  controlar(!(await pagina.getByText("Ver teléfono").count()) && !(await pagina.getByText("Buscar el teléfono").count()),
+    "ofrece el teléfono aunque la API no dijo que se puede");
+});
+
 prueba("agenda del demo: «Recordar» abre WhatsApp sin número y con un texto de ejemplo", async ({ contexto, base }) => {
   const ejemplo = "https://wa.me/?text=Hola%20Ana%2C%20te%20recordamos%20tu%20turno";
   await conAgenda(contexto, async () => [200, agendaDe({ turnos: [turnoDe({ ejemplo_de_recordatorio: ejemplo })] })]);

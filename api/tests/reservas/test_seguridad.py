@@ -349,10 +349,18 @@ def test_la_web_tampoco_toma_una_direccion_publica_con_usuario():
 
 
 def test_la_pagina_de_privacidad_dice_que_el_negocio_recibe_los_datos_por_mail():
-    """Cada reserva le manda al negocio un mail con el nombre, el teléfono y el email de la persona (mensajes._cliente),
-    siempre por Resend. La página decía que el negocio veía solo la inicial y que Resend intervenía «si dejaste email»."""
+    """Cada reserva le manda al negocio un mail con el nombre y el email de la persona (mensajes._cliente), siempre por
+    Resend. El teléfono no va por mail: el negocio lo ve en su agenda, de a un turno (ver_telefono.py). La página decía
+    que el negocio veía solo la inicial y que Resend intervenía «si dejaste email»."""
     texto = " ".join((WEB / "app" / "reservar" / "privacidad" / "page.tsx").read_text(encoding="utf-8").split())
-    assert "Al negocio le llega un mail con tu nombre, tu teléfono y, si lo dejaste, tu email" in texto
+    assert "Al negocio le llega un mail con tu nombre y, si lo dejaste, tu email" in texto
+    assert "tu nombre, tu teléfono y, si lo dejaste, tu email cuando" not in texto  # lo que decía antes
+    assert "Tu teléfono no va en ningún mail al negocio." in texto
+    assert ("Tu teléfono lo ve el negocio en su agenda privada de Aparecé, de a un turno por vez y solo cuando lo pide "
+            "(«Ver teléfono»): desde que tu turno queda confirmado, o si pagaste una seña y el turno no se pudo dar.") in texto
+    assert "se ve solo la inicial de tu nombre" in texto
+    assert "desde ese momento el negocio tampoco puede ver tu teléfono en su agenda" in texto
+    assert "(con tu nombre y, si lo dejaste, tu email; sin tu teléfono) queda en la casilla del negocio" in texto
     assert "Si dejaste email, los mails del turno los manda" not in texto
     assert "el que le avisa al negocio" in texto and "Resend" in texto
     assert "queda en la casilla del negocio" in texto

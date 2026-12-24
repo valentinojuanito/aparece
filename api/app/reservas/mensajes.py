@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .canales import Mensaje
-from .clientes import enmascarar_telefono
 from .direccion import web_url
 from .disponibilidad import DIAS_SEMANA
 from .modelos import ZONA_HORARIA
@@ -89,7 +88,6 @@ class Turno:
     sena: int
     sena_pagada: bool
     cliente_nombre: str
-    cliente_telefono: str
     cliente_email: str | None
     canal: str
     demo: bool
@@ -97,7 +95,8 @@ class Turno:
 
 def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
     inicio: datetime = reserva.inicio.astimezone(ZONA_HORARIA)
-    telefono = reserva.cliente_telefono
+    # El teléfono de la persona no entra acá a propósito: ningún mail lo lleva (el negocio lo ve en su agenda, con
+    # «Ver teléfono»; ver ver_telefono.py).
     return Turno(
         reserva_id=reserva.id, negocio_id=negocio.id, negocio=_sin_links(negocio.nombre),
         negocio_telefono=limpiar(negocio.telefono, 40) or None,
@@ -105,8 +104,6 @@ def turno(*, reserva, negocio, servicio, recurso, sena_pagada: bool) -> Turno:
         servicio=_sin_links(reserva.nombre_del(servicio)), recurso=_sin_links(recurso.nombre),
         dia=f"{DIAS_SEMANA[inicio.weekday()]} {inicio:%d/%m}", hora=f"{inicio.hour}:{inicio:%M}",
         sena=reserva.sena, sena_pagada=sena_pagada, cliente_nombre=_sin_links(reserva.cliente_nombre, 80),
-        # Un negocio inventado no tiene por qué ver el teléfono entero de quien prueba.
-        cliente_telefono=enmascarar_telefono(telefono) if negocio.demo else telefono,
         # El email ya pasó por validar_email (solo letras, números y ._%+-): queda como es, para poder escribirle.
         cliente_email=reserva.cliente_email or None,
         canal=limpiar(reserva.origen, 40), demo=negocio.demo)
@@ -331,10 +328,23 @@ def a_la_persona_en_conflicto(t: Turno, *, responder_a: str | None) -> Mensaje:
 
 
 def _cliente(t: Turno) -> list[tuple[str, str]]:
-    filas = [("Nombre", t.cliente_nombre), ("Teléfono", t.cliente_telefono)]
+    """Lo que el mail le dice al negocio de la persona: el nombre y, si lo dejó, el email. El teléfono no."""
+    filas = [("Nombre", t.cliente_nombre)]
     if t.cliente_email:
         filas.append(("Email", t.cliente_email))
     return filas
+
+
+# Dónde está el teléfono, sin el link privado de la agenda: un mail se reenvía y queda en la casilla para siempre.
+# Dice qué hacer si el negocio no tiene el link (se perdió o se borró): antes el teléfono le llegaba igual.
+_TELEFONO_EN_LA_AGENDA = ("El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. "
+                          "Tocá «Ver teléfono» en el turno o buscalo ahí con el número de reserva. Si no tenés tu link, "
+                          "pedíselo a Aparecé.")
+_TELEFONO_EN_UN_DEMO = "En un negocio de demostración el teléfono de quien prueba no se muestra."
+
+
+def _donde_esta_el_telefono(demo: bool) -> str:
+    return _TELEFONO_EN_UN_DEMO if demo else _TELEFONO_EN_LA_AGENDA
 
 
 _AL_NEGOCIO = ("Te lo manda Aparecé, el sistema de reservas de tu negocio. Los datos de la persona son para atender su "
@@ -357,6 +367,7 @@ def al_negocio_reserva(t: Turno, tipo: str) -> Mensaje:
         if t.sena_pagada:
             parrafos.append(f"La seña de {pesos(t.sena)} está en tu cuenta de Mercado Pago: si corresponde devolverla, "
                             "hacelo desde ahí (Aparecé no mueve plata).")
+    parrafos.append(_donde_esta_el_telefono(t.demo))
     return _armar(asunto=asunto, titulo=titulo, filas=filas, parrafos=parrafos,
                   boton=("Tu página de reservas", link) if link else None, pie=[_AL_NEGOCIO], demo=t.demo,
                   datos=_datos(t, link))
@@ -450,7 +461,8 @@ def al_negocio_aviso(tipo: str, *, negocio, t: Turno | None, mp_payment_id: str 
         filas.append(("Operación en Mercado Pago", limpiar(mp_payment_id, 40)))
     link = link_de_reservas(negocio.id)
     datos = {"negocio": nombre, "aviso": tipo, "operacion": mp_payment_id or ""} | (_datos(t, link) if t else {})
+    parrafos = [texto] + ([_donde_esta_el_telefono(t.demo)] if t is not None else [])
     return _armar(asunto=f"{_ASUNTOS.get(tipo, 'Aviso de tus reservas')} ({nombre})",
-                  titulo=_ASUNTOS.get(tipo, "Aviso de tus reservas"), filas=filas, parrafos=[texto],
+                  titulo=_ASUNTOS.get(tipo, "Aviso de tus reservas"), filas=filas, parrafos=parrafos,
                   boton=("Tu página de reservas", link) if link and t else None, pie=[_AL_NEGOCIO], demo=negocio.demo,
                   datos=datos)
