@@ -1732,7 +1732,7 @@ Diez hallazgos, todos reales, todos arreglados y cada uno con su test:
 
 ### Dónde quedó (24/12/2026)
 
-- pytest: SQLite 2486 → 2610 (2 salteados); Postgres 2488 → 2612. Navegador: 70 → 78. `npm run build` y contraste, bien.
+- pytest: SQLite 2486 → 2609 (más 2 salteados); Postgres 2488 → 2611. Navegador: 70 → 78. `npm run build` y contraste, bien.
 - Falta de este bloque: `puente-ausencias` y `puente-reprogramar`.
 - Para probar con un dueño de verdad falta un ensayo de punta a punta contra Render (está en el bloque del ensayo).
 
