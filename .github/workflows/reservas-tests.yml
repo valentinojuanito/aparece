@@ -21,7 +21,9 @@ concurrency:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # La suite entera en Postgres tarda entre 11 y 16 minutos según la máquina que toque: con 15 la cortaba el reloj
+    # sin que fallara ningún test (24/12/2026).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16

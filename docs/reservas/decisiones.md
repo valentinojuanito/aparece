@@ -1969,3 +1969,5 @@ La revisión encontró 20 frases comunes que se leían mal o se rechazaban de m�
 ### Dónde quedó (24/12/2026)
 
 PR 38 (`puente-precision` → `puente`). Antes de la revisión: SQLite 2827 pasan y 2 salteados, Postgres 2829. Con los 20 arreglos de la revisión: **SQLite 2869 pasan y 2 salteados, Postgres 2871**, navegador 92, `npm run build` y contraste bien, CI verde. Medición final, igual antes y después de la revisión: apartado 84/84, tanda 2 52/61 (3 equivocados, 6 vacíos), horarios 19/21. El script de IA (`medir_precision_ia.py`) no se corrió: gasta, y lo lanza Valentino. Sigue: el ensayo general (bloque 3).
+
+**El límite de tiempo del job de tests de CI pasó de 15 a 30 minutos.** Con 2871 tests, la corrida en Postgres tarda entre 11 y 16 minutos según la máquina; la última la cortó el reloj a los 15 sin que fallara ningún test. No se salteó ni se sacó ninguno. Si sigue creciendo, lo que conviene es partir la suite en dos jobs.
