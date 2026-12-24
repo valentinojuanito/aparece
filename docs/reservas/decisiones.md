@@ -1704,6 +1704,16 @@ El tope es de 150 filas por pedido porque un pedido del módulo no pasa de 16 KB
 - «Cada 30» se toma como cada cuánto empieza un turno (la grilla del negocio), no como la duración de un servicio.
 - Los servicios siguen siendo de todo el negocio: «la Dra. Paz no hace ortodoncia» no se puede cargar. No se pidió.
 - «Deshacer» devuelve los horarios; no vuelve atrás una oferta que ya le salió a alguien de la lista de espera por el horario que se había abierto.
+- El dueño no cambia cada cuánto empieza un turno (la grilla): no hay ruta para eso. Si su texto dice otra, «Pasame tu horario» le avisa que se lo pida a Aparecé.
+- Con la clave del panel, «Mis horarios» usa la que quedó en la pestaña (la de la agenda o la del panel) y no la copia: por eso «Volver a la agenda» desde ahí puede pedirla de nuevo.
+- Las pantallas se probaron en el navegador con la API interceptada (`probar-reservas.mjs`) y la API con pytest; no hubo una prueba de punta a punta contra Render antes del merge.
+
+### Las pantallas (web)
+
+- «Mis horarios» vive en `/reservar/agenda/horarios/` y se abre como la agenda: con el link del dueño (la llave después de «#») o con la clave del panel. Nunca manda las dos.
+- «Deshacer» desde «Cambios de los negocios» va por una ruta propia del panel (`POST /admin/negocios/{id}/turnera/deshacer`): así la clave del panel sigue viajando solo a `/api/reservas/admin`, como controla `test_web_pantallas.py`.
+- «Cargar la turnera de ejemplo» aparece solo con el formulario sin servicios ni horarios: no pisa nada y no hace falta preguntar.
+- El CSV se lee en el navegador (`csv-turnos.ts`): del archivo salen solo día, hora, duración y profesional, de a 100 turnos por pedido. Ni el nombre ni el teléfono ni el motivo aparecen en un pedido, en la pantalla ni en el texto de una falla.
 
 ## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
 

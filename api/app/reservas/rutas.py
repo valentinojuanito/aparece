@@ -1249,6 +1249,15 @@ def aprobar_la_turnera(negocio_id: str):
         raise _http(falla) from None
 
 
+@admin_router.post("/negocios/{negocio_id}/turnera/deshacer", response_model=turnera.MisHorarios)
+def deshacer_desde_el_panel(negocio_id: str):
+    """Desde «Cambios de los negocios»: deshace el último cambio de horarios de ese negocio, como Aparecé. Es lo mismo que
+    hace el dueño desde «Mis horarios»; va acá para que la clave del panel viaje solo a /admin."""
+    try:
+        return turnera.deshacer(negocio_id, quien="aparece")
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
 
 @admin_router.get("/negocios/{negocio_id}/agenda/fuente", response_model=panel_de_agendas.AgendaDelPanel)
 def ver_fuente_de_la_agenda(negocio_id: str):

@@ -364,6 +364,15 @@ def test_cambios_de_los_negocios_lo_raro_arriba_y_los_que_esperan_aprobacion(neg
     assert [(x["negocio_id"], x["quien"], bool(x["raros"]), x["se_puede_deshacer"]) for x in datos["cambios"]] == [
         ("consultorio-uno", "dueno", True, False), ("consultorio-uno", "aparece", False, True)]  # sin el demo
     assert datos["cambios"][0]["resumen"] == "Dra. Uno: domingo de 10 a 12."
+    # «Deshacer» desde el panel va por /admin (la clave no viaja a otro lado) y queda anotado como de Aparecé.
+    ruta = "/api/reservas/admin/negocios/consultorio-uno/turnera/deshacer"
+    assert c.post(ruta, headers=negocio["dueno"]).status_code == 401
+    hecho = c.post(ruta, headers=PANEL)
+    assert hecho.status_code == 200 and (hecho.json()["historial"][0]["quien"], hecho.json()["historial"][0]["tipo"]) \
+        == ("aparece", "deshizo")
+    assert _libres(negocio, LUNES, recurso="dos") == ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"]
+    assert c.post(ruta, headers=PANEL).status_code == 422  # solo el último y una vez
+    assert c.post("/api/reservas/admin/negocios/no-existe/turnera/deshacer", headers=PANEL).status_code == 404
 
 
 # --- Las turneras de base ---

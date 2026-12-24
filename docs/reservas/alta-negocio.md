@@ -43,7 +43,7 @@ Apenas guardás, los servicios **sin seña** ya se pueden reservar. Los que tien
 
 La turnera es el horario de cada profesional. Se carga una vez y se repite sola: nadie la carga mes a mes.
 
-**1. Arrancá con la de ejemplo (1 minuto).** En el alta, elegí el rubro y tocá *Cargar la turnera de ejemplo*. Deja cargados los días, las franjas con el corte del mediodía y los servicios típicos con su duración. Los precios y las señas van vacíos a propósito: los dice el negocio. Hay de odontología, estética, peluquería y kinesiología.
+**1. Arrancá con la de ejemplo (1 minuto).** En el alta, elegí el rubro y tocá *Cargar la turnera de ejemplo de…* (el botón nombra el rubro y aparece mientras no haya ningún servicio ni horario escrito: nunca pisa lo que ya cargaste). Deja cargados los días, las franjas con el corte del mediodía y los servicios típicos con su duración. Los precios y las señas van vacíos a propósito: los dice el negocio. Hay de odontología, estética, peluquería y kinesiología.
 
 **2. O pegá el horario como te lo mandó (1 minuto).** Si el dueño te escribió el horario por WhatsApp, tocá *Pasame tu horario*, pegá el texto tal cual y tocá *Armar borrador*. Por ejemplo:
 
@@ -82,9 +82,13 @@ El horario:
 
 **4. Que el dueño la mire y la confirme (1 minuto).** Mandale el link privado de su agenda. En *Mis horarios* ve la semana de cada profesional. Si está bien, toca *Confirmar mi turnera*. Queda «lista para revisar».
 
-**5. Aprobala vos.** En el panel, *Cambios de los negocios* → *Para aprobar* → *Aprobar*. **Hasta ese momento no se ofrece ningún turno**, ni en su página ni a un asistente. Es una sola vez por negocio: después el dueño cambia sus horarios solo y vale al instante.
+**5. Aprobala vos.** En el panel, *Cambios de los negocios* → *Para aprobar* → *Aprobar*. También está en la ficha del negocio (*Su turnera* → *Aprobar la turnera*) y en sus «Mis horarios», si entraste con la clave. **Hasta ese momento no se ofrece ningún turno**, ni en su página ni a un asistente. Es una sola vez por negocio: después el dueño cambia sus horarios solo y vale al instante.
 
 Si en el alta no marcás «Es una turnera de ejemplo», el negocio nace aprobado: es para cuando cargaste el horario con el dueño al lado.
+
+«Cada cuánto empieza un turno» (cada 15, 20, 30 minutos) se elige en el paso 3 del alta. El dueño no lo cambia desde «Mis horarios»: si su texto dice otra cosa, la pantalla le avisa que te lo pida.
+
+Cómo se ve: `docs/reservas/capturas-turnera/`.
 
 ### Después: «Mis horarios»
 
