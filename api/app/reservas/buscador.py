@@ -159,8 +159,11 @@ class Entendido(BaseModel):
     barrio: str | None
     franja: str | None
     hora_desde: str | None = Field(None, description="«19:00»: solo horarios desde esa hora, si el pedido lo dijo "
-                                                     "(«después de las 7 de la tarde») y no coincide justo con una franja.")
-    hora_hasta: str | None = Field(None, description="«10:00»: solo horarios que empiezan antes de esa hora.")
+                                                     "(«después de las 7 de la tarde», «a las 15») y no coincide justo "
+                                                     "con una franja.")
+    hora_hasta: str | None = Field(None, description="«10:00»: solo horarios que empiezan antes de esa hora. «A las "
+                                                     "15» se busca de 15:00 a 16:00; «a eso de las 18», de 17:00 a "
+                                                     "19:00.")
     demo: bool = Field(description="true: se buscó solo entre los negocios de demostración.")
 
 

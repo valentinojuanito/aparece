@@ -94,11 +94,57 @@ def _mismo_largo(patron: str, reemplazo, texto: str) -> str:
 _ABREVIATURAS = r"\b(dra|dr|lic|od|hs|hrs|lun|mar|mie|mier|jue|vie|sab|dom|min|a|p)\."
 
 
+# Los días con todas las letras, para reconocer uno mal escrito («biernes», «juves», «savados», «miercoels»).
+_DIAS_ENTEROS = {"lunes": "lun", "martes": "mar", "miercoles": "mie", "jueves": "jue", "viernes": "vie",
+                 "sabado": "sab", "sabados": "sab", "domingo": "dom", "domingos": "dom"}
+# Las horas con letras («de nueve a trece»). Sin «una» ni «uno», que casi nunca son una hora en estos textos.
+_NUMEROS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+            "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17,
+            "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiuna": 21, "veintiuno": 21, "veintidos": 22,
+            "veintitres": 23}
+_NUMERO_EN_LETRAS = "(?:" + "|".join(sorted(_NUMEROS, key=len, reverse=True)) + ")"
+
+
+def _como_suena(palabra: str) -> str:
+    return palabra.replace("v", "b").replace("z", "s")
+
+
+def _a_un_error(una: str, otra: str) -> bool:
+    """¿Se diferencian en una sola letra de más, de menos, cambiada o en dos vecinas cruzadas?"""
+    if una == otra or abs(len(una) - len(otra)) > 1:
+        return una == otra
+    if len(una) == len(otra):
+        distintas = [i for i in range(len(una)) if una[i] != otra[i]]
+        return len(distintas) == 1 or (len(distintas) == 2 and distintas[1] == distintas[0] + 1
+                                       and una[distintas[0]] == otra[distintas[1]]
+                                       and una[distintas[1]] == otra[distintas[0]])
+    corta, larga = sorted((una, otra), key=len)
+    return any(larga[:i] + larga[i + 1:] == corta for i in range(len(larga)))
+
+
+def _dia_mal_escrito(m: re.Match) -> str:
+    """El día que quiso escribir, abreviado (mide menos que la palabra: el texto no cambia de largo). Solo palabras de 5
+    letras o más que no son otra cosa, y nunca la que sigue a un título: «Dra. Sabato» es un apellido."""
+    palabra = m.group(0)
+    if palabra in _DIAS or palabra in _RELLENO or palabra in _NO_SON_DIAS or len(palabra) < 5:
+        return palabra
+    antes = m.string[:m.start()].split()
+    if antes and antes[-1].rstrip(".") in _TITULOS:
+        return palabra
+    suena = _como_suena(palabra)
+    parecidos = {corto for entero, corto in _DIAS_ENTEROS.items() if _a_un_error(suena, _como_suena(entero))}
+    return parecidos.pop() if len(parecidos) == 1 else palabra
+
+
 def _preparar(texto: str) -> str:
     llano = _plano(texto)
     llano = _mismo_largo(r"(\d{1,2})[.,](\d{2})(?!\d)", r"\1:\2", llano)  # 9.30 → 9:30
     llano = _mismo_largo(r"\b([ap])\.\s?m\b\.?", lambda m: m.group(1) + "m", llano)  # a.m. → am
     llano = _mismo_largo(_ABREVIATURAS, r"\1 ", llano)  # «dra.» no corta la oración
+    llano = _mismo_largo(r"[a-z]+", _dia_mal_escrito, llano)
+    # «de nueve a trece», «desde las ocho hasta las doce y media», «cada dos horas»: solo donde va una hora.
+    llano = _mismo_largo(r"\b(de|las|la|a|cada|desde|hasta)(\s+)(" + _NUMERO_EN_LETRAS + r")\b",
+                         lambda m: m.group(1) + m.group(2) + str(_NUMEROS[m.group(3)]), llano)
     return llano
 
 
@@ -107,11 +153,15 @@ def _preparar(texto: str) -> str:
 _DIAS = {"lunes": 0, "lun": 0, "martes": 1, "mar": 1, "miercoles": 2, "mie": 2, "mier": 2, "jueves": 3, "jue": 3,
          "viernes": 4, "vie": 4, "sabado": 5, "sabados": 5, "sab": 5, "domingo": 6, "domingos": 6, "dom": 6}
 _DIA = "(?:" + "|".join(sorted(_DIAS, key=len, reverse=True)) + ")"
+_INICIALES = {"l": 0, "lu": 0, "v": 4, "vi": 4, "s": 5, "sa": 5}  # solo en «L a V», «L-S»: sueltas no son un día
 _H = r"(\d{{1,2}})(?::(\d{{2}}))?(?:\s*y\s+(media|cuarto))?(?:\s*(?:hs|hrs|horas|h)\b)?(?:\s*(am|pm)\b)?"
 _TITULOS = {"dra": "Dra.", "doctora": "Dra.", "dr": "Dr.", "doctor": "Dr.", "lic": "Lic.", "licenciada": "Lic.",
             "licenciado": "Lic.", "od": "Od.", "odontologa": "Od.", "odontologo": "Od."}
 
 _PIEZAS = (
+    # «todos los días menos el domingo», «de lunes a viernes salvo los miércoles»: el día que sigue no se atiende. Va
+    # primero: mira el día que sigue antes de que lo tomen las piezas de los días.
+    ("menos", re.compile(r"\b(?:menos|excepto|salvo)(?=\s+(?:(?:el|los|las|la)\s+)?" + _DIA + r"\b)")),
     ("resto", re.compile(r"\b(?:el\s+resto|los\s+demas|las\s+demas|los\s+otros|todos\s+los\s+demas)\b")),
     ("profesional", re.compile(r"\b(?:(?:el|la)\s+)?(" + "|".join(sorted(_TITULOS, key=len, reverse=True)) + r")\s+")),
     ("grilla", re.compile(r"\b(?:cada|turnos?\s+(?:de|cada))\s+(?:(hora\s+y\s+media)|(media\s+hora)|(?:una\s+)?(hora)\b"
@@ -121,6 +171,10 @@ _PIEZAS = (
     ("horas", re.compile(r"(?:\b(?:de|desde)\s+(?:las?\s+)?)?(?<![\d:])" + _H.format() + r"\s*(?:a|al|hasta|-|–|—)\s*"
                          r"(?:las?\s+)?" + _H.format() + r"(?![\d:])(?:\s+de\s+la\s+(manana|tarde|noche))?")),
     ("dias", re.compile(r"\b(?:de\s+)?(" + _DIA + r")\s+(?:a|al|hasta(?:\s+el)?)\s+(" + _DIA + r")\b")),
+    # «Lun-Vie», «lunes – sábado». No «lun-mie-vie», que es una lista: ahí cada día va suelto.
+    ("dias", re.compile(r"(?<![-–—/])(?<![-–—/]\s)\b(" + _DIA + r")\s?[-–—]\s?(" + _DIA + r")\b(?!\s?[-–—/]\s?[a-z])")),
+    ("dias", re.compile(r"\b(lu?)\s+a\s+(vi?|sa?)\b(?!\s?[-–—/])")),
+    ("dias", re.compile(r"(?<![-–—/])\b(lu?)\s?[-–—]\s?(vi?|sa?)\b(?!\s?[-–—/]\s?[a-z])")),
     ("dias", re.compile(r"\b(todos\s+los\s+dias|dias\s+habiles|dias\s+de\s+semana|entre\s+semana|de\s+semana"
                         r"|fines?\s+de\s+semana|finde)\b")),
     ("dias", re.compile(r"\b(" + _DIA + r")\b")),
@@ -133,6 +187,8 @@ _RELLENO = frozenset("""a al atencion atendemos atiende atienden atiendo abierto
 del dia dias el en es estamos este hacemos horario horarios hola hs la las lo los manana mi nuestro nuestros por que
 se son tarde te tambien trabaja trabajamos trabajo turno turnos un una y e o pasamos paso va van viene vienen los
 ademas mas noche semana todos todas buenas buen gracias saludos""".split())
+_NO_SON_DIAS = frozenset(("lunar", "lunas", "mares", "marte", "martin", "martes", "juegos", "viene", "vienen", "viernes",
+                          "sabido", "sabida", "sabado", "domino", "dominio", "partes", "antes", "lentes", "jueces"))
 _ESPECIALES = {"todos los dias": range(7), "dias habiles": range(5), "dias de semana": range(5), "entre semana": range(5),
                "de semana": range(5)}
 
@@ -173,7 +229,7 @@ def _rango(m: re.Match) -> tuple[int, int] | str:
 def _dias(m: re.Match) -> list[int] | str:
     texto = " ".join(m.group(0).split())
     if m.re.groups == 2:  # un rango: «lunes a viernes»
-        primero, ultimo = _DIAS[m.group(1)], _DIAS[m.group(2)]
+        primero, ultimo = (_DIAS.get(dia, _INICIALES.get(dia)) for dia in (m.group(1), m.group(2)))
         if primero >= ultimo:
             return f"No entendí «{texto}»: ¿qué días son?"
         return list(range(primero, ultimo + 1))
@@ -353,6 +409,8 @@ def _aplicar(cosas: list[tuple[str, object]], lectura: _Lectura) -> None:
                 for dia in grupo:
                     dias.setdefault(dia, []).append(valor)
                 con_horas = True
+        elif tipo == "menos":
+            cerrar_lo_que_sigue = True
         elif tipo == "cerrado":
             if grupo and not con_horas:
                 lectura.cerrado.setdefault(quien, set()).update(grupo)

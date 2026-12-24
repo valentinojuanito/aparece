@@ -192,3 +192,46 @@ def test_un_texto_con_demasiadas_franjas_o_un_nombre_larguisimo_no_rompe():
     assert len(borrador.preguntas) == 1 and "demasiadas franjas" in borrador.preguntas[0]
     largo = interpretar("Dra. " + "a" * 130 + " lunes de 9 a 13")
     assert len(largo.profesionales) == 1 and len(largo.profesionales[0].nombre) <= 120
+
+
+# --- Lo que se sumó midiendo con el dataset (rama puente-precision) ---
+
+def test_los_dias_mal_escritos_y_abreviados():
+    for texto in ("lunes a biernes de 9 a 13", "lunes a vienes de 9 a 13", "L a V de 9 a 13", "Lun-Vie 9 a 13",
+                  "lunes – viernes de 9 a 13"):
+        semanas, _, preguntas, sin_entender = _leer(texto)
+        assert semanas == {None: "lunes a viernes de 9 a 13"} and preguntas == [], texto
+    semanas, _, _, _ = _leer("miercoles y juves de 14 a 18. savados de 9 a 12")
+    assert semanas == {None: "miércoles y jueves de 14 a 18; sábado de 9 a 12"}
+    # Una lista con guiones no es un rango: son esos tres días.
+    semanas, _, _, _ = _leer("lun-mie-vie 10 a 14")
+    assert semanas == {None: "lunes de 10 a 14; miércoles de 10 a 14; viernes de 10 a 14"}
+
+
+def test_un_apellido_parecido_a_un_dia_sigue_siendo_un_apellido():
+    borrador = interpretar("Dra. Sabato lunes de 9 a 12. Dr. Lunes martes de 9 a 12")
+    assert "Dra. Sabato" in [p.nombre for p in borrador.profesionales]
+    sabato = next(p for p in borrador.profesionales if p.nombre == "Dra. Sabato")
+    assert {(t.dia, t.desde, t.hasta) for t in sabato.horario} == {(0, "09:00", "12:00")}
+    # Y una palabra común que se parece a un día no se toma por ese día.
+    semanas, _, _, _ = _leer("lunes de 9 a 12, viene el doctor")
+    assert semanas == {None: "lunes de 9 a 12"}
+
+
+def test_todos_los_dias_menos_uno():
+    semanas, _, preguntas, _ = _leer("todos los días menos el domingo de 10 a 20")
+    assert semanas == {None: "lunes a sábado de 10 a 20"} and preguntas == []
+    semanas, _, _, _ = _leer("lunes a sábado excepto los jueves de 10 a 18")
+    assert semanas == {None: "lunes a miércoles de 10 a 18; viernes y sábado de 10 a 18"}
+    # «más o menos» no saca ningún día.
+    semanas, _, _, _ = _leer("lunes a viernes más o menos de 9 a 13")
+    assert semanas == {None: "lunes a viernes de 9 a 13"}
+
+
+def test_las_horas_con_letras():
+    semanas, _, preguntas, _ = _leer("de lunes a viernes de nueve a trece")
+    assert semanas == {None: "lunes a viernes de 9 a 13"} and preguntas == []
+    semanas, _, _, _ = _leer("lunes a viernes de ocho y media a doce")
+    assert semanas == {None: "lunes a viernes de 8:30 a 12"}
+    _, grilla, _, _ = _leer("lunes a viernes de 8 a 16, cada dos horas")
+    assert grilla == 120

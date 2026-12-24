@@ -421,6 +421,14 @@ function Buscar() {
   );
 }
 
+/** La hora que se entendió del pedido, para que la persona vea con qué se buscó: «, después de las 19:00». */
+function aQueHora(e: TurnosEncontrados["entendido"]): string {
+  if (e.hora_desde && e.hora_hasta) return `, de ${e.hora_desde} a ${e.hora_hasta}`;
+  if (e.hora_desde) return `, desde las ${e.hora_desde}`;
+  if (e.hora_hasta) return `, antes de las ${e.hora_hasta}`;
+  return { manana: ", a la mañana", tarde: ", a la tarde", noche: ", a la noche" }[e.franja ?? ""] ?? "";
+}
+
 function Resultados({
   r,
   via,
@@ -451,6 +459,7 @@ function Resultados({
         </h2>
         <p className="mt-1 text-[15px] text-(--r-texto-2)">
           Turnos {dias}
+          {aQueHora(r.entendido)}
           {r.entendido.barrio || r.entendido.localidad
             ? `, en ${[r.entendido.barrio, r.entendido.localidad].filter(Boolean).join(", ")}`
             : ""}

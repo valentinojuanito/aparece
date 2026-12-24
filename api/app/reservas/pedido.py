@@ -181,6 +181,13 @@ def _corregir(palabras: list[str]) -> list[str]:
 _HORA = r"(\d{1,2})(?:[:.](\d{2}))?(?: ?(?:hs|horas|hrs|h))?( y media| y cuarto)?(?: de la (manana|tarde|noche))?"
 _DESDE_LAS = re.compile(rf" (?:despues de|a partir de|desde|pasadas|luego de) (?:las|la) {_HORA} ")
 _ANTES_DE_LAS = re.compile(rf" (?:antes de|hasta) (?:las|la) {_HORA} ")
+# «entre las 9 y las 11», «de 14 a 16», «de 9 a 12 hs»: un rato. «a las 15»: los turnos que empiezan en esa hora.
+# «a eso de las 6», «tipo 6», «alrededor de las 6»: una hora para cada lado.
+# «de 2 a 3 sesiones» o «de 2 a 3 zonas» son cantidades, no horas.
+_NO_SON_HORAS = r"(?!(?:zonas?|sesion|sesiones|veces|personas?|dias?|semanas?|meses|mes|anos?|minutos?|cuotas?|pesos|mil|lucas) )"
+_ENTRE = re.compile(rf" (?:entre|de|desde) (?:(?:las|la) )?{_HORA} (?:y|a|hasta) (?:(?:las|la) )?{_HORA} {_NO_SON_HORAS}")
+_MAS_O_MENOS_A_LAS = re.compile(rf" (?:a eso de|alrededor de|como a|mas o menos a|tipo) (?:(?:las|la) )?{_HORA} ")
+_A_LAS = re.compile(rf" a (?:las|la) {_HORA} ")
 _PARTES_DEL_DIA = (  # (patrón, desde, hasta), en minutos; se miran en este orden
     (re.compile(r" (?:despues del|pasado el|despues de el) mediodia "), 12 * 60, 18 * 60),
     (re.compile(r" antes del mediodia "), 0, 12 * 60),
@@ -223,8 +230,35 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
         acotar(None, _minutos(*encontrado.groups()))
         return " "
 
+    def entre(encontrado: re.Match) -> str:
+        grupos = encontrado.groups()
+        a, b = _minutos(*grupos[:4]), _minutos(*grupos[4:])
+        if a is not None and b is not None and b <= a and b < 12 * 60 and not grupos[7]:
+            b += 12 * 60  # «de 10 a 2»: las 2 son de la tarde
+        if a is None or b is None or a >= b:
+            return encontrado.group(0)  # no es un rato de horas («de 2 a 3 sesiones»): se deja como estaba
+        acotar(a, b)
+        return " "
+
+    def mas_o_menos(encontrado: re.Match) -> str:
+        hora = _minutos(*encontrado.groups())
+        if hora is None:
+            return encontrado.group(0)
+        acotar(max(hora - 60, 0), min(hora + 60, MINUTOS_DEL_DIA))
+        return " "
+
+    def a_las(encontrado: re.Match) -> str:
+        hora = _minutos(*encontrado.groups())
+        if hora is None:
+            return encontrado.group(0)
+        acotar(hora, min(hora + 60, MINUTOS_DEL_DIA))
+        return " "
+
     texto = _DESDE_LAS.sub(desde_las, texto)
     texto = _ANTES_DE_LAS.sub(antes_de_las, texto)
+    texto = _ENTRE.sub(entre, texto)
+    texto = _MAS_O_MENOS_A_LAS.sub(mas_o_menos, texto)
+    texto = _A_LAS.sub(a_las, texto)
     for patron, a, b in _PARTES_DEL_DIA:
         texto, cuantas = patron.subn(" ", texto)
         if cuantas:
@@ -307,7 +341,9 @@ def _los_dias(texto: str, hoy: date) -> tuple[str, date | None, date | None]:
     sacar(r" (?:el |para el |del )?(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))? ",
           lambda e: _una(_fecha(hoy, int(e.group(1)), int(e.group(2)), int(e.group(3)) if e.group(3) else None)
                          if 1 <= int(e.group(2)) <= 12 else None))
-    sacar(r" (?:el|para el|el dia|del) (\d{1,2}) ", lambda e: _una(_fecha(hoy, int(e.group(1)))))
+    # Sin mes. «el 31 de abril» no existe: no se lee como el 31 de este mes.
+    sacar(rf" (?:el|para el|el dia|del) (\d{{1,2}}) (?!de (?:{_NOMBRE_DE_MES}) )",
+          lambda e: _una(_fecha(hoy, int(e.group(1)))))
     sacar(rf" (?:el |este |para el |del |los )?({_NOMBRE_DE_DIA})s?(?: que viene| proximo)? ",
           lambda e: [_proximo(hoy, _DIAS[e.group(1)])])
     sacar(r" (?:el dia de |para |de )?manana ", lambda _: [hoy + timedelta(days=1)])
@@ -326,6 +362,7 @@ _OTROS_NOMBRES_DE_BARRIOS = {
              "once": "balvanera", "paternal": "la-paternal", "pompeya": "nueva-pompeya", "lugano": "villa-lugano",
              "soldati": "villa-soldati", "microcentro": "san-nicolas", "boca": "la-boca", "villa luro": "villa-luro",
              "barrio chino": "belgrano", "las canitas": "palermo", "palermo soho": "palermo",
+             "congreso": "balvanera", "tribunales": "san-nicolas",
              "palermo hollywood": "palermo", "chacabuco": "parque-chacabuco", "patricios": "parque-patricios"},
     "la-plata": {"citybell": "city-bell", "olmos": "lisandro-olmos", "romero": "melchor-romero",
                  "hornos": "los-hornos", "mondongo": "el-mondongo"},
@@ -334,11 +371,11 @@ _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos 
                 ("capital federal", "caba"), ("c a b a", "caba"), ("caba", "caba"), ("capital", "caba"),
                 ("la plata", "la-plata"))
 # Nombres que también son palabras de todos los días: valen como barrio solo después de «en», «por», «zona»…
-_SOLO_CON_PREPOSICION = frozenset(("centro", "once", "retiro", "abasto", "flores", "boca", "constitucion", "boedo",
+_SOLO_CON_PREPOSICION = frozenset(("centro", "once", "congreso", "tribunales", "retiro", "abasto", "flores", "boca", "constitucion", "boedo",
                                    "norte", "barrio norte", "la loma", "hipodromo", "san carlos", "hernandez", "arana",
                                    "gorina", "chacabuco", "patricios", "romero", "olmos", "hornos", "mondongo",
                                    "paternal", "saavedra", "liniers", "versalles", "agronomia"))
-_ANTES_DE_UN_LUGAR = r"(?:en|por|zona|zona de|cerca de|cerca del|alrededor de|barrio|barrio de|del barrio|por el barrio de|" \
+_ANTES_DE_UN_LUGAR = r"(?:en la zona de|por la zona de|en la zona|por la zona|en|por|zona|zona de|cerca de|cerca del|alrededor de|barrio|barrio de|del barrio|por el barrio de|" \
                      r"en el barrio de|en el|en la|por el|por la|por el lado de|del lado de|lado de)"
 # Lugares de afuera de las listas que la gente nombra seguido: no hay negocios ahí, y no se busca en otro lado.
 _FUERA_DE_LAS_LISTAS = frozenset("""
@@ -411,6 +448,12 @@ def _la_zona(texto: str) -> tuple[str, tuple[tuple[str, str | None], ...]]:
                                                and localidad in (None, loc)]
             break
         if encontrados:
+            # «en Belgrano o Núñez», «por Tolosa y Ringuelet»: el segundo también vale.
+            for nombre, de_donde, id_ in _BARRIOS:
+                otro_mas = rf" (?:o|u|y|ni) (?:(?:{_ANTES_DE_UN_LUGAR}) )?(?:de )?{nombre} "
+                if localidad in (None, de_donde) and re.search(otro_mas, texto):
+                    texto = re.sub(otro_mas, " ", texto, count=1)
+                    encontrados.append((de_donde, id_))
             break
         if not suelto:
             texto, encontrados = _barrio_mal_escrito(texto, localidad)
@@ -446,7 +489,9 @@ def _barrio_mal_escrito(texto: str, localidad: str | None) -> tuple[str, list[tu
 def _que_no_quede_un_lugar(texto: str) -> None:
     """Si después de «en» o «por» queda un nombre que no es de un servicio ni una palabra común, es un lugar que no
     conocemos: no se busca en otro lado."""
-    for encontrado in re.finditer(r" (?:en|por|zona|zona de|cerca de|barrio|barrio de) (?:el |la |los |las |lo )?(\w+) ", texto):
+    # Con «(?=…)» para que dos seguidos se miren los dos: en «en la zona de Liniers» el lugar viene después de «zona de».
+    for encontrado in re.finditer(r"(?= (?:zona de|cerca de|barrio de|en|por|zona|barrio) (?:el |la |los |las |lo )?(\w+) )",
+                                  texto):
         palabra = encontrado.group(1)
         if palabra.isalpha() and len(palabra) > 3 and palabra not in _NO_ES_UN_LUGAR and palabra not in _RELLENO \
                 and palabra not in _CONOCIDAS and not categorias.es_del_vocabulario(palabra):

@@ -456,7 +456,7 @@ def test_sin_resultados_en_un_barrio_sugiere_primero_los_vecinos_y_nunca_los_ofr
     assert [(sugerencia.filtro, sugerencia.texto) for sugerencia in r.sugerencias] == [
         ("barrio", "Hay turnos en barrios vecinos de Palermo: Belgrano.")]
     assert r.sugerencias[0].probar_con == {"barrio": "Belgrano, Ciudad de Buenos Aires"}
-    assert [o.negocio for o in buscar(**r.sugerencias[0].probar_con).opciones] == ["En Belgrano"]
+    assert [o.nombre for o in buscar(**r.sugerencias[0].probar_con).opciones] == ["En Belgrano"]
     # La lista de vecinos es pareja y solo nombra barrios de la lista.
     for localidad, suyos in listas.VECINOS.items():
         for barrio, vecinos in suyos.items():
