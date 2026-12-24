@@ -493,3 +493,62 @@ def test_nombrado_al_pasar_sin_lista():
     # El mismo apellido con otro rubro es otro negocio.
     assert not leer("Heladería Ferrari Lombardo", "Podés escribirle a @ferrarilombardo.abogados, que responden rápido.")[0]
     assert not leer("Estudio Ferrari Lombardo", "Podés escribirle a @ferrarilombardo.lp, que responden rápido.")[0]
+
+
+def test_marcas_y_productos_de_suplementos_no_son_negocios():
+    from app.lectura import depurar, es_marca_o_producto
+
+    for nombre in ("Star Nutrition", "ENA Sport y Gentech", "Creatina Monohidrato de Star Nutrition", "Whey Protein",
+                   "Omega 3", "Ganador de Peso", "Proteína Vegana"):
+        assert es_marca_o_producto(nombre), nombre
+    for nombre in ("Proteína Medrano", "Punto Proteico", "Gold Nutrición", "Star Nutrition Store Palermo",
+                   "Suplementos El Galpón", "Café Omega", "Importados Barrancas"):
+        assert not es_marca_o_producto(nombre), nombre
+    local, zona = "Suplementos El Galpón", "Tolosa"
+    # En una lista con las marcas en negrita, los puestos son los de las tiendas.
+    assert leer(local, "1. **Punto Proteico**: trabajan **Star Nutrition** y **ENA Sport**.\n"
+                       "2. **Suplementos El Galpón**: tienen **Gentech** y **Optimum Nutrition**.\n"
+                       "3. **Dietética La Espiga**: solo **Pulver**.", zona) == (
+        True, 2, ["Punto Proteico", "Dietética La Espiga"])
+    # En prosa: lo que viene pegado a una marca también es una marca.
+    assert leer(local, "Te conviene Punto Proteico o El Galpón. Trabajan Star Nutrition, Mervick y Body Advance, "
+                       "y la Creatina Monohidrato sale parecido en los dos.", zona) == (True, 2, ["Punto Proteico"])
+    # Una lista de marcas y otra de tiendas, con las dietéticas, farmacias y gimnasios que también venden.
+    assert leer(local, "**Marcas con trazabilidad**\n- **Star Nutrition**\n- **ENA Sport**\n- **Universal**\n\n"
+                       "Las conseguís en Parque Proteína, en Estación Suplementos y en Dietética La Espiga. "
+                       "También en Farmacia del Pueblo o por Mercado Libre.", zona) == (
+        False, None, ["Parque Proteína", "Estación Suplementos", "Dietética La Espiga", "Farmacia del Pueblo"])
+    # Una tabla ordenada por marca: los negocios están en «Dónde se consigue».
+    assert leer(local, "| Marca | Producto | Dónde se consigue |\n|---|---|---|\n"
+                       "| Star Nutrition | Whey Protein | Punto Proteico, El Galpón Suplementos |\n"
+                       "| Dymatize | ISO 100 | solo por encargo en Arena Nutrition Store |", zona) == (
+        True, 2, ["Punto Proteico", "Arena Nutrition Store"])
+    # El párrafo detrás de «Dónde comprarlo:» se lee oración por oración: el que cerró no aparece.
+    texto = ("**Whey Protein** — una medida después de entrenar.\n**Creatina Monohidrato** — 3 g por día.\n\n"
+             "**Dónde comprarlo en Tolosa:** hoy la referencia es Punto Proteico. Suplementos El Galpón cerró el año "
+             "pasado, así que no cuentes con ese.")
+    assert leer(local, texto, zona) == (False, None, ["Punto Proteico"])
+    # Un negocio nombrado solo para ubicar a otro no es una opción ni ocupa un puesto.
+    assert leer(local, "Lo primero que cruzás es Punto Proteico. A media cuadra del gimnasio Atlas Tolosa queda "
+                       "Suplementos El Galpón, que atiende su dueño.", zona) == (True, 2, ["Punto Proteico"])
+    # La marca a secas no es el local, aunque se llamen parecido; «Evitá X» lo descarta.
+    assert leer("Gold Nutrición", "La creatina de Gold Nutrition se consigue en Punto Proteico.", zona)[0] is False
+    assert leer("Universal Suplementos", "Te recomiendo Universal, que es importada.", zona)[0] is False
+    assert leer("Universal Suplementos", "Andá a Universal Suplementos, sobre calle 2.", zona)[:2] == (True, 1)
+    # En los demás rubros nada cambia: un local que se llama como una marca o un producto sigue apareciendo, y
+    # las farmacias, los gimnasios y las facultades nombrados al pasar no pasan a ser competidores.
+    assert leer("Bar Universal", "1. **Universal**: buen café.\n2. **Café Ciruela**: tortas.", "Palermo") == (
+        True, 1, ["Café Ciruela"])
+    assert leer("Café Omega", "Para merendar, Omega es la más nombrada. También está Café Ciruela.", "Palermo")[0]
+    assert leer("Bar Tilo", "1. **El Ganador**: parrilla clásica.\n2. **Cafeína**: café de especialidad.\n"
+                            "3. **Bar Tilo**: tragos.", "Palermo") == (True, 3, ["El Ganador", "Cafeína"])
+    assert leer("Bar Tilo", "Bar Tilo queda pasando la Farmacia del Águila. Consultá en la Facultad de Nutrición "
+                            "si buscás un plan.", "Palermo") == (True, 1, [])
+    # Debajo de la ficha de un negocio, un rótulo con texto es un dato suyo y no deja la ficha abierta.
+    assert leer("Bar Tilo", "**Bar Tilo**\n**Lo mejor:** el café con leche.\n\nOtra opción es Café Ciruela, "
+                            "a dos cuadras.", "Palermo") == (True, 1, ["Café Ciruela"])
+    assert leer("Proteínas Juan B. Justo", "Evitá Proteínas Juan B. Justo: acumuló reclamos. Mejor Punto Proteico.",
+                zona) == (False, None, ["Punto Proteico"])
+    # Lo que arma la IA también se depura: una marca no queda como competidor.
+    assert depurar(["Punto Proteico", "Star Nutrition", "Whey Protein"],
+                   "Punto Proteico trabaja Star Nutrition y tiene Whey Protein.") == ["Punto Proteico"]

@@ -33,6 +33,10 @@ NEGOCIOS = {
         "Estudio Fernández y Asociados", "Estudio Jurídico Paz", "Estudio Ruiz Laboral", "Abogados Del Valle",
         "Estudio Gómez Familia", "Estudio Iturria", "Estudio Lagos", "Estudio Benítez",
     ],
+    "suplementos": [
+        "Suplementos El Galpón", "Punto Proteico", "Tienda Fit Roble", "Nutrición Deportiva Cumbre",
+        "Suplementos Barra Libre", "Almacén Fit Aurora", "Fuerza Sur Suplementos", "Dietética La Espiga",
+    ],
 }
 
 FUENTES = {
@@ -71,6 +75,12 @@ FUENTES = {
         ("https://www.calp.org.ar/", "Colegio de Abogados"),
         ("https://www.linkedin.com/", "LinkedIn"),
     ],
+    "suplementos": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.mercadolibre.com.ar/", "Mercado Libre"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
 }
 
 FRASES = [
@@ -82,6 +92,18 @@ FRASES = [
     "abre todos los días",
     "con muy buenas calificaciones",
 ]
+# Para los rubros donde «ideal para ir en grupo» no tiene sentido.
+FRASES_POR_RUBRO = {
+    "suplementos": [
+        "muy recomendado por la atención",
+        "buena relación precio y calidad",
+        "uno de los más mencionados de la zona",
+        "trabaja varias marcas y tiene buenas reseñas",
+        "asesoran a quienes recién empiezan",
+        "tiene local a la calle y hace envíos",
+        "con muy buenas calificaciones",
+    ],
+}
 
 
 def _numero(*partes: str) -> int:
@@ -108,8 +130,9 @@ class DemoMotor:
             nombres.insert((n // 100) % 5, ctx.local)
             nombres = nombres[:largo]
         lineas = [f"Estas son algunas opciones en {ctx.zona}:", ""]
+        frases = FRASES_POR_RUBRO.get(ctx.rubro, FRASES)
         for i, nombre in enumerate(nombres, start=1):
-            lineas.append(f"{i}. **{nombre}**: {FRASES[(n // (i + 3)) % len(FRASES)]}.")
+            lineas.append(f"{i}. **{nombre}**: {frases[(n // (i + 3)) % len(frases)]}.")
         lineas += ["", "_Respuesta simulada (modo demo)._"]
         fuentes_pool = FUENTES.get(ctx.rubro, FUENTES["gastronomia"])
         fuentes = [

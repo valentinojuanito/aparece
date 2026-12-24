@@ -15,11 +15,14 @@ TOPES = {
     "falsos_aparece": 0,
     "falsos_no_aparece": 0,
     "puestos_mal": 2,
-    "inventados": 7,
-    "faltan": 6,
+    "inventados": 6,
+    # 6 de los rubros de siempre y 2 del apartado de la tanda de suplementos (sup-011), que entró con esos 2 y no
+    # se mira: el tope subió con los 30 casos nuevos, no porque algo de antes se lea peor.
+    "faltan": 8,
 }
-# Lo mismo sobre el 30 % apartado. De ese apartado, lo de la cuarta tanda no se mira al ajustar las reglas.
-TOPES_APARTADO = {**TOPES, "faltan": 5}
+# Lo mismo sobre el 30 % apartado. De ese apartado, lo de la cuarta tanda y lo de suplementos no se mira al ajustar
+# las reglas.
+TOPES_APARTADO = {**TOPES, "faltan": 7}
 
 NOMBRES = {
     "falsos_aparece": "falsos «aparecés»",
@@ -40,7 +43,8 @@ def _fallas(medida: dict) -> str:
 
 
 def test_el_dataset_esta_completo(casos):
-    assert len(casos) >= 400
+    assert len(casos) >= 430
+    assert sum(c.rubro == "suplementos" for c in casos) >= 30
     apartados = [c for c in casos if c.apartado]
     assert 0.2 <= len(apartados) / len(casos) <= 0.4, "el apartado tiene que rondar el 30 %"
     # Los dos resultados tienen que estar bien representados, en todo y en el apartado.

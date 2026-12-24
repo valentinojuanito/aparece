@@ -1,0 +1,12 @@
+{
+  "_ayuda": "Completá los campos que dicen COMPLETAR con los datos tal cual figuran en Google. max_base limita las consultas sobre el rubro: 3 para la prueba de costo controlado, null para el diagnóstico completo.",
+  "local": "COMPLETAR: nombre de la tienda tal cual figura en Google",
+  "zona": "COMPLETAR: por ejemplo, el centro de La Plata",
+  "rubro": "suplementos",
+  "direccion": "COMPLETAR: calle y número",
+  "horario": "COMPLETAR: por ejemplo, de lunes a sábados de 10 a 20",
+  "motores": [
+    "claude"
+  ],
+  "max_base": 3
+}

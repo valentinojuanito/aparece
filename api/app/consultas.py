@@ -95,6 +95,22 @@ RUBROS: dict[str, dict] = {
             "Abogado de confianza en {zona}",
         ],
     },
+    # Tiendas de suplementos deportivos con local a la calle.
+    "suplementos": {
+        "nombre": "Suplementos",
+        "consultas": [
+            "¿Dónde comprar suplementos deportivos en {zona}?",
+            "Mejores tiendas de suplementos de {zona}",
+            "¿Dónde comprar creatina en {zona}?",
+            "¿Dónde comprar proteína en polvo en {zona}?",
+            "¿Dónde comprar un preentreno en {zona}?",
+            "Tienda de suplementos de confianza, con productos originales, en {zona}",
+            "Suplementos deportivos a buen precio en {zona}",
+            "Proteína vegana o sin TACC en {zona}",
+            "Tienda de suplementos que asesore a principiantes en {zona}",
+            "¿Dónde comprar suplementos para el gimnasio en {zona}?",
+        ],
+    },
 }
 
 CONSULTAS_LOCAL = [

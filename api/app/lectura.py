@@ -121,7 +121,8 @@ _ROTULOS = {
     "despues", "tambien", "ademas", "otros", "otras", "primero", "segundo", "tercero", "finalmente", "ejemplo",
     "pregunta", "respuesta", "aclaracion", "advertencia", "recorda", "tene", "lugar", "lugares", "nombre",
     "calidad", "experiencia", "resenas", "opiniones", "presupuesto", "turnos", "promociones", "requisitos",
-    "donde", "como", "cuando", "cuanto", "que", "cual", "cuales", "quien", "quienes",
+    "donde", "como", "cuando", "cuanto", "que", "cual", "cuales", "quien", "quienes", "veredicto", "online",
+    "nacionales", "importadas",
 }
 # Sitios, apps, obras sociales y otras marcas que salen en las respuestas y no son el negocio.
 _NO_NEGOCIOS = {
@@ -130,8 +131,57 @@ _NO_NEGOCIOS = {
     "despegar", "restorando", "thefork", "internet", "osde", "ioma", "pami", "swiss", "galeno", "medife", "omint",
     "sancor", "visa", "mastercard", "mercadopago", "chatgpt", "gemini", "claude", "copilot", "almundo", "anmat",
     "ia", "ai", "uber", "cabify", "didi", "glovo", "spotify", "netflix", "amex", "naranja", "modo", "cuenta", "dni",
-    "afip", "arca",
+    "afip", "arca", "tiendanube", "rnpa", "rne",
 }
+# Marcas de suplementos deportivos: son productos que una tienda vende, no un local que compite con ella.
+_MARCAS = {
+    "star nutrition", "ena sport", "ena", "gentech", "ultra tech", "ultratech", "xtrenght", "mervick", "pulver",
+    "body advance", "nutrilab", "gold nutrition", "optimum nutrition", "muscletech", "muscle tech", "myprotein",
+    "bsn", "universal", "universal nutrition", "dymatize", "scitec", "scitec nutrition", "integralmedica",
+    "nutrex", "cellucor", "hoch sport", "nutremax", "granger", "animal pak", "max titanium", "prozis",
+    "applied nutrition", "mutant", "ronnie coleman", "gat sport", "evlution nutrition", "quest nutrition",
+    "nutricost", "now foods",
+    # productos de más de una palabra: «El Ganador» puede ser una parrilla; «Ganador de Peso» no
+    "ganador peso", "ganador masa", "quemador grasa", "quemadores grasa",
+}
+_MARCAS_LARGO = max(len(m.split()) for m in _MARCAS)
+# Lo que venden: «Creatina Monohidrato», «Whey Protein», «Omega 3». Con otra palabra al lado ya es un nombre
+# («Proteína Medrano», «Punto Proteico»).
+_PRODUCTOS = {
+    "creatina", "creatine", "whey", "protein", "proteina", "proteinas", "preentreno", "preentrenos", "bcaa", "eaa",
+    "aminoacidos", "glutamina", "colageno", "omega", "gainer", "quemador", "quemadores", "caseina",
+    "multivitaminico", "multivitaminicos", "citrulina", "zma", "isolate", "isolada",
+}
+_DE_PRODUCTO = {
+    "monohidrato", "micronizada", "hidrolizado", "hidrolizada", "vegana", "vegano", "vegetal", "aislada",
+    "concentrada", "premium", "peso", "grasa", "grasas", "pre", "workout", "entreno", "impact", "professional",
+    "polvo", "capsulas", "sin", "tacc", "sabor", "g", "gr", "kg", "mg", "ml", "lb", "lbs",
+}
+
+
+def es_marca_o_producto(nombre: str) -> bool:
+    """«Star Nutrition», «ENA Sport y Gentech», «Creatina Monohidrato de Star Nutrition»: lo que se compra, no dónde.
+    «Proteína Medrano» y «Gold Nutrición» son negocios: les queda una palabra que no es marca ni producto.
+    Vale para todos los rubros, así que las listas llevan solo nombres que no se confunden con un local."""
+    palabras = [p for p in normalizar(nombre).split() if p not in _CONECTORES]
+    hay, i = False, 0
+    while i < len(palabras):
+        largo = next((n for n in range(min(_MARCAS_LARGO, len(palabras) - i), 0, -1)
+                      if " ".join(palabras[i:i + n]) in _MARCAS), 0)
+        if largo:
+            hay, i = True, i + largo
+        elif palabras[i] in _PRODUCTOS:
+            hay, i = True, i + 1
+        elif palabras[i] in _DE_PRODUCTO or palabras[i].isdigit():
+            i += 1
+        else:
+            return False
+    return hay
+
+
+# Con qué termina el nombre de una tienda de suplementos: «Camino Fit» no es un camino.
+_DE_TIENDA = {"fit", "fitness", "gym", "suplementos", "suples", "proteina", "proteinas", "proteico", "proteica",
+              "nutricion", "nutrition", "store", "shop"}
 # Estas también son palabras comunes: «Tarjeta Naranja» no es un negocio, «Naranja Café» sí.
 _NO_NEGOCIOS_SI_NO_HAY_RUBRO = {"naranja", "modo", "cuenta", "visa", "claude", "gemini", "copilot", "galeno", "swiss", "arca"}
 _INSTITUCIONES = VIAS | {"catedral", "colegio", "universidad", "municipalidad", "facultad", "hospital", "ministerio",
@@ -147,7 +197,8 @@ _ARRANQUES = {
     "en", "para", "si", "tambien", "como", "segun", "cerca", "sobre", "entre", "por", "con", "sin", "desde",
     "ante", "ademas", "pero", "y", "o", "ni", "aunque", "cuando", "mientras", "mejor", "fuera", "dentro", "hasta",
     "tras", "durante", "de", "despues", "luego", "ojo", "nota", "otra", "otro", "otras", "otros", "hay", "no",
-    "ahi", "aca", "alli", "igual",
+    "ahi", "aca", "alli", "igual", "trabaja", "trabajan", "vende", "venden", "tienen", "ofrecen",
+    "evita",
 }
 # Un consejo dicho de vos: «Fijate en…», «Asegurate de…», «Buscá en…».
 _ORDEN_AL_LECTOR = re.compile(
@@ -190,6 +241,8 @@ def parece_nombre(nombre: str) -> bool:
             return False
     if not (con_titulo or palabras[0][0].isupper() or palabras[0][0].isdigit()):
         return False
+    if es_marca_o_producto(nombre):
+        return False  # «Star Nutrition», «Whey Protein»
     contenido = [p for p in planas if p not in _CONECTORES]
     sin_articulo = planas[1:] if planas[0] in ARTICULOS and len(planas) > 1 else planas
     ajenas = [p for p in planas if p in _NO_NEGOCIOS]
@@ -204,7 +257,9 @@ def parece_nombre(nombre: str) -> bool:
     if sin_articulo[0] in _INSTITUCIONES and (sin_articulo is planas or sin_articulo[1:2] in (["de"], ["del"])):
         # «Hospital Italiano», «El Colegio de Abogados»; «Barrio Chino Denim» y «La Catedral Café» sí son negocios
         de_barrio = planas[0] == "barrio" and len(contenido) >= 3 and not any(p in _INSTITUCIONES for p in planas[1:])
-        if not de_barrio:
+        # «Parque Proteína», «Estación Suplementos», «Camino Fit»; «Facultad de Nutrición» no
+        de_tienda = len(planas) == len(contenido) >= 2 and contenido[-1] in _DE_TIENDA
+        if not (de_barrio or de_tienda):
             return False
     if planas[0] in _ROTULOS and sum(p in _ROTULOS for p in contenido) * 2 >= len(contenido):
         return False  # «Opción Económica», «Zona Norte»; «Zona Paddle BA» sí es un nombre
@@ -463,7 +518,8 @@ _SOBRE_ANTES = re.compile(r"\b(?:sobre|esquina(?: de| con)?|altura de|cruce (?:d
 _DE_REFERENCIA = re.compile(
     r"\b(?:al lado de|frente a|enfrente de|a la vuelta de|a (?:\w+ ){0,2}(?:cuadras?|pasos|metros|minutos) de|cerca de|"
     r"junto a|pegado a|arriba de|debajo de|detras de|(?:mismo|misma) (?:edificio|cuadra|galeria|local|esquina) (?:que|de)|"
-    r"antes de llegar a|a la altura de)(?:l| el| la| los| las)?[\s*_«\"“]*$")
+    r"antes de llegar a|a la altura de)(?:l| el| la| los| las)?(?: (?:gimnasio|gym|club|banco|supermercado|kiosco|"
+    r"bar|cafe|hotel|teatro|cine|colegio|local|negocio))?[\s*_«\"“]*$")
 # Nombrado al pasar, fuera de lo que la respuesta ofrece: «Otros alojamientos de la zona: …».
 _AL_PASAR = re.compile(r"^\W*(?:nota|otr[oa]s?|fuera de|ademas figuran?|tambien figuran?)\b[^.]*:"
                        r"|^\W*(?:tambien|ademas) (?:existen?|figuran?|se (?:menciona|nombra)n?)\b")
@@ -581,6 +637,8 @@ _DATOS = {
 def _es_dato(rotulo: str) -> bool:
     """«Dirección:», «Por qué ir:», «Horario de atención:» sí; «Por Siempre Café:» es un negocio."""
     palabras = rotulo.strip(" :*_").split()
+    if _DONDE_COMPRAR.match(_plano(rotulo) + ":"):
+        return False  # «Dónde comprarlo:» anuncia negocios; «Dónde:» a secas, una dirección
     return bool(palabras) and normalizar(palabras[0]) in _DATOS and not any(p[0].isupper() for p in palabras[1:])
 
 
@@ -614,6 +672,7 @@ class Nombrado:
     fin: int
     valido: bool = True  # False: la respuesta lo nombra para descartarlo
     al_pasar: bool = False
+    de_referencia: bool = False  # «a media cuadra del gimnasio Atlas»: dice dónde queda otro, no es una opción
 
 
 @dataclass
@@ -691,6 +750,20 @@ _ETIQUETA = re.compile(r"\s*(?:para|si|en|como|opci[oó]n|lo mejor|mejor|m[aá]s
 _DE_GRUPO = re.compile(r"(?:para|si|en|como|zona|barrio|cerca de|sobre|dentro de|fuera de|por)\b")
 
 
+_DONDE_COMPRAR = re.compile(r"\W*donde (?:comprar|conseguir|encontrar)\w*\b[^:*_]{0,40}:")
+
+
+def _rotulo_con_parrafo(linea: str) -> bool:
+    """El renglón es un rótulo en negrita que anuncia negocios («**Dónde comprarlo:**») y sigue en prosa."""
+    m = _NEGRITA_AL_PRINCIPIO.match(linea)
+    if not m:
+        return False
+    crudo, resto = m.group(2).strip(), linea[m.end():]
+    if not (crudo.endswith(":") or resto.lstrip().startswith(":")) or not resto.strip(" :"):
+        return False
+    return not (_es_rotulo_sin_negocios(crudo.rstrip(": ")) or _es_dato(crudo))
+
+
 _COMENTARIO_EN_NEGRITA = re.compile(r"\s*(?:\S{1,3}\s+)?(?:\*\*|__)\s*(?:dato|nota|tip|ojo|importante|consejo|aclaracion|"
                                    r"advertencia|recorda|atencion|extra|bonus)\b[^*_]{0,30}(?:\*\*|__)")
 
@@ -748,6 +821,14 @@ def _nombres_de_tabla(filas: list[tuple[int, str]]) -> list[tuple[int, str]]:
         nombre = limpiar_nombre(celdas[columna])
         if parece_nombre(nombre):
             nombres.append((n, nombre))
+    donde = next((i for i, c in enumerate(planas) if i != columna and c.startswith("donde ")), None)
+    if not nombres and donde is not None:
+        # Una tabla ordenada por marca o por producto: los negocios están en «Dónde se consigue», a veces varios
+        # por celda («Pinar Suplementos, Farmacia Del Bosque») o dentro de una frase («solo por encargo en…»).
+        for n, celdas in cuerpo:
+            if len(celdas) == ancho:
+                celda = celdas[donde]
+                nombres += [(n, nombre) for nombre in _separar(celda) or [x for _, x in _nombres_de_oracion(celda)]]
     return nombres
 
 
@@ -763,7 +844,8 @@ def leer(texto: str) -> Lectura:
         de_referencia = not en_lista and bool(_DE_REFERENCIA.search(_antes(_plano(contexto), ini)))
         con_nombre.add(linea)
         nombrados.append(Nombrado(nombre, linea, en_lista, contexto, ini, fin,
-                                  valido=not descartado(contexto, ini, fin), al_pasar=al_pasar or de_referencia))
+                                  valido=not descartado(contexto, ini, fin), al_pasar=al_pasar or de_referencia,
+                                  de_referencia=de_referencia))
         return fin
 
     sangria_lista: int | None = None
@@ -824,13 +906,17 @@ def leer(texto: str) -> Lectura:
         es_negrita = _NEGRITA_AL_PRINCIPIO.match(linea) or (i == ultima and _NEGRITA_ABIERTA.match(linea))
         # «**Estudio Olmos** hace sucesiones [1]. **Vidal Arrieta Abogados** ofrece…»: un párrafo, no un renglón.
         if es_negrita and not _COMENTARIO_EN_NEGRITA.match(_plano(linea)) and not (len(oraciones(linea)) > 1 and len(_en_enfasis(linea)) > 1 and not _ROTULO.match(linea)):
-            tipos[i] = "negrita"
-            desde = 0
-            for nombre in _nombres_de_renglon(linea, i == ultima):
-                desde = anotar(nombre, i, True, linea, desde)
-            ficha[i] = i in con_nombre
-            i += 1
-            continue
+            del_renglon = _nombres_de_renglon(linea, i == ultima)
+            # «**Dónde comprarlo en City Bell:** hoy la referencia es…»: detrás del rótulo viene un párrafo, y se
+            # lee como texto, oración por oración (salvo debajo de la ficha de un negocio: ahí es un dato suyo).
+            if del_renglon or (i > 0 and ficha[i - 1]) or not _rotulo_con_parrafo(linea):
+                tipos[i] = "negrita"
+                desde = 0
+                for nombre in del_renglon:
+                    desde = anotar(nombre, i, True, linea, desde)
+                ficha[i] = i in con_nombre
+                i += 1
+                continue
         tipos[i] = "texto"
         # «**Bar Tilo**» y abajo, pegado, «⭐ 4,6 · Calle 8 n.º 700 · Abierto»: son datos de Bar Tilo.
         ficha[i] = de_ficha = i > 0 and ficha[i - 1]
@@ -931,7 +1017,7 @@ def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
         if _ARTICULO_ANTES.search(antes):
             return False
         local_en = _LOCAL_EN.search(antes)
-        if local_en and (local_en.group(1) in GENERICAS or normalizar(nombre).split()[-1] in ORIENTACIONES):
+        if local_en and (local_en.group(1) in GENERICAS - ARTICULOS or normalizar(nombre).split()[-1] in ORIENTACIONES):
             return None  # «un consultorio en Quilmes Oeste»
         if ultimo and _PEGADO.fullmatch(plano[ultimo[0]:ini]):
             return ultimo[1]
@@ -984,6 +1070,9 @@ def _nombres_de_oracion(oracion: str) -> list[tuple[int, str]]:
         con_lugar = re.match(r"(?:En|Desde|Por|De|Sobre|Hacia)\s+(.+)$", nombre)
         if con_lugar and es_lugar(con_lugar.group(1)):
             continue  # «¡Hola! En City Bell hay…»
+        if es_marca_o_producto(nombre):
+            ultimo = (fin, False)  # «trabaja Star Nutrition, Mervick y Body Advance»: lo que sigue pegado son marcas
+            continue
         if parece_nombre(nombre):
             previa, suelta = suelta, None
             tipo = es_negocio(nombre, ini, fin)
@@ -1004,7 +1093,7 @@ def negocios(texto: str) -> list[str]:
     nombres: list[str] = []
     for n in leer(texto).nombrados:
         clave = normalizar(n.nombre)
-        if n.valido and clave and clave not in vistos:
+        if n.valido and not n.de_referencia and clave and clave not in vistos:
             vistos.add(clave)
             nombres.append(n.nombre)
     return nombres
@@ -1104,6 +1193,13 @@ def _es_una_calle(local: str, contexto: str, ini: int, fin: int) -> bool:
                 or re.match(r"\s*(?:(?:y|al|entre)\s+|n[°ºo]?\s*)?\d|\s+y (?:alrededores|sus alrededores|zona)\b", plano[fin:]))
 
 
+def _marca_a_secas(local: str, mencion: str) -> bool:
+    """«Te recomiendo Universal» nombra la marca, no a «Universal Suplementos». A «Bar Universal» sí lo nombra:
+    solo se duda cuando el local es una tienda de suplementos y no se llama igual que la marca."""
+    return (es_marca_o_producto(mencion) and not es_marca_o_producto(local)
+            and any(p in _DE_TIENDA for p in normalizar(local).split()))
+
+
 def _menciones(local: str, lectura: Lectura, zona: str) -> list[_Mencion]:
     """Todas las veces que la respuesta nombra al local, con cualquiera de sus formas."""
     menciones: list[_Mencion] = []
@@ -1135,6 +1231,8 @@ def _menciones(local: str, lectura: Lectura, zona: str) -> list[_Mencion]:
             for ini, fin in tiras:
                 if sin_negocios or _es_una_calle(local, contexto, ini, fin):
                     continue
+                if _marca_a_secas(local, contexto[ini:fin]):
+                    continue
                 if es_el_mismo(local, limpiar_nombre(contexto[ini:fin]), zona):
                     sumar(i, contexto, ini, fin, False, al_pasar, o_ini)
             for ini, fin in _links_del_local(local, contexto, zona):
@@ -1164,7 +1262,8 @@ def buscar_local(local: str, negocios_: list[str], texto: str, zona: str = "") -
     negocios_ es la lista de negocios de la respuesta, en orden: la de `negocios()` o la que extrajo la IA.
     """
     lectura = leer(texto)
-    en_la_lista = next((i for i, n in enumerate(negocios_, start=1) if es_el_mismo(local, n, zona)), None)
+    en_la_lista = next((i for i, n in enumerate(negocios_, start=1)
+                        if es_el_mismo(local, n, zona) and not _marca_a_secas(local, n)), None)
     menciones = _menciones(local, lectura, zona)
     if not menciones:
         # No se lo encontró en el texto: vale la lista (la IA pudo escribirlo de otra forma).
@@ -1201,8 +1300,8 @@ def depurar(nombres: list[str], texto: str) -> list[str]:
         nombre = limpiar_nombre(nombre)
         clave = normalizar(nombre)
         palabras = [re.escape(p) for p in _plano(nombre).split()]
-        if not clave or clave in vistos or not palabras:
-            continue
+        if not clave or clave in vistos or not palabras or es_marca_o_producto(nombre):
+            continue  # vacío, repetido, o una marca o un producto («Star Nutrition», «Whey Protein»)
         seguido = re.compile(r"(?<![a-z0-9ñ])" + r"[\W_]*".join(palabras) + r"(?![a-z0-9ñ])")
         # Si la IA lo escribió un poco distinto («Clínica» por «Clín.»), alcanza con sus palabras propias
         # en el mismo renglón.

@@ -71,14 +71,14 @@ api/
   app/
     main.py             rutas de la API
     servicio.py         corre un diagnóstico de punta a punta
-    consultas.py        consultas base por rubro (gastronomía, odontología, estética, ropa, alojamiento, estudios jurídicos)
+    consultas.py        consultas base por rubro (gastronomía, odontología, estética, ropa, alojamiento, estudios jurídicos, suplementos)
     motores/            ChatGPT, Gemini, Claude y el simulado
     analisis.py         negocios nombrados, búsqueda del local, fuentes y exactitud
     puntaje.py          la cuenta de 0 a 100, igual a la planilla
     recomendaciones.py  competidores, fuentes, acciones y mensaje de WhatsApp
   tests/
   scripts/primer_caso.py  diagnóstico real desde la terminal, con costo estimado y confirmación
-  casos/                  datos de cada caso real (el primero: el estudio jurídico)
+  casos/                  datos de cada caso real (el estudio jurídico y la tienda de suplementos)
 web/
   app/page.tsx          portada pública (/): qué medimos, cómo funciona, planes y WhatsApp
   app/admin/            panel interno (/admin): diagnósticos, historial y Plan Gestión, con la clave
