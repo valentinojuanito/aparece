@@ -1715,6 +1715,27 @@ El tope es de 150 filas por pedido porque un pedido del módulo no pasa de 16 KB
 - «Cargar la turnera de ejemplo» aparece solo con el formulario sin servicios ni horarios: no pisa nada y no hace falta preguntar.
 - El CSV se lee en el navegador (`csv-turnos.ts`): del archivo salen solo día, hora, duración y profesional, de a 100 turnos por pedido. Ni el nombre ni el teléfono ni el motivo aparecen en un pedido, en la pantalla ni en el texto de una falla.
 
+### Lo que cambió con la revisión (`/code-review` alto, PR 35)
+
+Diez hallazgos, todos reales, todos arreglados y cada uno con su test:
+
+1. Programar una semana «desde tal fecha» que repetía una franja de la de hoy daba error 500 (la foto para deshacer no podía ordenar reglas con y sin fecha). Era el caso más común: «igual que ahora, pero sin el viernes».
+2. En la carga de turnos ya dados, uno que pisaba a otro a medias contaba como «ya estaba» y una parte del horario quedaba libre sin avisar. Ahora «ya estaba» es solo el mismo turno (mismo profesional, misma hora, misma duración); el que se pisa a medias sale como problema.
+3. «Turnos de 10 a 18» se leía como «un turno cada 10 minutos». Ahora son horas.
+4. «No atiende desde el lunes» no se veía en «Mis horarios» (solo en el historial). Ahora sale en «Para más adelante».
+5. La ficha pública, `ver_negocio` y los datos para buscadores mostraban como horario de atención el de una turnera de ejemplo sin aprobar. Ahora, sin aprobar, no hay horario de atención.
+6. Un texto con demasiadas franjas, o con un nombre larguísimo, daba error 500. Ahora pregunta, o recorta el nombre.
+7. «La Dra. Paz no atiende los viernes» se perdía en silencio. Ahora atiende como todos menos ese día; y si no hay un horario de todos, pregunta.
+8. «La Dra. Paz y el Dr. Gómez atienden…»: solo el último recibía el horario. Ahora los dos.
+9. Corregir la semana de hoy desde el alta borraba lo que el dueño había dejado cargado para más adelante. Ahora cambia solo la semana de hoy.
+10. Destildar «es de ejemplo» en el alta aprobaba la turnera sin dejarlo en el historial ni avisar a la lista de espera, y tildarla devolvía a borrador una que el dueño ya había confirmado. Ahora aprueba como «Aprobar», y una confirmada no vuelve atrás.
+
+### Dónde quedó (24/12/2026)
+
+- pytest: SQLite 2486 → 2610 (2 salteados); Postgres 2488 → 2612. Navegador: 70 → 78. `npm run build` y contraste, bien.
+- Falta de este bloque: `puente-ausencias` y `puente-reprogramar`.
+- Para probar con un dueño de verdad falta un ensayo de punta a punta contra Render (está en el bloque del ensayo).
+
 ## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
 
 Valentino pidió solo la propuesta, con costo y riesgo. No hay código de esto.

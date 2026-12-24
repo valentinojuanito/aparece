@@ -450,6 +450,76 @@ def test_editar_el_negocio_en_el_panel_no_pisa_un_horario_cargado_para_mas_adela
     historial = c.get(negocio["base"], headers=PANEL).json()["historial"]
     assert (historial[0]["quien"], historial[0]["resumen"]) == ("aparece", "Dra. Uno: miércoles de 8 a 9.")
     assert _libres(negocio, MIERCOLES, recurso="uno") == ["08:00", "08:30"]
+    # Corregir la semana de hoy en el panel no borra lo que el dueño dejó para más adelante: sigue valiendo desde el
+    # jueves, y la semana corregida termina el miércoles.
+    assert _libres(negocio, LUNES + timedelta(days=7), recurso="uno") == ["15:00", "15:30", "16:00", "16:30"]
+    assert _libres(negocio, MIERCOLES + timedelta(days=7), recurso="uno") == []
+    proximas = c.get(negocio["base"], headers=PANEL).json()["profesionales"][0]["proximas"]
+    assert [x["vale_desde"] for x in proximas] == [JUEVES.isoformat()]
+
+
+def test_destildar_de_ejemplo_en_el_panel_aprueba_como_aprobar_y_una_confirmada_no_vuelve_a_borrador(negocio):
+    from .test_alta import BASE
+    c = negocio["cliente"]
+    with sesion() as s:
+        s.get(Negocio, negocio["id"]).turnera_estado = "para_revisar"
+        s.commit()
+    ficha = c.get(f"{BASE}/{negocio['id']}", headers=PANEL).json()
+    cuerpo = {k: ficha[k] for k in ("nombre", "rubro", "zona", "direccion", "direccion_publica", "telefono",
+                                    "profesionales", "servicios")} | {"email": "turnos@ejemplo.com.ar"}
+    # Con la casilla tildada, la que el dueño ya confirmó sigue esperando la aprobación: no vuelve a borrador.
+    r = c.put(f"{BASE}/{negocio['id']}", json=cuerpo | {"turnera_de_ejemplo": True}, headers=PANEL)
+    assert r.status_code == 200 and r.json()["turnera_estado"] == "para_revisar"
+    assert [x["negocio_id"] for x in c.get("/api/reservas/admin/turnera/cambios", headers=PANEL).json()["para_revisar"]] \
+        == [negocio["id"]]
+    assert _libres(negocio, LUNES) == []
+    # Destildarla la aprueba, y queda en el historial igual que «Aprobar».
+    r = c.put(f"{BASE}/{negocio['id']}", json=cuerpo | {"turnera_de_ejemplo": False}, headers=PANEL)
+    assert r.status_code == 200 and r.json()["turnera_estado"] == "aprobada"
+    historial = c.get(negocio["base"], headers=PANEL).json()["historial"]
+    assert [(x["quien"], x["tipo"]) for x in historial] == [("aparece", "aprobo")]
+    assert _libres(negocio, LUNES) != []
+    # Guardar de nuevo no anota otra aprobación.
+    c.put(f"{BASE}/{negocio['id']}", json=cuerpo | {"turnera_de_ejemplo": False}, headers=PANEL)
+    assert len(c.get(negocio["base"], headers=PANEL).json()["historial"]) == 1
+
+
+def test_sin_la_turnera_aprobada_la_ficha_publica_no_muestra_un_horario_de_atencion(negocio):
+    c = negocio["cliente"]
+    ruta = f"/api/reservas/negocios/{negocio['id']}/ficha"
+    assert len(c.get(ruta).json()["horario_de_atencion"]) == 5
+    with sesion() as s:
+        s.get(Negocio, negocio["id"]).turnera_estado = "borrador"
+        s.commit()
+    assert c.get(ruta).json()["horario_de_atencion"] == []  # una turnera de ejemplo no es el horario de nadie
+
+
+def test_programar_para_mas_adelante_una_semana_que_repite_franjas_de_la_de_hoy(negocio):
+    """«Igual que ahora pero sin el viernes, desde el lunes que viene»: las reglas de hoy y las nuevas tienen el mismo
+    día y la misma franja, y la foto para deshacer las tiene que poder ordenar."""
+    lunes_que_viene = LUNES + timedelta(days=7)
+    cuerpo = {"horario": [{"dia": d, "desde": "09:00", "hasta": "12:00"} for d in range(4)],
+              "vale_desde": lunes_que_viene.isoformat()}
+    datos = _poner(negocio, "uno", cuerpo)
+    assert [x["vale_desde"] for x in datos["profesionales"][0]["proximas"]] == [lunes_que_viene.isoformat()]
+    assert _libres(negocio, VIERNES, recurso="uno") != [] and _libres(negocio, VIERNES + timedelta(days=7), recurso="uno") == []
+    # Y encima, otro cambio y un día suelto: todos sacan la misma foto.
+    _poner(negocio, "uno", cuerpo | {"vale_desde": (lunes_que_viene + timedelta(days=7)).isoformat()})
+    r = negocio["cliente"].post(f"{negocio['base']}/deshacer", headers=negocio["dueno"])
+    assert r.status_code == 200, r.text
+    assert [x["vale_desde"] for x in r.json()["profesionales"][0]["proximas"]] == [lunes_que_viene.isoformat()]
+
+
+def test_dejar_de_atender_desde_una_fecha_se_ve_en_mis_horarios(negocio):
+    lunes_que_viene = LUNES + timedelta(days=7)
+    datos = _poner(negocio, "uno", {"horario": [], "vale_desde": lunes_que_viene.isoformat()})
+    uno = datos["profesionales"][0]
+    assert len(uno["horario"]) == 5  # hoy sigue atendiendo
+    assert uno["proximas"] == [{"vale_desde": lunes_que_viene.isoformat(), "horario": []}]
+    assert _libres(negocio, VIERNES, recurso="uno") != [] and _libres(negocio, lunes_que_viene, recurso="uno") == []
+    # Pasada la fecha, ya es la semana de hoy (vacía) y no queda nada pendiente.
+    despues = turnera.ver(negocio["id"], ahora=AHORA + timedelta(days=10)).profesionales[0]
+    assert despues.horario == [] and despues.proximas == []
 
 
 # --- Los turnos que ya tenía dados ---
@@ -481,6 +551,19 @@ def test_los_turnos_ya_dados_entran_como_horarios_ocupados_y_dejan_de_ofrecerse(
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(Bloqueo)) == 3
         assert {b.rotulo for b in s.scalars(select(Bloqueo))} == {""}
+
+
+def test_un_turno_ya_dado_que_pisa_a_otro_a_medias_es_un_problema_y_no_un_ya_estaba(negocio):
+    fila = lambda hora, minutos: {"dia": MARTES.isoformat(), "hora": hora, "duracion_minutos": minutos,  # noqa: E731
+                                  "recurso_id": negocio["uno"]}
+    datos = _varios(negocio, [fila("10:00", 30), fila("10:00", 60), fila("09:30", 60), fila("10:00", 30)]).json()
+    assert (datos["cargados"], datos["ya_estaban"], datos["con_problemas"]) == (1, 1, 2)
+    assert [(f["ok"], f["ya_estaba"]) for f in datos["filas"]] == [(True, False), (False, False), (False, False),
+                                                                  (False, True)]
+    assert "no es el mismo" in datos["filas"][1]["motivo"] and "no es el mismo" in datos["filas"][2]["motivo"]
+    # El mismo horario con otro profesional no «ya estaba»: es otro turno, y entra.
+    otro = _varios(negocio, [fila("10:00", 30) | {"recurso_id": negocio["dos"]}]).json()
+    assert (otro["cargados"], otro["ya_estaban"]) == (1, 0)
 
 
 def test_un_turno_ya_dado_no_pisa_una_reserva_del_puente(negocio):

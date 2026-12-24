@@ -27,7 +27,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import (
     agenda, alta, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas, llave_agenda,
@@ -702,6 +702,11 @@ def _borrador(cuerpo: TextoDelHorario) -> turnera_texto.BorradorDeTurnera:
             turnera_texto.de_la_pegada(cuerpo.turnera)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
+    except ValidationError:
+        # El intérprete armó algo que el borrador no acepta: es un texto que no se pudo leer, no una falla nuestra. Sin
+        # repetir lo que decía el texto.
+        raise HTTPException(422, "No pudimos armar un horario con ese texto. Escribilo más simple: los días y, por "
+                                 "cada uno, de qué hora a qué hora.") from None
 
 
 @router.get("/negocios/{negocio_id}/agenda/horarios", response_model=turnera.MisHorarios,

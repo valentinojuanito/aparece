@@ -212,12 +212,29 @@ def ocupar_varios(negocio_id: object, turnos: list[dict], *, ahora: datetime | N
                    recurso_id=turno.get("recurso_id"), ahora=momento)
             filas.append(FilaCargada(fila=numero, ok=True))
         except HorarioOcupado as falla:
-            ya_estaba = str(falla) == _YA_LO_TENIAS
-            filas.append(FilaCargada(fila=numero, ok=False, ya_estaba=ya_estaba, motivo=str(falla)))
+            # «Ya estaba» es solo el mismo turno cargado dos veces: mismo profesional, misma hora y misma duración. Uno
+            # que pisa a otro a medias es un problema: si no, una parte quedaría libre sin que nadie lo vea.
+            ya_estaba = str(falla) == _YA_LO_TENIAS and _es_el_mismo(negocio_id, turno)
+            motivo = _SE_PISA if str(falla) == _YA_LO_TENIAS and not ya_estaba else str(falla)
+            filas.append(FilaCargada(fila=numero, ok=False, ya_estaba=ya_estaba, motivo=motivo))
         except (DatoInvalido, NoExiste) as falla:
             filas.append(FilaCargada(fila=numero, ok=False, motivo=str(falla)))
     return TurnosCargados(cargados=sum(f.ok for f in filas), ya_estaban=sum(f.ya_estaba for f in filas),
                           con_problemas=sum(not f.ok and not f.ya_estaba for f in filas), filas=filas)
+
+
+_SE_PISA = ("Se pisa con otro horario que ya tenías ocupado, pero no es el mismo: empieza o termina a otra hora. Revisá "
+            "cuál de los dos vale y corregilo desde la agenda.")
+
+
+def _es_el_mismo(negocio_id: object, turno: dict) -> bool:
+    """¿Ya hay un horario ocupado igual a esta fila (mismo inicio, misma duración y, si lo dice, mismo profesional)?"""
+    inicio = _instante(turno["dia"], _minutos_de(turno["hora"]))
+    fin = inicio + timedelta(minutes=turno["duracion_minutos"])
+    de_quien = (Bloqueo.recurso_id == turno["recurso_id"],) if turno.get("recurso_id") else ()
+    with _transaccion(escribe=False) as s:
+        return s.scalar(select(Bloqueo.id).where(Bloqueo.negocio_id == negocio_id, Bloqueo.inicio == inicio,
+                                                 Bloqueo.fin == fin, *de_quien).limit(1)) is not None
 
 
 def _quien_esta(s, *, recurso_id: str, desde: datetime, hasta: datetime, momento: datetime) -> str:

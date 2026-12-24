@@ -153,3 +153,42 @@ def test_no_usa_ninguna_ia_ni_sale_a_internet():
 def test_siempre_da_lo_mismo():
     texto = "lunes a viernes de 9 a 13 y de 15 a 19, sábados de 9 a 12, cada 30, la Dra. Paz solo martes y jueves"
     assert interpretar(texto) == interpretar(texto)
+
+
+# --- Lo que encontró la revisión ---
+
+
+@pytest.mark.parametrize("texto", ["Damos turnos de 10 a 18 de lunes a viernes", "Turnos de 10 a 18, lunes a viernes"])
+def test_turnos_de_10_a_18_son_horas_y_no_una_grilla_de_10_minutos(texto):
+    semanas, grilla, preguntas, _ = _leer(texto)
+    assert (semanas, grilla, preguntas) == ({None: "lunes a viernes de 10 a 18"}, None, [])
+
+
+def test_turnos_de_20_sigue_siendo_cada_cuanto():
+    assert _leer("lunes a viernes de 9 a 13, turnos de 20")[:2] == ({None: "lunes a viernes de 9 a 13"}, 20)
+
+
+def test_un_profesional_que_no_atiende_un_dia_atiende_como_todos_menos_ese_dia():
+    semanas, _, preguntas, _ = _leer("Lunes a viernes de 9 a 18. La Dra. Paz no atiende los viernes.")
+    assert semanas == {"Dra. Paz": "lunes a jueves de 9 a 18", None: "lunes a viernes de 9 a 18"} and preguntas == []
+    # Sin un horario de todos del que partir, se pregunta: no se inventa ni se pierde en silencio.
+    semanas, _, preguntas, _ = _leer("La Dra. Paz no atiende los viernes.")
+    assert semanas == {"Dra. Paz": "no atiende"} and len(preguntas) == 1 and "Dra. Paz" in preguntas[0]
+
+
+def test_dos_profesionales_nombrados_juntos_reciben_los_dos_lo_que_sigue():
+    semanas, _, preguntas, _ = _leer("Dra. Paz y Dr. Gomez atienden lunes a viernes de 9 a 13")
+    assert semanas == {"Dra. Paz": "lunes a viernes de 9 a 13", "Dr. Gomez": "lunes a viernes de 9 a 13"}
+    assert preguntas == []
+    semanas, _, preguntas, _ = _leer("Lunes a viernes de 9 a 18. La Dra. Paz y el Dr. Gomez solo martes y jueves.")
+    assert semanas == {"Dra. Paz": "martes de 9 a 18; jueves de 9 a 18", "Dr. Gomez": "martes de 9 a 18; jueves de 9 a 18",
+                       None: "lunes a viernes de 9 a 18"} and preguntas == []
+
+
+def test_un_texto_con_demasiadas_franjas_o_un_nombre_larguisimo_no_rompe():
+    muchas = "todos los dias " + " y ".join(f"de {h} a {h + 1}" for h in range(8, 15))
+    borrador = interpretar(muchas)
+    assert not any(p.horario for p in borrador.profesionales)
+    assert len(borrador.preguntas) == 1 and "demasiadas franjas" in borrador.preguntas[0]
+    largo = interpretar("Dra. " + "a" * 130 + " lunes de 9 a 13")
+    assert len(largo.profesionales) == 1 and len(largo.profesionales[0].nombre) <= 120
