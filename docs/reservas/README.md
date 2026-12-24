@@ -172,6 +172,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `metricas.py` | Los contadores sin datos personales (visitas y búsquedas) y las métricas del panel, en JSON y CSV. |
 | `faltas.py` | La tasa de faltas por semana desde el alta, para la agenda y las métricas. Solo lee. |
 | `recordar.py` | «Recordar»: arma el link de WhatsApp de un turno y anota cuándo se tocó. No manda nada. |
+| `ver_telefono.py` | «Ver teléfono»: el teléfono de la persona de un turno, para el dueño, de a uno y nunca en un demo. No va en ningún mail. |
 | `resumen.py` | El resumen semanal por mail al dueño: los números, cuándo toca y la baja. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
 | `bloqueos.py` | Los horarios que el dueño ocupa por fuera, los días que cierra y los feriados que abre, desde su agenda. |

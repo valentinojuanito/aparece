@@ -43,9 +43,14 @@ export default function Privacidad() {
           Se usan para tu turno: reservarlo, mostrártelo y, si dejaste email, mandarte la confirmación.
         </p>
         <p>
-          Al negocio le llega un mail con tu nombre, tu teléfono y, si lo dejaste, tu email cuando el turno queda
-          confirmado y si se cancela: los necesita para atenderte y para avisarte si cambia algo. En la agenda que el
-          negocio mira en el mostrador se ve solo la inicial de tu nombre.
+          Al negocio le llega un mail con tu nombre y, si lo dejaste, tu email cuando el turno queda confirmado y si
+          se cancela: los necesita para atenderte y para avisarte si cambia algo. Tu teléfono no va en ningún mail al
+          negocio.
+        </p>
+        <p>
+          Tu teléfono lo ve el negocio en su agenda privada de Aparecé, de a un turno por vez y solo cuando lo pide
+          («Ver teléfono»): desde que tu turno queda confirmado, o si pagaste una seña y el turno no se pudo dar. En
+          la lista de esa agenda, la que el negocio mira en el mostrador, se ve solo la inicial de tu nombre.
         </p>
         <p>
           Para recordarte el turno, el negocio puede abrir WhatsApp con tu nombre y tu teléfono y escribirte desde su
@@ -113,8 +118,9 @@ export default function Privacidad() {
 
       <Seccion titulo="Cuánto tiempo se guardan">
         <p>
-          Tu nombre, tu teléfono y tu email se borran solos 12 meses después del turno. La reserva queda, sin ningún
-          dato tuyo, para que el negocio sepa cuántos turnos tuvo.
+          Tu nombre, tu teléfono y tu email se borran solos 12 meses después del turno: desde ese momento el negocio
+          tampoco puede ver tu teléfono en su agenda. La reserva queda, sin ningún dato tuyo, para que el negocio sepa
+          cuántos turnos tuvo.
         </p>
         <p>
           Lo que dejaste en una lista de espera se borra igual: 12 meses después del último día que habías pedido. Si no
@@ -123,7 +129,8 @@ export default function Privacidad() {
         <p>
           Los mails del turno (el tuyo, si dejaste email, y el que le avisa al negocio) los manda un proveedor de mails
           (Resend), que guarda una copia de cada mensaje según su propio plazo (hoy, 30 días), no el nuestro. El mail
-          que recibió el negocio queda en la casilla del negocio: ese no lo podemos borrar nosotros.
+          que recibió el negocio (con tu nombre y, si lo dejaste, tu email; sin tu teléfono) queda en la casilla del
+          negocio: ese no lo podemos borrar nosotros.
         </p>
         <p>
           Hacemos copias de respaldo de la base, que pueden tener tus datos un tiempo más: las viejas se borran a mano.

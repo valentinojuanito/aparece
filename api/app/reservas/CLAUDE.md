@@ -64,7 +64,8 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - habilitacion.py: la lista de lo que falta antes de RESERVAS_SOLO_DEMO=0; solo informa, nadie la mira para cobrar
 - avisos.py: mail primero; WhatsApp cuando Meta apruebe
 - faltas.py: la tasa de faltas (turnos marcados), para la agenda del dueño y las métricas; solo lee
-- recordar.py: el WhatsApp de «Recordar», que manda el dueño; lo único que saca el teléfono de una persona de la agenda
+- recordar.py: el WhatsApp de «Recordar», que manda el dueño; con ver_telefono.py, lo único que saca el teléfono de una persona
+- ver_telefono.py: «Ver teléfono», de a un turno, solo con la llave del dueño y nunca en un demo; el teléfono no va en ningún mail
 - resumen.py: el resumen semanal por mail al dueño y su baja; apagado salvo RESERVAS_RESUMEN_SEMANAL=1
 - agendas/: la puerta de agendas (docs/reservas/agendas.md): base.py (la interfaz), propia.py (la agenda del puente, que
   sigue en disponibilidad.py y reservas.py), fuentes.py (las que hay: hoy solo la propia), conexion.py, flujo.py (apartar,

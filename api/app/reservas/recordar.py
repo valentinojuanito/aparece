@@ -2,7 +2,7 @@
 
 - Aparecé no manda nada: arma un link de wa.me y el dueño lo lee, lo cambia si quiere y lo manda él.
 - El teléfono y el nombre de pila salen solo en esa redirección, de a un turno por vez y con la llave del dueño. La
-  agenda sigue mostrando la inicial. Ni el teléfono ni el nombre van en un error o en el log.
+  agenda sigue mostrando la inicial (el teléfono solo, también con «Ver teléfono»: ver_telefono.py). Ni el teléfono ni el nombre van en un error o en el log.
 - El link del mensaje deja VER el turno (con el teléfono), no cancelarlo: el código no se puede rearmar, porque de él se
   guarda solo la huella. Si no puede ir, la persona responde el mensaje.
 - En un demo va sin número y con un nombre inventado: ahí puede haber reservado cualquiera, con su teléfono de verdad.
@@ -29,7 +29,7 @@ LARGO_NOMBRE = 40
 FINAL = "Si no podés venir, respondé este mensaje y lo pasamos a otro día."
 _NO_SE_PUEDE = "Solo se recuerda un turno confirmado de hoy o de mañana, y si falta más de una hora."
 _SIN_TELEFONO = ("No pudimos armar el WhatsApp: el teléfono que dejó la persona no es un celular de Argentina válido. "
-                 "Buscalo en el mail de la reserva.")
+                 "Miralo con «Ver teléfono» en ese turno.")
 
 
 def cuando(reserva: Reserva, momento: datetime) -> str | None:

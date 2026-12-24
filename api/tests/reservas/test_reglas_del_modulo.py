@@ -309,6 +309,36 @@ def test_recordar_solo_desde_la_agenda_del_dueno():
     _solo_panel_o_dueno(funciones, "preparar")
 
 
+def test_ver_el_telefono_solo_desde_la_agenda_del_dueno():
+    """Con «Recordar», lo único que saca el teléfono de una persona: con la llave del dueño y por una reserva de su
+    negocio. Ninguna tool, ninguna ruta del panel, y la lista de la agenda solo pregunta si el botón va."""
+    usos = {}
+    for archivo in sorted(CARPETA.rglob("*.py")):
+        arbol = ast.parse(archivo.read_text(encoding="utf-8"))
+        llamadas = sorted({ast.unparse(n.func) for n in ast.walk(arbol) if isinstance(n, ast.Call)
+                           and ast.unparse(n.func).startswith("ver_telefono.")})
+        if llamadas:
+            usos[archivo.relative_to(CARPETA).as_posix()] = llamadas
+    assert usos == {"agenda.py": ["ver_telefono.se_puede"], "rutas.py": ["ver_telefono.ver"]}
+    arbol = ast.parse((CARPETA / "rutas.py").read_text(encoding="utf-8"))
+    funciones = [f for f in ast.walk(arbol) if isinstance(f, ast.FunctionDef)
+                 and any(isinstance(n, ast.Call) and ast.unparse(n.func) == "ver_telefono.ver" for n in ast.walk(f))]
+    assert [f.name for f in funciones] == ["ver_telefono_desde_la_agenda"]
+    _solo_panel_o_dueno(funciones, "ver")
+    assert "x_clave" not in ast.unparse(funciones[0])  # la clave del panel no entra en esa ruta
+
+
+def test_los_mails_no_leen_el_telefono_de_la_persona():
+    """mensajes.py arma todos los mails: no toca el teléfono de quien reservó (el negocio lo ve en su agenda)."""
+    fuente = (CARPETA / "mensajes.py").read_text(encoding="utf-8")
+    assert "cliente_telefono" not in fuente and "enmascarar_telefono" not in fuente
+    from dataclasses import fields
+
+    from app.reservas import mensajes
+
+    assert [c.name for c in fields(mensajes.Turno) if "telefono" in c.name] == ["negocio_telefono"]
+
+
 def _solo_panel_o_dueno(funciones, llamada: str) -> None:
     """Cada ruta que cancela sin código o marca la asistencia es del panel (admin_router, con ADMIN_CLAVE) o de la
     agenda del dueño: entonces pide su llave (_solo_el_dueno, antes de actuar) y pasa negocio_id, para que una reserva

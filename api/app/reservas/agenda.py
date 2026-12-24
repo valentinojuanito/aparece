@@ -14,7 +14,8 @@ Con la clave o la llave sale también lo que sirve para medir las faltas (faltas
 ayer quedaron sin marcar y los de los últimos días que se pueden marcar o deshacer. Sin nada de la persona, como el resto.
 
 El teléfono y el nombre de pila salen de otro lado, y solo al tocar «Recordar»: en la redirección a WhatsApp de ese turno
-(recordar.py), nunca en esta respuesta.
+(recordar.py), nunca en esta respuesta. El teléfono solo, al tocar «Ver teléfono» (ver_telefono.py): de a un turno, con la
+llave del dueño y nunca en un demo. Acá va solo si ese botón se puede ofrecer.
 
 Los números del día son los de /admin/metricas (metricas.calcular) para hoy y ese negocio, sin copiar la cuenta.
 
@@ -29,7 +30,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import bloqueos, disponibilidad, espera, feriados, metricas, recordar
+from . import bloqueos, disponibilidad, espera, feriados, metricas, recordar, ver_telefono
 from .bloqueos import BloqueoDeLaAgenda, CierreDeLaAgenda, FeriadoDeLaAgenda
 from .disponibilidad import AVISO_DEMO, NoExiste, es_id
 from .espera import Recuperados
@@ -70,6 +71,9 @@ class TurnoDeLaAgenda(BaseModel):
     se_puede_deshacer: bool = Field(description="true si la asistencia se marcó en las últimas 24 horas. false sin clave.")
     se_puede_recordar: bool = Field(description="true si se puede abrir el recordatorio por WhatsApp: confirmado, de hoy o "
                                                 "mañana y con más de una hora por delante. false sin clave y en un demo.")
+    se_puede_llamar: bool = Field(False, description="true si el dueño puede pedir el número de la persona de ese turno "
+                                  "con «Ver teléfono» (ver_telefono.py). El número nunca viene en esta lista. false sin "
+                                  "la llave del dueño, con la clave del panel y en un demo.")
     recordatorio_abierto: str | None = Field(description="Cuándo se tocó «Recordar» por última vez (D/M a las HH:MM). No "
                                                          "dice si el mensaje se mandó. null si nunca o sin clave.")
     de_la_lista_de_espera: bool = Field(False, description="true si el turno salió de la lista de espera: se liberó y "
@@ -128,6 +132,8 @@ class Agenda(BaseModel):
     negocio: str
     demo: bool
     con_clave: bool = Field(description="true si el pedido trajo la clave: sale el número de reserva y se puede actuar.")
+    se_puede_llamar: bool = Field(False, description="true si el pedido trajo la llave del dueño y el negocio no es un "
+                                  "demo: puede pedir el número de la persona de un turno, de a uno, con «Ver teléfono».")
     ahora: str = Field(description="Hora de Argentina de la respuesta, HH:MM.")
     dias: list[DiaDeLaAgenda] = Field(description="Hoy y mañana, en hora de Argentina.")
     despues: list[TurnoDeLaAgenda] = Field(description="Los turnos de después de mañana. Vacía sin clave.")
@@ -195,8 +201,11 @@ def _para_ocupar(s, negocio: Negocio) -> ParaOcupar:
                                       duracion_minutos=sv.duracion_minutos + sv.buffer_minutos) for sv in servicios])
 
 
-def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -> Agenda:
-    """La agenda de hoy y mañana. Errores: NoExiste. Quién puede verla lo decide la ruta (es_demo y la clave)."""
+def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: datetime | None = None) -> Agenda:
+    """La agenda de hoy y mañana. Errores: NoExiste. Quién puede verla lo decide la ruta (es_demo y la clave).
+
+    «del_dueno»: el pedido trajo la llave del link privado (no la clave del panel). Solo así dice en qué turnos se puede
+    pedir el teléfono; el teléfono no viene nunca acá."""
     momento = ahora or disponibilidad._ahora()
     if not es_id(negocio_id):
         raise NoExiste("No existe ese negocio.")
@@ -214,8 +223,10 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
                    *(() if con_clave else (Reserva.inicio < hasta,)))
             .order_by(Reserva.inicio, Recurso.orden, Reserva.id)).all()
         ids = [reserva.id for reserva, _, _ in filas]
-        pagadas = set(s.scalars(select(Pago.reserva_id).where(Pago.reserva_id.in_(ids), Pago.estado == "aprobado"))
-                      ) if ids else set()
+        pagos = s.execute(select(Pago.reserva_id, Pago.estado).where(Pago.reserva_id.in_(ids), Pago.estado != "pendiente")
+                          ).all() if ids else []
+        pagadas = {reserva_id for reserva_id, estado in pagos if estado == "aprobado"}
+        con_pago = {reserva_id for reserva_id, _ in pagos}
         ultimo = filas[-1][0].inicio.astimezone(ZONA_HORARIA).date() if filas else hoy
         no_atiende = feriados.cerrados(s, negocio.id, hoy, ultimo)
         por_dia: dict[date, list[TurnoDeLaAgenda]] = {hoy: [], manana: []}
@@ -241,6 +252,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
                 canal=reserva.origen or "", via=reserva.via or "", inicial=_inicial(reserva.cliente_nombre), termino=reserva.fin <= momento,
                 se_puede_deshacer=deshacer,
                 se_puede_recordar=con_clave and recordar.se_puede(reserva, negocio, momento),
+                se_puede_llamar=del_dueno and ver_telefono.se_puede(reserva, negocio, con_pago=reserva.id in con_pago),
                 recordatorio_abierto=_fecha_y_hora(reserva.recordatorio_abierto) if con_clave else None,
                 de_la_lista_de_espera=reserva.espera_id is not None,
                 para_revisar=estado == "confirmada" and reserva.agenda_revisar is not None and reserva.fin > momento,
@@ -261,6 +273,7 @@ def ver(negocio_id: object, *, con_clave: bool, ahora: datetime | None = None) -
     ayer = (hoy - timedelta(days=1)).isoformat()
     return Agenda(
         negocio_id=negocio_id, negocio=nombre, demo=demo, con_clave=con_clave,
+        se_puede_llamar=del_dueno and not demo,
         ahora=momento.astimezone(ZONA_HORARIA).strftime("%H:%M"),
         dias=[DiaDeLaAgenda(fecha=dia.isoformat(), nombre=f"{titulo}, {DIAS_SEMANA[dia.weekday()]} {dia.day} de {MESES[dia.month - 1]}",
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],

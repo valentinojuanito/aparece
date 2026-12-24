@@ -193,12 +193,17 @@ def test_turno_confirmado_le_llega_al_negocio_y_a_la_persona(c):
     assert al_negocio.asunto == "Turno confirmado: lunes 14/12 a las 9:00"
     assert al_negocio.responder_a is None
     for dato in ("Servicio: Control", "Con: Dra\u2024 Ana", "Día: lunes 14/12", "Hora: 9:00", "Nombre: Ana Pérez",
-                 f"Teléfono: {TEL_GUARDADO}", f"Email: {PERSONA}", "Reservó por: web",
-                 f"Número de reserva: {publica.reserva_id}"):
+                 f"Email: {PERSONA}", "Reservó por: web", f"Número de reserva: {publica.reserva_id}",
+                 "El teléfono no va por mail: lo ves en tu agenda de Aparecé, que abrís con tu link privado. Tocá "
+                 "«Ver teléfono» en el turno o buscalo ahí con el número de reserva."):
         assert dato in al_negocio.texto, dato
+    # El teléfono no va en el mail al negocio, ni en el asunto ni en el cuerpo: lo ve en su agenda (ver_telefono.py).
+    for parte in (al_negocio.asunto, al_negocio.texto, al_negocio.html):
+        assert TEL_GUARDADO not in parte and "55550001" not in parte and "Teléfono:" not in parte
+    assert "/reservar/agenda" not in al_negocio.html and "#k=" not in al_negocio.html  # sin el link privado
 
-    # Lo que recibe el negocio es lo que se le avisó a la persona antes de reservar: nombre, teléfono y, si lo
-    # dejó, email (día 5: antes el aviso nombraba solo el nombre y el teléfono).
+    # Lo que ve el negocio es lo que se le avisó a la persona antes de reservar: nombre, teléfono y, si lo dejó,
+    # email (día 5: antes el aviso nombraba solo el nombre y el teléfono). El teléfono, en su agenda y no por mail.
     aviso = next(t.description for t in asyncio.run(mcp_server.servidor.list_tools()) if t.name == "reservar")
     assert "su nombre, su teléfono y, si lo deja, su email se le pasan al negocio" in aviso
     assert "tu dirección quedó solo en esta reserva" in c.resend.a(PERSONA)[0].texto
@@ -612,7 +617,9 @@ def test_el_negocio_de_demostracion_solo_le_escribe_a_reservas_demo_email(c, mon
                for e in c.resend.entregados)
     assert not any("Beto" in e.texto for e in c.resend.entregados)
     [al_negocio] = [e for e in c.resend.entregados if e.asunto.startswith("[Prueba] Turno confirmado")]
-    assert "Teléfono: +549******0003" in al_negocio.texto  # enmascarado
+    # Ni enmascarado: en un demo el teléfono de quien prueba no va por mail ni se muestra en la agenda.
+    assert "0003" not in al_negocio.texto.replace(propia.reserva_id, "") and "Teléfono:" not in al_negocio.texto
+    assert "En un negocio de demostración el teléfono de quien prueba no se muestra." in al_negocio.texto
 
 
 def test_con_el_remitente_de_prueba_de_resend_solo_sale_a_reservas_demo_email(c, monkeypatch):
