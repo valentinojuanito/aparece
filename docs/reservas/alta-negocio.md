@@ -151,11 +151,15 @@ Lo que tenés que saber:
 
 - **Ningún turno se cancela ni se mueve solo, y a nadie le llega un aviso.** Avisale vos: en cada turno tenés *Ver teléfono*.
 - Los turnos que quedaron sin resolver están **arriba de todo en tu agenda**, en *Hay que moverlos*, hasta que elijas qué hacés con cada uno.
-- *Hay que moverlo* no lo mueve: lo arreglás con la persona. Si no puede venir, cancelá el turno desde la agenda y reserva otro día con tu link.
+- *Hay que moverlo* no lo mueve solo. En ese turno tocá **Avisar por WhatsApp**: se abre WhatsApp con el mensaje ya escrito y un link para que la persona elija otro horario o cancele. Lo mandás vos, de a un turno; nada sale solo.
+- Si después de avisar cambiás de idea (marcás *Lo atiendo igual*, lo pasás a otro profesional o borrás el «No atiendo»), el link que mandaste deja de andar y el turno sigue como estaba. Avisale vos a la persona.
+- Con ese link la persona pasa el turno a otro horario **con la seña que ya pagó**, sin pagar de nuevo. El link sirve para ese turno solo, una vez, y vence cuando pasa la fecha. Si avisás de nuevo, el link anterior deja de andar.
+- Si la persona prefiere cancelar y había pagado seña, en tu agenda aparece **«Devolver la seña de $…»**. La devolvés vos desde tu Mercado Pago y tocás *Ya la devolví*. Aparecé no mueve plata.
+- ¿No usa WhatsApp o no contesta? Llamala (*Ver teléfono*) y arreglalo de palabra; si no puede venir, cancelá el turno desde la agenda.
 - ¿Volvés antes? En *No atiendo*, tocá *Acortar*. ¿Te equivocaste? *Borrar*. Esos horarios vuelven a ofrecerse.
 - El rótulo (Vacaciones, Trámite…) es para vos. No lo ve quien reserva.
 
-Cómo se ve: `docs/reservas/capturas-ausencias/`.
+Cómo se ve: `docs/reservas/capturas-ausencias/` y, lo de avisar y cambiar el horario, `docs/reservas/capturas-reprogramar/`.
 
 ## 5. Poner el link donde lo ven sus clientes
 

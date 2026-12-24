@@ -1850,3 +1850,81 @@ Valentino pidió solo la propuesta, con costo y riesgo. No hay código de esto.
 
 Sí conviene, **antes de abrir a negocios reales con volumen y no antes de tener el respaldo de las claves**. Hoy hay solo demos y negocios de prueba, y el riesgo de perder una clave sin respaldo es mayor que el de una fuga. Orden propuesto: (1) respaldo de `RESERVAS_CLAVE_CIFRADO` fuera de Render; (2) un PR propio, `puente-cifrado`, con doble escritura; (3) una versión después, borrar las columnas en texto.
 
+## Reprogramar (24/12/2026, rama `puente-reprogramar`)
+
+### Una sola operación
+
+Reprogramar es una transacción (`reprogramar.py`): se toma la fila de la reserva, se sueltan sus bloques, se pide el horario nuevo al mismo motor de siempre y se toman sus bloques con el mismo UNIQUE de `res_bloques`. Recién ahí la reserva de antes queda `cancelada` y nace la nueva. Si el horario nuevo ya no está, la transacción se deshace entera: el turno, sus bloques y su seña quedan como estaban, y a la persona no se le gasta el cambio. Soltar primero deja que el turno nuevo pise al viejo (el mismo turno, media hora más tarde).
+
+Se mantuvo la forma que ya decía el CLAUDE.md del módulo («cancelar + reserva nueva con `reprograma_de`») en vez de mover la reserva de lugar: así el número de reserva viejo no pasa a nombrar otro horario, los mails y avisos ya mandados siguen siendo ciertos, y queda la cadena (`reprograma_de` en la nueva, `reemplazada_por` en la vieja).
+
+### No es una cancelación ni una reserva nueva
+
+- La reserva nueva conserva cuándo se hizo, por dónde entró, el precio, la seña y la política que la persona aceptó.
+- La vieja, con `reemplazada_por`, no cuenta en las métricas ni en el resumen semanal, y no sale en la agenda como un turno cancelado.
+- No hay mail de cancelación. Sale el de turno confirmado, que dice «cambió de horario» y cuál era el de antes, al negocio y a la persona, con las reglas de mails de siempre (`RESERVAS_SOLO_DEMO` incluido).
+- No toca la asistencia: nadie queda «ausente».
+
+### La seña pasa una vez por cambio
+
+No se toca Mercado Pago ni se crea otro pago: el pago aprobado cambia de `reserva_id` dentro de la misma transacción y recuerda en `movido_de` la reserva para la que se pagó (la que Mercado Pago va a seguir nombrando). Lo que se cuidó:
+
+- Un aviso repetido de ese pago da «ya registrado», llegue con el número viejo o con el nuevo.
+- Un pago nuevo sobre el link viejo no revive la reserva de antes: queda «pago sin turno» y se avisa al negocio, como siempre.
+- Una devolución o un contracargo que Mercado Pago avisa con el número viejo se anota en el turno que hoy tiene ese pago.
+- Sigue valiendo que solo un pago verificado confirma un turno con seña: una reserva que todavía espera la seña no se reprograma.
+
+### Los límites de la persona
+
+Una vez por turno (`cambios`, que pasa de reserva en reserva), hasta las horas de aviso de la política que aceptó y a un horario de los próximos 30 días. Decisiones:
+
+- **Sin política, 24 horas. Con una política de 0 horas, también 24:** «la seña no se devuelve nunca» no es un plazo para cambiar el turno.
+- **Vale la política que aceptó**, no la de hoy: si el negocio la cambia después, ese turno sigue con la suya.
+- **El mismo servicio y el mismo negocio**, pero puede ser con otro profesional que lo haga.
+- **Los 30 días se cuentan desde hoy**, no desde el turno.
+- `ver_reserva` trae `cambio_hasta` ya calculado, para que ni la página ni un agente saquen la cuenta.
+
+### El link del negocio
+
+Cuando el que no puede es el negocio, el dueño toca «Avisar por WhatsApp» en ese turno. Decisiones:
+
+- **El mismo mecanismo que «Recordar»:** un formulario con su llave que responde 303 a `wa.me`. El teléfono y el link van solo en esa redirección; ninguna página los lee.
+- **El link es una llave de 43 caracteres al azar**, va después del `#` (no viaja en la dirección ni queda en los registros), y en la base queda solo su huella, atada al negocio y a la reserva. De un solo turno, de un solo uso, y vence cuando empieza el turno. Pedir otro aviso deja sin efecto el anterior.
+- **Sin límite de horas y sin gastar el cambio de la persona**, como pide la consigna. Sí valen el mismo servicio y los 30 días.
+- **Se avisa por un turno que hay que mover** (cae en un rato de «No atiendo» y no está marcado «Lo atiendo igual»), y el link vale mientras siga así. Al principio se podía avisar por cualquier turno confirmado; lo cambió la revisión (ver abajo).
+- **Nada masivo ni automático:** una ruta, un turno, un toque del dueño. Aparecé no manda el WhatsApp.
+- **Con `RESERVAS_SOLO_DEMO` cerrado**, solo avisan los negocios demo y de prueba, igual que «Recordar». En un demo el mensaje va sin número y con un nombre inventado.
+- **El código del turno nuevo lo arma la página**, como al reservar: el servidor nunca devuelve un código.
+
+### «Devolver la seña de $X»
+
+Si la persona cancela con ese link y la seña estaba paga, el pago queda con `devolver_pedido` y la agenda del dueño lo muestra hasta que él marca «hecha». Aparecé no devuelve plata ni comprueba que se devolvió (regla 1). Si Mercado Pago avisa la devolución, deja de estar pendiente sola. Si la persona cancela por su cuenta, sin el link, no hay pendiente: ahí vale la política de cancelación.
+
+### Las pantallas (web) (24/12/2026)
+
+- **La persona:** en `/turnos` aparece «Cambiar el horario» solo si la API manda `cambio_hasta`; muestra de cuál a cuál antes de confirmar y avisa que es su único cambio. El link del negocio abre `/turnos/cambiar/`: la llave sale solo de lo que va después de «#», viaja solo en `X-Cambio` y no se guarda en el navegador. Abrir el link no cambia nada. Los horarios se dibujan con la misma grilla que `/reservar` (se sacó a `_lib/horarios.tsx`).
+- **El dueño:** en cada turno confirmado de «Hay que moverlos», «Avisar por WhatsApp». Es un formulario que se abre en otra pestaña, igual que «Recordar»: la API contesta con la redirección a WhatsApp y la agenda nunca lee el teléfono ni el link de la persona. Después dice «Avisar de nuevo» y aclara que el link anterior deja de andar. No hay un «avisar a todos»: es de a un turno (punto 13).
+- **Un turno que todavía está pagando la seña no se avisa:** no es un turno confirmado. Si paga, pasa a confirmado y aparece el botón; si no, se libera solo.
+- **«Devolver la seña de $X»** va arriba en la agenda, debajo de «Hay que moverlos», con «Ya la devolví». Con la clave del panel (Aparecé) se ve lo pendiente, pero ni se avisa ni se marca: es del dueño, con su link.
+- **El recorrido completo corre contra la API de verdad** (`probar-reservas.mjs`, «de punta a punta… vacaciones de un profesional»): reserva, vacaciones, turno para mover, aviso, cambio con el link y demo como nueva. En CI, la API local arranca con `RESERVAS_WEB_URL=http://localhost:3000` para que el aviso pueda armar el link. La prueba no sale a wa.me: pide lo mismo que el formulario sin seguir la redirección.
+
+### Lo que cambió con la revisión (24/12/2026)
+
+`/code-review` alto encontró 9 cosas, todas reales. Quedaron así, cada una con su test en `test_reprogramar.py`:
+
+1. **El código del primer mail abre el turno aunque se haya movido con el link del negocio.** Antes, por ese camino, el turno nuevo se abría solo con el código que armaba la página, y el mensaje decía «se ve con el mismo código». Ahora `_con_el_codigo` sigue la cadena hacia atrás (`reprograma_de`): el código de cualquier reserva de la que viene el turno lo abre. No se copia ninguna huella (lleva el número de reserva adentro).
+2. **Cancelar con el número viejo ya no contesta «ya estaba cancelada».** Contesta que el turno sigue en pie con el número nuevo y que se cancela ese. Un agente no puede contarle a la persona que canceló un turno que la sigue esperando.
+3. **El número viejo sirve hasta que termina el turno nuevo**, no el de antes: los códigos de la cadena pasan a vencer con el turno nuevo (`accesos.extender`), y con el teléfono se mira el fin del turno que hoy vale.
+4. **El pago de más que falta devolver (`pago_doble`) pasa con la seña.** Si no, al devolver el negocio el que valía, el otro no se encontraba y el turno quedaba como sin seña, con un aviso falso.
+5. **El link del negocio vale mientras el turno siga para mover.** Si el dueño después elige «Lo atiendo igual», lo pasa a otro profesional o borra la ausencia, el link contesta «ya no hace falta: el negocio va a atender ese turno como estaba» y no mueve ni cancela nada. Por eso mismo ya no se avisa por un turno que no cae en una ausencia: para mover uno suelto, el dueño carga ese rato en «No atiendo».
+6. **Un turno recuperado por la lista de espera lo sigue siendo si cambia de día** (`espera_id` pasa a la reserva nueva).
+7. **Una devolución que Mercado Pago avisa justo mientras el turno se pasa de horario ya no se pierde:** `anotar_devolucion` sigue la cadena con cada fila tomada, de la vieja a la nueva, en vez de mirar antes y escribir después.
+8. **Las respuestas del link del negocio no traen el nombre, el teléfono ni el email** (`TurnoPorElLink`, con `cliente` en `null`). Ese link sale de la agenda del dueño, y con la llave de la agenda no sale ningún dato de la persona. En un demo el link sigue andando (hace falta para mostrar el recorrido): lo que ya no hay es nada que leer.
+9. **Un turno que se pasó de horario cuenta una sola vez para el tope de reservas sin seña** del negocio.
+
+### Lo que quedó afuera
+
+- **Con una agenda externa (Google Calendar) no se reprograma desde acá:** el turno también vive en el calendario del negocio y moverlo son dos sistemas. Hoy no hay ningún negocio con Google conectado. Queda para cuando se haga el ensayo real de Google.
+- **No se cambia de servicio ni de negocio:** eso es cancelar y reservar de nuevo.
+- **El negocio no reprograma él mismo** eligiendo el horario por la persona: le manda el link y elige ella.
+

@@ -19,7 +19,7 @@ TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_ex
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
           "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos",
           "res_agenda_vinculos", "res_feriados_abiertos", "res_conexiones_agenda", "res_agenda_canales",
-          "res_dias_sueltos", "res_cambios_turnera"}
+          "res_dias_sueltos", "res_cambios_turnera", "res_links_de_cambio"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -105,6 +105,8 @@ TEXTOS = {
     "res_feriados_abiertos": {"id", "negocio_id"},  # qué feriado abrió el dueño: solo la fecha
     "res_reservas": {"id", "negocio_id", "servicio_id", "recurso_id", "estado", "origen", "cliente_nombre",
                      "cliente_telefono", "cliente_email", "reprograma_de",
+                     # Reprogramar: el número de la reserva que la reemplazó. Un id, no un texto.
+                     "reemplazada_por",
                      # Día 6: via es un código de una lista fija (metricas.VIAS), nunca lo que mandó la persona.
                      "via",
                      # El nombre del servicio como estaba al reservar: lo cargó el negocio, no la persona.
@@ -134,7 +136,10 @@ TEXTOS = {
     # Lo que el negocio ocupa desde su agenda. El rótulo es un código de una lista fija (bloqueos.ROTULOS): no hay dónde
     # anotar el nombre ni el teléfono de quien reservó por fuera.
     "res_bloqueos": {"id", "negocio_id", "recurso_id", "rotulo"},
-    "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago"},
+    "res_pagos": {"id", "reserva_id", "negocio_id", "estado", "mp_preference_id", "mp_payment_id", "link_pago",
+                  "movido_de"},  # reprogramar: el número de la reserva para la que se pagó (un id)
+    # Reprogramar: la huella (sha256) del link que el negocio le manda a la persona, nunca el link.
+    "res_links_de_cambio": {"id", "negocio_id", "reserva_id", "huella"},
     "res_eventos_mp": {"id", "evento_id", "tipo", "accion", "recurso_mp_id", "mp_user_id", "resultado",
                        "proveedor"},  # puerta de pagos: quién lo mandó, un código fijo
     # Día 3: el id es el nonce del link de conexión; resultado y tipo son códigos fijos. Ningún texto libre.

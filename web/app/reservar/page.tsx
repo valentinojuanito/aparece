@@ -11,7 +11,6 @@ import {
   conDemora,
   conMayuscula,
   cuando,
-  diaCorto,
   diaLargo,
   diaSiguiente,
   duracion,
@@ -23,7 +22,6 @@ import {
   FORMA_ID,
   guardarEnLaPestana,
   guardarReserva,
-  horaDe,
   horarioRecienOcupado,
   leerOferta,
   limpiarGuardado,
@@ -41,6 +39,7 @@ import {
   viaDeLaDireccion,
 } from "./_lib/api";
 import { AvisameSiSeLibera, diasSinHorarios, type DatosDeContacto } from "./avisame";
+import { GrillaDeHorarios } from "./_lib/horarios";
 import { IconoCalendario, IconoPersona, IconoReloj, IconoSeguir, IconoVolver } from "./_lib/iconos";
 import { Oferta } from "./oferta";
 import { destinoDeLosLinks } from "./_lib/direccion";
@@ -797,12 +796,6 @@ function SobreElNegocio({ politica, pagina }: { politica: PoliticaPublica; pagin
   );
 }
 
-const FRANJAS = [
-  ["Mañana", (h: number) => h < 13],
-  ["Tarde", (h: number) => h >= 13 && h < 19],
-  ["Noche", (h: number) => h >= 19],
-] as const;
-
 function PasoHorario(props: {
   servicio: ServicioOfrecido;
   tandas: HorariosLibres[];
@@ -832,18 +825,9 @@ function PasoHorario(props: {
   const horarios = tandas.flatMap((t) => t.horarios);
   const ultima = tandas.at(-1);
   const puedeVerMas = !!ultima && ultima.hasta < ultima.reservable_hasta;
-  const recursos = Array.from(new Map(horarios.map((h) => [h.recurso.id, h.recurso.nombre])));
-  // Si quien estaba elegido ya no tiene horarios (se recargaron), vuelve a «Cualquiera».
-  const conQuien = recursos.some(([id]) => id === props.quien) ? props.quien : "";
   // Los avisos de la última tanda que son para la persona (el de «hay más horarios» es para agentes: acá está «Ver
   // más días»), sin repetir los de arriba.
   const avisos = avisosParaPersonas(ultima?.avisos ?? []).filter((a) => !props.avisosDeArriba.includes(a));
-  const dias = agruparPorDia(horarios);
-  const diaElegido = dias.find(([fecha]) => fecha === props.dia) ?? dias[0];
-  const delDia = diaElegido?.[1] ?? [];
-  // Con cualquiera: un botón por hora, con el primer profesional libre (la API los ordena). Si no, los de esa persona.
-  const visibles = conQuien ? delDia.filter((h) => h.recurso.id === conQuien) : primeroPorHora(delDia);
-  const nombreDeQuien = recursos.find(([id]) => id === conQuien)?.[1];
 
   return (
     <section aria-labelledby="paso-horario" className="r-aparecer">
@@ -862,84 +846,15 @@ function PasoHorario(props: {
       ))}
 
       <div className="r-tarjeta px-4 py-4">
-        {recursos.length > 1 && (
-          <div className="mb-4">
-            <p className="text-[14px] font-semibold text-(--r-texto-2)">Con quién</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {[["", "Cualquiera"], ...recursos].map(([id, nombre]) => (
-                <button
-                  key={id || "cualquiera"}
-                  type="button"
-                  aria-pressed={conQuien === id}
-                  onClick={() => props.alElegirQuien(id)}
-                  className="r-pildora"
-                >
-                  {nombre}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {dias.length > 0 && (
-          <div>
-            <p className="text-[14px] font-semibold text-(--r-texto-2)">Día</p>
-            <div className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
-              {dias.map(([fecha, del_dia]) => (
-                <button
-                  key={fecha}
-                  type="button"
-                  aria-pressed={diaElegido?.[0] === fecha}
-                  onClick={() => props.alElegirDia(fecha)}
-                  className="r-pildora min-h-16 min-w-[4.5rem] shrink-0 flex-col px-3"
-                >
-                  <span className="text-[14px] font-medium">{del_dia[0].dia_semana.slice(0, 3)}</span>
-                  <span className="text-[17px] font-bold">{diaCorto(del_dia[0].inicio)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {diaElegido && (
-          <div className="mt-4">
-            <h3 className="text-[16px] font-bold">
-              {conMayuscula(delDia[0].dia_semana)} {diaLargo(delDia[0].inicio)}
-            </h3>
-            {visibles.length ? (
-              FRANJAS.map(([franja, entra]) => {
-                const de = visibles.filter((h) => entra(Number(horaDe(h.inicio).slice(0, 2))));
-                if (!de.length) return null;
-                return (
-                  <div key={franja} className="mt-3">
-                    <p className="text-[14px] font-semibold text-(--r-texto-2)">{franja}</p>
-                    <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6">
-                      {de.map((h) => (
-                        <button
-                          key={h.horario_id}
-                          type="button"
-                          onClick={() => props.alElegirHorario(h)}
-                          aria-pressed={props.horario?.horario_id === h.horario_id}
-                          aria-label={`${horaDe(h.inicio)}, ${h.dia_semana} ${diaLargo(h.inicio)}${conQuien ? `, con ${h.recurso.nombre}` : ""}`}
-                          className="r-pildora px-1"
-                        >
-                          {horaDe(h.inicio)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <p className="mt-2 text-[15px] text-(--r-texto-2)">
-                Con {nombreDeQuien} no quedan horarios libres este día. Probá otro día o elegí «Cualquiera».
-              </p>
-            )}
-            {recursos.length > 1 && !conQuien && visibles.length > 0 && (
-              <p className="mt-3 text-[14px] text-(--r-texto-2)">Con «Cualquiera» te toca quien esté libre a esa hora.</p>
-            )}
-          </div>
-        )}
+        <GrillaDeHorarios
+          horarios={horarios}
+          dia={props.dia}
+          quien={props.quien}
+          elegido={props.horario}
+          alElegirDia={props.alElegirDia}
+          alElegirQuien={props.alElegirQuien}
+          alElegirHorario={props.alElegirHorario}
+        />
 
         {!cargando && ultima && horarios.length === 0 && (
           <p className="text-[15px] text-(--r-texto-2)">
@@ -1005,20 +920,4 @@ function PasoHorario(props: {
       )}
     </section>
   );
-}
-
-// El primer horario de cada hora, en el orden en que llegan.
-function primeroPorHora(horarios: HorarioLibre[]): HorarioLibre[] {
-  const vistos = new Set<string>();
-  return horarios.filter((h) => !vistos.has(h.inicio) && vistos.add(h.inicio));
-}
-
-// Agrupa por día (la fecha de la hora argentina que manda la API), en el orden en que llegan.
-function agruparPorDia(horarios: HorarioLibre[]): [string, HorarioLibre[]][] {
-  const dias = new Map<string, HorarioLibre[]>();
-  for (const h of horarios) {
-    const dia = fechaDe(h.inicio);
-    dias.set(dia, [...(dias.get(dia) ?? []), h]);
-  }
-  return Array.from(dias);
 }
