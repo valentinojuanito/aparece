@@ -576,3 +576,91 @@ def test_acortar_una_ausencia_le_ofrece_a_la_lista_lo_que_se_abre(c):  # noqa: F
     ausencias.acortar(c.id, ausencia, LUNES, ahora=AHORA + timedelta(minutes=5))
     [oferta] = ofertas()
     assert oferta.espera_id == bea.espera_id and oferta.inicio == bsas(MARTES, "9:00")
+
+
+# --- Lo que encontró la revisión (PR 36) ---
+
+
+def test_si_no_atiende_nadie_la_vista_previa_no_ofrece_a_otro_profesional(negocio):
+    turno = _turno(negocio, "uno", MARTES, "9:00")
+    c, vista = negocio["cliente"], f"{negocio['base']}/vista"
+    de_todos = c.post(vista, json=_cuerpo(negocio, MARTES, recurso=None), headers=negocio["dueno"]).json()
+    assert [(t["reserva_id"], t["otros"]) for t in de_todos["turnos"]] == [(turno, [])]
+    # Si la ausencia es solo de ella, el otro sí puede.
+    de_ella = c.post(vista, json=_cuerpo(negocio, MARTES), headers=negocio["dueno"]).json()
+    assert [[o["nombre"] for o in t["otros"]] for t in de_ella["turnos"]] == [["Dr. Dos"]]
+    # Editar una ausencia de todos para que sea solo de ella: la que está guardada no cuenta, vale lo que se está viendo.
+    ausencia = _cargar(negocio, MARTES, recurso=None)["ausencias"][0]["id"]
+    al_editar = c.post(f"{negocio['base']}/{ausencia}/vista", json=_cuerpo(negocio, MARTES),
+                       headers=negocio["dueno"]).json()
+    assert [[o["nombre"] for o in t["otros"]] for t in al_editar["turnos"]] == [["Dr. Dos"]]
+    # Y al revés: editar la de ella para que sea de todos no ofrece a nadie.
+    negocio["cliente"].post(f"{negocio['base']}/{ausencia}/baja", headers=negocio["dueno"])
+    de_ella = _cargar(negocio, MARTES)["ausencias"][0]["id"]
+    al_editar = c.post(f"{negocio['base']}/{de_ella}/vista", json=_cuerpo(negocio, MARTES, recurso=None),
+                       headers=negocio["dueno"]).json()
+    assert [t["otros"] for t in al_editar["turnos"]] == [[]]
+
+
+def test_lo_atiendo_igual_vale_para_las_ausencias_que_ya_estaban_y_no_para_una_que_llega_despues(negocio, monkeypatch):
+    turno = _turno(negocio, "uno", LUNES, "11:00")
+    de_antes = _cargar(negocio, LUNES, hora_desde="10:00", hora_hasta="12:00",
+                       turnos=[{"reserva_id": turno, "eleccion": "atiendo"}])
+    assert de_antes["pendientes"] == []
+    # Ese lunes se le complica y toca «Hoy no llego»: el turno que iba a atender igual vuelve a estar para mover.
+    ahora = bsas(LUNES, "9:02")
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: ahora)
+    hecho = negocio["cliente"].post(f"{negocio['base']}/hoy", json={"recurso_id": negocio["uno"]},
+                                    headers=negocio["dueno"]).json()
+    assert [(t["reserva_id"], t["eleccion"]) for t in hecho["turnos_de_hoy"]] == [(turno, "mover")]
+    assert [t["reserva_id"] for t in hecho["pendientes"]] == [turno]
+    agenda = negocio["cliente"].get(f"/api/reservas/negocios/{negocio['id']}/agenda", headers=negocio["dueno"]).json()
+    assert [t["reserva_id"] for t in agenda["por_mover"]] == [turno]
+    # Si borra lo de hoy, vuelve a valer lo que había elegido para la ausencia de antes.
+    de_hoy = hecho["ausencia"]["id"]
+    quedo = negocio["cliente"].post(f"{negocio['base']}/{de_hoy}/baja", headers=negocio["dueno"]).json()
+    assert quedo["pendientes"] == [] and len(quedo["ausencias"]) == 1
+    # Otra ausencia nueva encima: en la vista previa sale para mover, y si elige atenderlo igual, vale para las dos.
+    vista = negocio["cliente"].post(f"{negocio['base']}/vista", json=_cuerpo(negocio, LUNES, recurso=None),
+                                    headers=negocio["dueno"]).json()
+    assert [(t["reserva_id"], t["eleccion"]) for t in vista["turnos"]] == [(turno, "mover")]
+    con_las_dos = _cargar(negocio, LUNES, recurso=None, turnos=[{"reserva_id": turno, "eleccion": "atiendo"}])
+    assert con_las_dos["pendientes"] == [] and len(con_las_dos["ausencias"]) == 2
+
+
+def test_las_elecciones_se_anotan_con_la_ausencia_ya_guardada_y_sin_el_negocio_tomado(negocio, monkeypatch):
+    """Quien confirma un pago toma la reserva y después espera al negocio. Si cargar una ausencia tocara la reserva con
+    el negocio tomado para cambiar, en Postgres se quedarían esperándose uno al otro."""
+    turno = _turno(negocio, "uno", MARTES, "9:00")
+    anotar_de_verdad, vistas = ausencias._anotar_eleccion, []
+
+    def anotar(negocio_id, reserva_id, atiendo, momento):
+        with sesion() as s:  # otra conexión: ve solo lo que ya se guardó
+            reserva = s.get(Reserva, reserva_id) if disponibilidad.es_id(reserva_id) else None
+            vistas.append((s.scalar(select(func.count()).select_from(Excepcion)),
+                           reserva.se_atiende_igual if reserva else "no está"))
+        return anotar_de_verdad(negocio_id, reserva_id, atiendo, momento)
+
+    monkeypatch.setattr(ausencias, "_anotar_eleccion", anotar)
+    _cargar(negocio, MARTES, turnos=[{"reserva_id": turno, "eleccion": "atiendo"}])
+    assert vistas == [(1, None)] and _reserva(turno).se_atiende_igual is not None
+    # Lo mismo al editarla y desde los pendientes de la agenda.
+    ausencia = ausencias.ver(negocio["id"], ahora=AHORA).ausencias[0].id
+    r = negocio["cliente"].put(f"{negocio['base']}/{ausencia}", headers=negocio["dueno"],
+                               json=_cuerpo(negocio, MARTES) | {"turnos": [{"reserva_id": turno, "eleccion": "mover"}]})
+    assert r.status_code == 200 and [t["reserva_id"] for t in r.json()["pendientes"]] == [turno]
+    r = negocio["cliente"].post(f"/api/reservas/negocios/{negocio['id']}/agenda/reservas/{turno}/ausencia",
+                                json={"reserva_id": turno, "eleccion": "atiendo"}, headers=negocio["dueno"])
+    assert r.status_code == 200 and r.json()["pendientes"] == [] and len(vistas) == 3
+    # Un turno de otro negocio, o que no existe, no se toca.
+    for otro in ("f" * 32, "no-es-un-id"):
+        r = negocio["cliente"].post(f"/api/reservas/negocios/{negocio['id']}/agenda/reservas/{otro}/ausencia",
+                                    json={"reserva_id": otro, "eleccion": "atiendo"}, headers=negocio["dueno"])
+        assert r.status_code in (404, 422), r.text
+
+
+def test_la_lista_de_ausencias_no_se_guarda_en_ningun_cache(negocio):
+    _cargar(negocio, MARTES, rotulo="vacaciones")
+    r = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"])
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json()["ausencias"][0]["rotulo"] == "vacaciones"

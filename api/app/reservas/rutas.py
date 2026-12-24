@@ -711,8 +711,9 @@ def abrir_dias_desde_la_agenda(negocio_id: str, cierre_id: str, x_agenda: str | 
 
 @router.get("/negocios/{negocio_id}/agenda/ausencias", response_model=ausencias.Ausencias,
             dependencies=[Depends(_limite_lectura)])
-def ver_ausencias(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
+def ver_ausencias(negocio_id: str, response: Response, x_agenda: str | None = Header(None, alias="X-Agenda")):
     """Las ausencias que vienen (del negocio o de un profesional) y los turnos que hay que mover."""
+    response.headers["Cache-Control"] = "no-store"  # trae el rótulo, que es del dueño: no se guarda en ningún caché
     try:
         _solo_el_dueno(negocio_id, x_agenda)
         return ausencias.ver(negocio_id)

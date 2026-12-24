@@ -1732,7 +1732,7 @@ Diez hallazgos, todos reales, todos arreglados y cada uno con su test:
 
 ### Dónde quedó (24/12/2026)
 
-- pytest: SQLite 2486 → 2610 (2 salteados); Postgres 2488 → 2612. Navegador: 70 → 78. `npm run build` y contraste, bien.
+- pytest: SQLite 2486 → 2609 (más 2 salteados); Postgres 2488 → 2611. Navegador: 70 → 78. `npm run build` y contraste, bien.
 - Falta de este bloque: `puente-ausencias` y `puente-reprogramar`.
 - Para probar con un dueño de verdad falta un ensayo de punta a punta contra Render (está en el bloque del ensayo).
 
@@ -1759,7 +1759,7 @@ Son los turnos vivos, que todavía no empezaron, que caen en una ausencia y no t
 - Quien estaba pagando la seña cuando se cerró el horario gana su retención (ya valía: `_cerraron_despues_de_vencer`) y aparece entre los pendientes sin que nadie lo anote.
 - Un turno en curso no figura: ya se está atendiendo.
 
-Lo único que se guarda es `res_reservas.se_atiende_igual`.
+Lo único que se guarda es `res_reservas.se_atiende_igual`. Guarda **cuándo** se eligió: vale para las ausencias que ya estaban cargadas en ese momento, no para una que llega después.
 
 ### «Lo atiende otro profesional»
 
@@ -1787,6 +1787,29 @@ Cada ausencia queda en `res_cambios_turnera` (`ausencia`, `ausencia_cambio`, `au
 ### Solo el dueño
 
 Las rutas de ausencias piden la llave del link privado (`X-Agenda`). Con la clave del panel no se entra: el rótulo es del dueño, y Aparecé, si hace falta, usa el link del negocio como en la agenda.
+
+### Las pantallas (web) (24/12/2026)
+
+- **«No atiendo» es una pantalla aparte** (`/reservar/agenda/ausencias/`), como «Mis horarios»: tiene un formulario, una vista previa y una lista, y en la agenda no entraba. Se llega con un botón de la agenda, que lleva la llave después de «#». **Se abre solo con el link del dueño**: no hay formulario de clave y la pantalla no manda nunca `X-Clave`, porque las rutas no la aceptan.
+- **«Hoy no llego» es un panel de la agenda**, no otra pantalla: es para apurados. Son dos toques (quién, y «Confirmar»); con un solo profesional no hay a quién elegir y queda uno. No hay un «Deshacer» ahí: la API puede devolver un cierre de hoy que ya estaba, y borrarlo sacaría algo que el dueño cargó antes. Dice «¿Fue un error? Borrala desde No atiendo», con el link.
+- **«Guardar» no existe hasta ver el resumen.** El formulario tiene dos pasos: «Ver el resumen» pide la vista a la API y recién ahí aparece «Guardar», con el resumen que arma la API (la web no redacta el suyo) y los turnos ya dados. Si se cambia un dato, la vista se descarta y hay que pedirla de nuevo.
+- **Las tres elecciones son un solo componente** (`ausencias/turnos.tsx`), en la vista previa, en «Hay que moverlos» de «No atiendo» y en el de la agenda. Antes de guardar, elegir no manda nada: viaja todo junto con la ausencia. En «Hay que moverlos» vale al instante, y «Lo atiendo igual» se puede deshacer desde el aviso.
+- **«Lo atiende otro profesional» pide siempre un toque más** para elegir a quién, aunque haya uno solo: el dueño ve el nombre antes de que el turno cambie de agenda. Sale solo si la API manda a quién.
+- **«Hay que moverlos» va arriba de todo en la agenda**, antes de los botones, y cada turno pendiente lleva además el aviso «Hay que moverlo» en su día. Con la clave del panel (Aparecé) la lista se ve, pero sin botones: elegir es del dueño. En el demo sin el link no aparece (la API manda `por_mover` en null).
+- **Para avisar, «Ver teléfono» está en el turno**, en «Hay que moverlos» y en el resultado de «Hoy no llego», si ese turno lo permite (nunca en un demo). El número no viene en ninguna lista.
+- **Ningún campo para escribir.** Solo fechas y horas; lo demás son botones. El rótulo se elige de la lista que manda la API (la web no tiene los nombres escritos) y se ve solo en «No atiendo». `test_web_pantallas.py` lo controla.
+- **Lo mal cargado se dice sin ir a la API** (el último día antes del primero, la hora de fin antes de la de inicio, horas que no van de a 5 minutos, una repetición más larga que su período): cuando falla un validador, la API contesta una lista y no una frase para mostrar.
+- **«Cerrar días» queda como estaba.** Hace menos que «No atiendo» (días enteros, todo el negocio) y lo que cierra aparece en la lista de «No atiendo». Su texto ahora manda a «No atiendo» para unas horas o algo que se repite, y ya no dice «si no los atendés, cancelalos»: los turnos que quedan adentro están en «Hay que moverlos». Sacar el botón es una decisión de producto que no se tomó acá.
+- **Lo que no está:** que la persona pase su turno a otro día desde su link. «Hay que moverlo» hoy lo deja a la vista y nada más; el dueño lo arregla con la persona.
+
+### Lo que cambió con la revisión (`/code-review` alto, PR 36)
+
+Cuatro cosas, las cuatro arregladas con su test:
+
+1. **La vista previa de «no atiende nadie» ofrecía «Lo atiende otro profesional».** Miraba solo las ausencias ya guardadas, así que el otro profesional parecía libre; al guardar, el pase fallaba con un aviso que no era cierto. Ahora la vista previa cuenta la ausencia que se está por guardar (y, si se está editando una, no cuenta la versión guardada).
+2. **«Lo atiendo igual» valía para siempre.** La marca está en la reserva, no en la ausencia: un turno marcado para «los jueves a la tarde» no aparecía para mover cuando ese jueves el dueño tocaba «Hoy no llego». Ahora la marca vale solo si se eligió sabiendo de todas las ausencias que hoy tapan el turno (se compara cuándo se eligió con cuándo se cargó cada una). Una ausencia que llega después lo vuelve a dejar para mover; si esa se borra, vuelve a valer lo elegido. No hizo falta otra columna.
+3. **En Postgres, guardar una ausencia podía trabarse con un pago.** Cargar una ausencia tomaba el negocio y después tocaba la reserva; confirmar un pago toma la reserva y después espera al negocio. Ahora lo que el dueño eligió para cada turno se anota después de guardar la ausencia, cada turno en su transacción y tomando primero la reserva, como todo lo demás.
+4. **La lista de «No atiendo» no decía `Cache-Control: no-store`**, y trae el rótulo, que es solo del dueño. Ahora sí, como la agenda y «Mis horarios».
 
 ## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
 
