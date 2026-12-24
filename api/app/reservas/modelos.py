@@ -128,6 +128,12 @@ class Negocio(Base):
     agenda_conexion_cifrada: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Hasta dónde se leyeron los cambios de la externa (Cambios.cursor). None: la próxima vez se lee todo.
     agenda_cursor: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Desde cuándo la externa no se puede leer (agendas/flujo.py). None: la última vez anduvo.
+    agenda_falla_desde: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    # En pausa: no se ofrece ningún horario ni se le pregunta nada a la externa hasta que la conciliación la vuelva a
+    # leer. El motivo es un código fijo: sin_permiso (hay que conectar de nuevo) | sin_respuesta.
+    agenda_pausa: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
+    agenda_pausa_motivo: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     @property
     def direccion_visible(self) -> str | None:
@@ -341,6 +347,37 @@ class VinculoDeAgenda(Base):
     # Vacío = todos los profesionales que no tengan uno propio.
     recurso_id: Mapped[str | None] = mapped_column(ForeignKey("res_recursos.id"), nullable=True)
     id_externo: Mapped[str] = mapped_column(String(200))
+
+
+class ConexionDeAgenda(Base):
+    """Un link para que el dueño le dé permiso a Aparecé en su agenda externa (OAuth). Vence y se usa una sola vez.
+
+    Como ConexionMP: el «state» que viaja lleva este id (al azar) y una firma que lo ata al negocio y al vencimiento.
+    """
+    __tablename__ = "res_conexiones_agenda"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # uuid4().hex: no se adivina
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    fuente: Mapped[str] = mapped_column(String(20))  # un código de agendas/fuentes.py
+    vence: Mapped[datetime] = mapped_column(FechaUTC)
+    usado: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)  # null hasta que vuelve
+    # conectada | rechazada (el dueño no aceptó, o no dio todos los permisos) | error | reemplazada (se pidió otro)
+    resultado: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+
+class CanalDeAgenda(Base):
+    """Un pedido de avisos a una agenda externa («avisame cuando cambie ese calendario»). Vence solo: hay que pedir otro
+    antes. Se guarda lo que hace falta para cortarlo; lo que valida cada aviso es una firma, no esta fila."""
+    __tablename__ = "res_agenda_canales"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # el id del canal, al azar
+    creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
+    negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
+    fuente: Mapped[str] = mapped_column(String(20))
+    calendario: Mapped[str] = mapped_column(String(200))  # qué se vigila, allá
+    recurso: Mapped[str] = mapped_column(String(200))  # el id que le pone la agenda a lo vigilado: se pide para cortar
+    vence: Mapped[datetime] = mapped_column(FechaUTC)
 
 
 class Politica(Base):
@@ -569,7 +606,8 @@ class Aviso(Base):
     creado: Mapped[datetime] = mapped_column(FechaUTC, default=_ahora)
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"), index=True)
     # mp_conectado | mp_reconectar | mp_sin_cobro | mp_corte | pago_sin_turno | pago_doble | sena_devuelta |
-    # pago_no_coincide | conflicto | turno_para_revisar (el texto de cada uno está en avisos.TEXTOS)
+    # pago_no_coincide | conflicto | turno_para_revisar | agenda_sin_permiso | agenda_sin_respuesta | agenda_volvio
+    # (el texto de cada uno está en avisos.TEXTOS)
     tipo: Mapped[str] = mapped_column(String(40))
     reserva_id: Mapped[str | None] = mapped_column(ForeignKey("res_reservas.id"), nullable=True)
     mp_payment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)

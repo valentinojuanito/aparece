@@ -33,8 +33,9 @@ from . import (
     agenda, alta, avisos, bloqueos, buscador, catalogo, demo_nueva, espera, ficha, limites, listas, llave_agenda,
     metricas, pagina, recordar, reservas, resumen, salud, ver_telefono,
 )
-from .agendas import flujo as agendas, panel as panel_de_agendas
+from .agendas import flujo as agendas, google_conexion, panel as panel_de_agendas
 from .agendas.base import AgendaCaida, AgendaEnUso
+from .agendas.base import FaltaConfigurar as FaltaConfigurarLaAgenda
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
@@ -874,6 +875,20 @@ def vuelta_de_mercado_pago(code: str | None = None, state: str | None = None, er
                         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
+# Antes que nada en el router, por las dudas: «google» nunca se toma por el nombre de otra agenda.
+@agendas_router.get("/google/oauth/vuelta", include_in_schema=False, dependencies=[Depends(_limite_lectura)])
+def vuelta_de_google(code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
+    """Adonde vuelve el dueño del negocio después de dar el permiso en Google (GOOGLE_RESERVAS_REDIRECT_URI)."""
+    try:
+        vuelta = google_conexion.recibir_vuelta(code=code, state=state, error=error)
+    except reservas.ErrorDeConsulta as falla:
+        vuelta = google_conexion.Vuelta(503, "Probá de nuevo", str(falla))
+    pagina = _PAGINA.format(titulo=html.escape(vuelta.titulo), texto=html.escape(vuelta.texto))
+    # Sin guardar en caché ni pasar la dirección (con el code) a otro sitio.
+    return HTMLResponse(pagina, status_code=vuelta.estado_http,
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
 # --- Panel (con ADMIN_CLAVE) ---
 
 
@@ -1068,6 +1083,49 @@ def guardar_fuente_de_la_agenda(negocio_id: str, datos: panel_de_agendas.DatosDe
         return panel_de_agendas.guardar(negocio_id, datos)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
+
+
+def _con_google(hacer):
+    """Las rutas de Google Calendar del panel. Sin las variables de Google, 503: no está disponible."""
+    try:
+        return hacer()
+    except FaltaConfigurarLaAgenda as falla:
+        raise HTTPException(503, str(falla)) from None
+    except reservas.ErrorDeConsulta as falla:
+        raise _http(falla) from None
+
+
+@admin_router.get("/negocios/{negocio_id}/agenda/google", response_model=google_conexion.EstadoDeGoogle)
+def ver_google_calendar(negocio_id: str):
+    """Si se puede conectar Google Calendar y cómo está la conexión de ese negocio. Sin las variables de Google,
+    «disponible» viene en false y el panel no muestra nada. Nunca el permiso guardado."""
+    return _con_google(lambda: google_conexion.estado(negocio_id))
+
+
+@admin_router.post("/negocios/{negocio_id}/agenda/google/conexion", response_model=google_conexion.Link)
+def link_para_conectar_google_calendar(negocio_id: str):
+    """Un link para que el dueño le dé permiso a Aparecé en su Google Calendar. Vence en una hora y sirve una vez."""
+    return _con_google(lambda: google_conexion.link_de_conexion(negocio_id))
+
+
+@admin_router.get("/negocios/{negocio_id}/agenda/google/calendarios", response_model=google_conexion.Calendarios)
+def ver_calendarios_de_google(negocio_id: str):
+    """Los calendarios de la cuenta de Google del dueño, leídos en el momento, para elegir cuál se mira."""
+    return _con_google(lambda: google_conexion.calendarios(negocio_id))
+
+
+@admin_router.put("/negocios/{negocio_id}/agenda/google/calendarios", response_model=google_conexion.EstadoDeGoogle)
+def elegir_calendarios_de_google(negocio_id: str, datos: google_conexion.Eleccion):
+    """Qué calendario dice si el negocio está ocupado: uno para todos, o uno por profesional. Desde ahí, sus horarios
+    dependen de Google Calendar."""
+    return _con_google(lambda: google_conexion.elegir(negocio_id, datos))
+
+
+@admin_router.delete("/negocios/{negocio_id}/agenda/google", response_model=google_conexion.EstadoDeGoogle)
+def desconectar_google_calendar(negocio_id: str):
+    """El negocio vuelve a la agenda propia y se borra el permiso. Se puede siempre, también sin las variables de
+    Google."""
+    return _con_google(lambda: google_conexion.desconectar(negocio_id))
 
 
 @admin_router.get("/avisos", response_model=list[avisos.AvisoAlNegocio])

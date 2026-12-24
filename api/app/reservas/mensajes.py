@@ -408,6 +408,9 @@ _ASUNTOS = {
     "pago_no_coincide": "Entró un pago que no coincide con la seña",
     "conflicto": "Se pagó una seña y el horario ya estaba ocupado: hay que devolverla",
     "turno_para_revisar": "Hay un turno para revisar en tu agenda",
+    "agenda_sin_permiso": "Tus reservas online están en pausa: hay que volver a conectar tu agenda",
+    "agenda_sin_respuesta": "Tus reservas online están en pausa: tu agenda no responde",
+    "agenda_volvio": "Tus reservas online volvieron a andar",
 }
 _RECONECTAR = "Para volver a tomar señas, volvé a conectar tu Mercado Pago: pedile el link a Aparecé."
 # Los textos del panel (avisos.TEXTOS) están escritos para Aparecé; estos le hablan al dueño del negocio.
@@ -441,6 +444,15 @@ _AL_NEGOCIO_POR_TIPO = {
                           "agenda a la misma hora: el cartel «Revisá tu agenda» queda hasta que pase el turno, y si después "
                           "se cancela lo tenés que sacar vos. Si no lo mantenés, cancelalo desde tu agenda de Aparecé y "
                           "avisale.",
+    "agenda_sin_permiso": "Aparecé ya no puede leer tu agenda: el permiso venció, lo quitaste, o se borró el calendario "
+                          "donde anotamos los turnos. Como no podemos saber qué horarios tenés libres, pusimos tus "
+                          "reservas online en pausa: nadie puede reservar hasta que la conectes de nuevo. Los turnos ya "
+                          "confirmados siguen en pie. Para volver a conectarla, pedile el link a Aparecé.",
+    "agenda_sin_respuesta": "Hace varios minutos que tu agenda no nos responde. Como no podemos saber qué horarios tenés "
+                            "libres, pusimos tus reservas online en pausa: nadie puede reservar hasta que vuelva a "
+                            "responder. Los turnos ya confirmados siguen en pie. No tenés que hacer nada: seguimos "
+                            "probando y te avisamos cuando vuelva. Si pasan unas horas y sigue igual, avisale a Aparecé.",
+    "agenda_volvio": "Tu agenda volvió a responder, así que tus reservas online andan de nuevo. No tenés que hacer nada.",
 }
 
 

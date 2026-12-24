@@ -7,15 +7,15 @@ import pytest
 
 @pytest.fixture()
 def base(tmp_path, monkeypatch):
-    """Base vacía y variables RESERVAS_*, MP_* y ADMIN_CLAVE en sus valores por defecto (sin Mercado Pago, y con
-    RESERVAS_SOLO_DEMO cerrado, como sin la variable: «mp» y «resend» lo abren).
+    """Base vacía y variables RESERVAS_*, MP_*, GOOGLE_* y ADMIN_CLAVE en sus valores por defecto (sin Mercado Pago, sin
+    Google Calendar, y con RESERVAS_SOLO_DEMO cerrado, como sin la variable: «mp» y «resend» lo abren).
 
     Corre con SQLite en una carpeta temporal. Para correr los mismos tests contra Postgres (así es producción):
     RESERVAS_TESTS_DB=postgresql://…/algo_prueba pytest tests/reservas. Ojo: borra y vuelve a crear las tablas res_*.
     """
     url = os.environ.get("RESERVAS_TESTS_DB") or f"sqlite:///{tmp_path / 'test.db'}"
     monkeypatch.setenv("DATABASE_URL", url)
-    for variable in [v for v in os.environ if v.startswith(("RESERVAS_", "MP_")) and v != "RESERVAS_TESTS_DB"]:
+    for variable in [v for v in os.environ if v.startswith(("RESERVAS_", "MP_", "GOOGLE_")) and v != "RESERVAS_TESTS_DB"]:
         monkeypatch.delenv(variable)
     monkeypatch.delenv("ADMIN_CLAVE", raising=False)
     monkeypatch.delenv("RENDER", raising=False)  # fuera de Render: la IP de cada pedido es la de la conexión
@@ -35,6 +35,13 @@ def base(tmp_path, monkeypatch):
     llamadas_a_la_red = []
     monkeypatch.setattr(avisos, "EN_SEGUNDO_PLANO", False)
     monkeypatch.setattr(mail, "transporte", httpx.MockTransport(_sin_red_de_verdad(llamadas_a_la_red)))
+    # Lo mismo con Google: sin el fixture «google», ningún test le habla (y nunca al de verdad).
+    from app.reservas.agendas import google_api
+
+    llamadas_a_google = []
+    monkeypatch.setattr(google_api, "transporte", httpx.MockTransport(_sin_red_de_verdad(llamadas_a_google)))
+    monkeypatch.setattr(google_api, "_dormir", lambda _segundos: None)
+    google_api.olvidar()
 
     # Cada arranque de la app vuelve a llamar a db.iniciar(), que arma un motor nuevo: se anotan todos para cerrarlos.
     motores, iniciar = [], db.iniciar
@@ -53,6 +60,7 @@ def base(tmp_path, monkeypatch):
         motor.dispose()
     event.remove(Engine, "connect", _validar_claves_foraneas)
     assert not llamadas_a_la_red, f"Un test intentó mandar un mail de verdad a {llamadas_a_la_red}: usá el fixture «resend»."
+    assert not llamadas_a_google, f"Un test intentó hablar con Google de verdad ({llamadas_a_google}): usá el fixture «google»."
 
 
 def _sin_red_de_verdad(anotadas: list):
@@ -61,7 +69,8 @@ def _sin_red_de_verdad(anotadas: list):
 
     def atender(pedido: httpx.Request) -> httpx.Response:
         anotadas.append(pedido.url.host)
-        raise httpx.ConnectError("Los tests no llaman de verdad a Resend: usá el fixture «resend».", request=pedido)
+        raise httpx.ConnectError("Los tests no llaman de verdad a nadie: usá el fixture «resend» o «google».",
+                                 request=pedido)
 
     return atender
 
@@ -117,6 +126,23 @@ def mp(base, monkeypatch):
     monkeypatch.setenv("RESERVAS_SOLO_DEMO", "0")
     falso = MercadoPagoFalso()
     monkeypatch.setattr(mp_api, "transporte", httpx.MockTransport(falso.atender))
+    return falso
+
+
+@pytest.fixture()
+def google(base, monkeypatch):
+    """Google simulado (httpx.MockTransport: nunca se llama al de verdad) y las variables de Google Calendar cargadas con
+    valores de prueba. Devuelve el GoogleFalso para mirar qué se le pidió. No abre RESERVAS_SOLO_DEMO."""
+    import httpx
+
+    from app.reservas.agendas import google_api
+
+    from .google_falso import CONFIG, GoogleFalso
+
+    for nombre, valor in CONFIG.items():
+        monkeypatch.setenv(nombre, valor)
+    falso = GoogleFalso()
+    monkeypatch.setattr(google_api, "transporte", httpx.MockTransport(falso.atender))
     return falso
 
 

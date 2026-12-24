@@ -41,9 +41,18 @@ class AgendaEnUso(AgendaCaida):
     """Otro pedido está hablando con la agenda por esa misma reserva: hay que esperar unos segundos."""
 
 
+class AgendaSinPermiso(AgendaCaida):
+    """La agenda ya no deja entrar con la conexión guardada (SinPermiso): reintentar no sirve, hay que conectarla de nuevo."""
+
+
 class ErrorDeLaAgenda(Exception):
     """La agenda externa no respondió o respondió con error. El texto lleva solo códigos, nunca el cuerpo de la
     respuesta."""
+
+
+class SinPermiso(ErrorDeLaAgenda):
+    """La agenda ya no deja entrar con esa conexión: el permiso venció o lo quitaron, o lo que se había elegido allá (un
+    calendario) ya no está. No se arregla solo: el negocio tiene que conectarla de nuevo."""
 
 
 class HorarioTomado(Exception):
@@ -147,6 +156,9 @@ class Cambios:
     cursor: str | None  # desde dónde seguir la próxima vez
     # true: son todos los turnos que hay de ahora en adelante, no solo lo que cambió. Lo que no está, no existe.
     completo: bool = False
+    # true: además cambió lo ocupado en algo que solo se lee (un calendario del dueño). No hay turnos que contar, pero los
+    # horarios libres pueden ser otros.
+    otros: bool = False
 
 
 @dataclass(frozen=True)
@@ -164,6 +176,13 @@ class Agenda(ABC):
     nombre: str  # como se guarda en res_negocios.fuente_agenda
     marca: str  # como se la nombra en un texto
     campos_de_conexion: tuple[str, ...] = ()  # lo que hay que cargar para entrar (por ejemplo, usuario y clave)
+    # true: el permiso lo da el dueño en el sitio de la agenda (OAuth) y la conexión la guarda su propio camino. El panel
+    # general (panel.guardar) no la puede elegir a mano.
+    se_conecta_aparte: bool = False
+
+    def disponible(self) -> bool:
+        """¿Se puede elegir hoy? false si le falta configuración (variables de entorno): no se ofrece en ningún lado."""
+        return True
 
     @abstractmethod
     def capacidades(self) -> Capacidades: ...

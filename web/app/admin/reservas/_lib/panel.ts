@@ -18,7 +18,7 @@ export class FallaDelPanel extends Error {
 export async function pedir<T>(
   clave: string,
   ruta: string,
-  metodo: "GET" | "POST" | "PUT" = "GET",
+  metodo: "GET" | "POST" | "PUT" | "DELETE" = "GET",
   cuerpo?: unknown,
 ): Promise<T> {
   await nadaSiSeMuda();

@@ -68,11 +68,13 @@ Se vende primero a odontología y estética; el modelo sirve para cualquier nego
 - ver_telefono.py: «Ver teléfono», de a un turno, solo con la llave del dueño y nunca en un demo; el teléfono no va en ningún mail
 - resumen.py: el resumen semanal por mail al dueño y su baja; apagado salvo RESERVAS_RESUMEN_SEMANAL=1
 - agendas/: la puerta de agendas (docs/reservas/agendas.md): base.py (la interfaz), propia.py (la agenda del puente, que
-  sigue en disponibilidad.py y reservas.py), fuentes.py (las que hay: hoy solo la propia), conexion.py, flujo.py (apartar,
-  confirmar, liberar, conflictos, caché y conciliación con una externa) y panel.py. No confundir con agenda.py, que es la
-  pantalla del dueño
+  sigue en disponibilidad.py y reservas.py), fuentes.py (las que hay: la propia y google), conexion.py, flujo.py (apartar,
+  confirmar, liberar, conflictos, caché, la pausa y la conciliación con una externa) y panel.py. Google Calendar son tres:
+  google.py (el adaptador), google_api.py (lo único que le habla a Google) y google_conexion.py (el permiso del dueño con
+  OAuth, elegir calendarios, desconectar, renovar los avisos). Apagado sin las variables GOOGLE_RESERVAS_*. No confundir
+  con agenda.py, que es la pantalla del dueño
 - docs/reservas/ en la raíz: README.md (mapa de todos los archivos del módulo), modelo-de-datos.md, contrato-mcp.md,
-  pagos.md, agendas.md, decisiones.md, deploy.md
+  pagos.md, agendas.md, decisiones.md, deploy.md, ensayo-google.md (el ensayo con un calendario real, que falta)
 
 ## Modelo
 
@@ -83,7 +85,8 @@ Los feriados nacionales están en el código; res_feriados_abiertos guarda los q
 La ficha suma res_politicas (una fila por versión de la política) y res_preguntas (hasta 5
 preguntas frecuentes por negocio). La lista de espera suma res_espera (quién espera qué servicio
 y qué días), res_espera_codigos (huellas de los links para confirmar el email) y
-res_reservas.espera_id (el turno que se le ofreció). La puerta de agendas suma res_agenda_vinculos (qué es allá cada servicio).
+res_reservas.espera_id (el turno que se le ofreció). La puerta de agendas suma res_agenda_vinculos (qué es allá cada servicio),
+res_conexiones_agenda (los links de un solo uso para dar el permiso) y res_agenda_canales (los avisos pedidos allá).
 
 Estados: retenida → confirmada | vencida | cancelada. confirmada → cancelada | asistio |
 ausente. Con una agenda externa, además, retenida | vencida → conflicto. Una retenida vence a los RESERVAS_MINUTOS_RETENCION (15) y libera sus bloques.
@@ -93,7 +96,10 @@ queda pago_sin_turno y se avisa al negocio para que devuelva (la plata es suya).
 Agendas, la regla de oro: el puente es el dueño de la reserva y la agenda externa, de qué horarios están ocupados;
 ninguna reserva se confirma sin pago verificado. Si al pagar el horario ya no está libre allá, la reserva pasa a
 conflicto: no se confirma, se avisa al negocio y a la persona, y la seña la devuelve el negocio. Un turno del puente que
-desaparece allá queda para revisar: nunca se cancela solo. Hacia afuera no va ningún dato de la persona.
+desaparece allá queda para revisar: nunca se cancela solo. Hacia afuera no va ningún dato de la persona: en Google Calendar
+el evento lleva solo el servicio y el número de reserva, y de los calendarios del dueño se lee solo libre u ocupado.
+Si la agenda externa pierde el permiso, o no responde 10 minutos seguidos, el negocio queda en pausa para reservar online
+(res_negocios.agenda_pausa) y se le avisa al dueño: no se ofrecen horarios ni se cae a la agenda propia.
 Lista de espera: pendiente → activa → ofrecida → reservo; pendiente | activa → vencida | baja.
 Una pendiente no recibe ofertas hasta que la persona confirma su email con el link del mail (24
 horas). Anotarse responde lo mismo esté o no la persona en la lista: el link de baja y todo lo que
