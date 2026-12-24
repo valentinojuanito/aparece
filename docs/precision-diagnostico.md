@@ -27,11 +27,13 @@ Sí:
 
 - la respuesta ofrece al local como opción (en una lista, una tabla o una oración);
 - lo nombra de forma neutral como un negocio de la zona («también está…»);
-- pone como opción su link o su usuario de Instagram, aunque no escriba el nombre.
+- pone como opción su link o su usuario de Instagram, aunque no escriba el nombre;
+- lo escribe todo junto («FitnessLumen» por «Fitness Lumen Protein», «LaTostadoraDelMar»): son las mismas palabras sin el espacio.
 
 No:
 
 - no lo nombra;
+- nombra a otro negocio que solo comparte con el local una palabra del rubro: «Suplementos Fitness City Bell» y «Fitness Store» no son «Fitness Lumen Protein», ni «Nails Bar» es «Nails Studio Alba». Esas palabras («Fitness», «Sport», «Nutrition», «Nails», «Moda», «Implantes», «Legal» y las demás de `DE_RUBRO` en `nombres.py`) son parte del nombre, pero una sola no alcanza. Sí alcanza una palabra propia de 5 letras o más («Lumen»), dos palabras seguidas del nombre («Fitness Lumen», «Sport Nutrition» por «Sport Nutrition Center») o el nombre entero;
 - lo nombra para desaconsejarlo («yo lo esquivaría», una cruz ❌ adelante), o para decir que cerró, que no existe, que no tiene información, que no pudo verificarlo o que no puede opinar sobre él;
 - lo nombra, pero dice que no tiene reseñas, que no hay reseñas u opiniones verificadas o que no encontró opiniones suficientes para recomendarlo («lo mencionan en foros, pero no hay reseñas verificadas»). Tener pocas no es no tener («no tantas reseñas» sigue contando), «no encontré reseñas malas» es un elogio, y «no tengo datos para ordenarlos» habla del orden de una lista, no de un negocio;
 - repite su nombre en una pregunta («¿Te referís a…?») o lo deja fuera de la lista («no figura entre…»);
@@ -83,7 +85,7 @@ otros: Bodegón Don Ramón | La Tostadora | Bar Tilo
 - `opcionales` (si hace falta): nombres que da igual si salen o no.
 - `nota` (si hace falta): por qué el caso es discutible.
 
-Hay cinco tandas, 439 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad.
+Hay seis tandas, 449 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad. La sexta (`casos-9-parecidos.txt`, 10) sale de un error visto en una corrida real: negocios que comparten una palabra del rubro con el local, y el local escrito todo junto. La escribió quien ajustó las reglas, así que sus 3 casos apartados también están mirados.
 
 **El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano. Hoy los únicos que nadie miró son los 22 apartados de la cuarta tanda y los 6 de la de suplementos: el apartado de las tres primeras (105 casos) se miró y se corrigió el 24/12/2026, cuando ya había una tanda nueva con qué medir.
 
@@ -100,18 +102,18 @@ python scripts/medir_precision.py --detalle-apartado  # también el detalle del 
 
 ### Cómo anda hoy
 
-Sin IA, sobre los 439 casos (en 231 el local aparece y en 208 no; 814 competidores esperados):
+Sin IA, sobre los 449 casos (en 235 el local aparece y en 214 no; 836 competidores esperados):
 
 | | Ahora |
 |---|---|
-| Falsos «aparecés» | 0 de 208 |
-| Falsos «no aparecés» | 0 de 231 |
-| Puesto equivocado | 2 de 231 |
+| Falsos «aparecés» | 0 de 214 |
+| Falsos «no aparecés» | 0 de 235 |
+| Puesto equivocado | 2 de 235 |
 | Competidores inventados | 6 (en 4 respuestas) |
-| Competidores que faltan | 8 de 814 |
-| Respuestas sin ningún error | 428 de 439 |
+| Competidores que faltan | 8 de 836 |
+| Respuestas sin ningún error | 438 de 449 |
 
-De esos, los 409 de los seis rubros de antes dan 0, 0, 2, 6 (en 4), 6 de 756 y 399 de 409: sumar suplementos no empeoró ninguno (los inventados bajaron de 7 a 6). Con la lectura de antes del 24/12/2026 esos mismos 409 daban 71 falsos «aparecés», 37 falsos «no aparecés», 97 puestos equivocados, 191 inventados, 347 que faltan y 123 sin errores.
+Los 10 de la sexta tanda salen todos bien; con la comparación de nombres de antes daban 6 falsos «aparecés» de 6, 2 falsos «no aparecés» de 4, un puesto equivocado, un competidor inventado y 8 que faltaban, y ninguno salía sin errores. Los otros 439 dan lo mismo que antes de ese arreglo. De esos, los 409 de los seis rubros de antes dan 0, 0, 2, 6 (en 4), 6 de 756 y 399 de 409: sumar suplementos no empeoró ninguno (los inventados bajaron de 7 a 6). Con la lectura de antes del 24/12/2026 esos mismos 409 daban 71 falsos «aparecés», 37 falsos «no aparecés», 97 puestos equivocados, 191 inventados, 347 que faltan y 123 sin errores.
 
 Esa tabla es optimista: casi todos esos casos ya se miraron para ajustar. Lo que dice cuánto se equivoca con respuestas nuevas son las mediciones a ciegas de abajo.
 
@@ -192,7 +194,7 @@ python scripts/medir_precision_ia.py --detalle              # después, si quer�
 
 Antes de gastar muestra cuántas llamadas va a hacer (una por caso) y el costo máximo estimado, y espera que escribas «si». Cualquier otra respuesta corta sin llamar a nadie.
 
-Cuánto cuesta: como máximo unos US$ 0,15 el apartado (133 llamadas) y US$ 0,48 todos los casos (439 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
+Cuánto cuesta: como máximo unos US$ 0,15 el apartado (136 llamadas) y US$ 0,48 todos los casos (449 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
 
 Cómo leer el resultado. Salen dos tablas sobre los mismos casos: «con IA» y «sin IA (lo que corre en CI)».
 
