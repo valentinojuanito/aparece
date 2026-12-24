@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import bloqueos, buscador, disponibilidad, reservas
+from app.reservas import bloqueos, buscador, disponibilidad, listas, reservas
 from app.reservas.agendas import flujo, fuentes, panel
 from app.reservas.ajustes import ajustes
 from app.reservas.disponibilidad import DatoInvalido
@@ -216,7 +216,7 @@ def test_la_categoria_y_los_sinonimos(red):
     assert {o.servicio.categoria for o in por_categoria.opciones} == {"odontologia"}
     assert buscar("blanqueamiento").entendido.model_dump() == {
         "categoria": "odontologia", "servicio": "blanqueamiento", "palabras": [], "localidad": None, "barrio": None,
-        "franja": None, "demo": False}
+        "franja": None, "hora_desde": None, "hora_hasta": None, "dias": None, "demo": False}
     with pytest.raises(DatoInvalido, match="no es una categoría"):
         buscar(None, categoria="ferretería")
 
@@ -438,11 +438,30 @@ def test_sin_resultados_por_barrio_dice_en_que_otros_barrios_hay(red):
         consultorio(s, "En Recoleta", barrio="recoleta")
         consultorio(s, "En La Plata", localidad="la-plata", barrio="centro")
         s.commit()
-    r = buscar(barrio="Palermo")
+    # Lejos de los dos: los nombra como «otros barrios» y propone buscar en toda la ciudad.
+    r = buscar(barrio="Mataderos")
     assert r.sin_resultados and [sugerencia.filtro for sugerencia in r.sugerencias] == ["barrio"]
     assert r.sugerencias[0].texto == "Hay turnos en otros barrios de Ciudad de Buenos Aires: Belgrano y Recoleta."
     assert r.sugerencias[0].probar_con == {"barrio": "Ciudad de Buenos Aires"}
     assert len(buscar(barrio="Ciudad de Buenos Aires").opciones) == 2
+
+
+def test_sin_resultados_en_un_barrio_sugiere_primero_los_vecinos_y_nunca_los_ofrece_como_si_fueran_el_pedido(red):
+    with sesion() as s:
+        consultorio(s, "En Belgrano", barrio="belgrano")
+        consultorio(s, "En Flores", barrio="flores")
+        s.commit()
+    r = buscar(barrio="Palermo")  # Belgrano toca a Palermo; Flores no
+    assert r.sin_resultados and r.opciones == []
+    assert [(sugerencia.filtro, sugerencia.texto) for sugerencia in r.sugerencias] == [
+        ("barrio", "Hay turnos en barrios vecinos de Palermo: Belgrano.")]
+    assert r.sugerencias[0].probar_con == {"barrio": "Belgrano, Ciudad de Buenos Aires"}
+    assert [o.nombre for o in buscar(**r.sugerencias[0].probar_con).opciones] == ["En Belgrano"]
+    # La lista de vecinos es pareja y solo nombra barrios de la lista.
+    for localidad, suyos in listas.VECINOS.items():
+        for barrio, vecinos in suyos.items():
+            assert barrio in listas.BARRIOS[localidad] and barrio not in vecinos
+            assert all(barrio in listas.vecinos(localidad, vecino) for vecino in vecinos)
 
 
 def test_sin_nada_que_sugerir_no_inventa(red):
@@ -663,3 +682,89 @@ def test_doscientos_negocios_en_menos_de_dos_segundos(red):
     assert len(r.opciones) == 0 and r.sin_resultados  # la última: nadie cobra $1; también las sugerencias entran en el tope
     print("tiempos del buscador con 200 negocios:", [round(t, 3) for t in tiempos])
     assert max(tiempos) < 2, tiempos
+
+
+# --- Lo que encontró la revisión (`/code-review` alto, PR 38) ---
+
+def test_entendido_dice_las_horas_con_las_que_se_busco(red):
+    with sesion() as s:
+        consultorio(s, "Todo el día")
+        s.commit()
+
+    def entendido(que):
+        e = buscar(que).entendido
+        return e.franja, e.hora_desde, e.hora_hasta
+
+    # Una hora que cae en el borde de una franja también se dice: antes se callaba y parecía que no había filtro.
+    assert entendido("limpieza dental antes de las 6") == (None, None, "18:00")
+    assert entendido("limpieza dental de 10 a 18") == (None, "10:00", "18:00")
+    assert entendido("limpieza dental de 12 a 20") == (None, "12:00", "20:00")
+    assert entendido("limpieza dental al mediodía") == ("tarde", "12:00", "14:00")
+    assert entendido("limpieza dental a las 9 pm") == ("noche", "21:00", "22:00")
+    # Una franja entera se dice con la franja y nada más.
+    assert entendido("limpieza dental a la tarde") == ("tarde", None, None)
+    assert entendido("limpieza dental después de las 6") == ("noche", None, None)
+    assert horas(buscar("limpieza dental antes de las 6").opciones[0]) == ["09:00", "09:30", "10:00"]
+    assert horas(buscar("limpieza dental desde las 6 hasta las 8").opciones[0]) == ["18:00", "18:30", "19:00"]
+
+
+def test_la_sugerencia_de_sacar_la_hora_sirve_aunque_la_hora_venga_escrita_en_que(red):
+    with sesion() as s:
+        consultorio(s, "A la mañana", horario=((JUE, "9:00", "12:00"),))
+        s.commit()
+    sin_nada = buscar("limpieza dental a las 22")
+    sugerencia = next(sugerencia for sugerencia in sin_nada.sugerencias if sugerencia.filtro == "franja")
+    assert sin_nada.sin_resultados and "entre las 22:00 y las 23:00" in sugerencia.texto
+    assert sugerencia.probar_con == {"franja": "cualquiera"}
+    con_eso = buscar("limpieza dental a las 22", **sugerencia.probar_con)
+    assert horas(con_eso.opciones[0]) == ["09:00", "09:30", "10:00"]
+    assert (con_eso.entendido.franja, con_eso.entendido.hora_desde, con_eso.entendido.hora_hasta) == (None, None, None)
+    # Con la hora en su campo, sacarlo alcanza, como siempre.
+    por_el_campo = next(sugerencia for sugerencia in buscar(franja="noche").sugerencias if sugerencia.filtro == "franja")
+    assert por_el_campo.probar_con == {"franja": None}
+    assert buscar(franja="cualquiera").opciones and buscar(franja="Cualquiera").entendido.franja is None
+
+
+def test_varios_dias_nombrados_no_traen_los_del_medio(red):
+    with sesion() as s:
+        consultorio(s, "Toda la semana", horario=tuple((dia, "9:00", "10:00") for dia in range(7)))
+        s.commit()
+    lunes, jueves = JUEVES - timedelta(days=3), JUEVES
+    r = buscador.buscar_turnos("limpieza dental el lunes o el jueves")
+    assert (r.desde, r.hasta, r.entendido.dias) == (lunes, jueves, [lunes, jueves])
+    assert [h.inicio.astimezone(ZONA_HORARIA).date() for h in r.opciones[0].horarios] == [lunes, jueves]
+    # Dos días pegados son un rango común: no hace falta la lista.
+    de_corrido = buscador.buscar_turnos("limpieza dental el lunes o el martes")
+    assert de_corrido.entendido.dias is None and len(de_corrido.opciones[0].horarios) == 2
+    # Con las fechas en sus campos, mandan los campos.
+    assert buscar("limpieza dental el lunes o el jueves").entendido.dias is None
+    with pytest.raises(DatoInvalido, match="más de 14 días"):
+        buscador.buscar_turnos("limpieza dental el 15 o el 30")
+
+
+def test_con_el_barrio_en_su_campo_una_frase_con_en_no_se_rechaza_como_lugar(red):
+    with sesion() as s:
+        consultorio(s, "Pelu", rubro="peluqueria", servicios=(("Corte de pelo", 30, 12000, 0),))
+        s.commit()
+    assert [o.nombre for o in buscar("corte en capas", barrio="Palermo").opciones] == ["Pelu"]
+    assert [o.nombre for o in cerca(que="corte en ramallo").opciones] == ["Pelu"]  # el punto manda
+    assert [o.nombre for o in buscar("quiero que me corte el pelo", barrio="Palermo").opciones] == ["Pelu"]
+    # Sin el lugar aparte, un lugar que no está en las listas sigue sin cambiarse por otro.
+    with pytest.raises(DatoInvalido, match="no está en la lista"):
+        buscar("corte en ramallo")
+    # Y un texto que no suena a nada no rompe: no encuentra.
+    assert buscar("hhhhhh", barrio="Palermo").sin_resultados
+
+
+def test_un_pedido_para_una_mascota_no_ofrece_una_peluqueria_de_personas(red):
+    with sesion() as s:
+        consultorio(s, "Pelu", rubro="peluqueria", servicios=(("Corte de pelo", 30, 12000, 0),))
+        consultorio(s, "Vete", rubro="veterinaria",
+                    servicios=(("Peluquería canina", 60, 15000, 0), ("Consulta veterinaria", 30, 10000, 0)))
+        s.commit()
+    peluqueria = buscar("peluquería para mi perro en palermo")
+    assert [(o.nombre, o.servicio.nombre) for o in peluqueria.opciones] == [("Vete", "Peluquería canina")]
+    assert peluqueria.entendido.categoria == "veterinaria"
+    assert [(o.nombre, o.servicio.nombre) for o in buscar("consulta para mi perro").opciones] == [
+        ("Vete", "Consulta veterinaria")]
+    assert [o.nombre for o in buscar("peluquería en palermo").opciones] == ["Pelu"]

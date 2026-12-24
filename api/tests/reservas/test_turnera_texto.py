@@ -192,3 +192,76 @@ def test_un_texto_con_demasiadas_franjas_o_un_nombre_larguisimo_no_rompe():
     assert len(borrador.preguntas) == 1 and "demasiadas franjas" in borrador.preguntas[0]
     largo = interpretar("Dra. " + "a" * 130 + " lunes de 9 a 13")
     assert len(largo.profesionales) == 1 and len(largo.profesionales[0].nombre) <= 120
+
+
+# --- Lo que se sumó midiendo con el dataset (rama puente-precision) ---
+
+def test_los_dias_mal_escritos_y_abreviados():
+    for texto in ("lunes a biernes de 9 a 13", "lunes a vienes de 9 a 13", "L a V de 9 a 13", "Lun-Vie 9 a 13",
+                  "lunes – viernes de 9 a 13"):
+        semanas, _, preguntas, sin_entender = _leer(texto)
+        assert semanas == {None: "lunes a viernes de 9 a 13"} and preguntas == [], texto
+    semanas, _, _, _ = _leer("miercoles y juves de 14 a 18. savados de 9 a 12")
+    assert semanas == {None: "miércoles y jueves de 14 a 18; sábado de 9 a 12"}
+    # Una lista con guiones no es un rango: son esos tres días.
+    semanas, _, _, _ = _leer("lun-mie-vie 10 a 14")
+    assert semanas == {None: "lunes de 10 a 14; miércoles de 10 a 14; viernes de 10 a 14"}
+
+
+def test_un_apellido_parecido_a_un_dia_sigue_siendo_un_apellido():
+    borrador = interpretar("Dra. Sabato lunes de 9 a 12. Dr. Lunes martes de 9 a 12")
+    assert "Dra. Sabato" in [p.nombre for p in borrador.profesionales]
+    sabato = next(p for p in borrador.profesionales if p.nombre == "Dra. Sabato")
+    assert {(t.dia, t.desde, t.hasta) for t in sabato.horario} == {(0, "09:00", "12:00")}
+    # Y una palabra común que se parece a un día no se toma por ese día.
+    semanas, _, _, _ = _leer("lunes de 9 a 12, viene el doctor")
+    assert semanas == {None: "lunes de 9 a 12"}
+
+
+def test_todos_los_dias_menos_uno():
+    semanas, _, preguntas, _ = _leer("todos los días menos el domingo de 10 a 20")
+    assert semanas == {None: "lunes a sábado de 10 a 20"} and preguntas == []
+    semanas, _, _, _ = _leer("lunes a sábado excepto los jueves de 10 a 18")
+    assert semanas == {None: "lunes a miércoles de 10 a 18; viernes y sábado de 10 a 18"}
+    # «más o menos» no saca ningún día.
+    semanas, _, _, _ = _leer("lunes a viernes más o menos de 9 a 13")
+    assert semanas == {None: "lunes a viernes de 9 a 13"}
+
+
+def test_las_horas_con_letras():
+    semanas, _, preguntas, _ = _leer("de lunes a viernes de nueve a trece")
+    assert semanas == {None: "lunes a viernes de 9 a 13"} and preguntas == []
+    semanas, _, _, _ = _leer("lunes a viernes de ocho y media a doce")
+    assert semanas == {None: "lunes a viernes de 8:30 a 12"}
+    _, grilla, _, _ = _leer("lunes a viernes de 8 a 16, cada dos horas")
+    assert grilla == 120
+
+
+# --- Lo que encontró la revisión (`/code-review` alto, PR 38) ---
+
+def test_una_palabra_parecida_a_un_dia_se_corrige_solo_donde_va_un_dia():
+    # Un barrio, un apellido o un servicio que se parecen a un día no suman un día que el negocio no escribió.
+    semanas, _, preguntas, _ = _leer("Consultorio en Núñez, martes y jueves de 9 a 13")
+    assert semanas == {None: "martes de 9 a 13; jueves de 9 a 13"} and preguntas == []
+    semanas, _, _, _ = _leer("Corte, color y luces: martes a sábado de 10 a 19")
+    assert semanas == {None: "martes a sábado de 10 a 19"}
+    semanas, _, _, _ = _leer("Dra. Laura Sabato lunes de 9 a 12")
+    assert semanas == {"Dra. Laura Sabato": "lunes de 9 a 12"}
+    # Pegada a otro día, después de «menos» o justo antes de las horas, sí.
+    for texto, esperado in (("lunes, mircoles y biernes de 9 a 12", "lunes de 9 a 12; miércoles de 9 a 12; viernes de 9 a 12"),
+                            ("juves y viernes de 10 a 14", "jueves y viernes de 10 a 14"),
+                            ("savados de 9 a 12", "sábado de 9 a 12"),
+                            ("todos los días menos el domngo de 9 a 18", "lunes a sábado de 9 a 18")):
+        assert _leer(texto)[0] == {None: esperado}, texto
+
+
+def test_el_dia_exceptuado_puede_traer_su_propio_horario():
+    semanas, _, preguntas, _ = _leer("lunes a viernes de 9 a 13, menos el miércoles que es de 14 a 18")
+    assert semanas == {None: "lunes y martes de 9 a 13; miércoles de 14 a 18; jueves y viernes de 9 a 13"}
+    assert preguntas == []
+    # Sin horario propio, ese día queda cerrado, y no se pregunta por él.
+    semanas, _, preguntas, _ = _leer("lunes a viernes de 9 a 18, salvo los miércoles")
+    assert semanas == {None: "lunes y martes de 9 a 18; jueves y viernes de 9 a 18"} and preguntas == []
+    # Si el grupo todavía no tiene horas, las que siguen son las de todos.
+    semanas, _, _, _ = _leer("todos los días menos el domingo de 10 a 20")
+    assert semanas == {None: "lunes a sábado de 10 a 20"}

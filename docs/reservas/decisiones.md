@@ -1928,3 +1928,46 @@ Si la persona cancela con ese link y la seña estaba paga, el pago queda con `de
 - **No se cambia de servicio ni de negocio:** eso es cancelar y reservar de nuevo.
 - **El negocio no reprograma él mismo** eligiendo el horario por la persona: le manda el link y elige ella.
 
+### Dónde quedó (24/12/2026)
+
+- PR 37 mergeado a `puente` (`e06e604`); Render lo publicó y `chequeo_render.py` dio «Todo bien».
+- pytest: SQLite 2663 → 2729 (más 2 salteados); Postgres 2665 → 2731. Navegador: 82 → 92. `npm run build` y contraste, bien.
+- Con esto quedó cerrado el bloque de la turnera (`puente-turnera`, `puente-ausencias` y `puente-reprogramar`). Sigue `puente-precision` y el ensayo contra Render.
+
+## Precisión: entender lo que pide una persona (24/12/2026, rama `puente-precision`)
+
+El detalle, las tablas y los errores que quedan están en [`precision.md`](precision.md). Lo que se decidió:
+
+- **Sin IA en el camino del pedido.** El texto se lee con listas fijas (`pedido.py`): da siempre lo mismo, no cuesta, no manda a ningún lado lo que escribió la persona y se puede medir en CI. Lo que use IA queda en un script aparte (`scripts/medir_precision_ia.py`) que no corre en CI ni gasta sin `--gastar`; todavía no se corrió.
+- **Es peor ofrecer algo equivocado que no ofrecer nada.** Se cuentan aparte los equivocados y los vacíos, y el piso de CI tiene un máximo de equivocados además de un mínimo de aciertos.
+- **Un texto con un síntoma se rechaza entero**, aunque también nombre un servicio («me duele una muela, dentista en Palermo»). No se interpreta, no se traduce a un servicio y no se guarda (regla 3); el mensaje le pide a la persona que diga qué servicio quiere y no repite lo que contó. Cuesta algún pedido legítimo, y es el lado seguro.
+- **Un texto con una orden se rechaza entero** (regla 5): no se busca «lo que queda».
+- **Un lugar que no está en las listas no se cambia por otro.** «Dentista en Rosario» no busca en la Ciudad de Buenos Aires: dice que por ahora están los barrios de CABA y de La Plata. «Cerca de Plaza Italia» en el texto tampoco se adivina: para eso están `lat` y `lng`.
+- **Los barrios vecinos son solo una sugerencia.** La lista de qué barrios se tocan (`listas.VECINOS`) está escrita a mano con el mapa de las comunas; nunca mete un vecino entre las opciones del barrio pedido.
+- **Lo que viene en un campo aparte vale más que el texto.** Si llega `barrio`, `desde`, `hasta` o `franja`, eso manda sobre lo que diga `que`.
+- **Las horas sin aclarar:** de la 1 a las 7 son de la tarde («después de las 6» es desde las 18). «A las 15» busca de 15:00 a 16:00 y «a eso de las 6», de 17:00 a 19:00. «El miércoles», dicho un miércoles, es el de la semana que viene.
+- **Un error de tipeo se corrige solo hacia una palabra de las listas**, con 5 letras o más si suena igual y 6 o más si está a una letra, y solo si hay una candidata. Lo demás queda como vino.
+- **Nueve renglones nuevos en la tabla de sinónimos** (conducto, extracción, implantes, pestañas, pies, alisado, peinado, peluquería canina, castración). No le agregan un servicio a ningún negocio: son maneras de entender lo que ya ofrecen. La consigna decía «sin servicios nuevos»: se leyó así.
+- **El dataset tiene dos tandas.** La tanda 1 (275 pedidos, 30 % apartado por tipo según la huella del texto) y una tanda 2 (61 pedidos más difíciles) escrita con el buscador ya congelado, porque el apartado de la tanda 1 dio 100 % y, escrito por la misma mano que el resto, es optimista. **Los errores de la tanda 2 no se arreglaron**: mirarlos para arreglarlos la convertiría en casos de ajuste.
+- **«Pasame tu horario»:** se sumaron días mal escritos, abreviaturas, «menos el domingo» y horas con letras. Los dos textos del apartado que siguen fallando («una semana sí y una no», y un día que se pisa) quedaron sin tocar por lo mismo.
+- **El largo de `que` sigue en 120 caracteres.** Un mensaje más largo se rechaza con un texto que lo dice.
+
+### Lo que cambió con la revisión (`/code-review` alto, PR 38, 24/12/2026)
+
+La revisión encontró 20 frases comunes que se leían mal o se rechazaban de más y que el dataset no tenía; la tabla está en [`precision.md`](precision.md). Se arreglaron las 20, cada una con su test. Decisiones que salieron de ahí:
+
+- **El lector se tocó después de congelarlo y se midió todo de nuevo.** Los números no cambiaron (apartado 84/84, tanda 2 52/61, horarios 19/21) y los 11 errores que quedan son los mismos. Las frases de la revisión son tests de borde, no casos del dataset: sumarlas después de ver la falla inflaría los porcentajes.
+- **Con el lugar en su campo, el texto no se rechaza por el lugar.** Si llega `barrio` o `lat`/`lng`, «corte en capas» o «limpieza en Ramallo» se buscan en el lugar del campo. Un síntoma o una orden se rechazan igual.
+- **Un nombre que también es de persona o de calle** (Pilar, Moreno, Santa Fe, Corrientes, Avellaneda…) cuenta como lugar de afuera solo con «en» adelante o como última palabra del pedido; y nunca si el texto ya trae un barrio de la lista.
+- **Días salteados se buscan salteados.** «Lunes o jueves» no trae martes ni miércoles; `entendido.dias` lo dice. A más de 14 días uno del otro se pide buscar de a uno, en vez de un error que no se entiende.
+- **`franja: "cualquiera"`** es un valor nuevo del campo: sin mirar la hora aunque el texto diga una. Hace falta para que la sugerencia «sin pedir hora» sirva cuando la hora venía escrita en `que`.
+- **Con una mascota en el texto, el pedido es de veterinaria.** «Peluquería para mi perro» ya no ofrece peluquerías de personas. Con otra categoría en su campo, manda el campo.
+- **«Implante», «extracción» y «lifting» sueltos ya no eligen un servicio.** Valen como implante dental o extracción si el texto nombra al dentista o viene la categoría; si no, se buscan por el nombre en todos los rubros. Es menos acierto fácil a cambio de no ofrecer un dentista a quien pidió un implante capilar.
+- **«A fin de mes» no se lee como fecha.** No se inventa un rango: se busca en los próximos días y `entendido` lo muestra.
+- **En «Pasame tu horario», una palabra parecida a un día se corrige solo donde va un día** (pegada a otro día, después de «menos» o antes de las horas), y nunca cerca de un título («Dra.»). El día exceptuado puede traer su propio horario («menos el miércoles, que es de 14 a 18»).
+
+### Dónde quedó (24/12/2026)
+
+PR 38 (`puente-precision` → `puente`). Antes de la revisión: SQLite 2827 pasan y 2 salteados, Postgres 2829. Con los 20 arreglos de la revisión: **SQLite 2869 pasan y 2 salteados, Postgres 2871**, navegador 92, `npm run build` y contraste bien, CI verde. Medición final, igual antes y después de la revisión: apartado 84/84, tanda 2 52/61 (3 equivocados, 6 vacíos), horarios 19/21. El script de IA (`medir_precision_ia.py`) no se corrió: gasta, y lo lanza Valentino. Sigue: el ensayo general (bloque 3).
+
+**El límite de tiempo del job de tests de CI pasó de 15 a 30 minutos.** Con 2871 tests, la corrida en Postgres tarda entre 11 y 16 minutos según la máquina; la última la cortó el reloj a los 15 sin que fallara ningún test. No se salteó ni se sacó ninguno. Si sigue creciendo, lo que conviene es partir la suite en dos jobs.

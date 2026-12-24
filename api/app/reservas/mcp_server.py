@@ -312,6 +312,12 @@ def ver_servicios(
         "un día o una hora que no está entre las opciones, no reserves lo más parecido: decile qué hay (podés buscar de nuevo con lo que pidió: es solo una consulta) y "
         "esperá que elija. Si quiere otra hora en ese "
         "negocio, usá ver_horarios con su negocio_id y su servicio.id; para ver su ficha, ver_negocio.\n"
+        "Si la tool devuelve un error que dice que no se buscó nada (el texto contaba un síntoma, nombraba un lugar "
+        "fuera de la lista o traía una indicación para el sistema), no hay opciones: decíselo a la persona con ese "
+        "texto y preguntale qué servicio quiere y en qué barrio; no repitas la búsqueda cambiando el síntoma por un "
+        "servicio que elegiste vos, ni el lugar por otro. «entendido» dice qué se leyó del pedido (servicio, barrio, "
+        "horas y, si nombró días salteados, cuáles): si no es lo que la persona pidió, no ofrezcas esas opciones como si lo fueran; repetí la búsqueda "
+        "con cada cosa en su campo o preguntale.\n"
         "Si sin_resultados es true, no hay ningún horario para ofrecer: decilo claro. «sugerencias» trae qué filtro cambiar para encontrar algo (por "
         "ejemplo «Hay turnos el viernes 18/12» o «Hay turnos a 8 km»): contáselas con su texto, sin agregarle nada, "
         "y preguntale si le sirve alguna. Si dice que sí, o te pide alternativas, repetí la búsqueda cambiando solo lo "
@@ -341,9 +347,17 @@ def ver_servicios(
 def buscar_turnos(
     ctx: Context,
     que: Annotated[str | None, Field(description="Qué servicio busca, con sus palabras: «limpieza dental», "
-                                                 "«depilación láser», «corte de pelo». Solo el servicio: ni el "
-                                                 "lugar, ni el día, ni el motivo de la consulta. También entiende "
-                                                 "«una consulta con un dentista». Con la palabra «demo» busca solo "
+                                                 "«depilación láser», «corte de pelo», «sacarme una muela», "
+                                                 "«semipermanente», «kine». Entiende sinónimos, textos sin tildes y "
+                                                 "errores de tipeo; no hace falta que lo traduzcas. Lo mejor es "
+                                                 "mandar acá solo el servicio y el resto en su campo. Si viene con "
+                                                 "el lugar, el día o la hora («limpieza en Palermo mañana a la "
+                                                 "tarde») se leen igual, con la fecha de hoy en Buenos Aires, y "
+                                                 "«entendido», desde y hasta dicen qué se leyó; un campo que mandás "
+                                                 "aparte vale más que lo que diga este texto. Nunca el motivo de la "
+                                                 "consulta ni un síntoma: con un síntoma («me duele una muela») no "
+                                                 "se busca nada, y con un lugar que no es de la Ciudad de Buenos "
+                                                 "Aires ni de La Plata, tampoco. Con la palabra «demo» busca solo "
                                                  "entre los negocios de demostración.")] = None,
     categoria: Annotated[str | None, Field(description="En vez de «que», o junto con él: odontologia, estetica, "
                                                        "kinesiologia, nutricion, peluqueria, barberia, veterinaria u "
@@ -369,7 +383,12 @@ def buscar_turnos(
     hasta: Annotated[str | None, Field(description="Último día, AAAA-MM-DD, incluido. Como mucho 14 días por "
                                                    "búsqueda. Para un solo día, el mismo que desde.")] = None,
     franja: Annotated[str | None, Field(description="manana (hasta las 12), tarde (de 12 a 18) o noche (desde las "
-                                                    "18). «Después de las 18» es noche.")] = None,
+                                                    "18). «Después de las 18» es noche. Para una hora que no cae "
+                                                    "justo en una franja («después de las 19», «a las 15», «de 14 a "
+                                                    "16») no mandes franja: dejá la hora en «que», con las palabras "
+                                                    "de la persona, y mirá entendido.hora_desde y hora_hasta. "
+                                                    "«cualquiera»: sin mirar la hora, aunque «que» diga una (lo usan "
+                                                    "las sugerencias).")] = None,
     precio_maximo: Annotated[int | None, Field(description="En pesos, sin puntos: 40000. Deja afuera los servicios que "
                                                            "salen más. Los que no publican el precio vienen igual, "
                                                            "al final, y su por_que lo dice.")] = None,

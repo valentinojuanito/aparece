@@ -192,6 +192,11 @@ export type TurnosEncontrados = {
     localidad: string | null;
     barrio: string | null;
     franja: string | null;
+    // «19:00»: si el pedido dijo una hora que no coincide justo con una franja. Faltan en una API de antes.
+    hora_desde?: string | null;
+    hora_hasta?: string | null;
+    // Días salteados que nombró el pedido («el lunes o el jueves»): se buscó solo en esos.
+    dias?: string[] | null;
     demo: boolean;
   };
   opciones: OpcionDeTurno[];

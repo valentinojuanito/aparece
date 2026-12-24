@@ -508,6 +508,9 @@
       "localidad": "Ciudad de Buenos Aires",
       "barrio": "Palermo",
       "franja": null,
+      "hora_desde": null,
+      "hora_hasta": null,
+      "dias": null,
       "demo": false
     },
     "opciones": [
@@ -679,6 +682,9 @@
       "localidad": null,
       "barrio": null,
       "franja": "noche",
+      "hora_desde": null,
+      "hora_hasta": null,
+      "dias": null,
       "demo": true
     },
     "opciones": [],

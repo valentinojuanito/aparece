@@ -266,7 +266,7 @@ class Busqueda(_Cuerpo):
     radio_km: float | None = Field(None, description="Solo con lat y lng. 5 si no viene; máximo 15.")
     desde: str | None = Field(None, description="AAAA-MM-DD (Argentina). Sin fechas, los próximos 7 días.")
     hasta: str | None = Field(None, description="AAAA-MM-DD, incluido. Como mucho 14 días por búsqueda.")
-    franja: str | None = Field(None, description="manana, tarde o noche.")
+    franja: str | None = Field(None, description="manana, tarde o noche; «cualquiera»: sin mirar la hora.")
     precio_maximo: int | None = Field(None, strict=True, description="En pesos.")
     limite: int | None = Field(None, strict=True, description="De 1 a 10. 5 si no viene.")
     via: str | None = Field(None, description="De qué link llegó la persona a la página. Solo para contar.")
