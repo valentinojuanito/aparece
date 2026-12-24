@@ -150,7 +150,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | --- | --- |
 | `__init__.py` | Registra el router y `/mcp` en la app de Aparecé, y arranca la tarea periódica (pagos sin aviso, permisos, mails pendientes). |
 | `modelos.py` | Las tablas `res_*` (ver [`modelo-de-datos.md`](modelo-de-datos.md)). |
-| `disponibilidad.py` | Horarios libres: reglas semanales menos excepciones menos bloques ocupados. |
+| `disponibilidad.py` | Horarios libres: la semana que vale ese día (o su día suelto) menos excepciones menos bloques ocupados, y solo con la turnera aprobada. |
 | `reservas.py` | La máquina de estados (retener, confirmar, cancelar, vencer) y `ocupar_bloques()`. |
 | `catalogo.py` | Buscar negocios y ver sus servicios. |
 | `buscador.py` | El buscador entre negocios (`buscar_turnos`): filtra en la base por categoría, zona y precio, pide los horarios por la puerta de agendas a como mucho 40 negocios, ordena con el orden fijo y explica cada resultado (`por_que`). Sin resultados, sugiere qué filtro cambiar. No retiene ni reserva. |
@@ -175,10 +175,13 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `ver_telefono.py` | «Ver teléfono»: el teléfono de la persona de un turno, para el dueño, de a uno y nunca en un demo. No va en ningún mail. |
 | `resumen.py` | El resumen semanal por mail al dueño: los números, cuándo toca y la baja. |
 | `agenda.py` | La agenda de hoy y mañana de un negocio, sin datos de las personas, y su CSV (día 7). |
-| `bloqueos.py` | Los horarios que el dueño ocupa por fuera, los días que cierra y los feriados que abre, desde su agenda. |
-| `demo_nueva.py` | «Dejar la demo como nueva»: borra lo que se probó en un negocio de demostración, y solo ahí. |
+| `bloqueos.py` | Los horarios que el dueño ocupa por fuera (de a uno, o de a varios los que ya tenía dados), los días que cierra y los feriados que abre, desde su agenda. |
+| `demo_nueva.py` | «Dejar la demo como nueva»: borra lo que se probó en un negocio de demostración y repone su turnera, y solo ahí. |
 | `feriados.py` | Los feriados nacionales de 2026 y 2027, con sus fuentes, y cuáles no atiende un negocio. |
 | `alta.py` | El alta y la edición de un negocio real, y el id legible. |
+| `turnera.py` | «Mis horarios»: la semana de cada profesional con «vale desde», los días sueltos, el historial de cambios, «Deshacer» y la aprobación de la primera turnera. Cambiar un horario nunca toca un turno dado. |
+| `turnera_texto.py` | «Pasame tu horario»: de un texto a un borrador de turnera, con reglas fijas (sin IA), y el JSON de «Pegar turnera». No guarda nada. |
+| `turnera_base.py` | Las turneras de ejemplo por rubro (odontología, estética, peluquería, kinesiología), sin precios. |
 | `ficha.py` | La ficha de confianza de un negocio: lo que ve un agente (`ver_negocio`) y la web, la asistencia propia de los últimos 90 días, y lo que carga el panel (barrio, ubicación, matrícula, coberturas, política y preguntas frecuentes). |
 | `espera.py` | La lista de espera: anotarse, confirmar el email, salir, a quién se le ofrece un horario que quedó libre (en orden de llegada, con `ocupar_bloques()` en la misma transacción), qué pasa cuando la oferta vence y los turnos recuperados que ve el dueño. |
 | `politica.py` | La política de cancelación en datos: las versiones (`res_politicas`), las frases que arma el código y lo que queda guardado en cada reserva. |

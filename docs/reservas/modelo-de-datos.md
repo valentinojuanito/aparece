@@ -3,7 +3,9 @@
 Las tablas viven en `api/app/reservas/modelos.py`, todas empiezan con `res_` y se crean solas con `db.iniciar()` (`create_all`), como las demás. No tienen relación con las otras tablas de Aparecé: el módulo se puede separar. Sus clases heredan de `modelos.Base`, una base propia que comparte las tablas con la de Aparecé pero no los nombres de clase (cobros también tiene un `Pago`).
 
 ```
-res_negocios ─┬─ res_recursos ──── res_reglas
+res_negocios ─┬─ res_recursos ─┬── res_reglas        (la semana, con «vale desde» y «vale hasta»)
+              │                └── res_dias_sueltos  (un día puntual con otro horario)
+              ├─ res_cambios_turnera (el historial de cambios de horarios, para «Deshacer»)
               ├─ res_servicios ─── res_agenda_vinculos (qué es ese servicio en la agenda externa)
               ├─ res_excepciones (de todo el negocio o de un recurso)
               ├─ res_feriados_abiertos (los feriados nacionales que sí atiende)
@@ -19,6 +21,8 @@ res_negocios ─┬─ res_recursos ──── res_reglas
               └─ res_contadores    (visitas y búsquedas por día: solo números)
 res_eventos_mp (avisos de Mercado Pago)
 ```
+
+**La turnera (rama `puente-turnera`):** `res_dias_sueltos` y `res_cambios_turnera` son nuevas y las crea `create_all`. Hay tres columnas nuevas en tablas que ya existían: `res_negocios.turnera_estado` (nace en `aprobada`: ningún negocio deja de ofrecer turnos), `res_reglas.vale_desde` y `res_reglas.vale_hasta` (vacías: la regla vale siempre, como hasta ahora). Las agrega `db.iniciar()` al arrancar. No hay que tocar nada en Neon.
 
 **Puerta de agendas (rama `puente-agendas`):** `res_agenda_vinculos` es nueva y la crea `create_all`. Hay siete columnas nuevas en tablas que ya existían: en `res_negocios`, `fuente_agenda`, `agenda_conexion_cifrada` y `agenda_cursor`; en `res_reservas`, `id_externo_agenda`, `agenda_en_uso`, `agenda_revisar` y `sena_vista`. Las agrega `db.iniciar()` al arrancar, y correrlo de nuevo no cambia nada. Los negocios que ya estaban quedan con la agenda propia. No hay que tocar nada en Neon.
 
@@ -102,6 +106,16 @@ Hoy todos los recursos activos del negocio hacen todos sus servicios.
 ### res_reglas: el horario semanal de cada recurso
 
 `dia` (0 = lunes … 6 = domingo), `desde` y `hasta` en minutos desde la medianoche de Buenos Aires (540 = 9:00, 1080 = 18:00, 1440 = fin del día). Varias reglas el mismo día son un horario cortado.
+
+`vale_desde` y `vale_hasta` (fechas de Buenos Aires, las dos incluidas; vacías = sin límite) dicen entre qué días vale la regla. Así se carga un cambio «desde el jueves»: las reglas de hoy terminan el miércoles y las nuevas empiezan el jueves. Las reglas viejas no se borran hasta el próximo cambio de ese profesional. Quien lea reglas para mostrar «el horario de hoy» filtra con `disponibilidad.vigentes(hoy)`.
+
+### res_dias_sueltos: un día puntual con otro horario
+
+`recurso_id`, `dia` (fecha de Buenos Aires), `desde` y `hasta` en minutos. Varias filas el mismo día son un horario cortado. Ese día, para ese recurso, **reemplaza** a la semana: sirve para un martes con otro horario y para abrir un sábado que no se atiende nunca. Un día suelto en un feriado nacional lo abre para ese recurso. Una excepción (ausencia) le gana.
+
+### res_cambios_turnera: el historial de «Mis horarios»
+
+Una fila por cambio: `quien` (`dueno` o `aparece`), `tipo` (`semana`, `dia_suelto`, `dia_suelto_quitado`, `deshizo`, `confirmo`, `aprobo`), `resumen` (lo arma el código: «Dra. Paz: lunes de 9 a 13»), `antes` (JSON con las reglas y los días sueltos de ese profesional antes del cambio, para deshacer), `raro` (códigos fijos: `sin_horarios`, `de_noche`, `domingo`) y `deshecho` (cuándo se deshizo). Ningún texto lo escribe una persona y nada habla de un turno ni de quien lo sacó. «Deshacer» vale para el último cambio de horarios, una vez.
 
 ### res_excepciones: cuándo no se atiende
 
@@ -289,8 +303,9 @@ UNIQUE (`uq_res_contadores_clave`) en todo menos `cantidad`: así cada combinaci
 
 `disponibilidad.horarios_libres(s, servicio, desde, hasta)` devuelve, para cada recurso activo del negocio, los horarios que cumplen todo esto:
 
+0. La turnera del negocio está aprobada (`res_negocios.turnera_estado`). Si no, no hay ningún horario.
 1. Arrancan sobre la grilla del negocio, contando desde que abre el recurso ese día.
-2. El turno entero (su duración) entra en el horario del recurso. El buffer puede pasarse del cierre.
+2. El turno entero (su duración) entra en el horario del recurso ese día: el de su día suelto si lo tiene, y si no el de las reglas que valen ese día. El buffer puede pasarse del cierre.
 3. No los pisa una excepción del negocio ni del recurso.
 4. Empiezan al menos `RESERVAS_ANTICIPACION_MINUTOS` (60) después de ahora, y como mucho `RESERVAS_DIAS_ADELANTE` (30) días después de hoy.
 5. Ninguno de sus bloques de 5 minutos (turno + buffer) está ocupado. Los bloques de una retenida ya vencida no cuentan.
