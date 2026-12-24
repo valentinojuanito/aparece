@@ -29,7 +29,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
-from . import accesos, avisos, direccion, recordar, reservas
+from . import accesos, ausencias, avisos, direccion, recordar, reservas
 from .ajustes import solo_demo
 from .clientes import normalizar_telefono
 from .disponibilidad import (
@@ -46,6 +46,10 @@ _FORMA_DEL_LINK = 43  # secrets.token_urlsafe(32)
 _SIN_AGENDA_EXTERNA = reservas.SIN_CAMBIO_POR_LA_AGENDA
 _NO_ES_UN_TURNO = reservas.NO_ES_UN_TURNO_PARA_CAMBIAR
 _LINK_VIEJO = "Ese link ya no sirve: se usó, se venció o el negocio mandó otro. Pedile uno nuevo al negocio."
+_YA_NO_HACE_FALTA = ("Ese link ya no hace falta: el negocio va a atender ese turno como estaba. Si tenés dudas, "
+                     "comunicate con el negocio.")
+_SOLO_PARA_MOVER = ("Se avisa por un turno que hay que mover: uno que cae en un rato que cargaste en «No atiendo» y que "
+                    "no marcaste como «Lo atiendo igual».")
 
 
 class LinkInvalido(ErrorDeConsulta):
@@ -69,7 +73,17 @@ def de_la_persona(reserva_id: object, horario_id: object, *, codigo: object,
     return publica
 
 
-class TurnoCambiado(ReservaPublica):
+class TurnoPorElLink(ReservaPublica):
+    """La reserva como la recibe quien entra con el link del negocio: sin el nombre, el teléfono ni el email. Ese link
+    lo arma la agenda del dueño, y con la llave de la agenda no sale ningún dato de la persona."""
+    cliente: None = None
+
+
+def _sin_la_persona(publica: ReservaPublica) -> dict:
+    return publica.model_dump() | {"cliente": None}
+
+
+class TurnoCambiado(TurnoPorElLink):
     codigo_vale: bool = Field(description="true si el código que mandó la página quedó registrado para ver y cancelar "
                                           "el turno nuevo. false en un pedido repetido con otro código.")
 
@@ -83,7 +97,7 @@ def con_el_link(negocio_id: object, reserva_id: object, llave: object, horario_i
     nuevo = accesos.validar_para_registrar(codigo)
     publica, vale = _reprogramar(reserva_id, horario_id, ahora or reservas._ahora(), llave=llave,
                                  negocio_id=negocio_id, codigo_nuevo=nuevo)
-    return TurnoCambiado(**publica.model_dump(), codigo_vale=vale)
+    return TurnoCambiado(**_sin_la_persona(publica), codigo_vale=vale)
 
 
 def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, codigo: str | None = None,
@@ -149,18 +163,30 @@ def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, c
             cliente_telefono=vieja.cliente_telefono, cliente_email=vieja.cliente_email,
             servicio_nombre=vieja.servicio_nombre, precio=vieja.precio, sena=vieja.sena,
             politica_version=vieja.politica_version, politica_texto=vieja.politica_texto,
+            # Si el turno lo recuperó la lista de espera, lo sigue siendo: no deja de contar por cambiar de día.
+            espera_id=vieja.espera_id,
             reprograma_de=vieja.id, cambios=vieja.cambios + (1 if codigo is not None else 0))
         reservas.ocupar_bloques(s, nueva, ahora=momento)  # si ya no está, HorarioOcupado: no cambió nada
         vieja.estado, vieja.reemplazada_por = "cancelada", nueva.id
         # La seña pagada pasa al turno nuevo: el mismo pago, ahora de esta reserva. Una sola vez por cambio y en la
         # misma transacción que cancela la vieja: nunca hay dos turnos vivos con el mismo pago.
-        for pago in s.scalars(select(Pago).where(Pago.reserva_id == vieja.id, Pago.estado == "aprobado")
+        # Con ella va el pago de más que el negocio todavía tiene que devolver (pago_doble): si devuelve el que valía,
+        # ese pasa a ser la seña, y tiene que estar en el mismo turno.
+        for pago in s.scalars(select(Pago).where(Pago.reserva_id == vieja.id,
+                                                 Pago.estado.in_(("aprobado", "pago_doble")))
                               .with_for_update()).all():
             pago.movido_de = pago.movido_de or vieja.id
             pago.reserva_id = nueva.id
         s.flush()
-        # Con su código, el mismo abre el turno nuevo; con el link del negocio, el que armó la página.
+        # El código con el que se reservó sigue abriendo el turno, con el número viejo (que dice cuál es el nuevo) y
+        # con el nuevo (reservas._con_el_codigo sigue la cadena): vence cuando termina el turno nuevo, no el de antes.
+        # Con el link del negocio se suma el que armó la página.
         accesos.guardar(s, nueva, codigo or codigo_nuevo, "web")
+        anteriores, anterior = [], vieja
+        while anterior is not None and len(anteriores) < reservas.CADENA_MAXIMA:
+            anteriores.append(anterior.id)
+            anterior = s.get(Reserva, anterior.reprograma_de) if anterior.reprograma_de else None
+        accesos.extender(s, anteriores, nueva.fin)
         if link is not None:
             link.usado = momento
         avisos.anotar_reserva(s, nueva, "reserva_confirmada", ahora=momento)
@@ -194,6 +220,10 @@ def _link_de(s, reserva: Reserva | None, negocio_id: object, llave: object, mome
         raise LinkInvalido(_LINK_VIEJO)
     if link.vence <= momento or (link.usado is not None and not usado):
         raise LinkInvalido(_LINK_VIEJO)
+    if link.usado is None and reserva.estado == "confirmada" and not ausencias.hay_que_moverlo(s, reserva):
+        # El dueño lo resolvió de otra manera después de avisar («Lo atiendo igual», otro profesional, borró la
+        # ausencia): el turno sigue en pie y este link ya no lo mueve ni lo cancela.
+        raise LinkInvalido(_YA_NO_HACE_FALTA)
     return link
 
 
@@ -233,6 +263,8 @@ def avisar(negocio_id: str, reserva_id: object, *, ahora: datetime | None = None
         if reservas._agenda_externa(negocio):
             raise TransicionInvalida("Con una agenda externa conectada, el cambio de horario se arregla hablando con "
                                      "la persona: usá «Ver teléfono».")
+        if not ausencias.hay_que_moverlo(s, reserva):
+            raise TransicionInvalida(_SOLO_PARA_MOVER)
         if not negocio.demo and not negocio.prueba and solo_demo():
             raise TransicionInvalida("Los avisos por WhatsApp todavía no están habilitados.")
         llave = secrets.token_urlsafe(32)
@@ -298,7 +330,7 @@ def ver_con_el_link(negocio_id: object, reserva_id: object, llave: object, *,
 
 
 def cancelar_con_el_link(negocio_id: object, reserva_id: object, llave: object, *,
-                         ahora: datetime | None = None) -> ReservaPublica:
+                         ahora: datetime | None = None) -> TurnoPorElLink:
     """La persona cancela, con el link, el turno que el negocio le pidió mover. Si la seña estaba paga, al dueño le
     queda «Devolver la seña»: la ausencia es del negocio. Errores: LinkInvalido, TransicionInvalida."""
     momento = ahora or reservas._ahora()
@@ -307,8 +339,9 @@ def cancelar_con_el_link(negocio_id: object, reserva_id: object, llave: object, 
         link = _link_de(s, reserva, negocio_id, llave, momento, usado=True)
         if link.usado is not None:
             if reserva.estado == "cancelada" and reserva.reemplazada_por is None:  # el pedido repetido
-                return reservas._publicar(s, reserva, momento, ya_existia=False,
-                                          aclaraciones=("Esa reserva ya estaba cancelada: no cambió nada.",))
+                return TurnoPorElLink(**_sin_la_persona(reservas._publicar(
+                    s, reserva, momento, ya_existia=False,
+                    aclaraciones=("Esa reserva ya estaba cancelada: no cambió nada.",))))
             raise LinkInvalido(_LINK_VIEJO)
         if reserva.estado != "confirmada" or reserva.inicio <= momento:
             raise TransicionInvalida(_NO_ES_UN_TURNO)
@@ -323,7 +356,7 @@ def cancelar_con_el_link(negocio_id: object, reserva_id: object, llave: object, 
         publica = reservas._publicar(s, reserva, momento, ya_existia=False)
         s.commit()
     reservas.se_libero(publica.negocio.id, ahora=momento)
-    return publica
+    return TurnoPorElLink(**_sin_la_persona(publica))
 
 
 # --- «Devolver la seña de $X» ---

@@ -324,7 +324,9 @@ export type TurnoParaCambiar = {
 };
 
 // El turno nuevo. codigo_vale: si el código que armó la página quedó registrado para verlo y cancelarlo.
-export type TurnoCambiado = ReservaPublica & { codigo_vale: boolean };
+// Con el link del negocio la respuesta no trae ningún dato de la persona (cliente: null).
+export type TurnoPorElLink = Omit<ReservaPublica, "cliente"> & { cliente: null };
+export type TurnoCambiado = TurnoPorElLink & { codigo_vale: boolean };
 
 // --- Pedidos ---
 

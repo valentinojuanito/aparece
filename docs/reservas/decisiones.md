@@ -1891,7 +1891,7 @@ Cuando el que no puede es el negocio, el dueño toca «Avisar por WhatsApp» en 
 - **El mismo mecanismo que «Recordar»:** un formulario con su llave que responde 303 a `wa.me`. El teléfono y el link van solo en esa redirección; ninguna página los lee.
 - **El link es una llave de 43 caracteres al azar**, va después del `#` (no viaja en la dirección ni queda en los registros), y en la base queda solo su huella, atada al negocio y a la reserva. De un solo turno, de un solo uso, y vence cuando empieza el turno. Pedir otro aviso deja sin efecto el anterior.
 - **Sin límite de horas y sin gastar el cambio de la persona**, como pide la consigna. Sí valen el mismo servicio y los 30 días.
-- **El dueño puede avisar por cualquier turno confirmado suyo**, no solo por los que caen en una ausencia cargada: es su agenda. La pantalla lo ofrece en los turnos que hay que mover.
+- **Se avisa por un turno que hay que mover** (cae en un rato de «No atiendo» y no está marcado «Lo atiendo igual»), y el link vale mientras siga así. Al principio se podía avisar por cualquier turno confirmado; lo cambió la revisión (ver abajo).
 - **Nada masivo ni automático:** una ruta, un turno, un toque del dueño. Aparecé no manda el WhatsApp.
 - **Con `RESERVAS_SOLO_DEMO` cerrado**, solo avisan los negocios demo y de prueba, igual que «Recordar». En un demo el mensaje va sin número y con un nombre inventado.
 - **El código del turno nuevo lo arma la página**, como al reservar: el servidor nunca devuelve un código.
@@ -1907,6 +1907,20 @@ Si la persona cancela con ese link y la seña estaba paga, el pago queda con `de
 - **Un turno que todavía está pagando la seña no se avisa:** no es un turno confirmado. Si paga, pasa a confirmado y aparece el botón; si no, se libera solo.
 - **«Devolver la seña de $X»** va arriba en la agenda, debajo de «Hay que moverlos», con «Ya la devolví». Con la clave del panel (Aparecé) se ve lo pendiente, pero ni se avisa ni se marca: es del dueño, con su link.
 - **El recorrido completo corre contra la API de verdad** (`probar-reservas.mjs`, «de punta a punta… vacaciones de un profesional»): reserva, vacaciones, turno para mover, aviso, cambio con el link y demo como nueva. En CI, la API local arranca con `RESERVAS_WEB_URL=http://localhost:3000` para que el aviso pueda armar el link. La prueba no sale a wa.me: pide lo mismo que el formulario sin seguir la redirección.
+
+### Lo que cambió con la revisión (24/12/2026)
+
+`/code-review` alto encontró 9 cosas, todas reales. Quedaron así, cada una con su test en `test_reprogramar.py`:
+
+1. **El código del primer mail abre el turno aunque se haya movido con el link del negocio.** Antes, por ese camino, el turno nuevo se abría solo con el código que armaba la página, y el mensaje decía «se ve con el mismo código». Ahora `_con_el_codigo` sigue la cadena hacia atrás (`reprograma_de`): el código de cualquier reserva de la que viene el turno lo abre. No se copia ninguna huella (lleva el número de reserva adentro).
+2. **Cancelar con el número viejo ya no contesta «ya estaba cancelada».** Contesta que el turno sigue en pie con el número nuevo y que se cancela ese. Un agente no puede contarle a la persona que canceló un turno que la sigue esperando.
+3. **El número viejo sirve hasta que termina el turno nuevo**, no el de antes: los códigos de la cadena pasan a vencer con el turno nuevo (`accesos.extender`), y con el teléfono se mira el fin del turno que hoy vale.
+4. **El pago de más que falta devolver (`pago_doble`) pasa con la seña.** Si no, al devolver el negocio el que valía, el otro no se encontraba y el turno quedaba como sin seña, con un aviso falso.
+5. **El link del negocio vale mientras el turno siga para mover.** Si el dueño después elige «Lo atiendo igual», lo pasa a otro profesional o borra la ausencia, el link contesta «ya no hace falta: el negocio va a atender ese turno como estaba» y no mueve ni cancela nada. Por eso mismo ya no se avisa por un turno que no cae en una ausencia: para mover uno suelto, el dueño carga ese rato en «No atiendo».
+6. **Un turno recuperado por la lista de espera lo sigue siendo si cambia de día** (`espera_id` pasa a la reserva nueva).
+7. **Una devolución que Mercado Pago avisa justo mientras el turno se pasa de horario ya no se pierde:** `anotar_devolucion` sigue la cadena con cada fila tomada, de la vieja a la nueva, en vez de mirar antes y escribir después.
+8. **Las respuestas del link del negocio no traen el nombre, el teléfono ni el email** (`TurnoPorElLink`, con `cliente` en `null`). Ese link sale de la agenda del dueño, y con la llave de la agenda no sale ningún dato de la persona. En un demo el link sigue andando (hace falta para mostrar el recorrido): lo que ya no hay es nada que leer.
+9. **Un turno que se pasó de horario cuenta una sola vez para el tope de reservas sin seña** del negocio.
 
 ### Lo que quedó afuera
 

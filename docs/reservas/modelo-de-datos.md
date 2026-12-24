@@ -235,7 +235,7 @@ Reprogramar (rama `puente-reprogramar`) suma tres columnas, y ninguna toca Merca
 
 ### res_links_de_cambio: el link que manda el negocio para cambiar un turno
 
-Uno por reserva (`reserva_id` único): `negocio_id`, `huella` (sha256 de negocio, reserva y llave; la llave, de 43 caracteres al azar, no se guarda), `vence` (cuando empieza el turno) y `usado`. Lo crea «Avisar por WhatsApp» y lo borra el aviso siguiente. Sirve para una cosa: que esa persona pase ese turno a otro horario o lo cancele.
+Uno por reserva (`reserva_id` único): `negocio_id`, `huella` (sha256 de negocio, reserva y llave; la llave, de 43 caracteres al azar, no se guarda), `vence` (cuando empieza el turno) y `usado`. Lo crea «Avisar por WhatsApp» y lo borra el aviso siguiente. Se crea solo por un turno que hay que mover (cae en una ausencia y no está marcado «Lo atiendo igual») y vale mientras siga así: no se guarda nada más, se mira al usarlo. Sirve para una cosa: que esa persona pase ese turno a otro horario o lo cancele.
 
 ### res_eventos_mp: avisos de Mercado Pago
 

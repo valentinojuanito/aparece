@@ -608,7 +608,7 @@ def cambiar_con_el_link(negocio_id: str, reserva_id: str, cuerpo: HorarioNuevo,
         raise _http(falla) from None
 
 
-@router.post("/negocios/{negocio_id}/cambios/{reserva_id}/cancelacion", response_model=ReservaPublica,
+@router.post("/negocios/{negocio_id}/cambios/{reserva_id}/cancelacion", response_model=reprogramar.TurnoPorElLink,
              dependencies=[Depends(_limite_escritura)])
 def cancelar_con_el_link(negocio_id: str, reserva_id: str, x_cambio: str | None = Header(None, alias="X-Cambio")):
     """La persona cancela, con el link, el turno que el negocio le pidió mover. Si había pagado la seña, al dueño le

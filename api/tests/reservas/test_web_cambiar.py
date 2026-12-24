@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from pydantic import ValidationError
 
 from app.reservas import reprogramar, reservas
 from app.reservas.reprogramar import TurnoCambiado, TurnoParaCambiar
@@ -180,7 +181,8 @@ def test_los_tipos_de_la_web_son_los_de_la_api():
     assert campos == set(TurnoParaCambiar.model_fields)
     de_la_reserva = set(re.findall(r"^\s+(\w+)\??:", _tipo("ReservaPublica"), flags=re.M))
     assert {"reemplaza_a", "reemplazada_por", "cambio_hasta"} <= de_la_reserva <= set(ReservaPublica.model_fields)
-    assert "export type TurnoCambiado = ReservaPublica & { codigo_vale: boolean };" in _codigo(API_TS)
+    assert 'export type TurnoPorElLink = Omit<ReservaPublica, "cliente"> & { cliente: null };' in _codigo(API_TS)
+    assert "export type TurnoCambiado = TurnoPorElLink & { codigo_vale: boolean };" in _codigo(API_TS)
     assert set(TurnoCambiado.model_fields) - set(ReservaPublica.model_fields) == {"codigo_vale"}
 
 
@@ -197,7 +199,10 @@ def test_la_respuesta_de_ejemplo_del_turno_para_cambiar_es_la_de_la_api():
         reserva["servicio"]["id"], reserva["servicio"]["nombre"], reserva["servicio"]["sena"])
     assert (turno["profesional"], turno["inicio"], turno["dia_semana"]) == (
         reserva["recurso"]["nombre"], reserva["inicio"], reserva["dia_semana"])
-    assert TurnoCambiado.model_validate(reserva).codigo_vale is True
+    # Con el link del negocio la respuesta va sin los datos de la persona: el modelo no los acepta.
+    assert TurnoCambiado.model_validate(reserva | {"cliente": None}).codigo_vale is True
+    with pytest.raises(ValidationError):
+        TurnoCambiado.model_validate(reserva)
 
 
 def test_los_textos_no_piden_motivos_ni_prometen_plazos_de_devolucion():

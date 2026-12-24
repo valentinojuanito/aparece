@@ -718,6 +718,8 @@ Errores:
 
 **Qué devuelve:** la reserva nueva, con **otro número** (`reserva_id`) y `reemplaza_a` con el anterior. El código para ver y cancelar es el mismo. La reserva anterior queda `cancelada` y con `reemplazada_por`: no es una cancelación (no cuenta como tal en las métricas, y al negocio y a la persona les llega el mail de «cambió de horario», no el de cancelación). `ver_reserva` de la anterior dice en `proximo_paso`: «Este turno se pasó a otro horario: ahora es la reserva …, que se ve con el mismo código. No es una cancelación.».
 
+**El número de antes sigue sirviendo hasta que termina el turno nuevo.** Con el número viejo y el mismo código, `ver_reserva` muestra esa reserva con `reemplazada_por`, y el mismo código abre también el turno nuevo, lo haya movido la persona o lo haya movido con el link que le mandó el negocio. `cancelar_reserva` con el número viejo **no cancela nada** y contesta: «Ese turno se pasó a otro horario y sigue en pie: ahora es la reserva …. Para cancelarlo, cancelá esa reserva, con el mismo código.». No le digas a la persona que canceló: cancelá la reserva nueva.
+
 Tres campos nuevos en toda respuesta con una reserva (`reservar`, `ver_reserva`, `cancelar_reserva`, `reprogramar_reserva`):
 
 | Campo | Qué es |
@@ -740,7 +742,7 @@ Errores (ninguno cambia nada):
 - «Este negocio lleva sus turnos en otra agenda y por ahora no se puede cambiar el horario desde acá: comunicate con el negocio.»
 - Si el horario nuevo ya lo tomó otra persona, el mismo error de `reservar` («Ese horario ya no está libre…»): el turno queda como estaba y se puede elegir otro.
 
-**El otro camino no pasa por MCP.** Cuando el que no puede atender es el negocio (una ausencia), el dueño toca «Avisar por WhatsApp» en ese turno y le manda a la persona, él, un link para elegir otro horario o cancelar: sin límite de horas y sin gastar el cambio de la persona. Es solo web y REST (ver «Lo mismo por REST»); un agente no lo dispara ni lo ve.
+**El otro camino no pasa por MCP.** Cuando el que no puede atender es el negocio (una ausencia), el dueño toca «Avisar por WhatsApp» en ese turno y le manda a la persona, él, un link para elegir otro horario o cancelar: sin límite de horas y sin gastar el cambio de la persona. El link vale mientras el turno siga para mover: si el negocio después decide atenderlo igual, deja de andar y el turno sigue como estaba. Las respuestas de ese link no traen el nombre, el teléfono ni el email de la persona (`cliente` va en `null`). Es solo web y REST (ver «Lo mismo por REST»); un agente no lo dispara ni lo ve.
 
 ## Las descripciones, probadas con agentes (día 5)
 

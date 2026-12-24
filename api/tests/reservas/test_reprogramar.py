@@ -383,7 +383,25 @@ def test_la_ruta_de_la_persona_y_sus_errores(n):
 # --- El link que manda el negocio ---
 
 
-def _avisar(n, reserva_id, llave=None, negocio=None):
+def _no_atiende(reserva_id) -> None:
+    """El negocio carga en «No atiendo» justo el rato de ese turno (de ese profesional): queda para mover."""
+    from app.reservas import ausencias
+
+    with sesion() as s:
+        reserva = s.get(Reserva, reserva_id)
+        if reserva is None or ausencias.hay_que_moverlo(s, reserva):
+            return
+        negocio, recurso = reserva.negocio_id, reserva.recurso_id
+        inicio, fin = reserva.inicio.astimezone(A.ZONA_HORARIA), reserva.fin.astimezone(A.ZONA_HORARIA)
+    ausencias.cargar(negocio, ausencias.AusenciaConTurnos(
+        recurso_id=recurso, desde=inicio.date(), hora_desde=f"{inicio:%H:%M}", hora_hasta=f"{fin:%H:%M}"), ahora=AHORA)
+
+
+def _avisar(n, reserva_id, llave=None, negocio=None, *, para_mover=True):
+    """El dueño toca «Avisar por WhatsApp». Se avisa por un turno que hay que mover: salvo que se pida que no, antes se
+    carga la ausencia que lo tapa."""
+    if para_mover:
+        _no_atiende(reserva_id)
     return n["cliente"].post(f"/api/reservas/negocios/{negocio or n['id']}/agenda/reservas/{reserva_id}/aviso-de-cambio",
                              data={"llave": llave or n["llave"]}, follow_redirects=False)
 
@@ -525,7 +543,8 @@ def test_si_cancela_con_el_link_el_dueno_ve_devolver_la_sena_y_la_marca_hecha(n)
     reserva = turno(n, MARTES, "9:00", nombre="Ana Pérez")
     llave = _llave_del_aviso(n, reserva)
     r = _cancelar_con_link(n, reserva, llave)
-    assert r.status_code == 200 and r.json()["estado"] == "cancelada" and "9:00" in [h.lstrip("0") for h in libres(n, MARTES)]
+    assert r.status_code == 200 and r.json()["estado"] == "cancelada" and bloques_de(reserva) == 0
+    assert "09:00" not in libres(n, MARTES)  # el horario quedó suelto, pero el negocio no atiende a esa hora
     assert _cancelar_con_link(n, reserva, llave).status_code == 200  # el pedido repetido no es un error
     assert pagos_de(reserva) == [("aprobado", "mp-1")]  # Aparecé no devuelve plata: la devuelve el dueño
     pendientes = agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones
@@ -710,3 +729,157 @@ def test_dejar_la_demo_como_nueva_borra_tambien_los_links(n):
         assert s.scalar(select(func.count()).select_from(LinkDeCambio)) == 0
         assert s.scalar(select(func.count()).select_from(Reserva)) == 0
         assert s.scalar(select(func.count()).select_from(Acceso)) == 0
+
+
+# --- Lo que encontró la revisión ---
+
+
+def test_el_codigo_con_el_que_se_reservo_sigue_abriendo_el_turno_que_se_movio_con_el_link_del_negocio(n):
+    vieja = turno(n, MARTES, "9:00")
+    nueva = _cambiar_con_link(n, vieja, _llave_del_aviso(n, vieja), JUEVES, "11:00").json()["reserva_id"]
+    de_antes = reservas.ver_reserva(vieja, None, codigo=COD, ahora=AHORA)
+    assert de_antes.reemplazada_por == nueva and "mismo código" in de_antes.proximo_paso
+    # Lo que dice es cierto: el código del primer mail abre el turno nuevo, igual que el que armó la página.
+    assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=AHORA).estado == "confirmada"
+    assert reservas.ver_reserva(nueva, None, codigo=NUEVO_COD, ahora=AHORA).estado == "confirmada"
+    # Y sirve para lo mismo que antes: el cambio de la persona (que no se gastó) y cancelar.
+    tercera = cambiar(n, nueva, VIERNES, "9:00").reserva_id
+    assert reservas.cancelar(tercera, codigo=COD, ahora=AHORA).estado == "cancelada"
+    # El código de otra reserva no abre nada de esta cadena.
+    for reserva_id in (vieja, nueva, tercera):
+        with pytest.raises(NoExiste):
+            reservas.ver_reserva(reserva_id, None, codigo=OTRO_COD, ahora=AHORA)
+
+
+def test_cancelar_con_el_numero_viejo_no_dice_que_ya_estaba_cancelada(n):
+    vieja = turno(n)
+    nueva = cambiar(n, vieja, JUEVES, "11:00").reserva_id
+    with pytest.raises(TransicionInvalida, match=f"sigue en pie: ahora es la reserva {nueva}.*con el mismo código"):
+        reservas.cancelar(vieja, codigo=COD, ahora=AHORA)
+    assert en_base(nueva).estado == "confirmada" and bloques_de(nueva) > 0
+    # Por MCP, lo mismo: el agente no puede contar que canceló.
+    r = llamar("cancelar_reserva", {"reserva_id": vieja, "codigo": COD})
+    assert r.is_error and nueva in r.content[0].text and "sigue en pie" in r.content[0].text
+    assert reservas.cancelar(nueva, codigo=COD, ahora=AHORA).estado == "cancelada"
+
+
+def test_el_numero_viejo_sigue_llevando_al_turno_hasta_que_termina_el_nuevo(n):
+    vieja = turno(n, MARTES, "10:00")
+    nueva = cambiar(n, vieja, JUEVES, "11:00").reserva_id
+    despues_del_viejo = bsas(MARTES, "12:00")  # el horario de antes ya pasó; el turno es el jueves
+    assert reservas.ver_reserva(vieja, None, codigo=COD, ahora=despues_del_viejo).reemplazada_por == nueva
+    assert reservas.ver_reserva(vieja, TEL, ahora=despues_del_viejo).reemplazada_por == nueva
+    assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=despues_del_viejo).estado == "confirmada"
+    with pytest.raises(TransicionInvalida, match=nueva):
+        reservas.cancelar(vieja, codigo=COD, ahora=despues_del_viejo)
+    # Terminado el turno nuevo, vence todo junto.
+    despues_del_nuevo = bsas(JUEVES, "12:00")
+    for reserva_id in (vieja, nueva):
+        with pytest.raises(reservas.CodigoVencido):
+            reservas.ver_reserva(reserva_id, None, codigo=COD, ahora=despues_del_nuevo)
+    with pytest.raises(NoExiste):
+        reservas.ver_reserva(vieja, TEL, ahora=despues_del_nuevo)
+
+
+def test_el_pago_de_mas_que_falta_devolver_pasa_con_la_sena(n):
+    vieja = turno(n)
+    assert reservas.registrar_pago(vieja, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_doble"
+    nueva = cambiar(n, vieja, JUEVES, "11:00").reserva_id
+    assert pagos_de(vieja) == [] and sorted(pagos_de(nueva)) == [("aprobado", "mp-1"), ("pago_doble", "mp-2")]
+    with sesion() as s:
+        avisados = s.scalar(select(func.count()).select_from(Envio).where(Envio.tipo == "sena_devuelta"))
+    # El negocio devuelve el que valía, que es lo que se le pidió: el otro pasa a ser la seña, sin aviso.
+    assert reservas.anotar_devolucion(vieja, "mp-1", ahora=AHORA) is True
+    assert sorted(pagos_de(nueva)) == [("aprobado", "mp-2"), ("devuelto", "mp-1")]
+    assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=AHORA).sena_pagada
+    with sesion() as s:
+        assert s.scalar(select(func.count()).select_from(Envio).where(Envio.tipo == "sena_devuelta")) == avisados
+
+
+def test_la_devolucion_sigue_al_turno_por_toda_la_cadena(n):
+    primera = turno(n)
+    segunda = cambiar(n, primera, JUEVES, "11:00").reserva_id
+    tercera = _cambiar_con_link(n, segunda, _llave_del_aviso(n, segunda), VIERNES, "9:00").json()["reserva_id"]
+    # Mercado Pago nombra la reserva para la que se pagó; un pago que no es de esta cadena no cambia nada.
+    assert reservas.anotar_devolucion(primera, "mp-no-es", ahora=AHORA) is False
+    assert reservas.anotar_devolucion(primera, "mp-1", ahora=AHORA) is True
+    assert pagos_de(tercera) == [("devuelto", "mp-1")] and pagos_de(primera) == pagos_de(segunda) == []
+
+
+def test_el_link_deja_de_servir_si_el_dueno_resuelve_el_turno_de_otra_manera(n):
+    from app.reservas import ausencias
+
+    reserva = turno(n, MARTES, "9:00")
+    # Sin una ausencia que lo tape no hay nada que avisar.
+    r = _avisar(n, reserva, para_mover=False)
+    assert r.status_code == 409 and "No atiendo" in r.text
+    with sesion() as s:
+        assert s.scalar(select(func.count()).select_from(LinkDeCambio)) == 0
+    llave = _llave_del_aviso(n, reserva)
+    assert _ver_con_link(n, reserva, llave).status_code == 200
+    # El dueño cambia de idea: «Lo atiendo igual». El link ya no muestra, no mueve ni cancela.
+    ausencias.elegir(n["id"], reserva, ausencias.Eleccion(reserva_id=reserva, eleccion="atiendo"), ahora=AHORA)
+    for respuesta in (_ver_con_link(n, reserva, llave), _cambiar_con_link(n, reserva, llave, JUEVES, "11:00"),
+                      _cancelar_con_link(n, reserva, llave)):
+        assert respuesta.status_code == 401
+        assert respuesta.json()["detail"].startswith("Ese link ya no hace falta: el negocio va a atender ese turno")
+    la_agenda = agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA)
+    assert en_base(reserva).estado == "confirmada" and la_agenda.devoluciones == []
+    assert _avisar(n, reserva, para_mover=False).status_code == 409  # ni se avisa de nuevo
+
+
+def test_el_link_deja_de_servir_si_se_borra_la_ausencia_o_lo_atiende_otro(n):
+    from app.reservas import ausencias
+
+    reserva = turno(n, MARTES, "9:00")
+    llave = _llave_del_aviso(n, reserva)
+    ausencias.elegir(n["id"], reserva, ausencias.Eleccion(reserva_id=reserva, eleccion="otro", recurso_id=n["dos"]),
+                     ahora=AHORA)
+    assert _cancelar_con_link(n, reserva, llave).status_code == 401 and en_base(reserva).recurso_id == n["dos"]
+    otra = turno(n, MIERCOLES, "9:00", codigo=OTRO_COD, telefono="11 5555-0002", pago="mp-2")
+    llave = _llave_del_aviso(n, otra)
+    for ausencia in ausencias.ver(n["id"], ahora=AHORA).ausencias:
+        ausencias.borrar(n["id"], ausencia.id, ahora=AHORA)
+    assert _cambiar_con_link(n, otra, llave, JUEVES, "11:00").status_code == 401
+    assert en_base(otra).estado == "confirmada" and pagos_de(otra) == [("aprobado", "mp-2")]
+
+
+def test_un_turno_recuperado_por_la_lista_de_espera_lo_sigue_siendo_si_se_cambia_de_dia(n):
+    from app.reservas import espera
+
+    vieja = turno(n)
+    with sesion() as s:
+        s.get(Reserva, vieja).espera_id = "e" * 32
+        s.commit()
+        assert espera.recuperados(s, n["id"], AHORA).turnos == 1
+    nueva = cambiar(n, vieja, JUEVES, "11:00").reserva_id
+    with sesion() as s:
+        cuenta = espera.recuperados(s, n["id"], AHORA)
+        assert (cuenta.turnos, cuenta.senas_pesos) == (1, 5000) and s.get(Reserva, nueva).espera_id == "e" * 32
+
+
+def test_las_respuestas_del_link_del_negocio_no_traen_ningun_dato_de_la_persona(n):
+    """El link sale de la agenda del dueño, y con la llave de la agenda no sale el nombre, el teléfono ni el email."""
+    reserva = turno(n, MARTES, "9:00", nombre="Juana Realdeverdad", telefono="11 4444-1234")
+    otra = turno(n, MARTES, "9:30", codigo=OTRO_COD, telefono="11 4444-5678", nombre="Pedro Tambienreal", pago="mp-2")
+    vista = _ver_con_link(n, reserva, _llave_del_aviso(n, reserva))
+    cambiada = _cambiar_con_link(n, reserva, _llave_del_aviso(n, reserva), JUEVES, "11:00")
+    cancelada = _cancelar_con_link(n, otra, _llave_del_aviso(n, otra))
+    for respuesta in (vista, cambiada, cancelada):
+        assert respuesta.status_code == 200, respuesta.text
+        for dato in ("Juana", "Realdeverdad", "Pedro", "Tambienreal", "1234", "5678", "4444"):
+            assert dato not in respuesta.text
+    assert cambiada.json()["cliente"] is None and cancelada.json()["cliente"] is None
+
+
+def test_un_turno_que_se_paso_de_horario_cuenta_una_sola_vez_para_el_tope_sin_sena(n, monkeypatch):
+    monkeypatch.setenv("RESERVAS_SIN_SENA_POR_HORA", "2")
+    sin = turno(n, servicio="sin_sena")
+    cambiar(n, sin, JUEVES, "9:00", servicio="sin_sena")
+    # Es un solo turno: la segunda persona reserva; recién la tercera llega al tope.
+    segunda = reservas.retener(horario(n, MARTES, "9:00", servicio="sin_sena"), "Beto Paz", "11 5555-0002", None,
+                               canal="web", ahora=AHORA, codigo=OTRO_COD)
+    assert segunda.estado == "confirmada"
+    with pytest.raises(reservas.LimiteDelNegocio):
+        reservas.retener(horario(n, MARTES, "9:30", servicio="sin_sena"), "Caro Sosa", "11 5555-0003", None,
+                         canal="web", ahora=AHORA, codigo=NUEVO_COD)

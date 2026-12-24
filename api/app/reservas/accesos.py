@@ -20,7 +20,7 @@ import re
 import secrets
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from .disponibilidad import DatoInvalido
 from .modelos import Acceso, CodigoDeEspera, Reserva
@@ -82,6 +82,14 @@ def guardar(s, reserva: Reserva, codigo: str, origen: str) -> None:
     s.add(Acceso(reserva_id=reserva.id, negocio_id=reserva.negocio_id, huella=huella(reserva.negocio_id, reserva.id,
                                                                                     codigo),
                  origen=origen, vence=reserva.fin))
+
+
+def extender(s, reserva_ids: list[str], vence: datetime) -> None:
+    """Los códigos de esas reservas pasan a vencer en ese momento. Lo usa reprogramar.py: el código con el que se
+    reservó sigue abriendo el turno, que ahora termina a otra hora, hasta que termina el turno nuevo."""
+    if reserva_ids:
+        s.execute(update(Acceso).where(Acceso.reserva_id.in_(reserva_ids)).values(vence=vence)
+                  .execution_options(synchronize_session=False))
 
 
 def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:

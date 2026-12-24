@@ -4263,7 +4263,7 @@ prueba("reprogramar: el link del negocio muestra el turno y, con la seña paga, 
     if (p.ruta === `/reservas/${NUEVA_ID}/consulta`) return [200, turnoNuevo(elegido)];
     if (p.llave !== LLAVE_CAMBIO) return [401, { detail: LINK_VIEJO }];
     if (p.ruta === rutaDelCambio() && p.metodo === "GET") return [200, turnoParaCambiar()];
-    if (p.ruta === rutaDelCambio() && p.metodo === "POST") return [200, { ...turnoNuevo(elegido), codigo_vale: true }];
+    if (p.ruta === rutaDelCambio() && p.metodo === "POST") return [200, { ...turnoNuevo(elegido), cliente: null, codigo_vale: true }];
     return [404, { detail: "No existe." }];
   });
   const pagina = await contexto.newPage();
@@ -4362,7 +4362,7 @@ prueba("reprogramar: con el link del negocio se cancela; con la seña paga dice 
   const pedidos = await conCambios(contexto, async (p) => {
     if (p.llave !== LLAVE_CAMBIO) return [401, { detail: LINK_VIEJO }];
     if (p.ruta === rutaDelCambio() && p.metodo === "GET") return [200, turnoParaCambiar({ sena_pagada: conSena })];
-    if (p.ruta === rutaDelCambio("/cancelacion") && p.metodo === "POST") return [200, turnoConfirmado({ estado: "cancelada", cambio_hasta: null })];
+    if (p.ruta === rutaDelCambio("/cancelacion") && p.metodo === "POST") return [200, turnoConfirmado({ estado: "cancelada", cambio_hasta: null, cliente: null })];
     return [404, { detail: "No existe." }];
   });
   const pagina = await contexto.newPage();

@@ -19,7 +19,7 @@ import {
   pesos,
   SinRespuesta,
   type HorarioLibre,
-  type ReservaPublica,
+  type TurnoPorElLink,
   type TurnoCambiado,
   type TurnoParaCambiar,
 } from "../../reservar/_lib/api";
@@ -175,7 +175,7 @@ function Cambiar() {
     setCancelando(true);
     setFallaCancelar(null);
     try {
-      await conDemora(pedir<ReservaPublica>(rutaDe(negocioId, reservaId, "/cancelacion"), llave, "POST"), setLento);
+      await conDemora(pedir<TurnoPorElLink>(rutaDe(negocioId, reservaId, "/cancelacion"), llave, "POST"), setLento);
       setHecho({ que: "cancelado" });
       window.scrollTo(0, 0);
     } catch (e) {

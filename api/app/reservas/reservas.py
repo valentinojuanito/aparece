@@ -932,7 +932,8 @@ def _frenar_si_llueven(s, negocio_id: str, momento: datetime) -> None:
     turno; se le dice que pruebe más tarde o se comunique con el negocio. Los servicios con seña no cambian."""
     hechas = s.scalars(select(Reserva.creado).where(
         Reserva.negocio_id == negocio_id, Reserva.sena == 0, Reserva.espera_id.is_(None),
-        Reserva.creado > momento - timedelta(days=1))).all()
+        # Un turno que se pasó de horario es uno solo: la reserva de antes queda con «reemplazada_por» y no cuenta.
+        Reserva.reemplazada_por.is_(None), Reserva.creado > momento - timedelta(days=1))).all()
     en_la_hora = sum(1 for creado in hechas if creado > momento - timedelta(hours=1))
     if en_la_hora >= tope_sin_sena_por_hora() or len(hechas) >= tope_sin_sena_por_dia():
         # Al log, solo el negocio: nada de quien pide.
@@ -1244,6 +1245,12 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime, *,
         if estado == "vencida":
             raise TransicionInvalida("Esa reserva venció porque la seña no se pagó a tiempo: el horario ya quedó libre "
                                      "y no hace falta cancelarla.")
+        if estado == "cancelada" and reserva.reemplazada_por is not None:
+            # No está cancelada: se pasó de horario y el turno sigue en pie con otro número. Decir «ya estaba
+            # cancelada» le haría creer a la persona que canceló un turno que la sigue esperando.
+            raise TransicionInvalida(
+                f"Ese turno se pasó a otro horario y sigue en pie: ahora es la reserva {reserva.reemplazada_por}. Para "
+                "cancelarlo, cancelá esa reserva" + (", con el mismo código." if codigo is not None else "."))
         if estado == "cancelada":
             # Cancelar de nuevo es un reintento: no es un error (la reserva ya está como se pidió).
             return _publicar(s, reserva, momento, ya_existia=False,
@@ -1381,7 +1388,7 @@ def ver_reserva(reserva_id: object, telefono: object = None, *, codigo: object =
         if codigo is not None:
             reserva = _con_el_codigo(s, reserva_id, reserva, codigo, momento)
         else:
-            if reserva is not None and reserva.fin <= momento:
+            if reserva is not None and _fin_del_turno(s, reserva) <= momento:
                 reserva = None  # pasado el turno, con el teléfono ya no se ve (y no se cuenta como intento)
             reserva = _de_quien_llama(reserva, telefono)
             if reserva is None:
@@ -1397,6 +1404,21 @@ _NUMERO_EN_VEZ_DEL_CODIGO = ("Eso es el número de reserva, no el código para v
                              "en el mail de confirmación, debajo del número.")
 
 
+CADENA_MAXIMA = 50  # cuántas veces se sigue un turno que se pasó de horario (cada persona lo cambia una sola vez)
+
+
+def _fin_del_turno(s, reserva: Reserva) -> datetime:
+    """Cuándo termina el turno de esa reserva. Si se pasó de horario, el del turno que hoy la reemplaza: hasta entonces
+    la reserva de antes sigue diciendo cuál es la nueva."""
+    vueltas = 0
+    while reserva.reemplazada_por and vueltas < CADENA_MAXIMA:
+        nueva = s.get(Reserva, reserva.reemplazada_por)
+        if nueva is None:
+            break
+        reserva, vueltas = nueva, vueltas + 1
+    return reserva.fin
+
+
 def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, momento: datetime) -> Reserva:
     """La reserva, si el código es suyo y no venció. Si no es suyo (o la reserva no existe), el mismo NoExiste; si
     venció, CodigoVencido. Nunca mira ni suma intentos_fallidos: un código no se adivina (192 bits) y así nadie le
@@ -1405,6 +1427,15 @@ def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, 
     if codigo == reserva_id:
         raise DatoInvalido(_NUMERO_EN_VEZ_DEL_CODIGO)
     resultado = accesos.verificar(s, reserva, codigo, momento) if reserva is not None else "no"
+    # Un turno que se pasó de horario (reprogramar.py) se sigue abriendo con el código de la reserva de la que viene:
+    # es el que la persona tiene en su mail y en su link, lo haya movido ella o con el link que le mandó el negocio.
+    anterior, vueltas = (reserva.reprograma_de if reserva is not None else None), 0
+    while resultado == "no" and anterior and vueltas < CADENA_MAXIMA:
+        vieja = s.get(Reserva, anterior)
+        if vieja is None or vieja.negocio_id != reserva.negocio_id or vieja.reemplazada_por is None:
+            break
+        resultado = accesos.verificar(s, vieja, codigo, momento)
+        anterior, vueltas = vieja.reprograma_de, vueltas + 1
     if resultado == "vencido":
         raise CodigoVencido(_CODIGO_VENCIDO)
     if resultado != "ok":
@@ -1617,17 +1648,23 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
 
     Devuelve si cambió algo (otra vez el mismo aviso no cambia nada). Con la fila de la reserva tomada."""
     momento = ahora or _ahora()
-    with _transaccion(escribe=False) as s:
-        # Si el turno se pasó de horario, la seña pasó con él (reprogramar.py): Mercado Pago sigue nombrando la reserva
-        # para la que se pagó, y la devolución es de la que hoy tiene ese pago.
-        movido_a = s.scalar(select(Pago.reserva_id).where(Pago.mp_payment_id == mp_payment_id,
-                                                          Pago.movido_de == reserva_id))
     with _transaccion() as s:
-        reserva = _tomar(s, movido_a or reserva_id)
+        # Si el turno se pasó de horario, la seña pasó con él (reprogramar.py): Mercado Pago sigue nombrando la reserva
+        # para la que se pagó, y la devolución es de la que hoy tiene ese pago. Se sigue la cadena con cada fila
+        # tomada, de la vieja a la nueva (el orden de reprogramar): si justo se está pasando de horario, se espera a
+        # que termine y se la encuentra en la nueva, en vez de perder el aviso.
+        reserva = _tomar(s, reserva_id)
+        pago = None
+        for _ in range(CADENA_MAXIMA):
+            if reserva is None:
+                return False
+            pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.mp_payment_id == mp_payment_id,
+                                               Pago.estado.in_(("aprobado", "pago_sin_turno", "pago_doble"))))
+            if pago is not None or reserva.reemplazada_por is None:
+                break
+            reserva = _tomar(s, reserva.reemplazada_por)
         if reserva is None:
             return False
-        pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.mp_payment_id == mp_payment_id,
-                                           Pago.estado.in_(("aprobado", "pago_sin_turno", "pago_doble"))))
         if pago is None:
             if reserva.sena_vista is not None and reserva.estado in ("retenida", "vencida"):
                 # La devolvió mientras se esperaba a su agenda, antes de anotarla: ya no hay seña que guarde el lugar. Si
