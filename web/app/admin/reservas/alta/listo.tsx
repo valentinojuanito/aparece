@@ -11,6 +11,7 @@ import { AvisoDePrueba, Bloque, Copiar, Texto } from "../../../reservar/_lib/cop
 import { IconoDescargar } from "../../../reservar/_lib/iconos";
 import { BOTON_PRINCIPAL, BOTON_SECUNDARIO, Falla, Marco } from "../../../reservar/_lib/ui";
 import { pedir, type Ficha } from "../_lib/panel";
+import { GoogleCalendar } from "./google-calendar";
 import { PrimerosPasos } from "./primeros-pasos";
 
 // Una falla que nombra variables del servidor (MP_RESERVAS_CLIENT_ID, RESERVAS_SOLO_DEMO) es para el equipo: esta pantalla
@@ -208,6 +209,8 @@ export function Listo({
           {mp.pidiendo ? "Pidiendo el link…" : mp.link ? "Pedir otro" : mp.falla ? "Probar de nuevo" : "Pedir el link"}
         </button>
       </Bloque>
+
+      <GoogleCalendar clave={clave} negocioId={id} alFallar={alFallar} />
 
       <Bloque titulo="Para Google" ayuda="El link de reservas, marcado para saber quién llega desde Google.">
         <Texto>{links.google}</Texto>

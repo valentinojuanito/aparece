@@ -2144,6 +2144,112 @@ prueba("alta: si la respuesta se pierde, el reintento manda el mismo id; los mon
   controlar(put.prueba === false, "no sacó la marca de prueba");
 });
 
+prueba("alta: Google Calendar se conecta con un link, se elige el calendario y se desconecta; apagado, no aparece", async ({ contexto, base }) => {
+  const ficha = { negocio_id: "consultorio-perez", nombre: "Consultorio Pérez", zona: "La Plata", activo: true, prueba: true,
+    mp_conectado: true, tiene_link: true, servicios: [{ id: "s1", nombre: "Consulta", sena: 0 }], profesionales: [], cierres: [],
+    avisos: [] };
+  const CALENDARIOS = { calendarios: [{ id: "dra@gmail.com", nombre: "Dra. Pérez", principal: true },
+    { id: "consultorio@group.calendar.google.com", nombre: "Consultorio", principal: false }],
+    recursos: [{ id: "r1", nombre: "Dra. Pérez" }, { id: "r2", nombre: "Dr. Gómez" }], elegidos: [] };
+  const apagado = { disponible: false, puede_conectar: false, conectado: false, en_uso: false, elegidos: [],
+    sin_calendario: [], avisos: false, pausa: null };
+  let google = "apagado";
+  let estado = apagado;
+  const LINK = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=abc.1.def&code_challenge=y";
+  const pedidos = await conAgenda(contexto, async (p) => {
+    if (p.ruta.endsWith("/agenda/google")) {
+      if (google === "vieja") return [404, { detail: "Not Found" }];
+      if (p.metodo === "DELETE") estado = { ...apagado, disponible: true, puede_conectar: true };
+      return [200, estado];
+    }
+    if (p.ruta.endsWith("/agenda/google/conexion")) return [200, { negocio_id: ficha.negocio_id, link: LINK, vence: "2026-12-24T15:30:00-03:00" }];
+    if (p.ruta.endsWith("/agenda/google/calendarios")) {
+      if (p.metodo === "GET") return [200, { ...CALENDARIOS, elegidos: estado.elegidos }];
+      const elegidos = p.cuerpo.calendario ? [{ recurso_id: null, calendario: p.cuerpo.calendario }]
+        : Object.entries(p.cuerpo.por_recurso).map(([recurso_id, calendario]) => ({ recurso_id, calendario }));
+      estado = { ...estado, en_uso: true, avisos: true, elegidos,
+        sin_calendario: p.cuerpo.por_recurso && !p.cuerpo.por_recurso.r2 ? ["Dr. Gómez"] : [] };
+      return [200, estado];
+    }
+    if (p.ruta.endsWith("/negocios")) return [200, { negocios: [ficha] }];
+    return [200, ficha];
+  });
+  const pagina = await contexto.newPage();
+  const boton = (name) => pagina.getByRole("button", { name, exact: true });
+  const bloque = pagina.getByRole("heading", { name: "Conectar su Google Calendar" });
+  // «Pedir el link» también es un botón de Mercado Pago: los de Google se buscan dentro de su bloque.
+  const enGoogle = pagina.locator("section").filter({ has: bloque });
+  const botonG = (name) => enGoogle.getByRole("button", { name, exact: true });
+  const abrir = async () => {
+    await boton("Sus links").click();
+    await pagina.getByText("Su link de reservas").waitFor();
+    await pagina.waitForLoadState("networkidle");
+  };
+  await pagina.goto(`${base}/admin/reservas/alta/`);
+  await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+  await boton("Entrar").click();
+  // Sin las variables de Google en la API, o con una API anterior (que no tiene la ruta), el bloque no existe.
+  for (const como of ["apagado", "vieja"]) {
+    google = como;
+    await abrir();
+    controlar(!(await bloque.count()), `con Google ${como}, el bloque aparece`);
+    await boton("Volver a los negocios").click();
+  }
+  // Prendido, en un negocio real con RESERVAS_SOLO_DEMO cerrado: lo dice y no ofrece el link.
+  google = "prendido";
+  estado = { ...apagado, disponible: true };
+  await abrir();
+  await bloque.waitFor();
+  await pagina.getByText("Por ahora se conecta solo en el negocio de demostración y en los marcados «de prueba».").waitFor();
+  controlar(!(await botonG("Pedir el link").count()), "ofrece el link a un negocio que no puede conectar");
+  await boton("Volver a los negocios").click();
+  // En uno que puede: el link, sin la clave del panel adentro.
+  estado = { ...estado, puede_conectar: true };
+  await abrir();
+  await botonG("Pedir el link").click();
+  await pagina.getByText(LINK, { exact: true }).waitFor();
+  await pagina.getByText("Vence a las 15:30", { exact: false }).waitFor();
+  controlar(!(await pagina.content()).includes(CLAVE_PANEL), "la clave del panel quedó en la página");
+  controlar(!(await botonG("Elegir calendario").count()), "deja elegir calendario antes de que el dueño dé el permiso");
+  // El dueño aceptó: falta elegir, y mientras tanto sigue con la agenda de Aparecé.
+  estado = { ...estado, conectado: true };
+  await botonG("Ya dio el permiso").click();
+  await pagina.getByText("El dueño ya dio el permiso. Falta elegir qué calendario se mira", { exact: false }).waitFor();
+  await botonG("Elegir calendario").click();
+  controlar(await pagina.getByLabel("Uno solo para todo el negocio").isChecked(), "no arranca en «uno solo»");
+  await enGoogle.getByLabel(/^Calendario/).selectOption("consultorio@group.calendar.google.com");
+  await botonG("Guardar").click();
+  await pagina.getByText("Conectado: sus horarios dependen de Google Calendar").waitFor();
+  await pagina.getByText("Google avisa al momento", { exact: false }).waitFor();
+  let put = pedidos.filter((p) => p.metodo === "PUT").at(-1);
+  controlar(JSON.stringify(put.cuerpo) === JSON.stringify({ calendario: "consultorio@group.calendar.google.com" }), `mandó ${JSON.stringify(put.cuerpo)}`);
+  // Uno por profesional: el que queda sin calendario no se ofrece, y la pantalla lo dice.
+  await botonG("Cambiar qué calendario se mira").click();
+  await pagina.getByLabel("Uno por profesional").check();
+  controlar(!(await botonG("Guardar").isEnabled()), "deja guardar sin ningún calendario elegido");
+  await enGoogle.getByLabel(/^Dra\. Pérez/).selectOption("dra@gmail.com");
+  await botonG("Guardar").click();
+  await pagina.getByText("Sin calendario elegido, no se ofrecen turnos de: Dr. Gómez.").waitFor();
+  put = pedidos.filter((p) => p.metodo === "PUT").at(-1);
+  controlar(JSON.stringify(put.cuerpo) === JSON.stringify({ por_recurso: { r1: "dra@gmail.com" } }), `mandó ${JSON.stringify(put.cuerpo)}`);
+  await capturar(pagina, "46-alta-google-calendar.png");
+  // En pausa se ve por qué, al volver a entrar.
+  estado = { ...estado, pausa: "sin_permiso" };
+  await boton("Volver a los negocios").click();
+  await abrir();
+  await pagina.getByText("Las reservas online están en pausa: Google ya no le da permiso a Aparecé", { exact: false }).waitFor();
+  // Desconectar pregunta antes; si se dice que no, no pide nada.
+  pagina.once("dialog", (d) => d.dismiss());
+  await botonG("Desconectar Google Calendar").click();
+  controlar(!pedidos.some((p) => p.metodo === "DELETE"), "desconectó sin confirmar");
+  pagina.once("dialog", (d) => d.accept());
+  await botonG("Desconectar Google Calendar").click();
+  await botonG("Pedir el link").waitFor();
+  controlar(!(await pagina.getByText("Conectado: sus horarios", { exact: false }).count()), "sigue diciendo conectado");
+  controlar(pedidos.every((p) => p.ruta.startsWith("/api/reservas/admin/") && p.clave === CLAVE_PANEL && !p.query.includes(CLAVE_PANEL)),
+    "algún pedido fue sin la clave en el encabezado, o con la clave en la dirección");
+});
+
 prueba("si la API todavía no manda la política, no deja reservar sin mostrarla: pide probar de nuevo", async ({ contexto, base }) => {
   // La web y la API se publican por separado: por unos minutos puede responder la API de antes.
   const { politica: _, ...deAntes } = EJEMPLO.servicios;

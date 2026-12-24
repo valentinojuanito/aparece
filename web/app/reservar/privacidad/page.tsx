@@ -58,6 +58,21 @@ export default function Privacidad() {
         </p>
       </Seccion>
 
+      <Seccion titulo="Si el negocio usa Google Calendar">
+        <p>
+          Algunos negocios conectan su Google Calendar para no dar dos veces el mismo horario. En ese caso tu turno
+          se anota en su calendario con el servicio, el día, el horario y el número de reserva. No va tu nombre, tu
+          teléfono, tu email ni ningún otro dato tuyo.
+        </p>
+        <p>
+          Del calendario del negocio, Aparecé mira solo si un horario está libre u ocupado: no lee de qué es cada
+          evento, con quién ni sus notas, y no guarda nada de eso. Los turnos los anota en un calendario aparte,
+          «Turnos de Aparecé», que es el único que puede cambiar. El permiso del negocio se guarda cifrado, se usa
+          solo para esto y no se le pasa a nadie. El negocio lo puede quitar cuando quiera, desde su cuenta de Google
+          o pidiéndoselo a Aparecé.
+        </p>
+      </Seccion>
+
       <Seccion titulo="La lista de espera">
         <p>
           Si no hay turno y te anotás en la lista de espera de un negocio, guardamos tu nombre, tu email y, si lo
