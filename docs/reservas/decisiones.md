@@ -247,7 +247,7 @@ Una revisión adversarial del día entero, con un verificador que intentó refut
   Lo que decidí yo:
   - **Solo `0` abre.** Vacía, `1`, `no`, `false` o un valor mal escrito la dejan cerrada: una falla de tipeo en Render deja todo como está, no abre la plata.
   - **Consultar un pago no se frena.** Una seña tomada con el interruptor abierto se confirma aunque después se cierre: consultar no cobra nada, y frenarlo dejaría un pago sin turno.
-  - **`prueba` no abre nada.** Es solo para que sus números queden fuera de las métricas.
+  - **`prueba` no abre nada.** Es solo para que sus números queden fuera de las métricas. *(Desde el 24/12/2026 abre una sola cosa: conectar y usar una agenda externa con el interruptor cerrado. Lo pidió Valentino para ensayar Google Calendar. La plata y los mails siguen igual de cerrados. Ver «Google Calendar».)*
   - **Los tests lo dicen a la vista.** Los fixtures `mp` y `resend` ponen `RESERVAS_SOLO_DEMO=0`, igual que el único test que manda un mail sin `resend`. `test_solo_demo.py` prueba la variable ausente, en `1` y en `0`, con la seña, el link de conexión y los mails, para un negocio real, uno `prueba` y el demo.
 
   Para la prueba real con un negocio que no es demo, Valentino pone `RESERVAS_SOLO_DEMO=0` en Render. `deploy.md` todavía no lo dice: quedó fuera de este cambio, que no toca ni `deploy.md` ni la configuración de Render. *(Desde el día 6 `deploy.md` lo dice, en el paso 3 y en «Si algo falla».)* La prueba con el demo (`RESERVAS_DEMO_COBRA=1`) anda igual con el interruptor cerrado.
@@ -1144,7 +1144,7 @@ De dónde salen los horarios y dónde se anota el turno quedó detrás de una in
 ### Datos y permisos
 
 - **Hacia afuera no va ningún dato de la persona.** El negocio ve quién es en su agenda del puente y en su mail (24/12/2026: el nombre y el email, en el mail; el teléfono, en la agenda). Un sistema que obligue a mandar nombre o teléfono necesita que lo decida Valentino: sería pasarle los datos a un tercero.
-- **Con `RESERVAS_SOLO_DEMO` en 1 un negocio real usa la propia aunque tenga otra cargada.** Esa variable cierra la plata y los mails, no la agenda; por eso las agendas externas la miran aparte.
+- **Con `RESERVAS_SOLO_DEMO` en 1 un negocio real usa la propia aunque tenga otra cargada.** Esa variable cierra la plata y los mails, no la agenda; por eso las agendas externas la miran aparte. *(24/12/2026: «real» acá es el que no es demo ni está marcado `prueba`. Hasta ese día un negocio de prueba tampoco usaba la externa; ahora sí. Ver «Google Calendar».)*
 - **Volver a la propia se puede siempre;** pasar de una externa a otra con turnos por venir, no. Volver es la salida si la externa dejó de andar: los turnos siguen en pie acá y lo anotado allá queda como está.
 - **Con una conexión nueva se olvidan los ids de allá,** porque puede ser otra cuenta. La conciliación los reconoce por el número de reserva o los anota de nuevo, sin mandar un aviso por cada uno.
 - **Las métricas no tienen columna nueva.** Un conflicto cuenta como reserva hecha y no confirmada.
@@ -1470,3 +1470,128 @@ Lo pidió Valentino: ningún mail al negocio lleva el teléfono del paciente, y 
 - **Un aviso al negocio por una reserva también deja ver el teléfono.** «Entró un pago que no coincide con la seña» lleva el número de reserva y no anota un pago: el mail mandaba a la agenda y la agenda decía que no. Lo mismo con una seña ya vista que espera a la agenda del negocio.
 - **El mail dice a quién pedirle el link.** Antes el teléfono llegaba aunque el negocio no tuviera link de agenda.
 - **Los errores de «Ver teléfono» van con `no-store`,** como la respuesta buena.
+
+## Google Calendar (24/12/2026, rama `puente-google`)
+
+Lo pidió Valentino: el conector de Google Calendar detrás de la puerta de agendas, **construido y probado contra un Google simulado**. No hay cliente OAuth todavía, así que no se probó con un calendario de verdad: lo que falta está en [`ensayo-google.md`](ensayo-google.md). Cómo funciona: [`agendas.md`](agendas.md). La guía de la consola de Google: [`deploy.md`](deploy.md), paso 18.
+
+### De dónde salió lo que sabemos de Google
+
+Desde donde se programó esto **no se pudo abrir `developers.google.com`** (la red no lo permite). Lo que sigue salió de dos lugares: el documento de descubrimiento de la API (`https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest`, revisión 20261216), que es oficial y lista los métodos, los parámetros y los permisos que acepta cada uno; y de buscar en la web. **Lo que dice «sin confirmar» no lo leímos en una página de Google** y hay que mirarlo en el ensayo.
+
+Confirmado en el documento de descubrimiento:
+
+- `freeBusy.query` acepta `calendar.freebusy` (y también `calendar.events.freebusy`, `calendar.readonly` y `calendar`).
+- `calendarList.list` acepta `calendar.calendarlist.readonly`.
+- `calendars.insert`, `events.insert`, `events.list`, `events.get`, `events.patch`, `events.delete` y `events.watch` aceptan `calendar.app.created`.
+- `events.list` tiene `syncToken`, `privateExtendedProperty` y `singleEvents`; `events.insert` acepta un `id` elegido por quien llama (letras de la base32hex en minúscula, de 5 a 1024 caracteres).
+- `channels.stop` corta un canal con su `id` y su `resourceId`.
+
+Sin confirmar (están todos en `ensayo-google.md`):
+
+- **Cuáles de los tres permisos son «sensibles».** Por lo que encontramos, ninguno; la consola lo dice al cargarlos (`deploy.md`, paso 18.D).
+- **Que `calendar.freebusy` alcance para un calendario compartido con el dueño** (uno que no es suyo). Si no alcanza, la alternativa es `calendar.events.freebusy`: se cambia en `google_api.ALCANCES` y hay que volver a pedir el permiso.
+- **Qué responde Google al crear un evento con el id de uno borrado.** Asumimos 409, y ahí el adaptador prueba con otro id.
+- **Que la primera lectura de `events.list` con `timeMin` devuelva el cursor (`nextSyncToken`).** Si no lo devuelve, la conciliación lee todo cada vez: anda igual, más lento.
+- **El rango máximo de `freeBusy`.** Pedimos de a 31 días.
+- **Si anular un permiso corta los canales o anula otros permisos de la misma cuenta.** Por eso, al volver a conectar, el permiso anterior **no** se anula.
+- **Si Google sigue pidiendo verificar el dominio para mandar avisos.** Si `events.watch` falla, el negocio queda conectado sin avisos y lo cubre la conciliación.
+
+### Los permisos
+
+- **Se piden los tres más chicos que alcanzan:** `calendar.freebusy` (ver libre u ocupado), `calendar.calendarlist.readonly` (la lista para elegir) y `calendar.app.created` (crear un calendario propio y manejar solo ese). **Con ninguno Aparecé puede leer un evento del dueño:** ni el título, ni los invitados, ni las notas. Es la regla 3 hecha permiso: si no se puede leer, no se puede guardar por error.
+- **Se descartó `calendar.events`** (el que usa casi todo el mundo): deja leer y cambiar todos los eventos de todos los calendarios. Es sensible, pide la verificación larga y, sobre todo, es más de lo que hace falta.
+- **Por eso los turnos van a un calendario aparte, «Turnos de Aparecé».** Con `calendar.app.created` no se puede escribir en el calendario del dueño. Ventaja: lo de Aparecé queda separado, el dueño lo puede ocultar o borrar entero, y nada de lo que hagamos toca sus eventos. Desventaja: tiene que mirar dos calendarios (Google los superpone en la misma vista).
+- **Si el dueño destilda un permiso, no se guarda nada** y se anula lo que dio. Con dos de tres no se puede trabajar bien, y es mejor decírselo en el momento.
+
+**Qué pide la verificación de Google** (lo que sabemos; el detalle, en `deploy.md`, paso 18.H):
+
+| Situación | Qué pasa |
+| --- | --- |
+| Aplicación en «Prueba» | Hasta 100 cuentas cargadas a mano. **El permiso vence a los 7 días.** Sirve para el ensayo, no para clientes |
+| Publicada, con permisos no sensibles | Verificación de marca: dominio verificado en Search Console, página principal y política de privacidad con link desde la portada |
+| Publicada, con algún permiso sensible | Además: para qué se usa cada permiso y un video de la pantalla de permiso y del uso. Varios días hábiles, a veces semanas |
+| Permisos restringidos | Auditoría de seguridad de un tercero, paga y anual. **No aplica:** no pedimos ninguno, y si algún día hiciera falta uno, lo decide Valentino |
+
+Para la justificación, si Google la pide: «Aparecé toma turnos online para consultorios y estéticas. Consulta la disponibilidad (libre u ocupado) del calendario que elige el negocio para no ofrecer un horario ya tomado, y anota cada turno en un calendario propio, "Turnos de Aparecé". No lee el contenido de ningún evento del usuario.»
+
+### La conexión
+
+- **OAuth igual que con Mercado Pago:** el link se pide con `X-Clave`, vence en una hora, sirve una vez y pedir otro anula el anterior. El `state` es un número al azar, la hora de vencimiento y una firma que ata las dos cosas al negocio; se gasta con un `UPDATE … WHERE usado IS NULL`, así que dos vueltas a la vez conectan una sola. El canje va con PKCE (S256).
+- **Se pide `access_type=offline` y `prompt=consent` siempre.** Sin eso Google, la segunda vez, no devuelve el permiso renovable.
+- **Dos pasos:** primero el permiso, después elegir el calendario. Entre uno y otro el negocio sigue con la agenda de Aparecé. Por qué: no se sabe qué calendario mirar hasta que el dueño dio el permiso, y pasar a Google sin calendario elegido sería quedarse sin horarios.
+- **La elección la hace Aparecé en el panel,** con el dueño al lado o por teléfono. No hay pantalla para el dueño: el panel es con `X-Clave`. Cuando haga falta, es una pantalla más con su link privado.
+- **Uno para todo el negocio o uno por profesional.** Con «uno por profesional», el que no tiene calendario no se ofrece: ofrecerlo sería dar turnos sin mirar su agenda.
+- **Los ids de calendario se comparan contra la lista que da Google en ese momento.** No se acepta uno que no esté, ni el de «Turnos de Aparecé».
+- **Volver a conectar:** con la misma cuenta, sigue todo igual (mismos calendarios, mismo «Turnos de Aparecé», no se crea otro). Con otra cuenta, vuelve a la agenda de Aparecé hasta que se elija de nuevo.
+- **`PUT …/agenda/fuente` con `google` responde 422:** un permiso de Google no se carga a mano. Con `propia` sigue andando, como salida de emergencia: vuelve a la agenda de Aparecé y borra el permiso de la base, sin avisarle a Google. El camino normal es `DELETE …/agenda/google`, que además corta los canales y anula el permiso.
+- **Desconectar anda siempre:** sin las variables, con Google caído y aunque ya esté desconectado.
+
+### Los tokens
+
+- **El permiso renovable va cifrado en `agenda_conexion_cifrada`,** con `RESERVAS_CLAVE_CIFRADO`, junto con el id del calendario propio.
+- **El de corta duración (una hora) no se guarda:** vive en la memoria del proceso y se pide de nuevo cuando hace falta.
+- **Ninguno sale en una respuesta, en un error ni en un log.** Los errores de Google se reducen a un código y un motivo con forma de código; nunca se copia el cuerpo de una respuesta. El registro de accesos tapa el `?code=…&state=…` de la vuelta, como con Mercado Pago.
+- **`google_api.py` es el único archivo de `agendas/` que le habla a Google,** y hay un test que lo cuida.
+
+### El evento
+
+- **Lleva el servicio y el número de reserva. Nada de la persona:** ni nombre, ni teléfono, ni mail, ni notas, ni invitados. Hay un test que recorre todos los pedidos a Google de una reserva entera buscando esos datos.
+- **Título:** «Turno (esperando seña)» mientras se espera el pago y «Turno: SERVICIO» después. La descripción manda al dueño a su agenda de Aparecé para saber quién es.
+- **Sin recordatorios y sin mails de Google:** `reminders.useDefault = false` y `sendUpdates = none`.
+- **El número de reserva y el profesional van en propiedades privadas del evento** (`extendedProperties.private`): con eso se lo encuentra sin leer nada más.
+- **El nombre del servicio lo cargó el negocio y va a su propio calendario.** No es un dato de la persona.
+
+### Que no se duplique
+
+- **El id del evento sale del número de reserva.** Si dos pedidos iguales llegan a la vez, Google rechaza el segundo (409) y queda uno.
+- **Antes de crear se busca por el número de reserva.** Si ya está, se usa ese.
+- **Si la respuesta de Google se corta al crear,** el reintento encuentra el evento y no crea otro.
+- **Si el evento de una reserva se borró y hay que anotarla de nuevo,** se usa un id nuevo (Google no deja reusar el de un evento borrado; sin confirmar).
+
+### Dos a la vez, y lo que entra por afuera
+
+- **Entre dos reservas del puente decide `res_bloques`,** como siempre (regla 2). Google no participa.
+- **Contra lo que el dueño anota por su lado, Google no tiene una reserva atómica:** se mira justo antes de crear y de nuevo justo después. Si en el medio apareció algo, se borra lo creado y es «ese horario ya no está libre». Queda una ventana de milisegundos entre la segunda mirada y el evento del dueño; ahí gana el que llegó primero y el otro lo ve en su calendario. No hay forma de cerrarla con esta API.
+- **Si el dueño ocupa el horario de un turno que espera la seña,** al pagar es `conflicto`: no se confirma, se avisa a los dos y la seña la devuelve el negocio. Es la regla de oro de las agendas.
+
+### Los avisos y la conciliación
+
+- **Avisos de Google solo del calendario propio.** De los calendarios del dueño no se pueden pedir con estos permisos (`events.watch` pide poder leer eventos). Lo que el dueño anota se ve por la caché de 60 segundos y por una huella de lo ocupado que la conciliación compara cada 4 minutos; y siempre se vuelve a mirar antes de anotar.
+- **Cada canal lleva una ficha firmada** con el negocio y el id del canal. Un aviso sin ficha, con la de otro canal o con la de otro negocio responde 401 y no dispara nada. El aviso no trae datos: solo dispara una lectura.
+- **Los canales duran 7 días y se piden de nuevo cuando les quedan menos de 2.** Si Google no deja, se reintenta cada 30 minutos y mientras tanto cubre la conciliación.
+- **El primer aviso de un canal (`sync`) no dispara nada.**
+
+### Cuando Google falla
+
+- **Nunca se inventa un horario.** Si `freeBusy` falla, o contesta bien pero con un error para alguno de los calendarios, no se ofrece nada: nunca una lista a medias.
+- **La pausa es de la puerta de agendas, no de Google:** vale para cualquier agenda externa que venga después. Las reglas, en `agendas.md`, «La pausa».
+- **Sin permiso: pausa en el momento.** No se arregla esperando, y el dueño tiene que hacer algo.
+- **Sin respuesta: pausa a los 10 minutos.** Antes ya no se ofrecen horarios (cada consulta falla y lo dice); la pausa agrega el mail al dueño y deja de preguntarle a Google en cada consulta. 10 minutos son dos conciliaciones seguidas: un corte de un minuto no le escribe a nadie.
+- **Límite de uso: un reintento, y después 30 segundos sin preguntar.** No es pausa: es pasajero y es nuestro, no del negocio.
+- **No hay aviso de «conectaste tu agenda».** El dueño acaba de hacerlo y la página de vuelta se lo dice.
+- **El mail de pausa no lleva ningún dato de una persona** y sigue las reglas de siempre: con `RESERVAS_SOLO_DEMO` en 1, a un negocio de prueba no le sale.
+
+### Apagado por defecto
+
+- **Sin las tres variables de Google y `RESERVAS_CLAVE_CIFRADO`, no existe:** no figura en el panel, las rutas dicen que no está disponible (con el nombre de lo que falta, nunca un valor) y nada cambia para nadie.
+- **`GOOGLE_RESERVAS_REDIRECT_URI` tiene que estar cargada y ser `https://`,** aunque con el dominio propio la dirección que se usa salga de `RESERVAS_WEB_URL`. Así apagarlo es borrar una variable.
+- **Un negocio conectado que se queda sin variables no vuelve solo a la agenda propia:** deja de ofrecer horarios. Volver solo sería dar turnos sin mirar su calendario. Hay que desconectarlo, y eso anda sin variables.
+
+### Dónde el pedido chocaba con este documento
+
+Dos lugares decían que un negocio marcado `prueba` no abre nada con `RESERVAS_SOLO_DEMO` cerrado. El pedido dice: «Con las variables cargadas y RESERVAS_SOLO_DEMO en 1, solo pueden conectar los negocios demo y de prueba». Quedaron fechados en su lugar:
+
+- **«`prueba` no abre nada»** («Antes de la prueba real en Render»): ahora abre conectar y usar una agenda externa. La plata y los mails, no.
+- **«Con `RESERVAS_SOLO_DEMO` en 1 un negocio real usa la propia aunque tenga otra cargada»** («La puerta de agendas»): sigue siendo cierto para el que no es demo ni de prueba.
+
+Vale para cualquier agenda externa, no solo para Google (`fuentes.puede_usar_externa`). Qué riesgo tiene: un negocio de prueba es uno que cargó Aparecé para ensayar, con el calendario de alguien de Aparecé; no le escribe a nadie ni cobra.
+
+### Límites conocidos
+
+- **No se probó con Google de verdad.** Todo lo de arriba pasa contra un simulado escrito por nosotros, con lo que creemos que hace Google.
+- **Dos calendarios para el dueño.** Es el precio de no pedir permiso para leer sus eventos.
+- **Un turno de Aparecé copiado a mano en el calendario elegido** hace que ese horario se vea ocupado y la reserva termine en conflicto al pagar.
+- **Los turnos de antes de conectar** aparecen en Google en la conciliación siguiente, no al instante.
+- **Un profesional nuevo, con «uno por profesional», no se ofrece** hasta que se le elija calendario. El panel lo dice.
+- **El freno por límite de uso y el permiso de corta duración viven en la memoria del proceso:** con más de un proceso, cada uno tiene el suyo. Hoy hay uno.

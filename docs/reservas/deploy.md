@@ -13,6 +13,8 @@ Al terminar vas a tener:
 | Servidor MCP (para Claude) | `https://aparece-reservas-api.onrender.com/mcp` |
 | Vuelta de Mercado Pago (OAuth) | `https://aparece-reservas-api.onrender.com/api/reservas/mp/oauth/vuelta` |
 | Avisos de Mercado Pago (webhook) | `https://aparece-reservas-api.onrender.com/api/reservas/mp/avisos` |
+| Vuelta de Google Calendar (paso 18; apagado hasta que cargues sus variables) | `https://aparece-reservas-api.onrender.com/api/reservas/agendas/google/oauth/vuelta` |
+| Avisos de Google Calendar (paso 18) | `https://aparece-reservas-api.onrender.com/api/reservas/agendas/google/avisos` |
 | La web del puente (paso 8; si Render te da otro nombre, cambiá `aparece-reservas-web.onrender.com`) | `https://aparece-reservas-web.onrender.com` |
 | Página para reservar en el Consultorio Demo | `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` |
 | Página para compartir el link del Consultorio Demo (links, QR, cartel e historia) | `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo` |
@@ -482,12 +484,12 @@ Los paneles abiertos en la dirección vieja (el alta, la agenda con la clave) va
 
 ### G. Google Cloud
 
-**Hoy el puente no usa ninguna cuenta de Google**, y el código todavía no tiene una dirección de vuelta para Google. Este paso es solo si ya creaste un proyecto para Google Calendar; si no, salteálo y usá estos datos el día que lo crees.
+Este paso es solo si ya hiciste el paso 18 (Google Calendar) con la dirección de `onrender.com`; si no, salteálo: el paso 18 ya te hace cargar las dos direcciones.
 
 En [Google Cloud](https://console.cloud.google.com), *Google Auth Platform*:
 
 1. *Branding*: en *Dominios autorizados*, `aparece.com.ar` (va primero: sin eso no acepta lo que sigue). Página principal: `https://aparece.com.ar`. Política de privacidad: `https://reservas.aparece.com.ar/reservar/privacidad/`. Google pide que la página principal también tenga ese link: lo suma el PR de la portada.
-2. *Clientes*, el cliente de tipo web: en *URI de redireccionamiento autorizados*, **sumá** la misma dirección que tengas cargada, cambiando solo `aparece-reservas-api.onrender.com` por `api.reservas.aparece.com.ar`, y dejá la vieja.
+2. *Clientes*, el cliente de tipo web: en *URI de redireccionamiento autorizados*, **sumá** `https://api.reservas.aparece.com.ar/api/reservas/agendas/google/oauth/vuelta` y dejá la vieja. Como con Mercado Pago, `GOOGLE_RESERVAS_REDIRECT_URI` queda como está: con el dominio propio en `RESERVAS_WEB_URL`, la API usa sola la dirección nueva. Los negocios ya conectados siguen conectados; los avisos de Google pasan a la dirección nueva cuando se renuevan (en menos de 5 días).
 
 **Qué tenés que ver:** los cambios guardados. Si la aplicación ya estaba verificada, los de *Branding* quedan como borrador hasta que los publiques.
 
@@ -517,6 +519,117 @@ Si algo del paso F no anda, se vuelve en unos minutos. **Al revés: primero la w
 | El chequeo dice «La API no responde en https://api.reservas…» | Falta el dominio de la API. Los pagos se confirman igual por la búsqueda de cada 2 minutos, pero arreglalo o volvé atrás. |
 | Mercado Pago dice que la URL de redirección no coincide | Falta la nueva en *Configuración avanzada* (paso E). |
 
+## 18. Google Calendar (apagado hasta que cargues sus variables)
+
+Para que un negocio que lleva su agenda en Google Calendar no tenga que cargar dos veces lo mismo: lo que tenga anotado ahí no se ofrece, y los turnos de Aparecé le aparecen en un calendario aparte, «Turnos de Aparecé». Cómo funciona: [`agendas.md`](agendas.md).
+
+**Mientras no hagas este paso, nada cambia:** el botón no aparece y las rutas responden que no está disponible. **Está probado solo contra un Google simulado.** Cuando termines este paso, corré el ensayo de [`ensayo-google.md`](ensayo-google.md) antes de conectarle el calendario a nadie.
+
+Los nombres de los menús son los de la consola de Google a diciembre de 2026 y no los pudimos mirar desde donde se programó esto: si alguno cambió, buscá el que más se parezca.
+
+### A. Crear el proyecto
+
+1. Entrá a [console.cloud.google.com](https://console.cloud.google.com) con la cuenta de Google de Aparecé (no una personal: el proyecto queda a nombre de esa cuenta).
+2. Arriba, en el selector de proyectos: *Proyecto nuevo*. Nombre: `Aparece Reservas`. *Crear*, y elegilo en el selector.
+
+**Qué tenés que ver:** el nombre del proyecto arriba, al lado del logo de Google Cloud.
+
+### B. Prender la API de Calendar
+
+1. Menú → *APIs y servicios* → *Biblioteca*.
+2. Buscá `Google Calendar API`, entrá y tocá *Habilitar*.
+
+**Qué tenés que ver:** el botón cambia a *Administrar*.
+
+### C. La pantalla de permiso
+
+1. Menú → *Google Auth Platform* → *Comenzar*.
+2. Nombre de la aplicación: `Aparecé Reservas`. Correo de asistencia: el de Aparecé.
+3. Público: **Externo**.
+4. Datos de contacto: el mail de Aparecé. Aceptá la política y *Crear*.
+5. En *Branding*: página principal `https://aparece.com.ar`, política de privacidad `https://reservas.aparece.com.ar/reservar/privacidad/` y, en *Dominios autorizados*, `aparece.com.ar`. Si todavía no pasaste al dominio propio (paso 17), dejá estos tres vacíos por ahora: para probar no hacen falta.
+
+**Qué tenés que ver:** el estado de publicación dice **«Prueba»** (*Testing*).
+
+### D. Los tres permisos
+
+1. *Google Auth Platform* → *Acceso a los datos* → *Agregar o quitar permisos*.
+2. Abajo, en «Agregar permisos manualmente», pegá estos tres, uno por línea, y *Agregar a la tabla*:
+
+   ```
+   https://www.googleapis.com/auth/calendar.freebusy
+   https://www.googleapis.com/auth/calendar.calendarlist.readonly
+   https://www.googleapis.com/auth/calendar.app.created
+   ```
+
+3. *Actualizar* y *Guardar*.
+
+**Qué tenés que ver:** los tres en la tabla, y en qué grupo quedó cada uno: «no sensibles», «sensibles» o «restringidos». **Anotá en qué grupo quedaron y pasámelo:** desde donde se programó esto no se pudo abrir la página de Google que lo dice. Por lo que encontramos deberían ser los tres «no sensibles»; si alguno cae en «sensibles», hay que pasar por la verificación larga del paso H antes de usarlo con negocios reales. Ninguno debería caer en «restringidos»: si pasa, frená y avisá.
+
+**No agregues ningún otro permiso** (por ejemplo `calendar` o `calendar.events`): con esos Aparecé podría leer todos los eventos del dueño, y no lo necesita.
+
+### E. Quién puede probar
+
+Mientras la aplicación está en «Prueba», solo la pueden conectar las cuentas que cargues acá (hasta 100).
+
+1. *Google Auth Platform* → *Público* → *Usuarios de prueba* → *Agregar usuarios*.
+2. Cargá la cuenta de Google con la que vas a hacer el ensayo.
+
+**Qué tenés que ver:** la cuenta en la lista.
+
+### F. El cliente
+
+1. *Google Auth Platform* → *Clientes* → *Crear cliente*.
+2. Tipo de aplicación: **Aplicación web**. Nombre: `Puente de reservas`.
+3. *Orígenes autorizados de JavaScript*: nada.
+4. *URI de redireccionamiento autorizados*, las dos (la segunda, para cuando pases al dominio propio; si ya pasaste, igual cargá las dos):
+   - `https://aparece-reservas-api.onrender.com/api/reservas/agendas/google/oauth/vuelta`
+   - `https://api.reservas.aparece.com.ar/api/reservas/agendas/google/oauth/vuelta`
+5. *Crear*. Te muestra el **ID de cliente** y el **secreto del cliente**: los vas a pegar en Render en el paso G. El secreto se muestra una sola vez: si lo perdés, creá otro en ese mismo cliente.
+
+**Qué tenés que ver:** el cliente en la lista, de tipo «Aplicación web». El secreto se pega solo en Render: nunca en un chat, en un mail ni en el código.
+
+### G. Las variables en Render
+
+En `aparece-reservas-api`, *Environment*:
+
+| Variable | Qué va |
+| --- | --- |
+| `GOOGLE_RESERVAS_CLIENT_ID` | El ID de cliente del paso F. |
+| `GOOGLE_RESERVAS_CLIENT_SECRET` | El secreto del cliente del paso F. |
+| `GOOGLE_RESERVAS_REDIRECT_URI` | La primera dirección del paso F, letra por letra, con `https://` y sin barra al final. Con el dominio propio en `RESERVAS_WEB_URL` la API usa sola la segunda, sin tocar esta variable. |
+| `RESERVAS_CLAVE_CIFRADO` | Ya la tenés cargada (paso 3). Con ella se cifra el permiso de cada negocio. No la cambies. |
+
+*Save and deploy*. No hay que tocar `RESERVAS_SOLO_DEMO`: con `1`, solo pueden conectar los negocios de demostración y los marcados «de prueba».
+
+**Qué tenés que ver:** en el panel (`/admin/reservas/alta`), al abrir un negocio de demostración o de prueba, aparece el bloque **«Conectar su Google Calendar»** con el botón *Pedir el link*. En un negocio real, el bloque dice que por ahora se conecta solo en los de demostración y de prueba.
+
+| Si ves | Qué es |
+| --- | --- |
+| El bloque no aparece | Falta una de las variables, o `GOOGLE_RESERVAS_REDIRECT_URI` no es `https://` o no termina en `/api/reservas/agendas/google/oauth/vuelta`. Con `X-Clave`, `POST /api/reservas/admin/negocios/{id}/agenda/google/conexion` dice el nombre de la que falta. |
+| Google dice `redirect_uri_mismatch` | La dirección del paso F y la que usa la API no son idénticas. Con el dominio propio, la API usa la de `api.reservas.aparece.com.ar`: tiene que estar cargada en el cliente. |
+| Google dice «Acceso bloqueado: la app no completó la verificación» | La cuenta no está entre los usuarios de prueba (paso E). |
+| La página de vuelta dice «Faltó un permiso» | El dueño destildó alguno de los tres en la pantalla de Google. Pedí otro link y que los acepte todos. |
+| La página de vuelta dice «No se pudo conectar» | Google no aceptó el canje: revisá el secreto (paso F) y que la API de Calendar esté habilitada (paso B). El log dice «Reservas: Google no canjeó el code del negocio …», sin ningún token. |
+
+### H. Antes de usarlo con negocios reales
+
+En «Prueba» alcanza para el ensayo, pero tiene dos límites que lo hacen inusable con clientes:
+
+- **El permiso vence a los 7 días.** El negocio quedaría en pausa todas las semanas, con un mail de «hay que volver a conectar tu agenda».
+- **Hasta 100 cuentas,** y cada una cargada a mano en el paso E.
+
+Para sacarlos hay que **publicar la aplicación**: *Google Auth Platform* → *Público* → *Publicar la aplicación*. Qué pide Google depende de en qué grupo quedaron los permisos (paso D):
+
+- **Los tres «no sensibles»:** alcanza con la verificación de la marca, que pide el dominio `aparece.com.ar` verificado en Google Search Console, la página principal y la política de privacidad (paso C.5; la portada tiene que tener un link a la política). Suele tardar unos días.
+- **Alguno «sensible»:** además, una explicación de para qué se usa cada permiso y un video corto que muestre la pantalla de permiso y qué hace Aparecé con el calendario. Google habla de varios días hábiles, a veces semanas. Los textos para eso están en [`decisiones.md`](decisiones.md), «Google Calendar».
+
+Y, como para todo lo demás, `RESERVAS_SOLO_DEMO=0` el día que se habiliten los negocios reales.
+
+### Apagarlo
+
+Borrá `GOOGLE_RESERVAS_CLIENT_SECRET` en Render y *Save and deploy*: el botón desaparece y nadie más puede conectar. **Antes, desconectá a los negocios que lo estén usando** (en el panel, *Desconectar Google Calendar*): uno que queda conectado sin las variables no vuelve solo a la agenda de Aparecé, deja de ofrecer horarios. Desconectar anda también con las variables borradas.
+
 ## El plan gratis
 
 - Se duerme a los 15 minutos sin pedidos y tarda cerca de un minuto en despertar. El primer pedido de Claude puede tardar; los siguientes no.
@@ -526,7 +639,8 @@ Si algo del paso F no anda, se vuelve en unos minutos. **Al revés: primero la w
 
 ## Si algo falla
 
-- **`ver_horarios` o la página dicen «No pudimos consultar la agenda del negocio»:** solo pasa con un negocio que usa una agenda externa (hoy, ninguno). Con `X-Clave`, mirá `GET /api/reservas/admin/negocios/{id}/agenda/fuente`: si está conectada y si falta vincular algún servicio. El log dice «Reservas: la agenda del negocio … no se pudo leer», sin datos de la conexión.
+- **`ver_horarios` o la página dicen «No pudimos consultar la agenda del negocio»:** solo pasa con un negocio que usa una agenda externa (Google Calendar, paso 18). Con `X-Clave`, mirá `GET /api/reservas/admin/negocios/{id}/agenda/fuente`: si está conectada, si falta vincular algún servicio y si está en `pausa`. El log dice «Reservas: la agenda del negocio … no se pudo leer», sin datos de la conexión.
+- **Un negocio con Google Calendar quedó «en pausa»:** el panel dice por qué. `sin_permiso`: el dueño le quitó el permiso a Aparecé, venció (en «Prueba» vence a los 7 días, paso 18.H) o borró el calendario «Turnos de Aparecé»; pedí el link de nuevo y pasáselo. `sin_respuesta`: Google no contesta hace más de 10 minutos; sale sola cuando vuelva. Si hace falta que tome turnos ya, *Desconectar Google Calendar* lo vuelve a la agenda de Aparecé en el momento.
 - **Claude no se conecta o `/mcp` responde 421:** `RESERVAS_MCP_HOSTS` no coincide con el dominio. Va sin `https://`, sin `/mcp` y sin barra al final.
 - **Mercado Pago dice que la URL de redirección no coincide:** la de *Configuración avanzada* y `MP_RESERVAS_REDIRECT_URI` tienen que ser idénticas, letra por letra, con `https://` y sin barra al final (con la barra la conexión anda igual, pero con un paso de más).
 - **La página de vuelta dice «No se pudo conectar»:** si en Mercado Pago está prendido PKCE, `MP_RESERVAS_PKCE` no puede ser `0` (y al revés). Si es con cuentas de prueba, revisá `MP_RESERVAS_TOKENS_DE_PRUEBA=1`. Si falta el permiso «acceso offline», prendelo y pedí un link nuevo. Si dice «Mercado Pago dio el permiso, pero no pudimos guardarlo», la base no respondió: esperá unos minutos y pedí un link nuevo.
