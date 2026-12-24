@@ -4,6 +4,7 @@
     python scripts/medir_precision.py --detalle      # además, cada caso de ajuste que sale mal
     python scripts/medir_precision.py --detalle-apartado   # muestra también los del 30 % apartado
     python scripts/medir_precision.py --casos r2-          # solo los casos cuyo nombre empieza así
+    python scripts/medir_precision.py --ajuste --detalle   # solo el 70 % de ajuste, sin mostrar el apartado
 
 El 30 % apartado no se mira al ajustar las reglas: sirve para saber si lo que se ajustó vale para casos nuevos.
 """
@@ -46,12 +47,15 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--detalle", action="store_true", help="muestra los casos de ajuste que salen mal")
     p.add_argument("--detalle-apartado", action="store_true", help="muestra también los casos apartados que salen mal")
+    p.add_argument("--ajuste", action="store_true", help="solo el 70 % de ajuste: no muestra nada del apartado")
     p.add_argument("--casos", default="", metavar="PREFIJO", help="solo los casos cuyo nombre empieza con esto")
     a = p.parse_args()
     casos = [c for c in cargar() if c.id.startswith(a.casos)]
     ajuste = [c for c in casos if not c.apartado]
     apartado = [c for c in casos if c.apartado]
     mostrar("Ajuste (70 %)", medir(ajuste), a.detalle or a.detalle_apartado)
+    if a.ajuste:
+        return
     mostrar("Apartado (30 %)", medir(apartado), a.detalle_apartado)
     mostrar("Todo", medir(casos), False)
 

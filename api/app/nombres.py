@@ -7,6 +7,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 # Palabras que no alcanzan para identificar a un negocio.
 GENERICAS = {
@@ -45,12 +46,22 @@ _SECTORES = {
     "ropa": {"tienda", "boutique", "store", "shop", "showroom", "atelier"},
 }
 _SECTOR_DE = {palabra: sector for sector, palabras in _SECTORES.items() for palabra in palabras}
+# Dentro del mismo sector, el tipo de negocio también distingue: «Pizzería Roma» y «Heladería Roma», «Hotel del Mar»
+# y «Hostería del Mar». Las palabras de un mismo grupo se usan una por otra («Bar Tilo», «Café Tilo»); las que no
+# están en ningún grupo («restaurante», «centro», «estudio») sirven para cualquiera.
+_TIPOS = [
+    {"cafe", "cafeteria", "bar", "confiteria", "cerveceria"}, {"pizzeria", "pizza"}, {"heladeria"}, {"panaderia"},
+    {"sushi"}, {"burger", "hamburgueseria"}, {"parrilla", "grill", "asador"}, {"empanadas", "rotiseria", "pastas"},
+    {"hotel", "apart"}, {"hosteria"}, {"posada"}, {"hostel"}, {"cabanas", "complejo"},
+]
+_TIPO_DE = {palabra: i for i, palabras in enumerate(_TIPOS) for palabra in palabras}
 _ABREVIABLES = [g for g in GENERICAS if len(g) >= 5]
 # Letras que se confunden al escribir un nombre de oído.
 _CONFUNDIBLES = [frozenset(par) for par in ("zs", "bv", "cs", "ck", "iy", "gj")]
 _PALABRA = re.compile(r"[^\W\d_]+\.?|\d+")
 
 
+@lru_cache(maxsize=8192)
 def normalizar(texto: str) -> str:
     texto = unicodedata.normalize("NFKD", texto)
     texto = "".join(c for c in texto if not unicodedata.combining(c))
@@ -66,15 +77,17 @@ def significativas(texto: str) -> list[str]:
 class _Nombre:
     propias: tuple[str, ...]  # las palabras que lo distinguen: ni el rubro ni la zona
     sectores: frozenset[str]
+    tipos: frozenset[int]
     orientaciones: frozenset[str]
     iniciales: tuple[str, ...]  # «S.» en «Dra. S. Leban»
     titulo: bool  # lleva «Dr.», «Dra.» o «Lic.»
     genero: str  # «m» por «Dr.», «f» por «Dra.», vacío si no se sabe
 
 
+@lru_cache(maxsize=4096)
 def _leer(nombre: str, zona: str) -> _Nombre:
     lugar = set(significativas(zona))
-    propias, sectores, orientaciones, iniciales, titulo, genero = [], set(), set(), [], False, ""
+    propias, sectores, tipos, orientaciones, iniciales, titulo, genero = [], set(), set(), set(), [], False, ""
     for m in _PALABRA.finditer(nombre):
         cruda = m.group()
         palabra = normalizar(cruda)
@@ -88,13 +101,16 @@ def _leer(nombre: str, zona: str) -> _Nombre:
             genero = genero or _GENERO.get(palabra, "")
             if palabra in _SECTOR_DE:
                 sectores.add(_SECTOR_DE[palabra])
+            if palabra in _TIPO_DE:
+                tipos.add(_TIPO_DE[palabra])
         elif cruda.endswith(".") and len(palabra) <= 5 and any(g.startswith(palabra) for g in _ABREVIABLES):
             pass  # «Clín.», «Est.», «Bod.»: el rubro abreviado
         elif palabra in ORIENTACIONES:
             orientaciones.add(palabra)
         elif palabra not in lugar:
             propias.append(palabra)
-    return _Nombre(tuple(propias), frozenset(sectores), frozenset(orientaciones), tuple(iniciales), titulo, genero)
+    return _Nombre(tuple(propias), frozenset(sectores), frozenset(tipos), frozenset(orientaciones), tuple(iniciales),
+                   titulo, genero)
 
 
 def _parecidas(x: str, y: str) -> bool:
@@ -110,6 +126,8 @@ def _parecidas(x: str, y: str) -> bool:
         return (len(distintas) == 2 and distintas[1] == distintas[0] + 1
                 and x[distintas[0]] == y[distintas[1]] and x[distintas[1]] == y[distintas[0]])
     corta, larga = sorted((x, y), key=len)
+    if larga == corta + "s":
+        return False  # «El Tamarisco» y «Los Tamariscos» son dos nombres, no un error de tipeo
     return any(larga[:i] + larga[i + 1:] == corta for i in range(len(larga)))
 
 
@@ -143,8 +161,10 @@ def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
     la, lb = _leer(local, zona), _leer(candidato, zona)
     if la.sectores and lb.sectores and not la.sectores & lb.sectores:
         return False  # «Café del Bosque» y «Posada del Bosque»
-    if la.orientaciones and lb.orientaciones and la.orientaciones != lb.orientaciones:
-        return False
+    if la.tipos and lb.tipos and not la.tipos & lb.tipos:
+        return False  # «Pizzería Roma» y «Heladería Roma»
+    if lb.orientaciones and la.orientaciones != lb.orientaciones:
+        return False  # «Odontología Integral Sur» no es «… Norte» ni «Odontología Integral» a secas
     if la.genero and lb.genero and la.genero != lb.genero:
         return False  # «Dr. Leban» y «Dra. Leban» son dos personas
     if not la.propias or not lb.propias:
@@ -167,6 +187,8 @@ def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
         return True  # «La Esquina» y «Pizzería La Esquina»: solo cambia el rubro
     if lb.iniciales and not any(p.startswith(i) for p in faltan for i in lb.iniciales):
         return False  # «Dra. M. Leban» no es «Sofía Leban»
+    if la.titulo and len(la.propias) >= 2 and len(lb.propias) == 1 and not (lb.titulo or lb.sectores):
+        return False  # «Pérez» a secas no alcanza para «Dr. Juan Pérez»: hace falta el título, el nombre o el rubro
     # El candidato es una forma corta del local («La Esquina» por «La Esquina de Juan»). Una palabra corta no
     # alcanza, salvo el apellido con el título adelante («Dr. Paz» por «Dr. Julián Paz»).
     if sum(len(p) for p in lb.propias) >= 5:

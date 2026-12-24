@@ -43,7 +43,7 @@ class Caso:
 
 
 def _lista(valor: str) -> list[str]:
-    return [v.strip() for v in valor.split("|") if v.strip()]
+    return [v.strip() for v in valor.split("|") if v.strip() not in ("", "-")]
 
 
 def cargar(carpeta: Path = CARPETA) -> list[Caso]:
