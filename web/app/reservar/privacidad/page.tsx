@@ -40,8 +40,12 @@ export default function Privacidad() {
           No hay ningún lugar para contar el motivo de la consulta ni nada de salud, y no lo pedimos nunca.
         </p>
         <p>
-          Se usan para tu turno: reservarlo, mostrártelo y, si dejaste email, mandarte la confirmación. En la agenda
-          que el negocio mira en el mostrador se ve solo la inicial de tu nombre.
+          Se usan para tu turno: reservarlo, mostrártelo y, si dejaste email, mandarte la confirmación.
+        </p>
+        <p>
+          Al negocio le llega un mail con tu nombre, tu teléfono y, si lo dejaste, tu email cuando el turno queda
+          confirmado y si se cancela: los necesita para atenderte y para avisarte si cambia algo. En la agenda que el
+          negocio mira en el mostrador se ve solo la inicial de tu nombre.
         </p>
         <p>
           Para recordarte el turno, el negocio puede abrir WhatsApp con tu nombre y tu teléfono y escribirte desde su
@@ -117,14 +121,26 @@ export default function Privacidad() {
           confirmaste tu email, se borra al vencer ese link, a las 24 horas.
         </p>
         <p>
-          Si dejaste email, los mails del turno los manda un proveedor de mails (Resend), que guarda una copia de cada
-          mensaje según su propio plazo (hoy, 30 días), no el nuestro.
+          Los mails del turno (el tuyo, si dejaste email, y el que le avisa al negocio) los manda un proveedor de mails
+          (Resend), que guarda una copia de cada mensaje según su propio plazo (hoy, 30 días), no el nuestro. El mail
+          que recibió el negocio queda en la casilla del negocio: ese no lo podemos borrar nosotros.
+        </p>
+        <p>
+          Hacemos copias de respaldo de la base, que pueden tener tus datos un tiempo más: las viejas se borran a mano.
         </p>
         <p>
           Lo de la seña (el monto, la fecha y el número de operación de Mercado Pago) se guarda más tiempo, porque el
           negocio lo necesita para sus cuentas. No tiene datos tuyos.
         </p>
         <p>Si querés que se borren antes o cancelar un turno sin el link, comunicate con el negocio que te dio el turno.</p>
+      </Seccion>
+
+      <Seccion titulo="Dónde se guardan">
+        <p>
+          Aparecé usa servicios de otras empresas para funcionar, y tus datos pasan por ellos solo para eso: el
+          servidor está en Render, la base de datos en Neon y los mails salen por Resend, los tres en Estados Unidos.
+          Las conexiones pasan por Cloudflare.
+        </p>
       </Seccion>
     </Marco>
   );

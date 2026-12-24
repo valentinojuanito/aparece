@@ -109,12 +109,27 @@ def test_conexion_completa_con_pkce(n):
 def test_sin_pkce_si_se_apaga_y_tokens_de_prueba(n, monkeypatch):
     monkeypatch.setenv("MP_RESERVAS_PKCE", "0")
     monkeypatch.setenv("MP_RESERVAS_TOKENS_DE_PRUEBA", "1")
+    with sesion() as s:  # las credenciales de prueba son solo para el de demostración
+        s.get(Negocio, n.uno).demo = True
+        s.commit()
     link = pagos_mp.link_de_conexion(n.uno, ahora=AHORA).link
     assert "code_challenge" not in parametros(link)
     code, state = n.mp.autorizar(link, USUARIO)
     assert pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA).estado_http == 200
     [canje] = pedidos_de_token(n.mp)
     assert "code_verifier" not in canje and canje["test_token"] == "true"
+
+
+def test_un_negocio_real_nunca_se_conecta_con_credenciales_de_prueba(n, monkeypatch):
+    """Si MP_RESERVAS_TOKENS_DE_PRUEBA queda prendida después del ensayo, un negocio real se conecta igual con
+    credenciales de verdad: con las de prueba, sus turnos se confirmaban con tarjetas de prueba, que son públicas."""
+    monkeypatch.setenv("MP_RESERVAS_TOKENS_DE_PRUEBA", "1")
+    link = pagos_mp.link_de_conexion(n.uno, ahora=AHORA).link
+    code, state = n.mp.autorizar(link, USUARIO)
+    assert pagos_mp.recibir_vuelta(code=code, state=state, ahora=AHORA).estado_http == 200
+    [canje] = pedidos_de_token(n.mp)
+    assert "test_token" not in canje
+    assert negocio(n.uno).mp_user_id == USUARIO
 
 
 def test_la_direccion_de_autorizacion_se_puede_cambiar_solo_por_una_de_mercado_pago(n, monkeypatch):
@@ -551,7 +566,8 @@ def test_el_panel_pide_la_clave(n, cliente, monkeypatch):
 def test_con_una_admin_clave_corta_el_panel_de_reservas_no_abre(n, cliente, monkeypatch, clave):
     """Ronda 3 de la revisión del día 5: la misma ADMIN_CLAVE se prueba sin tope en /api/acceso (el panel de
     siempre), así que una clave elegida a mano se puede adivinar ahí y usar acá, donde decide en qué cuenta se cobran
-    las señas. Con menos de 32 caracteres el panel de reservas no abre ni con la clave correcta, y lo dice."""
+    las señas. Con menos de 32 caracteres el panel de reservas no abre ni con la clave correcta. Dice que hay que
+    revisar ADMIN_CLAVE, sin decir si falta o si es corta (revisión de seguridad del 24/12): eso queda en el log."""
     monkeypatch.setenv("ADMIN_CLAVE", clave)
     ruta = f"/api/reservas/admin/negocios/{n.uno}/mercadopago"
     for respuesta in (cliente.post(ruta + "/conexion", headers={"X-Clave": clave}),
@@ -561,7 +577,7 @@ def test_con_una_admin_clave_corta_el_panel_de_reservas_no_abre(n, cliente, monk
                       cliente.get("/api/reservas/admin/envios", headers={"X-Clave": clave}),
                       cliente.post("/api/reservas/admin/reservas/r_no_existe/cancelacion", headers={"X-Clave": clave})):
         assert respuesta.status_code == 503
-        assert "ADMIN_CLAVE" in respuesta.json()["detail"] and "32 caracteres" in respuesta.json()["detail"]
+        assert "ADMIN_CLAVE" in respuesta.json()["detail"] and "32" not in respuesta.json()["detail"]
         assert clave not in respuesta.text
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(ConexionMP)) == 0  # no se pidió ningún link de conexión

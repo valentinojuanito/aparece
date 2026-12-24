@@ -123,7 +123,7 @@ class EstadoCobro:
     moneda: str | None
     cobrador: str | None  # la cuenta que cobró
     pagado: datetime | None
-    de_prueba: bool = False  # plata de mentira que en este entorno no vale
+    de_prueba: bool = False  # plata de mentira (una cuenta de prueba); si vale, lo dice vale_plata_de_prueba()
 
 
 @dataclass(frozen=True)
@@ -252,6 +252,12 @@ class Proveedor(ABC):
     @abstractmethod
     def cobro_el_negocio(self, pago: EstadoCobro, negocio: Negocio) -> bool:
         """¿La plata entró en la cuenta de ese negocio?"""
+
+    def vale_plata_de_prueba(self, negocio: Negocio) -> bool:
+        """¿Un pago hecho con plata de mentira confirma un turno de este negocio? Nunca, salvo que el adaptador lo abra
+        para un negocio de demostración: un turno real no se confirma sin plata de verdad, esté como esté configurado
+        el servicio."""
+        return False
 
     # La conexión (el panel y la página adonde vuelve el dueño)
 

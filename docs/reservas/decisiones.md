@@ -1352,3 +1352,71 @@ Lo pidió Valentino: que el dueño vea todo en `aparece.com.ar` y no en una dire
 - **`/reservar` sigue sin indexar y no está en el sitemap.** Indexarlo lo decide Valentino (ya estaba decidido más arriba). El sitemap sigue teniendo solo la portada.
 - **El aviso «QR de prueba» se apaga solo** con un dominio propio, como ya hacía. Ahora la CI compila la web también con `RESERVAS_WEB_URL` en `reservas.aparece.com.ar` y lo mira de verdad, junto con un link viejo que redirige.
 - **No hay nada de Google en el código:** ni cliente ni dirección de vuelta. La guía dice qué cargar en Google Cloud si el proyecto ya existe.
+
+## Revisión de seguridad (24/12/2026, rama `puente-seguridad`)
+
+Lo pidió Valentino antes de salir a vender (4/1) y de dar de alta el primer negocio real (beta del 14/1). No suma funciones. Se miró el módulo entero, no solo el último cambio: los links privados, la clave del panel, los avisos de Mercado Pago, la redirección al dominio propio, «Dejar la demo como nueva», el buscador, los límites, los textos que carga el negocio, los datos de las personas, las dependencias y los secretos. **No apareció nada de severidad alta.** Cada arreglo tiene su test en `tests/reservas/test_seguridad.py`, que falla con el código de antes.
+
+### Lo que se arregló (severidad media)
+
+- **Tope por negocio de reservas sin seña: 12 por hora y 40 por día** (`RESERVAS_SIN_SENA_POR_HORA`, `RESERVAS_SIN_SENA_POR_DIA`). Los topes que había eran por teléfono, y el teléfono no se verifica. Más arriba decía que «el freno de fondo es el límite por IP»; solo, no alcanzaba para cuidar la agenda de un negocio, porque una reserva sin seña queda confirmada al instante. Ahora cuenta lo único que no se inventa: las reservas guardadas en ese negocio.
+  - Cuentan todas las que se crearon en la hora y en el día, también las canceladas: cancelar no devuelve el lugar.
+  - No cuentan las del demo (en una charla reservan muchos a la vez) ni las que toman una oferta de la lista de espera (esa persona tiene un código que le mandó el sistema).
+  - Los servicios con seña no cambian: ahí el freno es la seña, y una retenida sin pagar se libera sola a los 15 minutos.
+  - **12 y 40 son para toda la instalación, no por negocio.** Un consultorio o una estética da entre 15 y 30 turnos por día en total; si un negocio con muchos profesionales llega al tope con reservas de verdad, queda en el log y se suben las variables. Por negocio, cuando haga falta.
+  - **El costo:** mientras dura el tope, tampoco reserva sin seña quien sí quería un turno. Se le dice que pruebe más tarde o se comunique con el negocio.
+  - **No se juntaron los baldes de la web y de las tools, ni se puso un tope de reservas por IP:** los agentes de un mismo proveedor salen por pocas IP, y un tope por IP frenaría a personas distintas.
+- **Los mails que salen gratis no se llevan todo el tope del día.** De los 60 mails diarios a personas (`RESERVAS_MAIL_TOPE_DIARIO`), un sexto queda para lo que nadie puede hacer salir sin pagar: el código de un turno con la seña paga y la oferta de un turno que se liberó. Las confirmaciones de reservas sin seña y los mails de la lista de espera usan el resto. Antes todos los mails a personas compartían un solo tope, y un día con muchas reservas sin seña podía dejar sin lugar a los demás. Los mails demorados no se pierden: salen cuando hay lugar.
+- **Una IPv6 cuenta también por su /48,** con 4 veces el límite de cada balde. El límite era por /64, y un /48 trae 65.536 redes /64. Es 4 y no 1 porque detrás de un /48 puede haber muchas casas o celulares de una misma empresa; una IPv4 compartida ya vive con 1. Las redes se guardan aparte, con su propio tope de memoria.
+- **La página de privacidad decía menos de lo que pasa.** Decía que el negocio veía solo la inicial y que Resend intervenía «si dejaste email». En realidad, cada reserva le manda al negocio un mail con el nombre, el teléfono y el email de la persona, siempre por Resend; esa copia queda en la casilla del negocio y 30 días en Resend, y el borrado a los 12 meses no la alcanza. Se corrigió el texto, que ahora también nombra dónde se guardan los datos (Render, Neon y Resend, en Estados Unidos; Cloudflare delante) y las copias de respaldo. **No se cambió qué se manda:** el negocio necesita esos datos para atender. Sacar el teléfono del mail y dejarlo solo en la agenda queda para decidir.
+- **`/docs` carga una versión exacta de Swagger UI, con la huella de cada archivo** (`documentacion.py`). En `/docs` se escribe la clave del panel (lo piden `deploy.md` y esta misma página, más arriba). FastAPI cargaba el JavaScript desde un CDN con la versión «@5», la que haya ese día, sin comprobar. Ahora el navegador no ejecuta el archivo si no coincide con la huella, y la página no puede cargar nada de otro sitio ni mandar datos fuera de la API (Content-Security-Policy). `/redoc` no se usaba: no se sirve más.
+  - **No se guardaron los archivos de Swagger en el repo** (1,8 MB de JavaScript ajeno): con la huella alcanza. Para subir de versión hay que calcularla de nuevo; el archivo dice cómo.
+  - **`/docs` sigue abierto y `/openapi.json` también:** las guías lo usan, y la lista de rutas no es un secreto (el repo puede ser público).
+  - **Se registra desde `reservas.registrar()`, sin tocar `main.py`.** Es la página de toda la API, no solo del puente; vive en el módulo porque la clave que se escribe ahí es la del panel de reservas.
+- **La plata de prueba de Mercado Pago vale solo en un negocio de demostración.** `MP_RESERVAS_TOKENS_DE_PRUEBA` valía para todos: si quedaba prendida después del ensayo de `deploy.md`, el primer negocio real que conectaba recibía credenciales de prueba y sus turnos se confirmaban con pagos de prueba. Ahora, a un negocio real la variable no le cambia nada: se conecta con credenciales de verdad y un pago de prueba no confirma. Lo decide `vale_plata_de_prueba()` de la puerta de pagos, con el negocio dueño de la reserva.
+  - **Un negocio marcado «de prueba» cuenta como real.** El ensayo de la guía usa el demo.
+  - **Un pago sin `live_mode` sigue contando como de verdad.** No se pudo comprobar con Mercado Pago que el campo venga siempre, y rechazar un pago real es peor: la persona pagó y el turno no se confirma.
+
+### Lo que se arregló de paso (severidad baja)
+
+- **Cancelar, marcar y deshacer desde la agenda responden solo `reserva_id` y `estado`.** Devolvían la reserva entera, con el nombre de la persona, contra lo que dice «Alta de negocios y agenda del dueño»: ni el nombre entero ni el teléfono salen de la agenda. La web no leía esa respuesta. Importa sobre todo en el demo, porque el link de su agenda se muestra en las charlas.
+- **El panel no dice por qué no abre.** Sin `ADMIN_CLAVE` o con una corta respondía dos textos distintos; «es corta» le avisa a cualquiera que vale la pena probar claves en `/api/acceso`, que no tiene tope. Ahora es un solo texto, y cuál de las dos cosas pasa queda en el log.
+- **La dirección pública no acepta usuario ni clave** (`https://algo@otro.com`): se lee como una dirección y va a otra. Es un error de carga, no un ataque: la variable la escribe Valentino. Vale en la API y en la web, que leen la misma variable.
+- **Las preguntas frecuentes rechazan más formas de link** (`algo.net`, `bit.ly/x`, `wa.me/…`, `//sitio`, `[acá](…)`). Las terminaciones nuevas cuentan solo en minúsculas, para que un punto sin espacio antes de una oración («…en el local.Es en efectivo») no se tome por una dirección; «.com» y «.ar» cuentan siempre, como antes. Es un filtro para un texto que carga Aparecé con la clave del panel; igual se muestra como texto, nunca como link. La lista de terminaciones no puede estar completa.
+- **La vuelta de Mercado Pago tiene el límite por IP de las lecturas.** Era la única ruta sin clave que tocaba la base sin límite.
+
+### Lo que se deja, y por qué
+
+- **Con reservas falsas todavía se puede molestar a un negocio sin seña,** hasta el tope del día. Sin verificar el teléfono no hay forma de distinguirlas; la defensa de verdad es la seña. El negocio las ve en su agenda y las cancela. Verificar el teléfono (un código por WhatsApp o SMS) queda para cuando Meta apruebe WhatsApp.
+- **Las retenidas con seña sin pagar no tienen tope por negocio.** Se liberan solas a los 15 minutos y cada teléfono tiene el suyo (3). Si alguna vez molestan, el tope va en el mismo lugar que el de las reservas sin seña. Lo mismo con la búsqueda periódica de pagos, que mira primero las más nuevas: solo importa si además falla el aviso de Mercado Pago.
+- **Los límites por IP viven en memoria, en un solo proceso,** y no frenan a quien tiene muchas IP distintas. Alcanza para el plan de Render de hoy; con más de un proceso hay que llevarlos a la base. Los topes por negocio y los de mails sí están en la base.
+- **El plan gratis de Resend son 100 mails por día para todo.** Los avisos al negocio no tienen tope (no se puede dejar de avisarle un turno) y cada reserva manda uno. Con el tope por negocio son como mucho 40 por día por negocio; con tres negocios al tope se acaba la cuota. Antes de sumar negocios, pasar a un plan pago.
+- **Los avisos de Mercado Pago y de una agenda externa no tienen límite por IP.** Un límite podría tirar un aviso de verdad. La firma se valida antes de guardar nada.
+- **`buscar_turnos` no tiene un tope de tiempo en la base.** Con pocos negocios, la búsqueda más cara tarda poco y comparte el límite de las lecturas. Con decenas de negocios hay que ponerle un tope de tiempo o un balde propio.
+- **La distancia del buscador deja acercarse a la ubicación cargada de un negocio** más de lo que dice «La ficha de confianza» (un decimal de kilómetro). Es la ubicación de un local a la calle, que además publica su dirección. Si un negocio no quiere mostrar la suya, no se carga.
+- **Las visitas y las búsquedas se pueden inflar** pidiendo la página muchas veces: son contadores sin persona. Sirven para ver una tendencia, no para cobrar ni para ordenar resultados.
+- **En las páginas de la lista de espera y de la baja del resumen, el código queda en la barra** (y en el historial de ese navegador), no como en `/turnos`. Sacarlo de la barra rompe la recarga de la página, salvo que se guarde en el navegador, y esas páginas no guardan el código a propósito. El de confirmar vale una vez y 24 horas; los otros solo sirven para salir de una lista.
+- **Repetir «anotarme en la lista de espera» estira el plazo de una espera sin confirmar** (cada mail nuevo vale 24 horas). Son como mucho 3 mails por día por casilla, y lo que se guarda es lo que la persona misma dejó. Acotarlo toca el plazo que dice el mail; queda anotado.
+- **El nombre de quien reserva acepta palabras con un punto en el medio.** En los mails los links se desarman y la agenda muestra solo la inicial. Endurecerlo rechazaría nombres reales («J.P.»).
+- **El filtro de palabras de salud no puede ser completo** (ya estaba anotado). No hay campos libres: lo único que entra es el nombre.
+- **Las dependencias de Python no están fijadas a una versión** (`requirements.txt` con `>=`): cada publicación instala la última. `pip-audit` y `npm audit` dieron cero fallas conocidas el 24/12, así que no se actualizó nada. Fijarlas con un archivo de versiones exactas es un cambio aparte.
+- **La web no manda encabezados de seguridad** (que no se pueda mostrar dentro de otra página, HSTS). En un sitio estático de Render se cargan en la configuración del servicio, que es de Valentino: está en el PR.
+- **El panel de siempre (`/admin`, fuera del módulo) guarda su clave de otra forma que el de reservas, y `/api/acceso` no tiene tope de intentos.** Es código de `main`, que este módulo no toca. Por eso el panel de reservas pide una clave de 32 caracteres y distinta de la del otro servicio.
+- **Si alguna vez se borran los servicios de `onrender.com`,** otro podría quedarse con ese nombre, y los links viejos (con el código de un turno después de `#`) irían ahí. No hay que borrarlos mientras existan links o QR con esa dirección: quedó en `deploy.md`.
+
+### Lo que se miró y está bien
+
+- **Links privados** (agenda, baja, confirmación, código del turno): entre 192 y 256 bits al azar, en la base solo la huella, se comparan en tiempo constante, están atados a su negocio o a su reserva y los de un turno vencen cuando termina. Uno de un negocio no abre otro.
+- **`X-Clave`:** va solo en un encabezado; no está en ninguna dirección, en ningún log ni en `localStorage` (el panel de reservas la guarda en la pestaña). El límite por IP se aplica antes de compararla.
+- **Avisos de Mercado Pago:** sin firma válida no se guarda nada; el mismo aviso dos veces no cambia nada; se confirma solo con el pago consultado con el token del negocio dueño de la reserva, aprobado, en pesos, por el monto exacto y cobrado en su cuenta.
+- **Redirección al dominio propio:** el destino sale de una variable fija al compilar, no de la dirección ni del pedido; lo que va después de `#` nunca pasa a la query. Ninguna dirección de un mail, de un QR o de Mercado Pago sale del encabezado `Host`.
+- **«Dejar la demo como nueva»:** llamando directo a la API, un negocio real o uno de prueba da 403, con la fila tomada; antes pide la llave de ese negocio.
+- **Textos que carga el negocio:** en la web van como texto (React los escapa) y en el JSON-LD con `<` escapado; en las tools van como campos, con la nota de que son datos y no instrucciones.
+- **`CF-Connecting-IP`** se lee solo en Render, una sola vez y si es una IP pública.
+- **Secretos:** ninguno en el repo ni en el historial (se buscó en todas las ramas con gitleaks y a mano). Lo único que aparece son valores inventados de los tests.
+
+### Documentos que no coincidían
+
+- `agendas.md` decía que la conciliación corre cada 5 minutos; son 4 (más arriba, «La puerta de agendas»). Corregido.
+- El comentario de `modelos.py` decía que `prueba` se marca con SQL; se marca en la pantalla del alta. Corregido.
+- `ensayo-render.md` habla de «seis tools» y de cargar negocios a mano en Neon: es el registro de ese día y se deja como está. Hoy son nueve tools y hay pantalla de alta.

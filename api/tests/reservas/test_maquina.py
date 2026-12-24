@@ -791,9 +791,11 @@ def cuantas_entran(kine, dia, nombre, telefono):
     return entraron
 
 
-def test_el_tope_sin_sena_no_cuenta_los_turnos_que_ese_telefono_tiene_a_otro_nombre(kine):
+def test_el_tope_sin_sena_no_cuenta_los_turnos_que_ese_telefono_tiene_a_otro_nombre(kine, monkeypatch):
     """El teléfono no se verifica. Si el tope contara todos los turnos del teléfono, quien solo sabe el número de otra
     persona se enteraría de cuántos turnos tiene ella en ese negocio: 5 menos los que le dejan sacar."""
+    # Son 15 reservas sin seña en un rato en el mismo negocio: acá se mira el tope por teléfono, no el del negocio.
+    monkeypatch.setenv("RESERVAS_SIN_SENA_POR_HORA", "100")
     for hora in SEIS_HORAS[:2]:
         en_kine(kine, LUNES, hora, "Vera Gómez")
     # Con otro nombre y el teléfono de Vera entran las mismas que con un teléfono que no tiene ningún turno.

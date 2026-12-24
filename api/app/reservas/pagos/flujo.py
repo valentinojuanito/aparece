@@ -324,7 +324,7 @@ def _aplicar_pago(pago_id: str, pago: EstadoCobro, permiso: Permiso, momento: da
         return "pago_distinto"
     if not proveedor.cobro_el_negocio(pago, duenio):
         return "cobrador_distinto"  # la plata no está en la cuenta del negocio: no se confirma ni se le avisa
-    if pago.de_prueba:
+    if pago.de_prueba and not proveedor.vale_plata_de_prueba(duenio):
         return "pago_de_prueba"
     if pago.moneda != MONEDA:
         _avisar_una_vez(reserva, "pago_no_coincide", pago_id)

@@ -47,6 +47,11 @@ class AjustesReservas:
     # solo lee en /api/reservas. Más alto: por una misma IP pueden llegar muchas personas (la nube de un proveedor de
     # agentes, el wifi de un negocio), cada reserva lleva varias lecturas y la página que espera un pago consulta seguido.
     mcp_lecturas_por_minuto: int
+    # Cuántas reservas sin seña toma un negocio real por hora y por día, sumando la web y los agentes. Las reservas sin
+    # seña quedan confirmadas al instante y el teléfono no se verifica: es el freno que cuida la agenda de cada negocio
+    # (ver reservas._frenar_si_llueven). El demo no lo tiene.
+    sin_sena_por_hora: int
+    sin_sena_por_dia: int
 
 
 def ajustes() -> AjustesReservas:
@@ -57,6 +62,8 @@ def ajustes() -> AjustesReservas:
         minutos_retencion=_entero("RESERVAS_MINUTOS_RETENCION", 15, MINIMO_RETENCION, 24 * 60),
         mcp_llamadas_por_minuto=_entero("RESERVAS_MCP_LLAMADAS_POR_MINUTO", 30, 1, 100_000),
         mcp_lecturas_por_minuto=_entero("RESERVAS_MCP_LECTURAS_POR_MINUTO", 120, 1, 100_000),
+        sin_sena_por_hora=_entero("RESERVAS_SIN_SENA_POR_HORA", 12, 1, 100_000),
+        sin_sena_por_dia=_entero("RESERVAS_SIN_SENA_POR_DIA", 40, 1, 100_000),
     )
 
 

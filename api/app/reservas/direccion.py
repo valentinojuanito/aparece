@@ -40,6 +40,10 @@ def web_url() -> str | None:
         return None
     if partes.query or partes.fragment or not partes.hostname:
         return None
+    if partes.username is not None or partes.password is not None or "@" in partes.netloc:
+        # «https://reservas.aparece.com.ar@otro.com» se lee como nuestro y va a otro sitio: el host es lo que sigue a la
+        # arroba. Una dirección pública no lleva usuario ni clave.
+        return None
     if partes.scheme == "https" or (partes.scheme == "http" and partes.hostname in ("localhost", "127.0.0.1")):
         return url
     return None
