@@ -50,9 +50,9 @@ def test_limpieza_dental_no_trae_una_limpieza_facial():
 
 
 def test_sin_sinonimo_se_busca_por_las_palabras_del_nombre_y_la_categoria_que_nombre_el_texto():
-    pedido = interpretar("un turno con el dentista para un implante")
-    assert (pedido.categoria, pedido.conocido, pedido.palabras) == ("odontologia", None, ("implante",))
-    assert pedido.le_sirve("Implante dental") and not pedido.le_sirve("Consulta")
+    pedido = interpretar("un turno con el dentista para unas carillas")
+    assert (pedido.categoria, pedido.conocido, pedido.palabras) == ("odontologia", None, ("carillas",))
+    assert pedido.le_sirve("Carillas de porcelana") and not pedido.le_sirve("Consulta")
     suelto = interpretar("limpieza")  # sola, no dice de qué: en cualquier categoría
     assert suelto.categoria is None and suelto.le_sirve("Limpieza facial") and suelto.le_sirve("Limpieza")
     assert interpretar("dentista").palabras == ()  # solo la categoría: sirve cualquier servicio de esa categoría
@@ -60,13 +60,14 @@ def test_sin_sinonimo_se_busca_por_las_palabras_del_nombre_y_la_categoria_que_no
 
 def test_unias_con_enie_no_es_el_articulo_unas():
     assert interpretar("uñas").palabras == ("unas",) and interpretar("uñas").le_sirve("Uñas esculpidas")
-    assert interpretar("UÑAS semipermanentes").palabras == ("unas", "semipermanentes")
+    assert interpretar("UÑAS francesas").palabras == ("unas", "francesas")
+    assert interpretar("UÑAS semipermanentes").conocido.clave == "manos"  # desde puente-precision es una manera conocida
     assert interpretar("un\u0303as").palabras == ("unas",)  # la eñe escrita en dos partes
     assert interpretar("uñas esculpidas").conocido.clave == "manos"  # la manera conocida sigue valiendo
     # Sin eñe es el artículo, y no se busca en el nombre. «mañana» tampoco: no dice qué servicio es.
     assert interpretar("quiero unas extensiones").palabras == ("extensiones",)
     assert interpretar("unas mechas").conocido.clave == "color"
-    assert interpretar("turno mañana para un implante").palabras == ("implante",)
+    assert interpretar("turno mañana para unas carillas").palabras == ("carillas",)
 
 
 def test_un_servicio_conocido_puede_ofrecerse_en_mas_de_una_categoria():

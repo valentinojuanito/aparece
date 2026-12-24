@@ -29,6 +29,7 @@ from sqlalchemy import and_, or_, select
 from .ajustes import ajustes
 from ..db import sesion
 from . import catalogo, categorias, disponibilidad, ficha, listas, politica, reservas
+from . import pedido as pedido_escrito
 from .agendas import flujo, fuentes
 from .agendas.base import AgendaCaida
 from .disponibilidad import (
@@ -55,6 +56,7 @@ KM_POR_GRADO = 111.195  # un grado de latitud, con la Tierra de 6.371 km de radi
 
 # Minutos desde la medianoche de Buenos Aires: [desde, hasta).
 FRANJAS = {"manana": (0, 12 * 60), "tarde": (12 * 60, 18 * 60), "noche": (18 * 60, 24 * 60)}
+_BORDES = frozenset((0, 12 * 60, 18 * 60, 24 * 60))  # donde empieza o termina una franja
 _FRANJA_EN_PALABRAS = {"manana": "a la mañana", "tarde": "a la tarde", "noche": "a la noche"}
 _OTRAS_MANERAS_DE_LA_LOCALIDAD = {"caba": ("capital federal", "ciudad autonoma de buenos aires")}
 
@@ -156,6 +158,9 @@ class Entendido(BaseModel):
     localidad: str | None
     barrio: str | None
     franja: str | None
+    hora_desde: str | None = Field(None, description="«19:00»: solo horarios desde esa hora, si el pedido lo dijo "
+                                                     "(«después de las 7 de la tarde») y no coincide justo con una franja.")
+    hora_hasta: str | None = Field(None, description="«10:00»: solo horarios que empiezan antes de esa hora.")
     demo: bool = Field(description="true: se buscó solo entre los negocios de demostración.")
 
 
@@ -199,6 +204,19 @@ class _Busqueda:
     precio_maximo: int | None
     limite: int
     momento: datetime
+    horas: tuple[int, int] | None = None  # minutos del día [desde, hasta): la franja o lo que dijo el texto
+
+    @property
+    def a_que_hora(self) -> str:
+        """«a la tarde», «desde las 19:00», «antes de las 10:00»: para los textos. Vacío si no se pidió una hora."""
+        if self.horas is None:
+            return ""
+        if self.franja and self.horas == FRANJAS[self.franja]:
+            return _FRANJA_EN_PALABRAS[self.franja]
+        desde, hasta = self.horas
+        if desde and hasta < 24 * 60:
+            return f"entre las {_hhmm(desde)} y las {_hhmm(hasta)}"
+        return f"desde las {_hhmm(desde)}" if desde else f"antes de las {_hhmm(hasta)}"
 
     @property
     def hoy(self) -> date:
@@ -255,9 +273,20 @@ def _lugares(barrio: str) -> tuple[tuple[str, str | None], ...]:
     return encontrados
 
 
+def _hhmm(minutos: int) -> str:
+    return f"{minutos // 60:02d}:{minutos % 60:02d}"
+
+
 def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, precio_maximo, limite,
           momento: datetime) -> _Busqueda:
-    texto = _texto(que, "que")
+    hoy = momento.astimezone(ZONA_HORARIA).date()
+    # «que» puede traer el pedido entero («limpieza dental en Palermo mañana a la tarde»): pedido.py separa la zona, los
+    # días y las horas, y lo que queda es el servicio. Los filtros que vienen aparte valen más que lo que diga el texto.
+    try:
+        leido = pedido_escrito.leer(_texto(que, "que"), hoy)
+    except pedido_escrito.Rechazo as rechazo:
+        raise DatoInvalido(str(rechazo)) from None
+    texto = leido.que
     pedida = _texto(categoria, "categoria")
     de_la_lista = categorias.de_la_lista(pedida) if pedida else None
     if pedida and de_la_lista is None:
@@ -276,9 +305,11 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     if radio is not None and latitud is None:
         raise DatoInvalido("«radio_km» va junto con «lat» y «lng».")
 
-    hoy = momento.astimezone(ZONA_HORARIA).date()
     ultimo = _dia(hasta, "hasta")
-    primero = _dia(desde, "desde") or (min(hoy, ultimo) if ultimo else hoy)
+    primero = _dia(desde, "desde")
+    if primero is None and ultimo is None:
+        primero, ultimo = leido.desde, leido.hasta
+    primero = primero or (min(hoy, ultimo) if ultimo else hoy)
     por_defecto = timedelta(days=DIAS_POR_DEFECTO - 1)
     ultimo = ultimo or min(primero, date.max - por_defecto) + por_defecto
     if ultimo < primero:
@@ -289,11 +320,16 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     tramo = categorias.normal(_texto(franja, "franja")) or None
     if tramo is not None and tramo not in FRANJAS:
         raise DatoInvalido("«franja» es manana, tarde o noche (hasta las 12, de 12 a 18 y desde las 18).")
+    horas = FRANJAS[tramo] if tramo else None
+    if tramo is None and (leido.hora_desde is not None or leido.hora_hasta is not None):
+        horas = (leido.hora_desde or 0, leido.hora_hasta if leido.hora_hasta is not None else 24 * 60)
+        # La franja que contiene todo lo pedido, si hay una: «después de las 6» es «noche».
+        tramo = next((nombre for nombre, (a, b) in FRANJAS.items() if a <= horas[0] and horas[1] <= b), None)
     return _Busqueda(
-        pedido=pedido, lugares=_lugares(donde) if donde else (),
+        pedido=pedido, lugares=_lugares(donde) if donde else (() if latitud is not None else leido.lugares),
         punto=None if latitud is None else (latitud, longitud),
         radio=None if latitud is None else (radio or RADIO_POR_DEFECTO_KM),
-        desde=primero, hasta=ultimo, franja=tramo,
+        desde=primero, hasta=ultimo, franja=tramo, horas=horas,
         precio_maximo=_entero(precio_maximo, "precio_maximo", 1, PRECIO_MAXIMO),
         limite=_entero(limite, "limite", 1, LIMITE_MAXIMO) or LIMITE_POR_DEFECTO, momento=momento)
 
@@ -408,10 +444,10 @@ def _horarios(c: _Candidato, desde: date, hasta: date, momento: datetime) -> lis
     return [primeros[inicio] for inicio in sorted(primeros)]
 
 
-def _en_franja(horarios: list[Horario], franja: str | None) -> list[Horario]:
-    if franja is None:
+def _en_franja(horarios: list[Horario], horas: tuple[int, int] | None) -> list[Horario]:
+    if horas is None:
         return horarios
-    desde, hasta = FRANJAS[franja]
+    desde, hasta = horas
     return [h for h in horarios
             if desde <= (local := h.inicio.astimezone(ZONA_HORARIA)).hour * 60 + local.minute < hasta]
 
@@ -426,7 +462,7 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
             for candidato in grupo:
                 if candidato.se_puede_reservar:
                     candidato.horarios = _horarios(candidato, desde, hasta, b.momento)
-                    candidato.en_franja = _en_franja(candidato.horarios, b.franja)
+                    candidato.en_franja = _en_franja(candidato.horarios, b.horas)
         except AgendaCaida:
             if omitidos is not None:
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
@@ -510,15 +546,15 @@ def _primero_con_turnos(b: _Busqueda, grupos: list[list[_Candidato]]) -> _Candid
 def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
     """Qué se encuentra cambiando un solo filtro y dejando los demás. Cada una sale de mirar agendas de verdad."""
     sugerencias = []
-    franja = f" {_FRANJA_EN_PALABRAS[b.franja]}" if b.franja else ""
+    franja = f" {b.a_que_hora}" if b.horas else ""
     reservables = [c for c in mirados if c.se_puede_reservar]
 
-    if b.franja:
+    if b.horas:
         con_horarios = [c.horarios[0].inicio for c in reservables if c.horarios]
         if con_horarios:
             sugerencias.append(Sugerencia(
                 filtro="franja", probar_con={"franja": None},
-                texto=(f"Sin pedir que sea {_FRANJA_EN_PALABRAS[b.franja]} hay turnos esos días: el primero, "
+                texto=(f"Sin pedir que sea {b.a_que_hora} hay turnos esos días: el primero, "
                        f"{_cuando(min(con_horarios))}.")))
 
     reservable_hasta = b.hoy + timedelta(days=ajustes().dias_adelante)
@@ -562,10 +598,19 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
     if en_la_localidad:
         localidad = next(iter(localidades))
         grupos, _ = _por_negocio(b, [c for c in en_la_localidad if c.se_puede_reservar], TOPE_POR_SUGERENCIA)
-        barrios = sorted({listas.nombre_del_barrio(localidad, c.negocio.barrio)
-                          for c in _mirar(b, grupos, b.desde, b.hasta) if c.en_franja} - {None},
+        con_turnos = {c.negocio.barrio for c in _mirar(b, grupos, b.desde, b.hasta) if c.en_franja}
+        # Si se pidió un solo barrio y alguno de los que lo tocan tiene turnos, se sugieren esos primero.
+        pedido_ = next(iter(pedidos)) if len(pedidos) == 1 else None
+        al_lado = [listas.nombre_del_barrio(localidad, barrio) for barrio in listas.vecinos(localidad, pedido_)
+                   if barrio in con_turnos][:3]
+        barrios = sorted({listas.nombre_del_barrio(localidad, barrio) for barrio in con_turnos} - {None},
                          key=categorias.normal)[:3]
-        if barrios:
+        if al_lado:
+            nombres = al_lado[0] if len(al_lado) == 1 else ", ".join(al_lado[:-1]) + " y " + al_lado[-1]
+            sugerencias.append(Sugerencia(
+                filtro="barrio", probar_con={"barrio": f"{al_lado[0]}, {listas.LOCALIDADES[localidad]}"},
+                texto=f"Hay turnos en barrios vecinos de {listas.nombre_del_barrio(localidad, pedido_)}: {nombres}."))
+        elif barrios:
             nombres = barrios[0] if len(barrios) == 1 else ", ".join(barrios[:-1]) + " y " + barrios[-1]
             sugerencias.append(Sugerencia(
                 filtro="barrio", probar_con={"barrio": listas.LOCALIDADES[localidad]},
@@ -689,7 +734,10 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         zona_horaria=ZONA_HORARIA.key, hoy=b.hoy, desde=b.desde, hasta=b.hasta,
         entendido=Entendido(categoria=b.pedido.categoria, servicio=b.pedido.conocido.clave if b.pedido.conocido else None,
                             palabras=list(b.pedido.palabras), localidad=lugares.pop() if len(lugares) == 1 else None,
-                            barrio=barrios.pop() if len(barrios) == 1 else None, franja=b.franja, demo=b.pedido.demo),
+                            barrio=barrios.pop() if len(barrios) == 1 else None, franja=b.franja,
+                            hora_desde=_hhmm(b.horas[0]) if b.horas and b.horas[0] not in _BORDES else None,
+                            hora_hasta=_hhmm(b.horas[1]) if b.horas and b.horas[1] not in _BORDES else None,
+                            demo=b.pedido.demo),
         opciones=opciones, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),
                                           servicio_id=c.servicio.id, servicio=limpiar(c.servicio.nombre),

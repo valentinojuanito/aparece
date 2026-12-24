@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import bloqueos, buscador, disponibilidad, reservas
+from app.reservas import bloqueos, buscador, disponibilidad, listas, reservas
 from app.reservas.agendas import flujo, fuentes, panel
 from app.reservas.ajustes import ajustes
 from app.reservas.disponibilidad import DatoInvalido
@@ -216,7 +216,7 @@ def test_la_categoria_y_los_sinonimos(red):
     assert {o.servicio.categoria for o in por_categoria.opciones} == {"odontologia"}
     assert buscar("blanqueamiento").entendido.model_dump() == {
         "categoria": "odontologia", "servicio": "blanqueamiento", "palabras": [], "localidad": None, "barrio": None,
-        "franja": None, "demo": False}
+        "franja": None, "hora_desde": None, "hora_hasta": None, "demo": False}
     with pytest.raises(DatoInvalido, match="no es una categoría"):
         buscar(None, categoria="ferretería")
 
@@ -438,11 +438,30 @@ def test_sin_resultados_por_barrio_dice_en_que_otros_barrios_hay(red):
         consultorio(s, "En Recoleta", barrio="recoleta")
         consultorio(s, "En La Plata", localidad="la-plata", barrio="centro")
         s.commit()
-    r = buscar(barrio="Palermo")
+    # Lejos de los dos: los nombra como «otros barrios» y propone buscar en toda la ciudad.
+    r = buscar(barrio="Mataderos")
     assert r.sin_resultados and [sugerencia.filtro for sugerencia in r.sugerencias] == ["barrio"]
     assert r.sugerencias[0].texto == "Hay turnos en otros barrios de Ciudad de Buenos Aires: Belgrano y Recoleta."
     assert r.sugerencias[0].probar_con == {"barrio": "Ciudad de Buenos Aires"}
     assert len(buscar(barrio="Ciudad de Buenos Aires").opciones) == 2
+
+
+def test_sin_resultados_en_un_barrio_sugiere_primero_los_vecinos_y_nunca_los_ofrece_como_si_fueran_el_pedido(red):
+    with sesion() as s:
+        consultorio(s, "En Belgrano", barrio="belgrano")
+        consultorio(s, "En Flores", barrio="flores")
+        s.commit()
+    r = buscar(barrio="Palermo")  # Belgrano toca a Palermo; Flores no
+    assert r.sin_resultados and r.opciones == []
+    assert [(sugerencia.filtro, sugerencia.texto) for sugerencia in r.sugerencias] == [
+        ("barrio", "Hay turnos en barrios vecinos de Palermo: Belgrano.")]
+    assert r.sugerencias[0].probar_con == {"barrio": "Belgrano, Ciudad de Buenos Aires"}
+    assert [o.negocio for o in buscar(**r.sugerencias[0].probar_con).opciones] == ["En Belgrano"]
+    # La lista de vecinos es pareja y solo nombra barrios de la lista.
+    for localidad, suyos in listas.VECINOS.items():
+        for barrio, vecinos in suyos.items():
+            assert barrio in listas.BARRIOS[localidad] and barrio not in vecinos
+            assert all(barrio in listas.vecinos(localidad, vecino) for vecino in vecinos)
 
 
 def test_sin_nada_que_sugerir_no_inventa(red):

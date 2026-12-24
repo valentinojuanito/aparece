@@ -38,7 +38,20 @@ _MANERAS_DE_LA_CATEGORIA = {
 }
 
 # Las que valen solo como palabra entera: «la nutri» es la nutricionista, pero «nutritivo» no nombra la categoría.
-_PALABRAS_DE_LA_CATEGORIA = {"nutricion": ("nutri", "nutris")}
+_PALABRAS_DE_LA_CATEGORIA = {"nutricion": ("nutri", "nutris"), "kinesiologia": ("kine", "kinesio"),
+                             "odontologia": ("odonto",), "veterinaria": ("vete", "veter"),
+                             "peluqueria": ("pelu",)}
+
+# Las palabras enteras con las que la gente nombra cada categoría: sirven para reconocer una mal escrita («dentsta»,
+# «quinesiologo», «peluqeria») en pedido.py. No deciden nada solas: lo que decide son las maneras de arriba.
+PALABRAS_DE_CATEGORIA = frozenset("""
+    odontologia odontologo odontologa odontologos odontologico odontologica dentista dentistas dental
+    estetica esteticista cosmetologa cosmetologia cosmiatra cosmiatria
+    kinesiologia kinesiologo kinesiologa kinesiologos fisioterapia fisioterapeuta
+    nutricion nutricionista nutricionistas
+    peluqueria peluquero peluquera peluquerias barberia barbero barberias
+    veterinaria veterinario veterinarias veterinarios
+""".split())
 
 
 @dataclass(frozen=True)
@@ -59,14 +72,29 @@ class ServicioConocido:
 # maneras más largas se miran primero («limpieza facial» antes que «limpieza»).
 SERVICIOS_CONOCIDOS = (
     ServicioConocido("limpieza-dental", "odontologia",
-                     ("limpieza dental", "limpieza de dientes", "limpieza bucal", "higiene dental", "profilaxis"),
-                     ("limpieza", "profilaxis", "higiene")),
-    ServicioConocido("blanqueamiento", "odontologia", ("blanqueamiento dental", "blanqueamiento", "blanquear"),
-                     ("blanqueamiento",)),
+                     ("limpieza dental", "limpieza de dientes", "limpieza bucal", "limpieza de boca", "higiene dental",
+                      "higiene bucal", "profilaxis", "sarro", "destartraje", "tartrectomia"),
+                     ("limpieza", "profilaxis", "higiene", "destartraje")),
+    ServicioConocido("blanqueamiento", "odontologia",
+                     ("blanqueamiento dental", "blanqueamiento", "blanquear", "blanquearme"), ("blanqueamiento",)),
     ServicioConocido("consulta-odontologica", "odontologia",
-                     ("consulta odontologica", "consulta dental", "consulta con el dentista", "control dental"),
+                     ("consulta odontologica", "consulta dental", "consulta con el dentista", "consulta con la dentista",
+                      "consulta con el odontologo", "consulta con la odontologa", "control dental",
+                      "control odontologico", "chequeo dental"),
                      ("consulta", "control")),
-    ServicioConocido("ortodoncia", "odontologia", ("ortodoncia", "brackets", "aparatos"), ("ortodoncia", "brackets")),
+    ServicioConocido("ortodoncia", "odontologia", ("ortodoncia", "brackets", "aparatos", "alineadores"),
+                     ("ortodoncia", "brackets", "alineadores")),
+    ServicioConocido("endodoncia", "odontologia",
+                     ("tratamiento de conducto", "tratamiento de conductos", "conducto", "conductos", "endodoncia"),
+                     ("conducto", "endodoncia")),
+    ServicioConocido("extraccion", "odontologia",
+                     ("extraccion dental", "extraccion de muela", "extraccion de muelas", "extraccion", "exodoncia",
+                      "sacarme una muela", "sacarme la muela", "sacarme las muelas", "sacar una muela",
+                      "sacar la muela", "sacar las muelas", "sacarme un diente", "sacar un diente",
+                      "muela de juicio", "muelas de juicio", "muela del juicio", "muelas del juicio"),
+                     ("extraccion", "exodoncia")),
+    ServicioConocido("implantes", "odontologia", ("implante dental", "implantes dentales", "implantes", "implante"),
+                     ("implante",)),
     ServicioConocido("limpieza-facial", "estetica", ("limpieza facial", "limpieza de cutis", "limpieza de cara"),
                      ("limpieza", "facial", "cutis")),
     ServicioConocido("depilacion-laser", "estetica",
@@ -74,25 +102,59 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
     ServicioConocido("cejas", "estetica", ("perfilado de cejas", "cejas"), ("cejas",), tambien=("peluqueria",)),
-    ServicioConocido("manos", "estetica", ("manicura", "manicuria", "esmaltado", "unas esculpidas", "unas de gel"),
-                     ("manicur", "unas", "esmaltado"), tambien=("peluqueria",)),
+    ServicioConocido("pestanas", "estetica",
+                     ("lifting de pestanas", "extensiones de pestanas", "pestanas", "lifting", "lashes"),
+                     ("pestana", "lifting", "lashes"), tambien=("peluqueria",)),
+    ServicioConocido("manos", "estetica",
+                     ("manicura", "manicuria", "manicure", "esmaltado semipermanente", "esmaltado", "semipermanente",
+                      "semi permanente", "semi", "kapping", "capping", "unas esculpidas", "unas de gel",
+                      "unas acrilicas", "unas semipermanentes", "hacerme las unas", "hacer las unas",
+                      "arreglarme las unas", "hacerme las manos", "hacer las manos", "belleza de manos"),
+                     ("manicur", "unas", "esmaltado", "semipermanente", "kapping", "capping", "manos"),
+                     tambien=("peluqueria",)),
+    ServicioConocido("pies", "estetica",
+                     ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
+                      "belleza de pies"),
+                     ("pedicur", "pies"), tambien=("peluqueria",)),
     ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
-    ServicioConocido("corte-de-pelo", "peluqueria", ("corte de pelo", "cortarme el pelo", "corte"), ("corte",),
-                     tambien=("barberia",)),
-    ServicioConocido("color", "peluqueria", ("tintura", "color", "mechas", "reflejos"),
-                     ("tintura", "color", "mechas", "reflejos")),
+    ServicioConocido("alisado", "peluqueria",
+                     ("alisado", "alisarme", "keratina", "queratina", "botox capilar", "shock de keratina"),
+                     ("alisado", "keratina", "queratina", "botox capilar")),
+    ServicioConocido("corte-de-pelo", "peluqueria",
+                     ("corte de pelo", "corte de cabello", "cortarme el pelo", "cortar el pelo", "cortarme", "corte"),
+                     ("corte",), tambien=("barberia",)),
+    ServicioConocido("color", "peluqueria",
+                     ("tintura", "color", "mechas", "reflejos", "balayage", "tenirme", "tenir", "tenido", "tinte",
+                      "decoloracion"),
+                     ("tintura", "color", "mechas", "reflejos", "balayage", "tinte", "decoloracion")),
+    ServicioConocido("peinado", "peluqueria", ("peinado", "peinarme", "brushing"), ("peinado", "brushing")),
     ServicioConocido("tratamiento-capilar", "peluqueria",
                      ("nutricion capilar", "tratamiento capilar", "bano de crema"),
                      ("capilar", "bano de crema"), tambien=("estetica", "barberia")),
-    ServicioConocido("barba", "barberia", ("arreglo de barba", "barba", "afeitado"), ("barba", "afeitado"),
-                     tambien=("peluqueria",)),
+    ServicioConocido("barba", "barberia",
+                     ("arreglo de barba", "perfilado de barba", "corte y barba", "barba", "afeitado", "afeitarme"),
+                     ("barba", "afeitado"), tambien=("peluqueria",)),
     ServicioConocido("sesion-de-kinesiologia", "kinesiologia",
-                     ("sesion de kinesiologia", "sesion de kinesio", "rehabilitacion"), ("sesion", "rehabilitacion")),
+                     ("sesion de kinesiologia", "sesiones de kinesiologia", "sesion de kinesio", "sesiones de kinesio",
+                      "sesion de kine", "sesiones de kine", "rehabilitacion"),
+                     ("sesion", "rehabilitacion")),
     ServicioConocido("consulta-nutricional", "nutricion",
-                     ("consulta nutricional", "consulta con nutricionista", "plan de alimentacion"),
+                     ("consulta nutricional", "consulta con nutricionista", "consulta con la nutricionista",
+                      "consulta con el nutricionista", "plan de alimentacion", "plan alimentario"),
                      ("consulta", "plan")),
-    ServicioConocido("vacunacion", "veterinaria", ("vacunacion", "vacunas", "vacuna"), ("vacuna",)),
-    ServicioConocido("consulta-veterinaria", "veterinaria", ("consulta veterinaria", "consulta con el veterinario"),
+    ServicioConocido("peluqueria-canina", "veterinaria",
+                     ("peluqueria canina", "peluqueria para perros", "bano y corte", "banar al perro",
+                      "banar a la perra"),
+                     ("peluqueria", "bano")),
+    ServicioConocido("castracion", "veterinaria", ("castracion", "castrar", "esterilizacion"),
+                     ("castracion", "esterilizacion")),
+    ServicioConocido("vacunacion", "veterinaria",
+                     ("vacunacion", "vacunas", "vacuna", "vacunar", "vacunarlo", "vacunarla", "antirrabica",
+                      "sextuple", "quintuple", "triple felina"),
+                     ("vacuna", "antirrabica")),
+    ServicioConocido("consulta-veterinaria", "veterinaria",
+                     ("consulta veterinaria", "consulta con el veterinario", "consulta con la veterinaria",
+                      "control veterinario"),
                      ("consulta", "control")),
 )
 
@@ -100,10 +162,20 @@ SERVICIOS_CONOCIDOS = (
 _MANERAS = sorted(((manera, conocido) for conocido in SERVICIOS_CONOCIDOS for manera in conocido.maneras),
                   key=lambda fila: (-len(fila[0]), fila[0]))
 
+_PALABRAS_DE_MANERAS = frozenset(palabra for manera, _ in _MANERAS for palabra in manera.split())
+
 # Palabras que no dicen qué servicio es: no se buscan en el nombre.
 _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos", "unas", "en", "con", "para", "por", "y",
                       "o", "a", "al", "que", "me", "mi", "turno", "turnos", "quiero", "necesito", "busco", "sacar",
-                      "reservar", "cerca", "hoy", "manana"))
+                      "reservar", "cerca", "hoy", "manana",
+                      # Cómo se pide, a quién se lleva y otras palabras que no nombran un servicio (pedido.py).
+                      "hola", "buenas", "gracias", "favor", "porfa", "queria", "quisiera", "necesitaria", "buscando",
+                      "buscame", "conseguime", "tienen", "tenes", "hay", "hora", "horario", "cita", "reserva", "pedir",
+                      "hacerme", "hacer", "ponerme", "poner", "llevar", "traer", "mis", "hijo", "hija", "nene", "nena",
+                      "perro", "perra", "perrito", "perrita", "gato", "gata", "gatito", "gatita", "cachorro",
+                      "cachorra", "urgente", "ya", "lo", "le", "se", "te", "si", "puede", "puedo", "ser", "es", "esta",
+                      "este", "algun", "alguna", "zona", "barrio", "tengo", "como", "cuando", "donde", "sin", "muy",
+                      "mas", "bien", "ir", "ver", "falta", "posible", "antes", "cualquier", "dia", "dias"))
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
@@ -130,6 +202,11 @@ def _categoria_nombrada(palabras: list[str]) -> tuple[str | None, list[str]]:
         if suyas:
             return categoria, [p for p in palabras if p not in suyas]
     return None, palabras
+
+
+def es_del_vocabulario(palabra: str) -> bool:
+    """¿Esa palabra (sin tildes, en minúscula) nombra una categoría o es parte de una manera de pedir un servicio?"""
+    return _categoria_nombrada([palabra])[0] is not None or palabra in _PALABRAS_DE_MANERAS
 
 
 def del_servicio(categoria_guardada: str | None, rubro_del_negocio: str | None) -> str:

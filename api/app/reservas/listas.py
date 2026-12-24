@@ -39,6 +39,70 @@ BARRIOS = {
         "Altos de San Lorenzo", "Melchor Romero", "Abasto", "Lisandro Olmos", "Etcheverry", "El Peligro", "Arana"),
 }
 
+# Qué barrios se tocan. Lo usa el buscador solo para sugerir («hay turnos en barrios vecinos: …») cuando en el barrio
+# pedido no hay: nunca para ofrecer un turno de otro barrio como si fuera del pedido. Escrita a mano, de a pares (así
+# queda pareja: si A toca a B, B toca a A); si falta o sobra un par, se corrige acá.
+_PARES_DE_VECINOS = {
+    "caba": """
+        agronomia:villa-pueyrredon agronomia:parque-chas agronomia:villa-ortuzar agronomia:la-paternal
+        agronomia:villa-del-parque agronomia:villa-devoto almagro:villa-crespo almagro:palermo almagro:recoleta
+        almagro:balvanera almagro:boedo almagro:caballito balvanera:recoleta balvanera:san-cristobal
+        balvanera:monserrat balvanera:san-nicolas barracas:la-boca barracas:san-telmo barracas:constitucion
+        barracas:parque-patricios barracas:nueva-pompeya belgrano:nunez belgrano:coghlan belgrano:villa-urquiza
+        belgrano:villa-ortuzar belgrano:colegiales belgrano:palermo boedo:caballito boedo:parque-chacabuco
+        boedo:nueva-pompeya boedo:parque-patricios boedo:san-cristobal caballito:villa-crespo
+        caballito:parque-chacabuco caballito:flores caballito:villa-general-mitre caballito:la-paternal
+        chacarita:villa-ortuzar chacarita:colegiales chacarita:palermo chacarita:villa-crespo chacarita:la-paternal
+        coghlan:saavedra coghlan:nunez coghlan:villa-urquiza colegiales:palermo colegiales:villa-ortuzar
+        constitucion:monserrat constitucion:san-telmo constitucion:parque-patricios constitucion:san-cristobal
+        flores:parque-chacabuco flores:nueva-pompeya flores:villa-soldati flores:parque-avellaneda flores:floresta
+        flores:villa-santa-rita flores:villa-general-mitre floresta:parque-avellaneda floresta:velez-sarsfield
+        floresta:monte-castro floresta:villa-santa-rita la-boca:san-telmo la-boca:puerto-madero
+        la-paternal:villa-ortuzar la-paternal:villa-crespo la-paternal:villa-general-mitre
+        la-paternal:villa-del-parque liniers:mataderos liniers:villa-luro liniers:versalles mataderos:villa-luro
+        mataderos:parque-avellaneda mataderos:villa-lugano monte-castro:villa-devoto monte-castro:villa-santa-rita
+        monte-castro:velez-sarsfield monte-castro:versalles monte-castro:villa-real monserrat:san-nicolas
+        monserrat:puerto-madero monserrat:san-telmo nueva-pompeya:parque-patricios nueva-pompeya:villa-soldati
+        nueva-pompeya:parque-chacabuco nunez:saavedra palermo:villa-crespo palermo:recoleta
+        parque-avellaneda:villa-soldati parque-avellaneda:villa-lugano parque-avellaneda:villa-luro
+        parque-avellaneda:velez-sarsfield parque-chas:villa-urquiza parque-chas:villa-ortuzar
+        parque-chas:villa-pueyrredon parque-patricios:san-cristobal puerto-madero:retiro puerto-madero:san-nicolas
+        puerto-madero:san-telmo recoleta:retiro recoleta:san-nicolas retiro:san-nicolas saavedra:villa-urquiza
+        velez-sarsfield:villa-luro versalles:villa-real versalles:villa-luro villa-del-parque:villa-devoto
+        villa-del-parque:villa-general-mitre villa-del-parque:villa-santa-rita villa-devoto:villa-pueyrredon
+        villa-devoto:villa-real villa-general-mitre:villa-santa-rita villa-lugano:villa-soldati
+        villa-lugano:villa-riachuelo villa-ortuzar:villa-urquiza villa-pueyrredon:villa-urquiza
+        villa-riachuelo:villa-soldati
+    """,
+    "la-plata": """
+        centro:la-loma centro:barrio-norte centro:meridiano-v centro:el-mondongo barrio-norte:tolosa
+        barrio-norte:hipodromo el-mondongo:hipodromo tolosa:ringuelet ringuelet:gonnet gonnet:city-bell
+        gonnet:gorina gorina:hernandez city-bell:villa-elisa villa-elisa:arturo-segui la-loma:san-carlos
+        san-carlos:los-hornos los-hornos:lisandro-olmos lisandro-olmos:etcheverry meridiano-v:altos-de-san-lorenzo
+        altos-de-san-lorenzo:villa-elvira el-mondongo:villa-elvira melchor-romero:abasto san-carlos:melchor-romero
+    """,
+}
+
+
+def _vecinos() -> dict[str, dict[str, tuple[str, ...]]]:
+    todos: dict[str, dict[str, set[str]]] = {localidad: {} for localidad in _PARES_DE_VECINOS}
+    for localidad, pares in _PARES_DE_VECINOS.items():
+        for par in pares.split():
+            uno, otro = par.split(":")
+            todos[localidad].setdefault(uno, set()).add(otro)
+            todos[localidad].setdefault(otro, set()).add(uno)
+    return {localidad: {barrio: tuple(sorted(suyos)) for barrio, suyos in barrios.items()}
+            for localidad, barrios in todos.items()}
+
+
+VECINOS = _vecinos()
+
+
+def vecinos(localidad: str | None, barrio: str | None) -> tuple[str, ...]:
+    """Los ids de los barrios que tocan a ese, en orden alfabético. Vacío si no está en la lista."""
+    return VECINOS.get(localidad or "", {}).get(barrio or "", ())
+
+
 # «Particular» va primero: es quien paga la consulta de su bolsillo. Las demás, por orden alfabético.
 COBERTURAS = _lista(
     "Particular", "Accord Salud", "Avalian", "Federada Salud", "Galeno", "Hospital Italiano", "IOMA",
