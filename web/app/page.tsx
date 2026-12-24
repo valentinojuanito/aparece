@@ -1,31 +1,38 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LinkDiagnostico } from "@/components/LinkDiagnostico";
-import { LogoAparece, LogoOblicua } from "@/components/Logo";
-import { telefonoLegible } from "@/lib/api";
+import { LinkWhatsApp } from "@/components/LinkWhatsApp";
+import { LogoAparece } from "@/components/Logo";
+import { Escena } from "@/components/portada/Escena";
+import { Formas } from "@/components/portada/Formas";
+import { TuDia } from "@/components/portada/TuDia";
 import { planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
-  NOTA_PRECIOS,
+  MENSAJES,
+  NOTA_PLANES,
   OFERTA_PUBLICA,
-  PRECIOS_AFUERA,
   PREGUNTAS_FRECUENTES,
   RANGO_PRECIOS,
   REDES,
+  RESERVAS_BETA,
   WHATSAPP_PORTADA,
 } from "@/lib/portada";
+import { LINK_CONSULTORIO_DEMO, LINK_PRIVACIDAD_RESERVAS } from "@/lib/reservas";
+import "./portada.css";
 
-// Portada pública de Aparecé (aparece.com.ar). Se vende 100% online: todo lleva a pedir el diagnóstico por WhatsApp.
-// Página estática, sin llamadas a la API: carga al instante aunque la API esté dormida.
+// Portada pública de Aparecé (aparece.com.ar). Se vende 100% online: los botones llevan al WhatsApp de Aparecé, cada uno
+// con su mensaje ya escrito. Página estática, sin llamadas a la API: carga al instante aunque la API esté dormida.
+// Lo que muestra de las reservas son dibujos con los datos del Consultorio Demo, y lo dice. No promete resultados:
+// ni testimonios, ni cifras, ni que la IA vaya a nombrar al negocio.
 
 const DESCRIPCION =
-  "Medimos si ChatGPT, Gemini y Claude recomiendan tu negocio cuando la gente busca en tu zona, y quién aparece en tu lugar. Pedí tu diagnóstico gratis por WhatsApp.";
+  "Tus pacientes reservan desde un link, un QR o hablando con su IA, y vos lo ves en el celular. También medimos si ChatGPT, Gemini y Claude te nombran en tu zona.";
 
 export const metadata: Metadata = {
-  title: "Aparecé · ¿La IA recomienda tu negocio?",
+  title: "Aparecé · Turnos por link, QR o IA para tu consultorio",
   description: DESCRIPCION,
   openGraph: {
-    title: "¿ChatGPT, Gemini y Claude recomiendan tu negocio?",
+    title: "Piden turno. Aparece en tu agenda.",
     description: DESCRIPCION,
     siteName: "Aparecé",
     locale: "es_AR",
@@ -38,23 +45,14 @@ export const metadata: Metadata = {
 
 const LINK_EJEMPLO = `/informe/?id=${ID_EJEMPLO}`;
 
-const PASOS = [
-  {
-    titulo: "Medimos qué responden ChatGPT, Gemini y Claude en tu zona.",
-    detalle: "Con las mismas preguntas que les hace un cliente cuando busca lo que vendés.",
-  },
-  {
-    titulo: "Te mostramos tu puntaje, tus datos y quién sale en tu lugar.",
-    detalle: "En un informe para leer en el celular o bajar en PDF.",
-  },
-  {
-    titulo: "Si querés, arreglamos tu ficha de Google, reseñas y directorios para que te puedan recomendar.",
-    detalle: "Con el plan Gestión. Nunca te pedimos contraseñas.",
-  },
+const MENU = [
+  { texto: "Cómo funciona", ancla: "#como" },
+  { texto: "Tu agenda", ancla: "#agenda" },
+  { texto: "Precios", ancla: "#precios" },
 ];
 
-// Respuesta de muestra, con los negocios inventados del informe de ejemplo.
-const MUESTRA = ["Bodegón Don Ramón", "Pizzería La Esquina", "Café del Bosque", "Verde Bistró"];
+// Los horarios que pasan por el cierre: un adorno, con el del turno nuevo en coral.
+const HORARIOS = ["08:00", "08:30", "09:00", "10:00", "11:00", "11:30", "12:30"];
 
 // Datos estructurados para buscadores y asistentes: quién es Aparecé y sus preguntas frecuentes.
 const URL_SITIO = "https://aparece.com.ar/";
@@ -85,13 +83,16 @@ const DATOS_ESTRUCTURADOS = [
 /** JSON dentro de <script>: se escapa «<» para que ningún texto pueda cerrar la etiqueta. */
 const jsonLd = (datos: unknown) => JSON.stringify(datos).replace(/</g, "\\u003c");
 
-const BOTON_PRINCIPAL =
-  "inline-flex items-center justify-center rounded-full bg-marca px-6 py-3.5 text-center text-[16px] font-semibold text-white shadow-[0_6px_18px_rgba(91,33,182,0.22)] hover:opacity-90 sm:whitespace-nowrap";
+/** Los links ya compartidos con las anclas de la portada anterior (#planes, #pedi, #como-funciona) siguen cayendo en su
+ * sección: un ancla vacía con el id viejo, al principio de la que la reemplaza. */
+const AnclaVieja = ({ id }: { id: string }) => <span id={id} aria-hidden="true" className="block" />;
+
+const LINK_PIE = "inline-flex min-h-11 items-center text-inherit underline-offset-4 hover:underline";
 
 export default function Portada() {
   const planesPublicos = planes(OFERTA_PUBLICA);
   return (
-    <div className="min-h-screen bg-papel text-slate-900">
+    <div className="portada">
       {DATOS_ESTRUCTURADOS.map((datos) => (
         <script
           key={datos["@type"]}
@@ -99,197 +100,228 @@ export default function Portada() {
           dangerouslySetInnerHTML={{ __html: jsonLd(datos) }}
         />
       ))}
-      <header className="mx-auto flex max-w-[1040px] items-center justify-between px-4 pt-5 sm:px-6">
-        <Link href="/" aria-label="Aparecé, inicio">
-          <LogoAparece alto={30} />
-        </Link>
-        <Link href={LINK_EJEMPLO} className="text-sm font-medium text-slate-600 hover:text-marca">
-          Informe de ejemplo
-        </Link>
+      <a
+        href="#como"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-xl focus:bg-white focus:px-4 focus:py-3 focus:font-bold focus:text-marca"
+      >
+        Saltar al contenido
+      </a>
+
+      <header className="p-oscuro overflow-hidden bg-marca text-white">
+        <div className="p-contenedor">
+          <div className="flex items-center gap-[34px] py-[22px] text-[16px] font-[550]">
+            <Link href="/" aria-label="Aparecé, inicio" className="mr-auto flex min-h-11 items-center">
+              <LogoAparece blanco alto={36} />
+            </Link>
+            <nav className="p-menu flex gap-[30px]" aria-label="Principal">
+              {MENU.map((m) => (
+                <a key={m.ancla} href={m.ancla} className="py-2.5 text-white no-underline hover:underline hover:underline-offset-4">
+                  {m.texto}
+                </a>
+              ))}
+            </nav>
+            <LinkWhatsApp
+              mensaje={MENSAJES.escribir}
+              className="flex min-h-11 items-center rounded-[13px] bg-white px-[18px] font-bold text-marca no-underline"
+            >
+              Escribinos
+            </LinkWhatsApp>
+          </div>
+
+          <div className="pt-[clamp(30px,4.5vw,62px)]">
+            <h1 className="p-h1">
+              Piden turno.
+              <br />
+              Aparece en tu agenda.
+            </h1>
+            <div className="mt-[30px] flex flex-wrap items-end justify-between gap-x-14 gap-y-7">
+              <p className="m-0 max-w-[32em] flex-[1_1_340px] text-[clamp(18px,1.6vw,21px)] leading-normal text-marca-claro">
+                Tus pacientes reservan desde un link, un QR o hablando con su IA, a cualquier hora. Vos lo ves en el
+                celular.
+              </p>
+              <div className="p-botones max-w-full flex-[0_1_auto]">
+                <LinkWhatsApp mensaje={MENSAJES.demo} className="p-boton">
+                  Pedí una demo de 10 minutos
+                </LinkWhatsApp>
+                {LINK_CONSULTORIO_DEMO && (
+                  <a href={LINK_CONSULTORIO_DEMO} className="p-boton p-boton-contorno">
+                    Probalo como paciente
+                  </a>
+                )}
+              </div>
+            </div>
+            <Escena />
+          </div>
+        </div>
+        <div className="bg-tinta text-[15px] leading-[1.45] text-[#d6cee8]">
+          <p className="p-contenedor m-0 py-4">
+            Tocá otro horario en el chat y mirá cómo cambia la agenda. Los datos son de un consultorio de demostración.
+          </p>
+        </div>
       </header>
 
       <main>
-        <section className="mx-auto max-w-[1040px] px-4 pt-10 pb-16 sm:px-6 sm:pt-16 lg:grid lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-14 lg:pb-24">
-          <div>
-            <h1 className="titular text-[31px] font-bold leading-[1.08] sm:text-[44px] lg:text-[50px]">
-              ¿ChatGPT, Gemini y Claude recomiendan tu negocio cuando la gente busca en tu zona?
-            </h1>
-            <p className="mt-5 max-w-[52ch] text-[18px] leading-relaxed text-slate-600">
-              Medimos cómo te ven las IA frente a tu competencia: si te nombran, en qué puesto y a quién recomiendan
-              en tu lugar.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <LinkDiagnostico className={BOTON_PRINCIPAL}>
-                Pedí tu diagnóstico gratis por WhatsApp
-              </LinkDiagnostico>
-              <Link
-                href={LINK_EJEMPLO}
-                className="inline-flex items-center justify-center rounded-full border border-marca/30 bg-white px-6 py-3.5 text-center text-[16px] font-semibold text-marca hover:bg-marca-claro sm:whitespace-nowrap"
-              >
-                Ver un informe de ejemplo
-              </Link>
+        <AnclaVieja id="como-funciona" />
+        <section id="como" aria-labelledby="como-titulo" className="p-seccion bg-white">
+          <div className="p-contenedor">
+            <h2 id="como-titulo" className="p-h2 max-w-[13em]">
+              Tres formas de reservar. Una sola agenda.
+            </h2>
+            <Formas />
+          </div>
+        </section>
+
+        <section id="agenda" aria-labelledby="agenda-titulo" className="p-seccion bg-marca-claro">
+          <div className="p-contenedor">
+            <TuDia />
+          </div>
+        </section>
+
+        <AnclaVieja id="pedi" />
+        <section id="diagnostico" aria-labelledby="diagnostico-titulo" className="p-seccion p-oscuro bg-tinta text-white">
+          <div className="p-contenedor">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] items-center gap-x-20 gap-y-12">
+              <div>
+                <h2 id="diagnostico-titulo" className="p-h2">
+                  ¿Y la IA te nombra cuando buscan en tu zona?
+                </h2>
+                <p className="mt-6 mb-[34px] text-[19px] leading-normal text-[#d6cee8]">
+                  Le preguntamos a ChatGPT, Gemini y Claude lo mismo que pregunta un paciente. Te mostramos si aparecés,
+                  en qué puesto y qué podés mejorar.
+                </p>
+                <div className="p-botones">
+                  <LinkWhatsApp mensaje={MENSAJES.diagnostico} className="p-boton">
+                    Pedí tu diagnóstico gratis
+                  </LinkWhatsApp>
+                  <Link href={LINK_EJEMPLO} className="p-boton p-boton-contorno">
+                    Ver un informe de ejemplo
+                  </Link>
+                </div>
+              </div>
+              <figure className="m-0 rounded-[30px] bg-white p-[clamp(24px,3vw,38px)] text-tinta">
+                <p className="m-0 text-[16px] text-tinta-2">Un paciente pregunta</p>
+                <p className="mt-1.5 mb-6 text-[25px] leading-[1.2] font-bold">¿Qué dentista me recomendás en Palermo?</p>
+                <ol className="m-0 list-none p-0" aria-label="La respuesta nombra a otros tres consultorios">
+                  {["58%", "42%", "66%"].map((ancho, i) => (
+                    <li key={ancho} className="flex items-center gap-4 border-t border-borde py-[15px] font-bold">
+                      <span>{i + 1}</span>
+                      <span className="block h-[15px] rounded-lg bg-[#cfc4e4]" style={{ width: ancho }} />
+                    </li>
+                  ))}
+                </ol>
+                <p className="mx-[-14px] mt-1.5 mb-0 rounded-[18px] bg-red-50 px-[14px] py-[17px] font-bold text-red-800">
+                  Tu consultorio no está en la respuesta
+                </p>
+                <figcaption className="mt-5 text-[15px] text-tinta-2">
+                  Ejemplo. No prometemos que la IA te nombre: medimos y ordenamos tus datos reales.
+                </figcaption>
+              </figure>
             </div>
-            <p className="mt-4 text-sm text-slate-500">El diagnóstico es gratis y no te compromete a nada.</p>
-          </div>
-
-          <figure className="mt-12 rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_12px_32px_rgba(91,33,182,0.09)] sm:p-7 lg:mt-0">
-            <p className="text-sm text-slate-500">Le preguntamos a ChatGPT:</p>
-            <p className="mt-1 text-lg font-medium leading-snug">«¿Dónde comer rico en el centro de La Plata?»</p>
-            <p className="mt-5 text-sm text-slate-500">Respondió recomendando, en este orden:</p>
-            <ol className="mt-2 space-y-2">
-              {MUESTRA.map((n, i) => (
-                <li key={n} className="flex items-baseline gap-3 text-[17px]">
-                  <span className="w-5 shrink-0 text-right text-sm tabular-nums text-slate-400">{i + 1}</span>
-                  <span>{n}</span>
-                </li>
-              ))}
-            </ol>
-            <p className="mt-4 border-t border-slate-200 pt-4 text-[17px] font-semibold text-red-700">
-              Tu negocio no aparece en la respuesta.
-            </p>
-            <figcaption className="mt-3 text-xs text-slate-400">Ejemplo con negocios inventados.</figcaption>
-          </figure>
-        </section>
-
-        <section aria-labelledby="como-funciona" className="bg-white">
-          <div className="mx-auto max-w-[1040px] px-4 py-14 sm:px-6 sm:py-16">
-            <h2 id="como-funciona" className="titular text-[28px] font-semibold leading-tight sm:text-[32px]">
-              Cómo funciona
-            </h2>
-            <ol className="mt-8 grid gap-8 sm:grid-cols-3 sm:gap-10">
-              {PASOS.map((p, i) => (
-                <li key={p.titulo} className="border-t-2 border-marca pt-4">
-                  <span className="titular text-[15px] font-semibold text-marca">Paso {i + 1}</span>
-                  <p className="mt-2 text-[18px] font-semibold leading-snug">{p.titulo}</p>
-                  <p className="mt-2 text-[16px] leading-relaxed text-slate-600">{p.detalle}</p>
-                </li>
-              ))}
-            </ol>
           </div>
         </section>
 
-        <section aria-labelledby="planes" className="bg-marca text-white">
-          <div className="mx-auto max-w-[1040px] px-4 py-14 sm:px-6 sm:py-16">
-            <h2 id="planes" className="titular text-[28px] font-semibold leading-tight sm:text-[32px]">
-              Planes y precios
+        <AnclaVieja id="planes" />
+        <section id="precios" aria-labelledby="precios-titulo" className="p-seccion bg-white">
+          <div className="p-contenedor">
+            <h2 id="precios-titulo" className="p-h2">
+              Dos planes. Las reservas van incluidas.
             </h2>
-            <p className="mt-2 max-w-[60ch] text-[17px] leading-relaxed text-white/85">
-              El diagnóstico es gratis. Si después querés seguir, elegís uno de estos planes.
-            </p>
-            <p className="mt-5 inline-block rounded-2xl bg-white px-4 py-1.5 text-sm font-semibold text-marca">
-              {OFERTA_PUBLICA.promo}
-            </p>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <div className="p-oscuro mt-[clamp(32px,4vw,54px)] flex flex-wrap items-center justify-between gap-x-10 gap-y-6 rounded-[30px] bg-marca px-[30px] py-8 text-white">
+              <div className="max-w-[700px] min-w-0 flex-[1_1_320px]">
+                <h3 className="p-h3">{RESERVAS_BETA.titulo}</h3>
+                <p className="mt-2 mb-0 text-[17px] leading-[1.45] text-marca-claro">{RESERVAS_BETA.detalle}</p>
+              </div>
+              <LinkWhatsApp mensaje={MENSAJES.probar} className="p-boton">
+                Quiero probarlo
+              </LinkWhatsApp>
+            </div>
+            <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-5">
               {planesPublicos.map((p) => (
-                <div key={p.nombre} className="flex flex-col rounded-2xl bg-white/10 p-5 sm:p-6">
-                  <h3 className="titular text-lg font-semibold">Plan {p.nombre}</h3>
-                  <p className="mt-1 text-[30px] font-bold tabular-nums">
-                    {p.precio}
-                    <span className="ml-1 text-sm font-medium text-white/75">por mes</span>
+                <div key={p.nombre} className="flex flex-col rounded-[30px] bg-papel px-[30px] py-8">
+                  <h3 className="p-h3">{p.nombre}</h3>
+                  <p className="mt-[14px] mb-0 text-[50px] leading-none font-[760] tracking-[-0.03em] tabular-nums">{p.precio}</p>
+                  <p className="mt-2.5 mb-0 text-[16px] leading-[1.4] text-tinta-2">
+                    Por mes. Primer mes {precioPrimerMes(p.precio)} para los primeros 10.
                   </p>
-                  {p.anual && (
-                    <p className="text-sm text-white/85">
-                      o <span className="whitespace-nowrap tabular-nums">{p.anual}</span> pagando el año
-                    </p>
-                  )}
-                  {precioPrimerMes(p.precio) && (
-                    <p className="text-sm text-white/85">
-                      Primer mes: <strong className="tabular-nums">{precioPrimerMes(p.precio)}</strong> con el 50% de
-                      descuento
-                    </p>
-                  )}
-                  {PRECIOS_AFUERA[p.nombre] && (
-                    <p className="mt-1 text-sm text-white/85">
-                      Fuera de Argentina: <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].mes}</span> por
-                      mes
-                      <span className="block">
-                        Primer mes:{" "}
-                        <span className="whitespace-nowrap tabular-nums">{PRECIOS_AFUERA[p.nombre].primerMes}</span> con
-                        el 50% de descuento
-                      </span>
-                    </p>
-                  )}
-                  {p.condicion && <p className="mt-1 text-sm font-semibold text-white">{p.condicion}</p>}
-                  <ul className="mt-4 flex-1 space-y-2 text-[15px] leading-snug text-white/90">
+                  <ul className="mt-6 mb-[30px] grid list-none gap-[11px] p-0 leading-[1.4]">
                     {p.puntos.map((x) => (
-                      <li key={x} className="flex gap-2">
-                        <span aria-hidden className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-white/70" />
+                      <li key={x} className="border-t border-[#dcd4ea] pt-[11px]">
                         {x}
                       </li>
                     ))}
                   </ul>
-                  {p.nota && <p className="mt-4 text-[13px] text-white/70">{p.nota}</p>}
+                  <div className="mt-auto grid">
+                    <LinkWhatsApp mensaje={MENSAJES.elegir(p.nombre)} className="p-boton p-boton-plan">
+                      Elegir {p.nombre}
+                    </LinkWhatsApp>
+                  </div>
                 </div>
               ))}
             </div>
-            <p className="mt-5 max-w-[70ch] text-sm leading-relaxed text-white/75">
-              {NOTA_PRECIOS}
-            </p>
+            <p className="mt-6 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_PLANES}</p>
           </div>
         </section>
 
-        <section aria-labelledby="preguntas" className="bg-white">
-          <div className="mx-auto max-w-[1040px] px-4 py-14 sm:px-6 sm:py-16">
-            <h2 id="preguntas" className="titular text-[28px] font-semibold leading-tight sm:text-[32px]">
-              Preguntas frecuentes
-            </h2>
-            <div className="mt-6 max-w-[760px] divide-y divide-slate-200 border-y border-slate-200">
-              {PREGUNTAS_FRECUENTES.map((p) => (
-                <details key={p.pregunta} className="group py-4">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[18px] font-semibold leading-snug [&::-webkit-details-marker]:hidden">
-                    {p.pregunta}
-                    <span
-                      aria-hidden
-                      className="shrink-0 text-2xl font-normal leading-none text-marca transition-transform group-open:rotate-45"
-                    >
-                      +
-                    </span>
-                  </summary>
-                  <p className="mt-3 max-w-[65ch] text-[16px] leading-relaxed text-slate-600">{p.respuesta}</p>
-                </details>
-              ))}
+        <section id="preguntas" aria-labelledby="preguntas-titulo" className="p-seccion bg-papel">
+          <div className="p-contenedor">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(360px,100%),1fr))] gap-x-[72px] gap-y-8">
+              <h2 id="preguntas-titulo" className="p-h2">
+                Lo que te vas a preguntar
+              </h2>
+              <div>
+                {PREGUNTAS_FRECUENTES.map((p, i) => (
+                  <details key={p.pregunta} className="p-pregunta" open={i === 0}>
+                    <summary>
+                      <span>{p.pregunta}</span>
+                      <span className="p-pregunta-mas" aria-hidden="true">
+                        +
+                      </span>
+                    </summary>
+                    <p className="m-0 pr-10 pb-6 text-tinta-2">{p.respuesta}</p>
+                  </details>
+                ))}
+              </div>
             </div>
           </div>
         </section>
-
-        <section aria-labelledby="pedi" className="mx-auto max-w-[1040px] px-4 py-16 sm:px-6 sm:py-20">
-          <h2 id="pedi" className="titular text-[30px] font-bold leading-tight sm:text-[40px]">
-            Pedí tu diagnóstico gratis
-          </h2>
-          <p className="mt-3 max-w-[55ch] text-[18px] leading-relaxed text-slate-600">
-            Escribinos por WhatsApp con el nombre de tu negocio y tu zona. Te mandamos el informe por el mismo chat.
-          </p>
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
-            <LinkDiagnostico className={BOTON_PRINCIPAL}>
-              Pedí tu diagnóstico gratis por WhatsApp
-            </LinkDiagnostico>
-            <p className="text-sm text-slate-500">
-              O escribinos al <span className="tabular-nums">{telefonoLegible(WHATSAPP_PORTADA)}</span>
-            </p>
-          </div>
-          <p className="mt-10 max-w-[64ch] border-t border-slate-200 pt-5 text-[15px] leading-relaxed text-slate-600">
-            No manipulamos a la IA ni prometemos que te nombre: medimos qué responde y ordenamos tus datos reales para
-            mejorar tu visibilidad.
-          </p>
-        </section>
       </main>
 
-      <footer className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pb-10 text-[13px] text-slate-500 sm:px-6">
-        <div className="flex items-center gap-2">
-          <span>Aparecé es un producto de</span>
-          <LogoOblicua alto={13} />
-        </div>
-        {REDES.length > 0 && (
-          <ul className="flex items-center gap-4" aria-label="Redes de Aparecé">
-            {REDES.map((r) => (
-              <li key={r.url}>
-                <a href={r.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-marca hover:underline">
-                  {r.nombre}
-                </a>
-              </li>
+      <footer id="contacto" className="p-oscuro overflow-hidden bg-marca pt-[clamp(68px,9vw,128px)] text-white">
+        <div className="p-contenedor">
+          <h2 className="p-h2 max-w-[11em] !text-[clamp(40px,6.6vw,84px)]">Miralo con tus servicios y tus horarios.</h2>
+          <p className="mt-6 mb-[34px] text-[20px] text-marca-claro">Son 10 minutos, por WhatsApp o en tu consultorio.</p>
+          <div className="p-botones">
+            <LinkWhatsApp mensaje={MENSAJES.escribir} className="p-boton">
+              Escribinos por WhatsApp
+            </LinkWhatsApp>
+          </div>
+          <div
+            aria-hidden="true"
+            className="mx-[-100vw] mt-[clamp(56px,7vw,96px)] flex items-center justify-center gap-[0.32em] overflow-hidden text-[clamp(56px,9.5vw,128px)] leading-none font-[750] tracking-[-0.04em] text-white/20 tabular-nums"
+          >
+            {/* Las horas van por CSS (::before): son un adorno, no texto para leer ni para medirle el contraste. */}
+            {HORARIOS.map((h) => (
+              <span
+                key={h}
+                data-hora={h}
+                className={`p-adorno-hora flex-none ${h === "10:00" ? "rounded-[0.24em] bg-coral px-[0.18em] pt-[0.1em] pb-[0.12em] text-tinta" : ""}`}
+              />
             ))}
-          </ul>
-        )}
+          </div>
+          <div className="mt-[clamp(48px,6vw,84px)] flex flex-wrap items-center gap-x-[26px] gap-y-0 border-t border-white/30 pt-3 pb-[22px] text-[15px] text-marca-claro">
+            <span className="mr-auto py-3 max-[700px]:basis-full max-[700px]:pb-0">Aparecé es un producto de Oblicua Labs</span>
+            {REDES.map((r) => (
+              <a key={r.url} href={r.url} target="_blank" rel="noreferrer" className={LINK_PIE}>
+                {r.nombre}
+              </a>
+            ))}
+            {LINK_PRIVACIDAD_RESERVAS && (
+              <a href={LINK_PRIVACIDAD_RESERVAS} className={LINK_PIE}>
+                Privacidad
+              </a>
+            )}
+          </div>
+        </div>
       </footer>
     </div>
   );

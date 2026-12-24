@@ -158,34 +158,56 @@ export function precioAnual(precio: string): string | null {
   return `$${(valor * 10).toLocaleString("es-AR")}`;
 }
 
-/** `condicion`: lo que hay que saber antes de contratar («Mes a mes, sin mínimo»). `anual`: el precio pagando el año.
+/** `clave`: el nombre del plan en el código, que no cambia (con ella se buscan sus precios de afuera). `nombre`: el que
+ * ve el cliente; «Aparecer» es el plan que antes se llamaba «Medición».
+ * `condicion`: lo que hay que saber antes de contratar («Mes a mes, sin mínimo»). `anual`: el precio pagando el año.
  * `nota`: lo que el plan no incluye.
- * Los usan el informe, el PDF y la portada: las condiciones son las del kit de venta. */
-export type Plan = { nombre: string; precio: string; anual: string | null; puntos: string[]; condicion?: string; nota?: string };
+ * Los usan el informe, el PDF y la portada: dicen lo mismo en los tres lados. */
+export type Plan = {
+  clave: "Medición" | "Gestión";
+  nombre: string;
+  precio: string;
+  anual: string | null;
+  puntos: string[];
+  condicion?: string;
+  nota?: string;
+};
 
-export function planes(o: Oferta): Plan[] {
+/** Cómo se le dice a quien reserva en cada rubro: en un consultorio es un paciente; en el resto, un cliente. */
+export function quienReserva(rubro: string): "paciente" | "cliente" {
+  return rubro === "odontologia" ? "paciente" : "cliente";
+}
+
+/** `quien`: a quién nombran los textos de las reservas. La portada habla de pacientes; el informe, según el rubro. */
+export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): Plan[] {
   return [
     {
-      nombre: "Medición",
+      clave: "Medición",
+      nombre: "Aparecer",
       precio: o.precio_medicion,
       anual: precioAnual(o.precio_medicion),
       condicion: "Garantía: si el primer informe no te sirve, te devolvemos el primer mes",
       puntos: [
-        "Diagnóstico todos los meses en ChatGPT, Gemini y Claude.",
-        "Tu puntaje y cómo cambia de un mes a otro.",
-        "Plan de acción con 5 recomendaciones concretas.",
+        "Qué dicen ChatGPT, Gemini y Claude de tu negocio, cada mes",
+        "Tu puntaje y 5 recomendaciones concretas",
+        "Página de reservas con link y QR",
+        "Agenda para vos y tu recepción",
+        "Recordatorio por WhatsApp en un toque",
+        `Tu ${quien} cancela sin llamar`,
       ],
     },
     {
+      clave: "Gestión",
       nombre: "Gestión",
       precio: o.precio_gestion,
       anual: precioAnual(o.precio_gestion),
       condicion: "Mes a mes, sin mínimo",
       puntos: [
-        "Todo lo del plan Medición.",
-        "Optimizamos tu ficha de Google y respondemos tus reseñas.",
-        "Preguntas frecuentes para tu web y tus datos unificados en directorios.",
-        "Una charla mensual de 20 minutos para ver qué funcionó.",
+        "Todo lo de Aparecer",
+        "Tu ficha de Google, ordenada por nosotros",
+        "Tus reseñas, respondidas",
+        "Directorios y Bing Places al día",
+        "Preguntas frecuentes que la IA puede leer",
       ],
       nota: "No incluye armar webs ni manejar redes.",
     },

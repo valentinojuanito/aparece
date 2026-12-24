@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/encode-sans/wdth.css";
+import { encodeSans } from "./fuente";
 import "./globals.css";
 
 // La portada (/) es pública y puede aparecer en buscadores. El panel (/admin) y los informes de clientes
@@ -14,7 +14,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es-AR">
+    <html lang="es-AR" className={encodeSans.variable}>
       <body className="min-h-screen font-sans antialiased">{children}</body>
     </html>
   );

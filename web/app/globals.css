@@ -4,8 +4,27 @@
   --color-marca: #5b21b6;
   --color-marca-claro: #ede9fe;
   --color-papel: #f5f3fb;
-  /* Encode Sans: familia de Impallari Type (Rosario). El ancho variable da los títulos expandidos. */
-  --font-sans: "Encode Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  /* El acento de la portada. Solo de fondo o de borde: nunca es color de texto. */
+  --color-coral: #ff6b4a;
+  /* Los de las pantallas de reservas, que la portada muestra: texto, texto secundario y borde. */
+  --color-tinta: #1c1530;
+  --color-tinta-2: #5f5873;
+  --color-borde: #e7e3f0;
+  /* Encode Sans: familia de Impallari Type (Rosario). La carga app/fuente.ts con next/font. Adelante va la variante con
+     las letras que no usa el castellano: por su unicode-range, solo se usa (y se baja) para esas letras. */
+  --font-sans: "Encode Sans Extendida", var(--fuente-encode), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    Arial, sans-serif;
+}
+
+@font-face {
+  font-family: "Encode Sans Extendida";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  font-stretch: 100% 125%;
+  src: url("../node_modules/@fontsource-variable/encode-sans/files/encode-sans-latin-ext-wdth-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF,
+    U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 body {
@@ -13,8 +32,9 @@ body {
   color: #0f172a;
 }
 
+/* El ancho expandido de los títulos. Con el eje "wdth" y no con font-stretch: ver app/fuente.ts. */
 .titular {
-  font-stretch: 120%;
+  font-variation-settings: "wdth" 120;
   letter-spacing: -0.012em;
 }
 
