@@ -1705,6 +1705,58 @@ El tope es de 150 filas por pedido porque un pedido del módulo no pasa de 16 KB
 - Los servicios siguen siendo de todo el negocio: «la Dra. Paz no hace ortodoncia» no se puede cargar. No se pidió.
 - «Deshacer» devuelve los horarios; no vuelve atrás una oferta que ya le salió a alguien de la lista de espera por el horario que se había abierto.
 
+## «No atiendo» y «Hoy no llego» (24/12/2026, rama `puente-ausencias`)
+
+### Un solo camino: una ausencia es una excepción
+
+«No atiendo» escribe en `res_excepciones`, la misma tabla de «Cerrar días». No hay una tabla de ausencias: el motor ya restaba las excepciones, y todo lo que las miraba (el pago que llega tarde, los feriados, la agenda) sigue mirando el mismo lugar, ahora por una sola función (`disponibilidad.cierres_entre`). Lo que se cerró con «Cerrar días» aparece en la lista de «No atiendo» y se edita desde ahí.
+
+### Unas horas son de un solo día
+
+«Todo el día o unas horas»: con horas, la ausencia es de **un** día. «De 14 a 16 de lunes a viernes» son cinco ausencias, o una que se repite por semana para cada día. Evita guardar un intervalo raro («del lunes a las 14 al viernes a las 16») que nadie quiso decir.
+
+### La repetición no se guarda
+
+Cada semana o semana por medio, con fin opcional. Se guarda la primera vez y el motor abre las demás al mirar: nadie las carga mes a mes y borrar la ausencia las saca todas. Una ausencia que se repite no puede durar más que lo que tarda en repetirse.
+
+### Los turnos para mover no se guardan
+
+Son los turnos vivos, que todavía no empezaron, que caen en una ausencia y no tienen «Lo atiendo igual». Se calculan al mirar. Por eso:
+
+- Sin elegir nada, un turno que cae en una ausencia queda **para mover**: es lo prudente.
+- Al borrar o acortar la ausencia, sus turnos dejan de estar pendientes solos.
+- Quien estaba pagando la seña cuando se cerró el horario gana su retención (ya valía: `_cerraron_despues_de_vencer`) y aparece entre los pendientes sin que nadie lo anote.
+- Un turno en curso no figura: ya se está atendiendo.
+
+Lo único que se guarda es `res_reservas.se_atiende_igual`.
+
+### «Lo atiende otro profesional»
+
+En este modelo cualquier profesional del negocio hace cualquiera de sus servicios (los servicios son del negocio). Se ofrece otro profesional solo si a esa hora atiende, no está ausente y no tiene nada. Pasarlo es una sola transacción, por `ocupar_bloques` (suelta los bloques de uno y toma los del otro; si el otro ya no está libre, queda como estaba). Va **un turno por transacción**: si al guardar una ausencia se pasan varios y alguno no entra, ese queda para mover y se avisa.
+
+- **No le avisa a la persona.** Ningún aviso sale solo (punto 13 del pedido): el dueño le avisa con «Recordar» o «Ver teléfono». En su link, la persona ve el profesional nuevo.
+- **Con una agenda externa (Google) no se ofrece.** El turno también vive en el calendario de ese profesional y pasarlo de un calendario a otro es otro trabajo. Queda para mover.
+
+### El rótulo: una lista fija
+
+El pedido decía «el rótulo es opcional y solo lo ve el dueño». Un texto libre choca con la regla 3 (sin campos libres: «licencia médica» es un dato de salud, aunque sea del profesional). Es una lista: vacaciones, curso o congreso, trámite, personal. No sale en ninguna respuesta pública ni en la de Aparecé con la clave, y tampoco en el historial: el resumen («Dr. Luis no atiende del 11 al 22 de enero») no lo lleva.
+
+### «Hoy no llego»
+
+Cierra desde ahora (al múltiplo de 5 minutos) hasta el fin del día, para un profesional o para todos. Tocarlo dos veces no carga dos. No cancela ni avisa nada: devuelve los turnos de hoy por hora, para que el dueño llame primero al que viene antes.
+
+### La lista de espera
+
+Cargar una ausencia no le ofrece nada a nadie (el motor ya no da esos horarios, tampoco a la tarea periódica). Borrarla, acortarla o editarla sí avisa (`se_libero`).
+
+### El historial
+
+Cada ausencia queda en `res_cambios_turnera` (`ausencia`, `ausencia_cambio`, `ausencia_baja`), con «queda sin horarios en los próximos 30 días» marcado arriba en el panel. «Deshacer» sigue siendo de los horarios: una ausencia se borra con su botón.
+
+### Solo el dueño
+
+Las rutas de ausencias piden la llave del link privado (`X-Agenda`). Con la clave del panel no se entra: el rótulo es del dueño, y Aparecé, si hace falta, usa el link del negocio como en la agenda.
+
 ## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
 
 Valentino pidió solo la propuesta, con costo y riesgo. No hay código de esto.
