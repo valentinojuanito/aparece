@@ -1811,24 +1811,6 @@ Cuatro cosas, las cuatro arregladas con su test:
 3. **En Postgres, guardar una ausencia podía trabarse con un pago.** Cargar una ausencia tomaba el negocio y después tocaba la reserva; confirmar un pago toma la reserva y después espera al negocio. Ahora lo que el dueño eligió para cada turno se anota después de guardar la ausencia, cada turno en su transacción y tomando primero la reserva, como todo lo demás.
 4. **La lista de «No atiendo» no decía `Cache-Control: no-store`**, y trae el rótulo, que es solo del dueño. Ahora sí, como la agenda y «Mis horarios».
 
-## Precisión: entender lo que pide una persona (24/12/2026, rama `puente-precision`)
-
-El detalle, las tablas y los errores que quedan están en [`precision.md`](precision.md). Lo que se decidió:
-
-- **Sin IA en el camino del pedido.** El texto se lee con listas fijas (`pedido.py`): da siempre lo mismo, no cuesta, no manda a ningún lado lo que escribió la persona y se puede medir en CI. Lo que use IA queda en un script aparte (`scripts/medir_precision_ia.py`) que no corre en CI ni gasta sin `--gastar`; todavía no se corrió.
-- **Es peor ofrecer algo equivocado que no ofrecer nada.** Se cuentan aparte los equivocados y los vacíos, y el piso de CI tiene un máximo de equivocados además de un mínimo de aciertos.
-- **Un texto con un síntoma se rechaza entero**, aunque también nombre un servicio («me duele una muela, dentista en Palermo»). No se interpreta, no se traduce a un servicio y no se guarda (regla 3); el mensaje le pide a la persona que diga qué servicio quiere y no repite lo que contó. Cuesta algún pedido legítimo, y es el lado seguro.
-- **Un texto con una orden se rechaza entero** (regla 5): no se busca «lo que queda».
-- **Un lugar que no está en las listas no se cambia por otro.** «Dentista en Rosario» no busca en la Ciudad de Buenos Aires: dice que por ahora están los barrios de CABA y de La Plata. «Cerca de Plaza Italia» en el texto tampoco se adivina: para eso están `lat` y `lng`.
-- **Los barrios vecinos son solo una sugerencia.** La lista de qué barrios se tocan (`listas.VECINOS`) está escrita a mano con el mapa de las comunas; nunca mete un vecino entre las opciones del barrio pedido.
-- **Lo que viene en un campo aparte vale más que el texto.** Si llega `barrio`, `desde`, `hasta` o `franja`, eso manda sobre lo que diga `que`.
-- **Las horas sin aclarar:** de la 1 a las 7 son de la tarde («después de las 6» es desde las 18). «A las 15» busca de 15:00 a 16:00 y «a eso de las 6», de 17:00 a 19:00. «El miércoles», dicho un miércoles, es el de la semana que viene.
-- **Un error de tipeo se corrige solo hacia una palabra de las listas**, con 5 letras o más si suena igual y 6 o más si está a una letra, y solo si hay una candidata. Lo demás queda como vino.
-- **Nueve renglones nuevos en la tabla de sinónimos** (conducto, extracción, implantes, pestañas, pies, alisado, peinado, peluquería canina, castración). No le agregan un servicio a ningún negocio: son maneras de entender lo que ya ofrecen. La consigna decía «sin servicios nuevos»: se leyó así.
-- **El dataset tiene dos tandas.** La tanda 1 (275 pedidos, 30 % apartado por tipo según la huella del texto) y una tanda 2 (61 pedidos más difíciles) escrita con el buscador ya congelado, porque el apartado de la tanda 1 dio 100 % y, escrito por la misma mano que el resto, es optimista. **Los errores de la tanda 2 no se arreglaron**: mirarlos para arreglarlos la convertiría en casos de ajuste.
-- **«Pasame tu horario»:** se sumaron días mal escritos, abreviaturas, «menos el domingo» y horas con letras. Los dos textos del apartado que siguen fallando («una semana sí y una no», y un día que se pisa) quedaron sin tocar por lo mismo.
-- **El largo de `que` sigue en 120 caracteres.** Un mensaje más largo se rechaza con un texto que lo dice.
-
 ## Propuesta: cifrar nombre, teléfono y mail del paciente (24/12/2026, sin implementar)
 
 Valentino pidió solo la propuesta, con costo y riesgo. No hay código de esto.
@@ -1946,3 +1928,26 @@ Si la persona cancela con ese link y la seña estaba paga, el pago queda con `de
 - **No se cambia de servicio ni de negocio:** eso es cancelar y reservar de nuevo.
 - **El negocio no reprograma él mismo** eligiendo el horario por la persona: le manda el link y elige ella.
 
+### Dónde quedó (24/12/2026)
+
+- PR 37 mergeado a `puente` (`e06e604`); Render lo publicó y `chequeo_render.py` dio «Todo bien».
+- pytest: SQLite 2663 → 2729 (más 2 salteados); Postgres 2665 → 2731. Navegador: 82 → 92. `npm run build` y contraste, bien.
+- Con esto quedó cerrado el bloque de la turnera (`puente-turnera`, `puente-ausencias` y `puente-reprogramar`). Sigue `puente-precision` y el ensayo contra Render.
+
+## Precisión: entender lo que pide una persona (24/12/2026, rama `puente-precision`)
+
+El detalle, las tablas y los errores que quedan están en [`precision.md`](precision.md). Lo que se decidió:
+
+- **Sin IA en el camino del pedido.** El texto se lee con listas fijas (`pedido.py`): da siempre lo mismo, no cuesta, no manda a ningún lado lo que escribió la persona y se puede medir en CI. Lo que use IA queda en un script aparte (`scripts/medir_precision_ia.py`) que no corre en CI ni gasta sin `--gastar`; todavía no se corrió.
+- **Es peor ofrecer algo equivocado que no ofrecer nada.** Se cuentan aparte los equivocados y los vacíos, y el piso de CI tiene un máximo de equivocados además de un mínimo de aciertos.
+- **Un texto con un síntoma se rechaza entero**, aunque también nombre un servicio («me duele una muela, dentista en Palermo»). No se interpreta, no se traduce a un servicio y no se guarda (regla 3); el mensaje le pide a la persona que diga qué servicio quiere y no repite lo que contó. Cuesta algún pedido legítimo, y es el lado seguro.
+- **Un texto con una orden se rechaza entero** (regla 5): no se busca «lo que queda».
+- **Un lugar que no está en las listas no se cambia por otro.** «Dentista en Rosario» no busca en la Ciudad de Buenos Aires: dice que por ahora están los barrios de CABA y de La Plata. «Cerca de Plaza Italia» en el texto tampoco se adivina: para eso están `lat` y `lng`.
+- **Los barrios vecinos son solo una sugerencia.** La lista de qué barrios se tocan (`listas.VECINOS`) está escrita a mano con el mapa de las comunas; nunca mete un vecino entre las opciones del barrio pedido.
+- **Lo que viene en un campo aparte vale más que el texto.** Si llega `barrio`, `desde`, `hasta` o `franja`, eso manda sobre lo que diga `que`.
+- **Las horas sin aclarar:** de la 1 a las 7 son de la tarde («después de las 6» es desde las 18). «A las 15» busca de 15:00 a 16:00 y «a eso de las 6», de 17:00 a 19:00. «El miércoles», dicho un miércoles, es el de la semana que viene.
+- **Un error de tipeo se corrige solo hacia una palabra de las listas**, con 5 letras o más si suena igual y 6 o más si está a una letra, y solo si hay una candidata. Lo demás queda como vino.
+- **Nueve renglones nuevos en la tabla de sinónimos** (conducto, extracción, implantes, pestañas, pies, alisado, peinado, peluquería canina, castración). No le agregan un servicio a ningún negocio: son maneras de entender lo que ya ofrecen. La consigna decía «sin servicios nuevos»: se leyó así.
+- **El dataset tiene dos tandas.** La tanda 1 (275 pedidos, 30 % apartado por tipo según la huella del texto) y una tanda 2 (61 pedidos más difíciles) escrita con el buscador ya congelado, porque el apartado de la tanda 1 dio 100 % y, escrito por la misma mano que el resto, es optimista. **Los errores de la tanda 2 no se arreglaron**: mirarlos para arreglarlos la convertiría en casos de ajuste.
+- **«Pasame tu horario»:** se sumaron días mal escritos, abreviaturas, «menos el domingo» y horas con letras. Los dos textos del apartado que siguen fallando («una semana sí y una no», y un día que se pisa) quedaron sin tocar por lo mismo.
+- **El largo de `que` sigue en 120 caracteres.** Un mensaje más largo se rechaza con un texto que lo dice.
