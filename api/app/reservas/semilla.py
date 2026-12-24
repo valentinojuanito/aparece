@@ -17,13 +17,15 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db import _ahora, sesion
 from . import disponibilidad, politica
 from .ajustes import ajustes_mp
-from .modelos import ZONA_HORARIA, Bloqueo, Negocio, Pregunta, Recurso, Regla, Servicio
+from .modelos import (
+    ZONA_HORARIA, Bloqueo, CambioDeTurnera, DiaSuelto, Negocio, Pregunta, Recurso, Regla, Servicio,
+)
 
 registro = logging.getLogger(__name__)
 
@@ -137,12 +139,32 @@ def _crear(s, demo: Demo) -> Negocio:
         s.add(Servicio(id=servicio_id, negocio_id=negocio.id, nombre=nombre, duracion_minutos=duracion, sena=sena,
                        precio=precio, orden=orden))
     s.flush()
+    _poner_horario(s, demo)
+    return negocio
+
+
+def _poner_horario(s, demo: Demo) -> None:
     for recurso_id, _ in demo.profesionales:
         for dias, desde, hasta in demo.horario:
             for dia in dias:
                 s.add(Regla(recurso_id=recurso_id, dia=dia, desde=desde, hasta=hasta))
     s.flush()
-    return negocio
+
+
+def reponer_turnera(s, negocio: Negocio) -> None:
+    """Deja la turnera de un demo como la de la semilla: su semana de siempre, sin días sueltos, sin historial de cambios
+    y aprobada. Lo usa «Dejar la demo como nueva» (lo que se probó en «Mis horarios» en una charla no queda para la
+    próxima). Un demo que no es de la semilla solo pierde los días sueltos y el historial."""
+    s.execute(delete(DiaSuelto).where(DiaSuelto.negocio_id == negocio.id))
+    s.execute(delete(CambioDeTurnera).where(CambioDeTurnera.negocio_id == negocio.id))
+    negocio.turnera_estado = "aprobada"
+    demo = next((d for d in DEMOS if d.id == negocio.id), None)
+    if demo is not None:
+        negocio.grilla_minutos = 30
+        s.execute(delete(Regla).where(Regla.recurso_id.in_([recurso_id for recurso_id, _ in demo.profesionales])))
+        s.flush()
+        _poner_horario(s, demo)
+    s.flush()
 
 
 def _completar(s, demo: Demo, negocio: Negocio) -> None:

@@ -18,7 +18,8 @@ CARPETA = Path(modelos.__file__).parent
 TABLAS = {"res_negocios", "res_recursos", "res_servicios", "res_reglas", "res_excepciones", "res_reservas", "res_bloques",
           "res_pagos", "res_eventos_mp", "res_conexiones_mp", "res_avisos", "res_accesos", "res_envios", "res_contadores",
           "res_bloqueos", "res_politicas", "res_preguntas", "res_espera", "res_espera_codigos",
-          "res_agenda_vinculos", "res_feriados_abiertos", "res_conexiones_agenda", "res_agenda_canales"}
+          "res_agenda_vinculos", "res_feriados_abiertos", "res_conexiones_agenda", "res_agenda_canales",
+          "res_dias_sueltos", "res_cambios_turnera"}
 
 
 def _tablas_del_modulo() -> dict:
@@ -86,6 +87,8 @@ TEXTOS = {
                      # Los días que atiende el mostrador («01234») y la llave del link para dejar de recibir el resumen
                      # semanal, que solo sirve para eso (resumen.py).
                      "mostrador_dias", "resumen_llave",
+                     # En qué está la turnera: borrador, para_revisar o aprobada (turnera.py).
+                     "turnera_estado",
                      # La ficha (mejora 1): localidad, barrio y coberturas son ids de listas fijas (listas.py); la
                      # matrícula es un número con un formato acotado (ficha._MATRICULA). Nada de eso es texto libre.
                      "localidad", "barrio", "coberturas", "matricula",
@@ -153,10 +156,18 @@ TEXTOS = {
     # (decisión de Valentino, 20/12), con tope de largo, hasta 5 y sin links; no es de una persona ni de un turno, así
     # que no puede llevar un motivo de consulta. Hacia un agente sale siempre marcado como texto del negocio.
     "res_preguntas": {"id", "negocio_id", "pregunta", "respuesta"},
+    # La turnera: un día suelto son una fecha y dos horas. El historial de cambios guarda quién (dueno o aparece), el
+    # tipo (una lista fija), lo raro (códigos fijos) y dos textos que arma el código, nunca una persona: el resumen
+    # («Dra. Paz: lunes de 9 a 13») y «antes», la foto en JSON de las reglas y los días sueltos de ese profesional para
+    # poder deshacer. Ninguno habla de un turno ni de quien lo sacó.
+    "res_dias_sueltos": {"id", "negocio_id", "recurso_id"},
+    "res_cambios_turnera": {"id", "negocio_id", "quien", "tipo", "resumen", "antes", "raro"},
 }
-# Las únicas sin tope de largo: los tokens cifrados y el link de pago. Ninguna guarda texto escrito por una persona.
+# Las únicas sin tope de largo: los tokens cifrados, el link de pago y la foto de una turnera (JSON de números y
+# fechas que arma el código). Ninguna guarda texto escrito por una persona.
 SIN_TOPE = {("res_negocios", "mp_access_token_cifrado"), ("res_negocios", "mp_refresh_token_cifrado"),
-            ("res_negocios", "agenda_conexion_cifrada"), ("res_pagos", "link_pago")}
+            ("res_negocios", "agenda_conexion_cifrada"), ("res_pagos", "link_pago"),
+            ("res_cambios_turnera", "antes")}
 
 
 def test_regla_3_del_cliente_solo_nombre_telefono_y_email():

@@ -315,7 +315,8 @@ def _reservas(s, filas, ids, de_prueba, primero: date, ultimo: date, momento: da
     atiende: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
     for negocio, dia, regla_desde, regla_hasta in s.execute(
             select(Recurso.negocio_id, Regla.dia, Regla.desde, Regla.hasta)
-            .join(Recurso, Recurso.id == Regla.recurso_id).where(Recurso.negocio_id.in_(ids))):
+            .join(Recurso, Recurso.id == Regla.recurso_id)
+            .where(Recurso.negocio_id.in_(ids), *disponibilidad.vigentes(momento.astimezone(ZONA_HORARIA).date()))):
         atiende[negocio].append((dia, regla_desde, regla_hasta))
     cobradas = {reserva_id: (cantidad, pesos) for reserva_id, cantidad, pesos in s.execute(
         select(Pago.reserva_id, func.count(Pago.id), func.coalesce(func.sum(Pago.monto), 0))

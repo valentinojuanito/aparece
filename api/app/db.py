@@ -202,6 +202,10 @@ _COLUMNAS_NUEVAS_RESERVAS = (
     ("res_reservas", "sena_vista", ""),
     # El buscador entre negocios (mejora 2): la categoría de cada servicio. Vacía: la del rubro de su negocio.
     ("res_servicios", "categoria", "NOT NULL DEFAULT ''"),
+    # La turnera: las que ya estaban quedan aprobadas (ya se estaban ofreciendo) y sus reglas, sin fechas.
+    ("res_negocios", "turnera_estado", "NOT NULL DEFAULT 'aprobada'"),
+    ("res_reglas", "vale_desde", ""),
+    ("res_reglas", "vale_hasta", ""),
 )
 # Los índices de esas columnas: create_all tampoco agrega índices a una tabla que ya existe.
 _INDICES_NUEVOS_RESERVAS = (("ix_res_reservas_espera_id", "res_reservas", "espera_id"),

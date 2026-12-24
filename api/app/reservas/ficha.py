@@ -263,7 +263,9 @@ def _horario_de_atencion(s, negocio: Negocio) -> list[TramoDeAtencion]:
     """Cuándo atiende el negocio: los horarios de todos sus recursos activos, unidos por día."""
     reglas = s.execute(
         select(Regla.dia, Regla.desde, Regla.hasta).join(Recurso, Recurso.id == Regla.recurso_id)
-        .where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True)).order_by(Regla.dia, Regla.desde, Regla.hasta)
+        .where(Recurso.negocio_id == negocio.id, Recurso.activo.is_(True),
+               *disponibilidad.vigentes(disponibilidad._ahora().astimezone(ZONA_HORARIA).date()))
+        .order_by(Regla.dia, Regla.desde, Regla.hasta)
     ).all()
     tramos: list[tuple[int, int, int]] = []
     for dia, desde, hasta in reglas:
