@@ -216,11 +216,39 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): P
   ];
 }
 
+/** El tercer plan no tiene precio de lista: se arma y se presupuesta con cada negocio, por WhatsApp. Por eso no es un
+ * `Plan`: no tiene precio, y las cuentas del primer mes, del año y de afuera no se le aplican.
+ * `enLugarDelPrecio`: lo que se lee donde los otros planes muestran el precio. Acá no va ningún importe. */
+export type PlanAMedida = {
+  clave: "Personalizado";
+  nombre: string;
+  enLugarDelPrecio: string;
+  paraQuien: string;
+  puntos: string[];
+};
+
+export const PLAN_PERSONALIZADO: PlanAMedida = {
+  clave: "Personalizado",
+  nombre: "Personalizado",
+  enLugarDelPrecio: "Lo armamos con vos",
+  paraQuien: "Para negocios que no dan turnos o que quieren que nos ocupemos de todo. El precio lo vemos con vos.",
+  puntos: [
+    "Todo lo de Gestión",
+    "Contenido nuevo cada mes para tu web: respuestas a lo que la gente le pregunta a la IA",
+    "Si hace falta, armamos tu página web",
+  ],
+};
+
 /** Mensaje que el dueño le manda a Aparecé para arrancar. */
 export function textoContratar(local: string, plan?: string): string {
   return plan
     ? `Hola, vi el diagnóstico de ${local} y quiero arrancar con el plan ${plan}.`
     : `Hola, vi el diagnóstico de ${local} y quiero saber cómo seguimos.`;
+}
+
+/** Lo mismo para el plan Personalizado, que no se elige: se arma charlando. */
+export function textoPersonalizado(local: string): string {
+  return `Hola, vi el diagnóstico de ${local} y quiero armar un plan Personalizado.`;
 }
 
 /** Mensaje de Valentino al local, con el link al informe antes de la firma. */

@@ -76,6 +76,7 @@ const MENSAJES = {
   "Quiero probarlo": "quiero probar las reservas de Aparecé en mi negocio",
   "Elegir Aparecer": "quiero arrancar con el plan Aparecer",
   "Elegir Gestión": "quiero arrancar con el plan Gestión",
+  "Armar mi plan": "quiero armar un plan Personalizado para mi negocio",
   "Escribinos por WhatsApp": "quiero saber más de Aparecé",
 };
 const ANCHOS = [360, 390, 768, 1280, 1920];
@@ -92,7 +93,11 @@ const PROHIBIDO = [/Medición/, /te llen|agenda llena/i, /testimonio|nuestros cl
 const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con Claude", "consultorio de demostración",
   "Las señas a tu Mercado Pago todavía no están activas en la beta", "gratis hasta el 31 de marzo de 2027",
   "No prometemos que la IA te nombre", "$45.000", "$22.500", "$150.000", "$75.000", "$450.000", "$1.500.000", "$15.000",
-  "US$29", "US$99", "€27", "€92", "US$290", "US$990", "Mes a mes, sin permanencia", "te devolvemos el primer mes"];
+  "US$29", "US$99", "€27", "€92", "US$290", "US$990", "Mes a mes, sin permanencia", "te devolvemos el primer mes",
+  "Tres planes. Las reservas van incluidas.", "Lo armamos con vos",
+  "Después quedan incluidas en todos los planes"];
+// El plan Personalizado no muestra ningún importe, en ningún lado: ni pesos, ni dólares, ni euros, ni un número suelto.
+const CON_IMPORTE = /[$€]|\b(?:USD|ARS|pesos|d[oó]lares|euros)\b|\d/i;
 
 // --- Las pruebas ---
 
@@ -209,6 +214,9 @@ prueba("cada botón apunta a donde debe", async ({ pagina, base }) => {
   cierto(!/Medición/.test(informe), "el informe de ejemplo dice «Medición»");
   cierto(informe.includes("Tu cliente cancela sin llamar") && !informe.includes("paciente"), "el informe de un café habla de pacientes");
   cierto(informe.includes("Plan Gestión") && informe.includes("gratis hasta el 31 de marzo de 2027"), "al informe le faltan los planes o la nota de la beta");
+  const personalizado = await pagina.locator("h3", { hasText: "Plan Personalizado" }).locator("xpath=..").innerText();
+  cierto(personalizado.includes("Lo armamos con vos") && personalizado.includes("Todo lo de Gestión"), "al informe le falta el plan Personalizado");
+  cierto(!CON_IMPORTE.test(personalizado), `el plan Personalizado del informe muestra un importe: ${personalizado}`);
 });
 
 prueba("con ?r=tiktok, el WhatsApp de cada botón dice de dónde viene", async ({ pagina, base }) => {
@@ -248,7 +256,14 @@ prueba("dice lo que tiene que decir y nada de lo que no puede", async ({ pagina,
   igual(todo.match(/motivo/gi)?.length, 1, "las veces que nombra el motivo de la consulta");
   cierto(todo.includes("Nunca preguntamos el motivo de la consulta"), "no dice que no se pregunta el motivo de la consulta");
   cierto(llms.includes("Aparecer") && llms.includes("Gestión") && llms.includes("US$29"), "/llms.txt no trae los planes");
-  igual(await pagina.locator("#precios h3").allInnerTexts().then((t) => t.slice(1)), ["Aparecer", "Gestión"], "los planes");
+  igual(await pagina.locator("#precios h3").allInnerTexts().then((t) => t.slice(1)), ["Aparecer", "Gestión", "Personalizado"], "los planes");
+  // Personalizado: sin precio, y con su propio botón de WhatsApp. Los otros dos siguen mostrando el suyo.
+  const tarjetas = await pagina.locator("#precios .p-plan").allInnerTexts();
+  igual(tarjetas.map((t) => CON_IMPORTE.test(t)), [true, true, false], "las tarjetas que muestran un importe");
+  cierto(tarjetas[2].includes("Lo armamos con vos") && tarjetas[2].includes("Armar mi plan"), "a la tarjeta de Personalizado le falta el titular o el botón");
+  const lineas = llms.split("\n").filter((l) => l.includes("Personalizado"));
+  cierto(lineas.length >= 2 && llms.includes("sin precio de lista"), "/llms.txt no cuenta el plan Personalizado");
+  for (const linea of lineas.filter((l) => !l.includes("Aparecer"))) cierto(!CON_IMPORTE.test(linea), `/llms.txt le pone un importe a Personalizado: ${linea}`);
   igual(await pagina.locator("h1").count(), 1, "los h1");
   igual(await pagina.locator("#preguntas details").count(), 6, "las preguntas");
 });
@@ -296,6 +311,21 @@ prueba("sin scroll horizontal ni nada cortado en 360, 390, 768, 1280 y 1920", as
     cierto(medidas.scroll <= medidas.ancho && medidas.cuerpo <= medidas.ancho, `en ${ancho} hay scroll horizontal (${medidas.scroll} de ${medidas.ancho})`);
     igual(medidas.afuera, [], `lo que se sale de la pantalla en ${ancho}`);
     igual(medidas.bajos, [], `lo que mide menos de 44 px de alto en ${ancho}`);
+    // Los planes: uno abajo del otro en el celular, dos arriba y el tercero a lo ancho en la tablet, de a tres en la compu.
+    const planes = await pagina.$$eval("#precios .p-plan", (ps) => ps.map((p) => { const r = p.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), ancho: Math.round(r.width), fin: Math.round(r.bottom) }; }));
+    igual(planes.length, 3, `las tarjetas de planes en ${ancho}`);
+    const filas = new Set(planes.map((p) => p.y)).size;
+    igual(filas, ancho < 768 ? 3 : ancho < 1100 ? 2 : 1, `las filas de planes en ${ancho}`);
+    if (filas === 2) cierto(planes[2].ancho > planes[0].ancho * 1.9, `en ${ancho}, el tercer plan no ocupa el renglón entero`);
+    if (filas === 1) {
+      cierto(Math.max(...planes.map((p) => p.ancho)) - Math.min(...planes.map((p) => p.ancho)) <= 1, `en ${ancho}, las tarjetas de planes no miden lo mismo de ancho`);
+      igual(new Set(planes.map((p) => p.fin)).size, 1, `en ${ancho}, los fondos de las tarjetas de planes`);
+      // Las listas y los botones arrancan a la misma altura en las tres.
+      for (const parte of ["ul", ".p-boton"]) {
+        const altos = await pagina.$$eval(`#precios .p-plan ${parte}`, (es) => es.map((e) => Math.round(e.getBoundingClientRect().top)));
+        igual(new Set(altos).size, 1, `en ${ancho}, la altura a la que arranca «${parte}» en cada plan`);
+      }
+    }
     if (ancho < 700) {
       // En celular, los botones van de ancho completo.
       const angostos = await pagina.$$eval(".p-boton", (bs) => bs.filter((b) => {
@@ -308,6 +338,9 @@ prueba("sin scroll horizontal ni nada cortado en 360, 390, 768, 1280 y 1920", as
     if (process.env.CAPTURAS && (ancho === 390 || ancho === 1280)) {
       await pagina.screenshot({ path: path.join(process.env.CAPTURAS, `portada-${ancho}.png`) });
       await pagina.screenshot({ path: path.join(process.env.CAPTURAS, `portada-${ancho}-entera.png`), fullPage: true });
+    }
+    if (process.env.CAPTURAS && ancho <= 1280) {
+      await pagina.locator("#precios").screenshot({ path: path.join(process.env.CAPTURAS, `planes-${ancho}.png`) });
     }
     await contexto.close();
   }

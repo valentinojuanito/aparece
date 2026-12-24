@@ -11,7 +11,7 @@ Aparecé mide si un negocio aparece cuando alguien le pregunta a la IA por su ru
 
 Los tres motores buscan en la web en cada consulta: ChatGPT con la búsqueda obligatoria (`tool_choice: required`), Claude con la herramienta de búsqueda web y Gemini con la búsqueda de Google. Así las recomendaciones salen de la web de hoy y no de la memoria del modelo.
 
-Planes del informe: Aparecer $45.000 y Gestión $150.000 por mes, mes a mes y sin mínimo, con 50% de descuento el primer mes para los primeros 10 clientes en el plan mensual. Pagando el año, 12 meses por el precio de 10 ($450.000 y $1.500.000), con el precio fijo. El botón "Quiero el plan" abre WhatsApp al número de `NEXT_PUBLIC_WHATSAPP_NUMERO` con el nombre del local y el plan elegido.
+Planes del informe: Aparecer $45.000 y Gestión $150.000 por mes, mes a mes y sin mínimo, con 50% de descuento el primer mes para los primeros 10 clientes en el plan mensual. Pagando el año, 12 meses por el precio de 10 ($450.000 y $1.500.000), con el precio fijo. El botón "Quiero el plan" abre WhatsApp al número de `NEXT_PUBLIC_WHATSAPP_NUMERO` con el nombre del local y el plan elegido. El plan Personalizado no tiene precio de lista: se arma con cada negocio.
 
 Sin claves de API funciona en **modo demo**, con respuestas simuladas y negocios inventados. Todo lo simulado dice que es simulado.
 

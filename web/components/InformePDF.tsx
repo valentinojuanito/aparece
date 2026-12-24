@@ -13,10 +13,12 @@ import {
   matriz,
   nombreMotor,
   numeroContacto,
+  PLAN_PERSONALIZADO,
   planes,
   precioPrimerMes,
   quienReserva,
   textoContratar,
+  textoPersonalizado,
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
@@ -386,6 +388,28 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                   ) : null}
                 </View>
               ))}
+            </View>
+            {/* El tercer plan no tiene precio: se arma con cada negocio. */}
+            <View style={{ backgroundColor: "#6d3cc4", borderRadius: 8, padding: 10, marginTop: 10 }}>
+              <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 11, color: "#ffffff" }}>
+                Plan {PLAN_PERSONALIZADO.nombre}: {PLAN_PERSONALIZADO.enLugarDelPrecio.toLowerCase()}
+              </Text>
+              <Text style={{ fontSize: 8.5, color: "#ffffff", marginTop: 3, lineHeight: 1.35 }}>
+                {PLAN_PERSONALIZADO.paraQuien}
+              </Text>
+              {PLAN_PERSONALIZADO.puntos.map((x) => (
+                <Text key={x} style={{ fontSize: 8.5, color: "#f5f3ff", marginTop: 4, lineHeight: 1.35 }}>
+                  · {x}
+                </Text>
+              ))}
+              {contacto ? (
+                <Link
+                  src={linkWhatsApp(textoPersonalizado(d.local), contacto)}
+                  style={{ fontSize: 8.5, color: "#ffffff", fontFamily: "Helvetica-Bold", marginTop: 7 }}
+                >
+                  Quiero armar mi plan
+                </Link>
+              ) : null}
             </View>
             <Text style={{ fontSize: 8, color: "#ede9fe", marginTop: 8, lineHeight: 1.35 }}>
               {RESERVAS_BETA.titulo}. {RESERVAS_BETA.detalle}

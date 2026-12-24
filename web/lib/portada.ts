@@ -2,7 +2,8 @@ import { WHATSAPP_NUMERO, type Oferta } from "./api";
 import { precioAnual } from "./informe";
 
 // Lo que se muestra en la portada (/) y en el informe de ejemplo, sin llamar a la API.
-// Los planes son dos, Aparecer (en el código, «medicion») y Gestión, y las reservas van incluidas en los dos.
+// Los planes con precio son dos, Aparecer (en el código, «medicion») y Gestión. El tercero, Personalizado, se arma con
+// cada negocio y no muestra precio (PLAN_PERSONALIZADO en lib/informe.ts). Las reservas van incluidas en todos.
 // Si cambian los precios o las condiciones, cambian juntos acá, en la API (PRECIO_*, PROMO)
 // y en el kit de venta.
 
@@ -38,6 +39,8 @@ export const MENSAJES = {
   probar: "Hola Valentino, quiero probar las reservas de Aparecé en mi negocio",
   /** «Elegir Aparecer» y «Elegir Gestión». */
   elegir: (plan: string) => `Hola Valentino, quiero arrancar con el plan ${plan}`,
+  /** «Armar mi plan», el botón del plan Personalizado. */
+  personalizado: "Hola Valentino, quiero armar un plan Personalizado para mi negocio",
 };
 
 /** El mismo mensaje con la red de origen, si se conoce: «Hola Valentino, vengo de TikTok y quiero…». */
@@ -73,14 +76,14 @@ export const PRECIOS_AFUERA: Record<string, { mes: string; primerMes: string; an
 export const RANGO_PRECIOS = "USD 29 a 99";
 
 export const NOTA_PRECIOS =
-  "Todos los planes son mes a mes, sin mínimo: te das de baja avisando antes del próximo cobro. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. En Argentina, precios en pesos. Fuera de Argentina, en dólares o euros. La garantía de devolución es solo para el plan Aparecer: para pedirla, escribinos por el mismo WhatsApp.";
+  "Aparecer y Gestión son mes a mes, sin mínimo: te das de baja avisando antes del próximo cobro. Pagando el año, 12 meses por el precio de 10 y con el precio fijo. En Argentina, precios en pesos. Fuera de Argentina, en dólares o euros. La garantía de devolución es solo para el plan Aparecer: para pedirla, escribinos por el mismo WhatsApp. El plan Personalizado se arma y se presupuesta con cada negocio.";
 
 const AFUERA_MEDICION = PRECIOS_AFUERA["Medición"];
 const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"];
 const ANUAL_MEDICION = precioAnual(OFERTA_PUBLICA.precio_medicion);
 const ANUAL_GESTION = precioAnual(OFERTA_PUBLICA.precio_gestion);
 
-/** Hasta cuándo son gratis las reservas, que están en beta. Después quedan incluidas en los dos planes. */
+/** Hasta cuándo son gratis las reservas, que están en beta. Después quedan incluidas en todos los planes. */
 export const BETA_GRATIS_HASTA = "31 de marzo de 2027";
 
 /** Las reservas en beta, como las cuenta la portada. El cobro de señas todavía no está activo: nada lo puede prometer.
@@ -88,14 +91,14 @@ export const BETA_GRATIS_HASTA = "31 de marzo de 2027";
 export const RESERVAS_BETA = {
   titulo: `Reservas en beta: gratis hasta el ${BETA_GRATIS_HASTA}`,
   detalle:
-    "Después quedan incluidas en los dos planes, sin costo extra. Las señas a tu Mercado Pago todavía no están activas en la beta.",
+    "Después quedan incluidas en todos los planes, sin costo extra. Las señas a tu Mercado Pago todavía no están activas en la beta.",
 };
 
 /** Lo que se suma por cada profesional, desde el cuarto. */
 export const PRECIO_PROFESIONAL_EXTRA = "$15.000";
 
 /** La letra chica de los precios de la portada. Se arma con los precios de arriba: si cambian, cambia sola. */
-export const NOTA_PLANES = `Mes a mes, sin permanencia. Pagando el año, 12 meses por el precio de 10: Aparecer ${ANUAL_MEDICION} y Gestión ${ANUAL_GESTION}. El descuento del primer mes es para el pago mensual. Desde el cuarto profesional, ${PRECIO_PROFESIONAL_EXTRA} por mes cada uno. Si el primer informe de Aparecer no te sirve, te devolvemos el primer mes. Fuera de Argentina: Aparecer ${AFUERA_MEDICION.mes} y Gestión ${AFUERA_GESTION.mes} por mes; pagando el año, ${AFUERA_MEDICION.anio} y ${AFUERA_GESTION.anio}.`;
+export const NOTA_PLANES = `Mes a mes, sin permanencia. Pagando el año, 12 meses por el precio de 10: Aparecer ${ANUAL_MEDICION} y Gestión ${ANUAL_GESTION}. El descuento del primer mes es para el pago mensual. Desde el cuarto profesional, ${PRECIO_PROFESIONAL_EXTRA} por mes cada uno. Si el primer informe de Aparecer no te sirve, te devolvemos el primer mes. Fuera de Argentina: Aparecer ${AFUERA_MEDICION.mes} y Gestión ${AFUERA_GESTION.mes} por mes; pagando el año, ${AFUERA_MEDICION.anio} y ${AFUERA_GESTION.anio}. El plan Personalizado no tiene precio de lista: lo armamos con cada negocio.`;
 
 /** Preguntas de la portada. Las mismas van en el JSON-LD FAQPage: si cambian, cambian juntas. */
 export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [

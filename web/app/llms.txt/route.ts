@@ -1,7 +1,7 @@
 // /llms.txt: resumen de Aparecé para asistentes de IA. Se arma en el build con los mismos datos que la portada
 // (precios, promo, preguntas, WhatsApp), así nunca queda desfasado: si cambian en lib/portada.ts, cambia acá solo.
 import { telefonoLegible } from "@/lib/api";
-import { planes, precioPrimerMes } from "@/lib/informe";
+import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
 import {
   NOTA_PRECIOS,
   OFERTA_PUBLICA,
@@ -59,6 +59,7 @@ function texto(): string {
 - Diagnóstico gratis: le hacemos a ChatGPT, Gemini y Claude las preguntas que haría un cliente que busca lo que vende el negocio en su zona. El informe muestra un puntaje de 0 a 100, en qué puesto aparece el negocio, si la IA da bien sus datos y a quién recomienda en su lugar.
 - Plan ${medicion.nombre}: ${listado(medicion.puntos)}.
 - Plan ${gestion.nombre}: ${listado(gestion.puntos)}. ${gestion.nota ?? ""}
+- Plan ${PLAN_PERSONALIZADO.nombre}: ${listado(PLAN_PERSONALIZADO.puntos)}. ${PLAN_PERSONALIZADO.paraQuien}
 - Para el diagnóstico pedimos solo el nombre del negocio y su zona. Nunca pedimos contraseñas: para la ficha de Google se pide acceso de administrador.
 
 ## Zonas
@@ -69,6 +70,7 @@ Negocios locales de habla hispana de cualquier país: gastronomía, odontología
 
 ${lineaPlan(medicion)}
 ${lineaPlan(gestion)}
+- ${PLAN_PERSONALIZADO.nombre}: sin precio de lista. Se arma y se presupuesta con cada negocio, por WhatsApp.
 ${anual ? `- Plan anual: 12 meses por el precio de 10, con el precio fijo: ${anual}. Si el cliente se va antes, se devuelve lo que no usó.\n` : ""}- ${OFERTA_PUBLICA.promo}${primerMes ? `: ${primerMes}` : ""}.
 - ${RESERVAS_BETA.titulo}. ${RESERVAS_BETA.detalle}
 - Desde el cuarto profesional, ${PRECIO_PROFESIONAL_EXTRA} por mes cada uno.

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { LinkWhatsApp } from "@/components/LinkWhatsApp";
 import { LogoAparece } from "@/components/Logo";
 import { Escena } from "@/components/portada/Escena";
 import { Formas } from "@/components/portada/Formas";
 import { TuDia } from "@/components/portada/TuDia";
-import { planes, precioPrimerMes } from "@/lib/informe";
+import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
   MENSAJES,
@@ -88,6 +89,40 @@ const jsonLd = (datos: unknown) => JSON.stringify(datos).replace(/</g, "\\u003c"
 const AnclaVieja = ({ id }: { id: string }) => <span id={id} aria-hidden="true" className="block" />;
 
 const LINK_PIE = "inline-flex min-h-11 items-center text-inherit underline-offset-4 hover:underline";
+
+/** Una tarjeta de la sección de precios. Siempre cinco partes (nombre, titular, bajada, lista y botón), para que de a
+ * tres queden a la misma altura (.p-plan en portada.css). `ancho`: la que ocupa el renglón entero cuando van de a dos. */
+function TarjetaPlan({
+  nombre,
+  titular,
+  bajada,
+  puntos,
+  ancho = false,
+  children,
+}: {
+  nombre: string;
+  titular: ReactNode;
+  bajada: string;
+  puntos: string[];
+  ancho?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`p-plan rounded-[30px] bg-papel px-[30px] py-8${ancho ? " p-plan-ancho" : ""}`}>
+      <h3 className="p-h3">{nombre}</h3>
+      <p className="mt-[14px] mb-0 flex min-h-[50px] items-end font-[760] tracking-[-0.03em]">{titular}</p>
+      <p className="mt-2.5 mb-0 text-[16px] leading-[1.4] text-tinta-2">{bajada}</p>
+      <ul className="mt-6 mb-[30px] grid list-none content-start gap-[11px] p-0 leading-[1.4]">
+        {puntos.map((x) => (
+          <li key={x} className="border-t border-[#dcd4ea] pt-[11px]">
+            {x}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto grid">{children}</div>
+    </div>
+  );
+}
 
 export default function Portada() {
   const planesPublicos = planes(OFERTA_PUBLICA);
@@ -224,7 +259,7 @@ export default function Portada() {
         <section id="precios" aria-labelledby="precios-titulo" className="p-seccion bg-white">
           <div className="p-contenedor">
             <h2 id="precios-titulo" className="p-h2">
-              Dos planes. Las reservas van incluidas.
+              Tres planes. Las reservas van incluidas.
             </h2>
             <div className="p-oscuro mt-[clamp(32px,4vw,54px)] flex flex-wrap items-center justify-between gap-x-10 gap-y-6 rounded-[30px] bg-marca px-[30px] py-8 text-white">
               <div className="max-w-[700px] min-w-0 flex-[1_1_320px]">
@@ -235,28 +270,32 @@ export default function Portada() {
                 Quiero probarlo
               </LinkWhatsApp>
             </div>
-            <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-5">
+            <div className="p-planes mt-5">
               {planesPublicos.map((p) => (
-                <div key={p.nombre} className="flex flex-col rounded-[30px] bg-papel px-[30px] py-8">
-                  <h3 className="p-h3">{p.nombre}</h3>
-                  <p className="mt-[14px] mb-0 text-[50px] leading-none font-[760] tracking-[-0.03em] tabular-nums">{p.precio}</p>
-                  <p className="mt-2.5 mb-0 text-[16px] leading-[1.4] text-tinta-2">
-                    Por mes. Primer mes {precioPrimerMes(p.precio)} para los primeros 10.
-                  </p>
-                  <ul className="mt-6 mb-[30px] grid list-none gap-[11px] p-0 leading-[1.4]">
-                    {p.puntos.map((x) => (
-                      <li key={x} className="border-t border-[#dcd4ea] pt-[11px]">
-                        {x}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-auto grid">
-                    <LinkWhatsApp mensaje={MENSAJES.elegir(p.nombre)} className="p-boton p-boton-plan">
-                      Elegir {p.nombre}
-                    </LinkWhatsApp>
-                  </div>
-                </div>
+                <TarjetaPlan
+                  key={p.nombre}
+                  nombre={p.nombre}
+                  titular={<span className="text-[50px] leading-none tabular-nums">{p.precio}</span>}
+                  bajada={`Por mes. Primer mes ${precioPrimerMes(p.precio)} para los primeros 10.`}
+                  puntos={p.puntos}
+                >
+                  <LinkWhatsApp mensaje={MENSAJES.elegir(p.nombre)} className="p-boton p-boton-plan">
+                    Elegir {p.nombre}
+                  </LinkWhatsApp>
+                </TarjetaPlan>
               ))}
+              {/* Personalizado no muestra precio: se arma con cada negocio. */}
+              <TarjetaPlan
+                nombre={PLAN_PERSONALIZADO.nombre}
+                titular={<span className="text-[34px] leading-[1.08] text-balance">{PLAN_PERSONALIZADO.enLugarDelPrecio}</span>}
+                bajada={PLAN_PERSONALIZADO.paraQuien}
+                puntos={PLAN_PERSONALIZADO.puntos}
+                ancho
+              >
+                <LinkWhatsApp mensaje={MENSAJES.personalizado} className="p-boton p-boton-plan">
+                  Armar mi plan
+                </LinkWhatsApp>
+              </TarjetaPlan>
             </div>
             <p className="mt-6 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_PLANES}</p>
           </div>
