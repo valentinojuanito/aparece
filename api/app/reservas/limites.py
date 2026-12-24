@@ -60,6 +60,23 @@ def _clave(ip) -> str:
     return str(ip)
 
 
+# Una IPv6 cuenta dos veces: por su /64 (el límite de siempre) y por su /48, con este múltiplo del límite. Un mismo
+# cliente puede tener un /48 entero, que trae 65.536 redes /64: el balde por /64, solo, no alcanza. Es 4 y no 1 porque
+# detrás de un /48 puede haber muchas casas o muchos celulares de una misma empresa; una IPv4 compartida ya vive con 1.
+VECES_POR_RED = 4
+_PREFIJO_DE_RED = 48
+
+
+def red_de(clave: str) -> str | None:
+    """El /48 de una clave que es un /64 de IPv6 (lo que devuelve ip_del_pedido); None para una IPv4 o lo que no es IP."""
+    if not clave.endswith("/64"):
+        return None
+    try:
+        return str(ipaddress.ip_network(clave).supernet(new_prefix=_PREFIJO_DE_RED))
+    except ValueError:
+        return None
+
+
 def en_render() -> bool:
     """Render define RENDER=true en todos sus servicios."""
     return os.environ.get("RENDER", "").lower() == "true"
@@ -119,30 +136,44 @@ def ip_del_pedido(scope) -> str:
 
 
 class PorMinuto:
-    """Ventana deslizante de 60 segundos por clave. Seguro entre hilos; con tope de claves (se olvidan las más viejas)."""
+    """Ventana deslizante de 60 segundos por clave. Seguro entre hilos; con tope de claves (se olvidan las más viejas).
+
+    Una clave de IPv6 (un /64) gasta además de la ventana de su /48, que deja pasar VECES_POR_RED veces el límite: ver
+    VECES_POR_RED. Las redes se guardan aparte, con su propio tope: llenar la memoria de /64 no hace olvidar un /48."""
 
     def __init__(self, por_minuto: int, *, reloj: Callable[[], float] = time.monotonic, tope_claves: int = 20_000):
         self.por_minuto = por_minuto
         self._reloj = reloj
         self._tope = tope_claves
         self._ventanas: OrderedDict[str, deque[float]] = OrderedDict()
+        self._redes: OrderedDict[str, deque[float]] = OrderedDict()
         self._candado = threading.Lock()
+
+    def _ventana(self, donde: OrderedDict[str, deque[float]], clave: str, ahora: float) -> deque[float]:
+        ventana = donde.get(clave)
+        if ventana is None:
+            ventana = donde[clave] = deque()
+            while len(donde) > self._tope:
+                donde.popitem(last=False)
+        else:
+            donde.move_to_end(clave)
+        while ventana and ventana[0] <= ahora - 60:
+            ventana.popleft()
+        return ventana
 
     def pasar(self, clave: str) -> float:
         """Anota el pedido y devuelve 0 si entra; si no entra, cuántos segundos faltan para que entre uno."""
         ahora = self._reloj()
+        red = red_de(clave)
         with self._candado:
-            ventana = self._ventanas.get(clave)
-            if ventana is None:
-                ventana = self._ventanas[clave] = deque()
-                while len(self._ventanas) > self._tope:
-                    self._ventanas.popitem(last=False)
-            else:
-                self._ventanas.move_to_end(clave)
-            while ventana and ventana[0] <= ahora - 60:
-                ventana.popleft()
+            ventana = self._ventana(self._ventanas, clave, ahora)
             if len(ventana) >= self.por_minuto:
                 return max(ventana[0] + 60 - ahora, 0.001)
+            if red is not None:
+                de_la_red = self._ventana(self._redes, red, ahora)
+                if len(de_la_red) >= self.por_minuto * VECES_POR_RED:
+                    return max(de_la_red[0] + 60 - ahora, 0.001)
+                de_la_red.append(ahora)
             ventana.append(ahora)
             return 0.0
 

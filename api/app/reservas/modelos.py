@@ -80,7 +80,7 @@ class Negocio(Base):
     # Negocio inventado para probar: se avisa en cada respuesta («lo simulado se dice»).
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
     # Negocio real que está probando (por ejemplo, el de un amigo antes de pagar): anda igual que cualquiera, pero sus
-    # números quedan afuera de las métricas, como los del demo (día 6). Se marca a mano, con SQL.
+    # números quedan afuera de las métricas, como los del demo (día 6). Se marca en la pantalla del alta.
     prueba: Mapped[bool] = mapped_column(Boolean, default=False)
     # «Atiende los feriados»: con false (lo de siempre) no se ofrecen turnos en los feriados nacionales (feriados.py),
     # salvo los que el dueño abra de a uno desde su agenda (FeriadoAbierto).

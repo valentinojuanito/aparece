@@ -16,6 +16,9 @@ export function destinoDeLosLinks(origenDeLaPagina: string): Destino {
   } catch {
     url = null;
   }
+  // Como en la API (direccion.py): «https://nuestro-dominio@otro.com» se lee como nuestro y el host es lo que sigue a la
+  // arroba. Una dirección pública no lleva usuario ni clave: se toma como si la variable no estuviera.
+  if (url && (url.username || url.password)) url = null;
   if (!url) return { base: origenDeLaPagina.replace(/\/+$/, ""), deprueba: true };
   const deprueba = url.protocol !== "https:" || url.hostname === "onrender.com" || url.hostname.endsWith(".onrender.com");
   return { base: `${url.origin}${url.pathname.replace(/\/+$/, "")}`, deprueba };

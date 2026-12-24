@@ -68,7 +68,7 @@ Si el horario lo tomó otra reserva **del puente** (un pago que llega tarde), si
 
 ### La conciliación
 
-Cada 5 minutos, por cada negocio con una agenda externa en uso:
+Cada 4 minutos (la tarea de la app pasa cada 2 y concilia cuando pasaron 4 o más desde la última), por cada negocio con una agenda externa en uso:
 
 1. Deshace las ofertas de la lista de espera que quedaron a medias (se cortó el proceso antes de apartarlas y de avisar) y libera afuera lo de las reservas que vencieron o se cancelaron.
 2. Lee los cambios. Un turno del puente que desapareció o se movió queda **para revisar**: un aviso al negocio, una marca en su agenda, y nada más. Nunca se cancela solo. Si vuelve a su lugar, la marca se va. De cada turno vale cómo quedó, no los pasos del medio.

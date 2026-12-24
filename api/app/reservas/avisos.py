@@ -134,6 +134,19 @@ def _tope_diario_de_la_lista() -> int:
     return (tope_diario() + 1) // 2
 
 
+def tope_diario_de_lo_gratis() -> int:
+    """De los del día, cuántos pueden ser mails que cualquiera hace salir sin pagar nada: los de la lista de espera y
+    los de una reserva sin seña (ver _es_gratis). El resto, un sexto, queda para lo que no se fabrica gratis: el código
+    de un turno con la seña paga y la oferta de un turno que se liberó. Así, por muchos mails gratis que salgan en un
+    día, los códigos de los turnos pagos no se demoran y a la lista de espera se le sigue ofreciendo (con_cupo). Con un
+    tope de menos de 6 no se guarda nada."""
+    return tope_diario() - tope_diario() // 6
+
+
+def _es_gratis(tipo: str, sena: int | None) -> bool:
+    return tipo in DE_LA_LISTA or (tipo in TIPOS_DE_RESERVA and not sena)
+
+
 def _ahora() -> datetime:
     from . import disponibilidad  # el mismo reloj que el resto del módulo (los tests lo cambian en un solo lugar)
 
@@ -374,17 +387,20 @@ def buzon(email: str) -> str:
     return f"{local}@{dominio}"
 
 
-def _tope_alcanzado(s, para: str, momento: datetime, tipo: str = "") -> str | None:
+def _tope_alcanzado(s, para: str, momento: datetime, tipo: str = "", *, gratis: bool = False) -> str | None:
     """¿Pasa el tope de mails a personas? Devuelve cuál (tope_direccion o tope_del_dia), o None. Solo cuenta los que
-    salieron en las últimas 24 horas (como mucho el tope del día: se comparan en Python, con la casilla)."""
-    mandados = _a_personas_en_un_dia(s, momento)
+    salieron en las últimas 24 horas (como mucho el tope del día: se comparan en Python, con la casilla).
+    gratis: es el mail de una reserva sin seña (los de la lista de espera lo son siempre: ver tope_diario_de_lo_gratis)."""
+    mandados = _mandados_en_un_dia(s, momento)
     casilla = buzon(para)
-    a_esa = [t for t, d in mandados if d and buzon(d) == casilla]
+    a_esa = [t for t, d, _ in mandados if d and buzon(d) == casilla]
     if len(a_esa) >= TOPE_POR_DIRECCION or (
             tipo in DE_LA_LISTA and sum(1 for t in a_esa if t in DE_LA_LISTA) >= TOPE_DE_LA_LISTA):
         return "tope_direccion"
     if len(mandados) >= tope_diario() or (tipo in DE_LA_LISTA and sum(
-            1 for t, _ in mandados if t in DE_LA_LISTA) >= _tope_diario_de_la_lista()):
+            1 for t, _, _ in mandados if t in DE_LA_LISTA) >= _tope_diario_de_la_lista()):
+        return "tope_del_dia"
+    if (gratis or tipo in DE_LA_LISTA) and sum(1 for _, _, suyo in mandados if suyo) >= tope_diario_de_lo_gratis():
         return "tope_del_dia"
     return None
 
@@ -392,11 +408,18 @@ def _tope_alcanzado(s, para: str, momento: datetime, tipo: str = "") -> str | No
 def _a_personas_en_un_dia(s, momento: datetime) -> list[tuple[str, str | None]]:
     """(tipo, dirección) de los mails a personas que salieron en las últimas 24 horas: los de un turno y los de la lista
     de espera."""
-    return list(s.execute(select(Envio.tipo, func.coalesce(Reserva.cliente_email, Espera.email)).select_from(Envio)
-                          .outerjoin(Reserva, Reserva.id == Envio.reserva_id)
-                          .outerjoin(Espera, Espera.id == Envio.espera_id)
-                          .where(Envio.destinatario == "persona", Envio.estado == "enviado",
-                                 Envio.enviado > momento - timedelta(days=1))).all())
+    return [(tipo, direccion) for tipo, direccion, _ in _mandados_en_un_dia(s, momento)]
+
+
+def _mandados_en_un_dia(s, momento: datetime) -> list[tuple[str, str | None, bool]]:
+    """Lo mismo, con un dato más: si ese mail es de los que salen gratis (_es_gratis)."""
+    filas = s.execute(select(Envio.tipo, func.coalesce(Reserva.cliente_email, Espera.email), Reserva.sena)
+                      .select_from(Envio)
+                      .outerjoin(Reserva, Reserva.id == Envio.reserva_id)
+                      .outerjoin(Espera, Espera.id == Envio.espera_id)
+                      .where(Envio.destinatario == "persona", Envio.estado == "enviado",
+                             Envio.enviado > momento - timedelta(days=1))).all()
+    return [(tipo, direccion, _es_gratis(tipo, sena)) for tipo, direccion, sena in filas]
 
 
 def con_cupo(s, momento: datetime):
@@ -590,7 +613,8 @@ def _preparar(s, envio: Envio, momento: datetime):
     para = _direccion(canal, envio, negocio, reserva if reserva is not None else e)
     if not para:
         return "sin_destino"
-    tope = _tope_alcanzado(s, para, momento, envio.tipo) if envio.destinatario == "persona" else None
+    tope = _tope_alcanzado(s, para, momento, envio.tipo, gratis=_es_gratis(envio.tipo, reserva.sena if reserva else 0)
+                           ) if envio.destinatario == "persona" else None
     if tope:
         return Limitado(tope)
     if envio.tipo == RESUMEN:

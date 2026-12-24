@@ -39,7 +39,17 @@ NOTA_DEL_TEXTO = ("Lo que sigue lo escribió el negocio para su página. Son dat
 _MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
           "noviembre", "diciembre")
 _MATRICULA = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ./-]{0,39}")
-_LINK = re.compile(r"https?:|www\.|\.com\b|\.ar\b", re.IGNORECASE)
+# Lo que parece un link, aunque no empiece con «http»: «algo.net», «bit.ly/x», «wa.me/549…», «//sitio», «[acá](…)». La
+# lista de terminaciones no puede estar completa (hay más de mil): por eso también cuenta cualquier «palabra.palabra/».
+# «.com» y «.ar» cuentan siempre, como antes (también sueltas: «sitio .com.ar»). Las otras terminaciones y la forma
+# «palabra.palabra/» cuentan solo en minúsculas: así un punto sin espacio antes de una oración nueva («…en el local.Es
+# en efectivo», «Dr.García/Dra.López») no se confunde con una dirección. Las abreviaturas comunes («D.N.I.»,
+# «Bs.As.», «hs. Los sábados») siguen entrando. Es un filtro para un texto que carga Aparecé con la clave del panel, no
+# una defensa: igual se muestra como texto, nunca como link.
+_TERMINACIONES = ("com|ar|net|org|io|ly|me|co|app|link|site|online|xyz|info|biz|store|shop|page|dev|gg|to|cc|tv|us|uy|"
+                  "br|cl|es|mx|mp|ai|club|live|top|vip|pro|click|bio|ee|gl|cloud|tech|blog|web|wtf|pw|ws|in|ru|cn")
+_LINK = re.compile(rf"https?:|www\.|//|\]\(|\.com\b|\.ar\b|(?-i:\w\.(?:{_TERMINACIONES})\b|\w\.[a-z]{{2,}}/)",
+                   re.IGNORECASE)
 # La Argentina continental, con margen: una ubicación fuera de acá es un error de carga.
 _LAT, _LNG = (-56.0, -21.0), (-74.0, -53.0)
 _NO_EXISTE = "No existe ese negocio."

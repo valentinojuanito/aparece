@@ -492,6 +492,15 @@ def _no_se_conecta(s, negocio: Negocio, user_id: str, momento: datetime) -> Vuel
                   f"{hasta:%d/%m}, con un link nuevo que le pidas a Aparecé.")
 
 
+def con_cuentas_de_prueba(negocio: Negocio | None) -> bool:
+    """¿Este negocio se prueba con cuentas de prueba de Mercado Pago? Solo uno de demostración, y solo con
+    MP_RESERVAS_TOKENS_DE_PRUEBA prendida (el ensayo de deploy.md).
+
+    A un negocio real la variable no le cambia nada, quede prendida o no: se conecta con credenciales de verdad y un
+    pago de prueba no le confirma un turno (antes valía para todos los negocios)."""
+    return bool(negocio is not None and negocio.demo and ajustes_mp().tokens_de_prueba)
+
+
 def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = None,
                    ahora: datetime | None = None) -> Vuelta:
     """El dueño del negocio vuelve de Mercado Pago. Valida el state (firma, vencimiento, un solo uso), canjea el code
@@ -513,6 +522,7 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
             return _LINK_USADO
         if conexion.vence <= momento:
             return _LINK_VENCIDO
+        de_prueba = con_cuentas_de_prueba(s.get(Negocio, conexion.negocio_id))
         if solo_demo() and not s.get(Negocio, conexion.negocio_id).demo:
             # El link se pidió con el interruptor abierto. No se canjea ni se marca: vuelve a andar si se abre en su hora.
             return _SOLO_DEMO
@@ -532,7 +542,7 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
     a = ajustes_mp()
     try:
         datos = mp_api.canjear_code(client_id=a.client_id, client_secret=a.client_secret, code=code,
-                                    redirect_uri=a.redirect_uri, de_prueba=a.tokens_de_prueba,
+                                    redirect_uri=a.redirect_uri, de_prueba=de_prueba,
                                     code_verifier=cifrado.verificador_pkce(nonce) if con_pkce else None)
     except (ErrorMercadoPago, SinClave) as falla:
         registro.warning("Reservas: Mercado Pago no canjeó el code del negocio %s (%s)", negocio_id, falla)
@@ -864,8 +874,8 @@ def _estado_del_pago(pago: dict) -> EstadoCobro:
         moneda=moneda if isinstance(moneda, str) else None,
         cobrador=str(cobrador) if isinstance(cobrador, (int, str)) and not isinstance(cobrador, bool) else None,
         pagado=_fecha(pago.get("date_approved")),
-        # Plata de mentira (cuentas de prueba): en producción no confirma un turno real.
-        de_prueba=pago.get("live_mode") is False and not ajustes_mp().tokens_de_prueba)
+        # Plata de mentira (cuentas de prueba). Si confirma o no, lo decide vale_plata_de_prueba() con el negocio.
+        de_prueba=pago.get("live_mode") is False)
 
 
 def _monto(valor: object) -> Decimal | None:
@@ -1063,6 +1073,9 @@ class MercadoPago(Proveedor):
 
     def cobro_el_negocio(self, pago: EstadoCobro, negocio: Negocio) -> bool:
         return _mismo_usuario(pago.cobrador, negocio.mp_user_id)
+
+    def vale_plata_de_prueba(self, negocio: Negocio) -> bool:
+        return con_cuentas_de_prueba(negocio)
 
     def conectar_url(self, negocio_id: str, *, ahora: datetime | None = None) -> LinkDeConexion:
         return link_de_conexion(negocio_id, ahora=ahora)

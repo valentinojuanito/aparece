@@ -101,6 +101,10 @@ class LimiteSinSena(ErrorDeConsulta):
     seña."""
 
 
+class LimiteDelNegocio(LimiteSinSena):
+    """El negocio ya recibió todas las reservas sin seña que toma en una hora o en un día (_frenar_si_llueven)."""
+
+
 class PoliticaCambio(ErrorDeConsulta):
     """La política de cancelación que la persona tuvo delante ya no es la vigente: el negocio la cambió entre que la
     vio y que reservó. No se reserva: hay que mostrarle la nueva."""
@@ -820,6 +824,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
                 raise LimiteSinSena(
                     f"Ya hay {TOPE_SIN_SENA} turnos por delante a ese nombre y ese teléfono en este negocio. Para "
                     "sacar otro, cancelá alguno o comunicate con el negocio.")
+            if not negocio.demo and de_la_oferta is None:
+                _frenar_si_llueven(s, negocio.id, momento)
 
         reserva = Reserva(
             id=uuid.uuid4().hex, creado=momento, negocio_id=negocio.id, servicio_id=servicio.id, recurso_id=recurso.id,
@@ -848,6 +854,42 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
     if solto_otra:
         se_libero(publica.negocio.id, ahora=momento)
     return publica
+
+
+def tope_sin_sena_por_hora() -> int:
+    return ajustes().sin_sena_por_hora
+
+
+def tope_sin_sena_por_dia() -> int:
+    return ajustes().sin_sena_por_dia
+
+
+def _frenar_si_llueven(s, negocio_id: str, momento: datetime) -> None:
+    """El tope de reservas sin seña de un negocio real, por hora y por día (LimiteDelNegocio si ya llegó).
+
+    Una reserva sin seña queda confirmada al instante, y ni el teléfono ni el nombre se verifican: los topes por
+    teléfono y el límite por IP, solos, no alcanzan para cuidar la agenda de un negocio. Por eso este tope cuenta lo
+    único que no se puede inventar: las reservas que ya están guardadas en ese negocio, lleguen por la web o por un
+    agente, desde una conexión o desde muchas.
+
+    Cuentan todas las que se crearon, también las que después se cancelaron: cancelar no devuelve el lugar (quien
+    reserva tiene el código para cancelar). No cuentan las que toman una oferta de la lista de espera (esa persona
+    tiene un código que le mandó el sistema) ni las del demo.
+
+    Dos pedidos a la vez pueden pasar los dos con un lugar solo: es un freno, no una cuenta exacta (la fila del
+    negocio se comparte, no se toma). El costo: mientras dura el tope, tampoco reserva sin seña quien sí quería un
+    turno; se le dice que pruebe más tarde o se comunique con el negocio. Los servicios con seña no cambian."""
+    hechas = s.scalars(select(Reserva.creado).where(
+        Reserva.negocio_id == negocio_id, Reserva.sena == 0, Reserva.espera_id.is_(None),
+        Reserva.creado > momento - timedelta(days=1))).all()
+    en_la_hora = sum(1 for creado in hechas if creado > momento - timedelta(hours=1))
+    if en_la_hora >= tope_sin_sena_por_hora() or len(hechas) >= tope_sin_sena_por_dia():
+        # Al log, solo el negocio: nada de quien pide.
+        registro.warning("Reservas: el negocio %s llegó al tope de reservas sin seña (%s en la hora, %s en el día)",
+                         negocio_id, en_la_hora, len(hechas))
+        raise LimiteDelNegocio(
+            "Este negocio recibió muchas reservas sin seña en poco tiempo y por ahora no toma más por acá. Probá de "
+            "nuevo más tarde o comunicate con el negocio.")
 
 
 # --- Con una agenda externa (agendas/flujo.py habla con ella; acá, lo que le pasa a la reserva) ---

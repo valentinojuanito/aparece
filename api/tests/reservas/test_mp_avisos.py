@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from app.db import sesion
 from app.reservas import mp_api, pagos_mp, reservas
-from app.reservas.modelos import Aviso, Bloque, EventoMP, Pago
+from app.reservas.modelos import Aviso, Bloque, EventoMP, Negocio, Pago
 
 from . import ayudas as A
 from .ayudas import AHORA, LUNES, bsas
@@ -432,8 +432,13 @@ def test_pago_de_prueba_no_confirma_en_produccion(c, monkeypatch):
     pago = c.mp.nuevo_pago(cobrador=USUARIO, referencia=publica.reserva_id)
     c.mp.pagos[pago]["live_mode"] = False
     assert avisar(pago, mas(2)) == (200, "pago_de_prueba")
-    monkeypatch.setenv("MP_RESERVAS_TOKENS_DE_PRUEBA", "1")  # probando con cuentas de prueba, sí
-    assert avisar(pago, mas(3)) == (200, "confirmada")
+    # Con la variable del ensayo prendida tampoco: en un negocio real no vale nunca (test_seguridad.py).
+    monkeypatch.setenv("MP_RESERVAS_TOKENS_DE_PRUEBA", "1")
+    assert avisar(pago, mas(3)) == (200, "pago_de_prueba")
+    with sesion() as s:  # probando con cuentas de prueba en el de demostración, sí
+        s.get(Negocio, c.negocio).demo = True
+        s.commit()
+    assert avisar(pago, mas(4)) == (200, "confirmada")
 
 
 def test_si_mercado_pago_no_responde_el_aviso_se_reintenta(c):

@@ -16,6 +16,7 @@ Además, en routers aparte:
 
 import hmac
 import html
+import logging
 import math
 from datetime import date
 from typing import Literal
@@ -47,6 +48,8 @@ from .reservas import (
     ReservaPublica, TransicionInvalida,
 )
 from .textos import limpiar
+
+registro = logging.getLogger(__name__)
 
 _SIN_SALUD = "No se guardan motivos de consulta, síntomas ni otros datos de salud."
 
@@ -413,6 +416,20 @@ class Asistencia(_Cuerpo):
     estado: Literal["asistio", "ausente"] = Field(description="asistio (vino) o ausente (faltó). Nada más: sin notas.")
 
 
+class TurnoDeLaAgenda(BaseModel):
+    """Lo que responden las acciones del dueño (cancelar, «vino», «faltó», deshacer): cómo quedó el turno y nada más.
+
+    No es ReservaPublica a propósito: con la llave de la agenda no sale el nombre entero, el teléfono ni el email de
+    nadie (decisiones.md, «La agenda del dueño»), y la llave de la agenda del demo se muestra en las charlas. La agenda
+    se vuelve a leer después de cada acción: ahí va la inicial."""
+    reserva_id: str
+    estado: str = Field(description="confirmada, cancelada, asistio o ausente.")
+
+
+def _como_quedo(reserva: ReservaPublica) -> TurnoDeLaAgenda:
+    return TurnoDeLaAgenda(reserva_id=reserva.reserva_id, estado=reserva.estado)
+
+
 _LINK_VIEJO = "Ese link de la agenda no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé."
 
 
@@ -425,19 +442,19 @@ def _solo_el_dueno(negocio_id: str, x_agenda: str | None) -> None:
     raise HTTPException(401, _LINK_VIEJO)
 
 
-@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/cancelacion", response_model=ReservaPublica,
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/cancelacion", response_model=TurnoDeLaAgenda,
              dependencies=[Depends(_limite_escritura)])
 def cancelar_desde_la_agenda(negocio_id: str, reserva_id: str, x_agenda: str | None = Header(None, alias="X-Agenda")):
     """El dueño cancela un turno de SU negocio desde su agenda, con la llave de su link en X-Agenda. Lo mismo que la
     cancelación del panel: le avisa a la persona por mail, si dejó el suyo. Una reserva de otro negocio da 404."""
     try:
         _solo_el_dueno(negocio_id, x_agenda)
-        return reservas.cancelar_por_el_negocio(reserva_id, negocio_id=negocio_id)
+        return _como_quedo(reservas.cancelar_por_el_negocio(reserva_id, negocio_id=negocio_id))
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 
 
-@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia", response_model=ReservaPublica,
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia", response_model=TurnoDeLaAgenda,
              dependencies=[Depends(_limite_escritura)])
 def marcar_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str, cuerpo: Asistencia,
                                       x_agenda: str | None = Header(None, alias="X-Agenda")):
@@ -446,19 +463,20 @@ def marcar_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str, cuerpo: 
     _sin_campos_de_mas(cuerpo)
     try:
         _solo_el_dueno(negocio_id, x_agenda)
-        return reservas.marcar_asistencia(reserva_id, cuerpo.estado, negocio_id=negocio_id)
+        return _como_quedo(reservas.marcar_asistencia(reserva_id, cuerpo.estado, negocio_id=negocio_id))
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 
 
-@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia/deshacer", response_model=ReservaPublica,
+@router.post("/negocios/{negocio_id}/agenda/reservas/{reserva_id}/asistencia/deshacer",
+             response_model=TurnoDeLaAgenda,
              dependencies=[Depends(_limite_escritura)])
 def deshacer_asistencia_desde_la_agenda(negocio_id: str, reserva_id: str,
                                         x_agenda: str | None = Header(None, alias="X-Agenda")):
     """El dueño saca un «vino» o «faltó» que puso por error en un turno de SU negocio, hasta 24 horas después."""
     try:
         _solo_el_dueno(negocio_id, x_agenda)
-        return reservas.deshacer_asistencia(reserva_id, negocio_id=negocio_id)
+        return _como_quedo(reservas.deshacer_asistencia(reserva_id, negocio_id=negocio_id))
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 
@@ -820,7 +838,8 @@ _PAGINA = """<!doctype html>
 </head><body><h1>{titulo}</h1><p>{texto}</p></body></html>"""
 
 
-@mp_router.get("/oauth/vuelta", include_in_schema=False)
+# Con el límite por IP de las lecturas, como las demás rutas sin clave que consultan la base.
+@mp_router.get("/oauth/vuelta", include_in_schema=False, dependencies=[Depends(_limite_lectura)])
 def vuelta_de_mercado_pago(code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
     """Adonde vuelve el dueño del negocio después de autorizar en Mercado Pago (MP_RESERVAS_REDIRECT_URI)."""
     try:
@@ -836,15 +855,20 @@ def vuelta_de_mercado_pago(code: str | None = None, state: str | None = None, er
 # --- Panel (con ADMIN_CLAVE) ---
 
 
+PANEL_SIN_CONFIGURAR = ("El panel de reservas no abre: revisá ADMIN_CLAVE en el servicio (tiene que estar y ser larga: "
+                        "docs/reservas/deploy.md).")
+
+
 def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
     clave = clave_admin()
-    if not clave:
-        raise HTTPException(503, "Falta configurar ADMIN_CLAVE: sin ella el panel de reservas no se abre.")
     # La misma clave se prueba sin tope en /api/acceso (el panel de siempre, fuera de este módulo): una clave corta se
     # podría adivinar ahí y usar acá, donde decide en qué cuenta se cobran las señas. Con una larga al azar, no.
-    if len(clave) < LARGO_MINIMO_CLAVE_ADMIN:
-        raise HTTPException(503, f"ADMIN_CLAVE es corta: el panel de reservas abre solo con una clave de al menos "
-                                 f"{LARGO_MINIMO_CLAVE_ADMIN} caracteres al azar.")
+    # A quien pregunta sin clave no se le dice si falta o si es corta: «es corta» le avisaría que vale la pena probar.
+    # Cuál de las dos es queda en el log, para quien configura.
+    if not clave or len(clave) < LARGO_MINIMO_CLAVE_ADMIN:
+        registro.warning("Reservas: el panel no abre porque ADMIN_CLAVE %s", "falta" if not clave else
+                         f"tiene menos de {LARGO_MINIMO_CLAVE_ADMIN} caracteres")
+        raise HTTPException(503, PANEL_SIN_CONFIGURAR)
     if not x_clave or not hmac.compare_digest(x_clave.encode(), clave.encode()):
         raise HTTPException(401, "Clave incorrecta.")
 

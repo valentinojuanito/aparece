@@ -184,6 +184,7 @@ El CI (`.github/workflows/reservas-tests.yml`) corre `pytest` contra Postgres 16
 | `listas.py` | Las listas fijas de la ficha: localidades, barrios de CABA y de La Plata, y obras sociales y prepagas. |
 | `pagina.py` | Lo que la página `/reservar` de un negocio necesita para servirle de web: título, descripción, si se indexa y su JSON-LD, armado solo con datos reales. |
 | `habilitacion.py` | La lista de lo que tiene que estar antes de `RESERVAS_SOLO_DEMO=0`. |
+| `documentacion.py` | La página `/docs` (Swagger UI) con una versión exacta y la huella de cada archivo; saca `/redoc`. |
 | `llave_agenda.py` | El link privado de la agenda del dueño: una llave por negocio (en la base, solo su huella) que abre su agenda y sus acciones, y nada más. |
 | `retencion.py` | Borra nombre, teléfono y email 12 meses después del turno; la reserva y la seña quedan. |
 | `textos.py` | Limpia lo que carga el negocio antes de devolvérselo a un agente. |
