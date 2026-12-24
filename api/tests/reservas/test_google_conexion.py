@@ -469,6 +469,38 @@ def test_desconectar_anda_aunque_google_no_conteste(g):
     assert not estado.conectado and negocio(g).agenda_conexion_cifrada is None and canales(g) == []
 
 
+def test_desconectar_sin_las_variables_igual_le_pide_a_google_que_anule_el_permiso(g, monkeypatch):
+    """Anular no necesita el cliente de Aparecé: si no, el permiso quedaría vivo en la cuenta del dueño sin que nadie
+    lo pueda anular desde acá."""
+    conectar(g)
+    permiso = mock_refresh(g)
+    monkeypatch.delenv("GOOGLE_RESERVAS_CLIENT_SECRET")
+    google_conexion.desconectar(g.id, ahora=AHORA)
+    assert negocio(g).agenda_conexion_cifrada is None and g.falso.revocados == [permiso]
+
+
+def test_volver_a_conectar_despues_de_desconectar_sigue_con_el_mismo_calendario_de_aparece(g):
+    """Si no, el dueño termina con dos «Turnos de Aparecé», y cada turno de antes, anotado dos veces."""
+    conectar(g)
+    hecha = pedir(g, servicio="control")
+    propio = g.falso.propio().id
+    google_conexion.desconectar(g.id, ahora=AHORA)
+    conectar(g)
+    assert guardado(g)["calendario"] == propio and g.falso.cuantas("crear_calendario") == 1
+    # El turno de antes se reconoce por su número de reserva: sigue habiendo un solo evento.
+    flujo.conciliar(g.id, ahora=AHORA + 5 * MIN)
+    [evento] = eventos(g)
+    assert fila(hecha.reserva_id).id_externo_agenda == evento["id"] and tipos_de_aviso(g) == []
+
+
+def test_un_calendario_con_ese_nombre_que_hizo_el_dueno_a_mano_no_se_usa(g):
+    from .google_falso import Calendario
+
+    g.falso.calendarios["a-mano"] = Calendario("a-mano", google.CALENDARIO_PROPIO)
+    assert dar_permiso(g).estado_http == 200
+    assert guardado(g)["calendario"] not in ("a-mano", None) and g.falso.cuantas("crear_calendario") == 1
+
+
 def test_un_link_pedido_antes_de_desconectar_ya_no_conecta(g):
     code, state = g.falso.autorizar(google_conexion.link_de_conexion(g.id, ahora=AHORA).link)
     google_conexion.desconectar(g.id, ahora=AHORA)
@@ -753,6 +785,17 @@ def test_conectar_de_nuevo_saca_al_negocio_de_la_pausa(g):
     # El aviso de «volvé a conectar» que no había salido ya no es cierto: no sale.
     avisos.despachar(ahora=AHORA + 3 * MIN)
     assert [m for m in g.resend.a("turnos@sonrisas.com.ar") if "pausa" in m.asunto] == []
+
+
+def test_si_la_api_queda_apagada_en_el_proyecto_no_es_pausa_por_permiso_ni_se_le_pide_reconectar(g):
+    conectar(g)
+    g.falso.fallar("todo", (403, "accessNotConfigured"))
+    assert flujo.conciliar(g.id, ahora=AHORA + MIN) is False
+    assert en_pausa(g) is None and tipos_de_aviso(g) == []
+    assert libres(g).horarios == [] and libres(g).avisos  # no se ofrece nada sin haber podido mirar
+    # Si sigue así, es la pausa de «no responde», que no le pide nada al dueño.
+    assert flujo.conciliar(g.id, ahora=AHORA + 15 * MIN) is False
+    assert en_pausa(g) == "sin_respuesta" and tipos_de_aviso(g) == ["agenda_sin_respuesta"]
 
 
 def test_si_borran_el_calendario_de_aparece_tambien_es_pausa_por_permiso(g):

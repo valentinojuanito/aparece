@@ -2151,6 +2151,8 @@ prueba("alta: Google Calendar se conecta con un link, se elige el calendario y s
   const CALENDARIOS = { calendarios: [{ id: "dra@gmail.com", nombre: "Dra. Pérez", principal: true },
     { id: "consultorio@group.calendar.google.com", nombre: "Consultorio", principal: false }],
     recursos: [{ id: "r1", nombre: "Dra. Pérez" }, { id: "r2", nombre: "Dr. Gómez" }], elegidos: [] };
+  let recursos = CALENDARIOS.recursos;
+  let seCae = false;
   const apagado = { disponible: false, puede_conectar: false, conectado: false, en_uso: false, elegidos: [],
     sin_calendario: [], avisos: false, pausa: null };
   let google = "apagado";
@@ -2159,12 +2161,13 @@ prueba("alta: Google Calendar se conecta con un link, se elige el calendario y s
   const pedidos = await conAgenda(contexto, async (p) => {
     if (p.ruta.endsWith("/agenda/google")) {
       if (google === "vieja") return [404, { detail: "Not Found" }];
+      if (seCae) return [503, { detail: "No pudimos atender el pedido." }];
       if (p.metodo === "DELETE") estado = { ...apagado, disponible: true, puede_conectar: true };
       return [200, estado];
     }
     if (p.ruta.endsWith("/agenda/google/conexion")) return [200, { negocio_id: ficha.negocio_id, link: LINK, vence: "2026-12-24T15:30:00-03:00" }];
     if (p.ruta.endsWith("/agenda/google/calendarios")) {
-      if (p.metodo === "GET") return [200, { ...CALENDARIOS, elegidos: estado.elegidos }];
+      if (p.metodo === "GET") return [200, { ...CALENDARIOS, recursos, elegidos: estado.elegidos }];
       const elegidos = p.cuerpo.calendario ? [{ recurso_id: null, calendario: p.cuerpo.calendario }]
         : Object.entries(p.cuerpo.por_recurso).map(([recurso_id, calendario]) => ({ recurso_id, calendario }));
       estado = { ...estado, en_uso: true, avisos: true, elegidos,
@@ -2212,6 +2215,12 @@ prueba("alta: Google Calendar se conecta con un link, se elige el calendario y s
   controlar(!(await pagina.content()).includes(CLAVE_PANEL), "la clave del panel quedó en la página");
   controlar(!(await botonG("Elegir calendario").count()), "deja elegir calendario antes de que el dueño dé el permiso");
   // El dueño aceptó: falta elegir, y mientras tanto sigue con la agenda de Aparecé.
+  // Si justo falla la lectura, el bloque y el link siguen en pantalla.
+  seCae = true;
+  await botonG("Ya dio el permiso").click();
+  await enGoogle.getByRole("alert").waitFor();
+  await pagina.getByText(LINK, { exact: true }).waitFor();
+  seCae = false;
   estado = { ...estado, conectado: true };
   await botonG("Ya dio el permiso").click();
   await pagina.getByText("El dueño ya dio el permiso. Falta elegir qué calendario se mira", { exact: false }).waitFor();
@@ -2233,6 +2242,24 @@ prueba("alta: Google Calendar se conecta con un link, se elige el calendario y s
   put = pedidos.filter((p) => p.metodo === "PUT").at(-1);
   controlar(JSON.stringify(put.cuerpo) === JSON.stringify({ por_recurso: { r1: "dra@gmail.com" } }), `mandó ${JSON.stringify(put.cuerpo)}`);
   await capturar(pagina, "46-alta-google-calendar.png");
+  // Con un solo profesional se ve un único select, y se guarda lo que muestra: no el reparto de antes.
+  recursos = [CALENDARIOS.recursos[0]];
+  await botonG("Cambiar qué calendario se mira").click();
+  controlar(!(await pagina.getByLabel("Uno por profesional").count()), "ofrece repartir con un solo profesional");
+  controlar((await enGoogle.getByLabel(/^Calendario/).inputValue()) === "dra@gmail.com", "no arranca en el calendario que ya tenía");
+  await enGoogle.getByLabel(/^Calendario/).selectOption("consultorio@group.calendar.google.com");
+  await botonG("Guardar").click();
+  await botonG("Cambiar qué calendario se mira").waitFor();
+  put = pedidos.filter((p) => p.metodo === "PUT").at(-1);
+  controlar(JSON.stringify(put.cuerpo) === JSON.stringify({ calendario: "consultorio@group.calendar.google.com" }), `mandó ${JSON.stringify(put.cuerpo)}`);
+  // Si el calendario elegido ya no está en la cuenta, se guarda el que se ve, no el borrado.
+  estado = { ...estado, elegidos: [{ recurso_id: null, calendario: "borrado@group.calendar.google.com" }] };
+  await botonG("Cambiar qué calendario se mira").click();
+  await botonG("Guardar").click();
+  await botonG("Cambiar qué calendario se mira").waitFor();
+  put = pedidos.filter((p) => p.metodo === "PUT").at(-1);
+  controlar(JSON.stringify(put.cuerpo) === JSON.stringify({ calendario: "dra@gmail.com" }), `mandó ${JSON.stringify(put.cuerpo)}`);
+  recursos = CALENDARIOS.recursos;
   // En pausa se ve por qué, al volver a entrar.
   estado = { ...estado, pausa: "sin_permiso" };
   await boton("Volver a los negocios").click();

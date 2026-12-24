@@ -153,13 +153,14 @@ Con eso, **el puente escribe en un calendario aparte, «Turnos de Aparecé»**, 
 1. En el panel (`/admin/reservas/alta`, en la ficha del negocio): **Pedir el link**. `POST …/agenda/google/conexion`, con `X-Clave`. El link vence en una hora y sirve una sola vez.
 2. El dueño lo abre, entra a su cuenta de Google y acepta los tres permisos. Google lo devuelve a `…/api/reservas/agendas/google/oauth/vuelta`, que canjea el permiso, crea «Turnos de Aparecé» y guarda todo cifrado. **El negocio sigue con la agenda de Aparecé** hasta el paso 3.
 3. En el panel: **Elegir calendario**. `GET …/agenda/google/calendarios` trae los suyos (sin el de Aparecé) y `PUT` guarda la elección: `{"calendario": "…"}` (uno para todo el negocio) o `{"por_recurso": {"<profesional>": "…"}}` (uno por profesional). Recién ahí pasa a `google`.
-4. **Desconectar**: `DELETE …/agenda/google`. Vuelve a la propia, borra el permiso y los canales de la base, y después le avisa a Google (corta los canales y anula el permiso). Si Google no contesta, se desconecta igual.
+4. **Desconectar**: `DELETE …/agenda/google`. Vuelve a la propia, borra el permiso y los canales de la base, y después le avisa a Google (corta los canales y anula el permiso). Si Google no contesta, se desconecta igual. Sin las variables de Google también anula el permiso; los canales vencen solos.
 
 - El `state` del link va firmado, atado al negocio, con vencimiento y de un solo uso; el canje usa PKCE (S256). Un link pedido de nuevo anula el anterior.
 - El permiso de Google (`refresh_token`) se guarda cifrado con `RESERVAS_CLAVE_CIFRADO`. El de corta duración vive solo en la memoria del proceso. Ninguno sale en una respuesta, en un log ni en una dirección, y el registro de accesos tapa lo que viene después del `?` en la vuelta.
 - Si al dueño le faltó tildar un permiso, no se guarda nada y la página se lo dice.
 - **Volver a conectar con la misma cuenta** sigue con los mismos calendarios y el mismo «Turnos de Aparecé». **Con otra cuenta** (ya no se ven los calendarios elegidos), el negocio vuelve a la agenda de Aparecé hasta que se elija de nuevo.
-- Con «uno por profesional», **el profesional sin calendario no se ofrece** (`sin_calendario` en el estado). Un servicio cargado después toma los mismos calendarios solo, en menos de 5 minutos.
+- **Después de desconectar,** al conectar de nuevo se busca en la cuenta un «Turnos de Aparecé» que este permiso pueda leer y se sigue con ese; si no hay, se crea. Uno con ese nombre hecho a mano por el dueño no se puede leer con estos permisos, así que no se toma.
+- Con «uno por profesional», **el profesional sin calendario no se ofrece** (`sin_calendario` en el estado), y sus turnos ya confirmados quedan para revisar, como los de un servicio sin vincular. Un servicio cargado después toma los mismos calendarios solo, en menos de 5 minutos.
 
 ### Qué hace con cada cosa
 
@@ -169,13 +170,14 @@ Con eso, **el puente escribe en un calendario aparte, «Turnos de Aparecé»**, 
 | Apartar | Un evento **«Turno (esperando seña)»** en «Turnos de Aparecé» |
 | Confirmar | El mismo evento pasa a **«Turno: SERVICIO»** |
 | Liberar | Se borra. Si ya no estaba, no es un error |
-| Repetir un pedido | No duplica: el evento se busca por el número de reserva, y se crea con un id que sale de ese número (dos pedidos a la vez chocan en Google y queda uno) |
+| Repetir un pedido | No duplica: el evento se busca por el número de reserva, y se crea con un id que sale de ese número (dos pedidos a la vez chocan en Google y queda uno). Si ese id ya se usó (venció la seña y después se pagó), se crea con otro, sin reintentar: si la respuesta se corta, la vuelta siguiente lo encuentra por el número de reserva |
 | Mirar justo antes de anotar | Sí, y de nuevo justo después: Google no tiene una reserva atómica. Si en el medio apareció algo, se borra lo anotado y es «ese horario ya no está libre» |
 
 **Qué lleva el evento:** el servicio, el número de reserva y la hora. En la descripción, «Reserva N de Aparecé. Quién es y cómo avisarle, en tu agenda de Aparecé.» **Nunca el nombre, el teléfono, el mail ni notas de la persona;** tampoco invitados, y Google no le manda mails a nadie por estos eventos.
 
 - Un evento de todo el día ocupa todo el día, salvo que el dueño lo haya marcado «disponible». Los eventos repetidos y los de otra zona horaria ocupan según lo que dice Google: el puente no calcula repeticiones.
 - **Límite de uso:** si Google dice que se pasó (429 o 403 por cuota), se espera un segundo y se reintenta una vez; si sigue, no se le pregunta nada por 30 segundos y mientras tanto no se ofrece nada. No pone al negocio en pausa.
+- **Un 403 del proyecto de Aparecé** (la API de Calendar apagada en la consola, la facturación) no es un permiso perdido: se trata como «Google no responde». Cualquier otro 403 sí pone al negocio en pausa por permiso.
 - Cada llamada, con sus reintentos, termina en menos de 20 segundos.
 
 ### Los cambios hechos en Google

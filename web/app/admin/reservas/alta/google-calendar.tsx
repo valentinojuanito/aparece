@@ -49,11 +49,12 @@ export function GoogleCalendar({
   const [ocupado, setOcupado] = useState(false);
   const [falla, setFalla] = useState<string | null>(null);
 
+  // Al entrar: sin la ruta o sin poder leerla, no se muestra nada.
   const mirar = useCallback(async () => {
     try {
       setEstado(await pedir<Estado>(clave, ruta));
     } catch {
-      setEstado(null); // sin la ruta o sin poder leerla: no se muestra nada
+      setEstado(null);
     }
   }, [clave, ruta]);
 
@@ -78,6 +79,16 @@ export function GoogleCalendar({
 
   if (!estado?.disponible) return null;
 
+  // Después, si falla, queda lo que había en pantalla (el link incluido) y se dice qué pasó.
+  const refrescar = () =>
+    hacer(async () => {
+      setEstado(await pedir<Estado>(clave, ruta));
+    });
+
+  // Con un solo profesional no hay nada que repartir: se guarda lo que muestra el único select.
+  const unoSolo = modo === "uno" || (lista?.recursos.length ?? 0) <= 1;
+  const sePuedeGuardar = unoSolo ? Boolean(uno) : Object.values(porRecurso).some(Boolean);
+
   const pedirLink = () =>
     hacer(async () => {
       const r = await pedir<{ link: string; vence: string }>(clave, `${ruta}/conexion`, "POST");
@@ -87,17 +98,25 @@ export function GoogleCalendar({
   const verCalendarios = () =>
     hacer(async () => {
       const r = await pedir<Calendarios>(clave, `${ruta}/calendarios`);
+      // Un calendario elegido que ya no está en la cuenta (lo borraron) no se arrastra: el select no lo podría mostrar.
+      const estan = new Set(r.calendarios.map((c) => c.id));
       const general = r.elegidos.find((e) => e.recurso_id === null)?.calendario;
       setLista(r);
       setModo(r.elegidos.length > 0 && !general ? "cada-uno" : "uno");
-      setUno(general ?? r.calendarios[0]?.id ?? "");
-      setPorRecurso(Object.fromEntries(r.elegidos.flatMap((e) => (e.recurso_id ? [[e.recurso_id, e.calendario]] : []))));
+      // Con un solo profesional se muestra un único select: arranca en el calendario que ya tenía ese profesional.
+      const elDelUnico = r.recursos.length <= 1 ? r.elegidos.find((e) => estan.has(e.calendario))?.calendario : undefined;
+      setUno(general && estan.has(general) ? general : (elDelUnico ?? r.calendarios[0]?.id ?? ""));
+      setPorRecurso(
+        Object.fromEntries(
+          r.elegidos.flatMap((e) => (e.recurso_id && estan.has(e.calendario) ? [[e.recurso_id, e.calendario]] : [])),
+        ),
+      );
     });
 
   const guardar = () =>
     hacer(async () => {
       const elegidos = Object.fromEntries(Object.entries(porRecurso).filter(([, calendario]) => calendario));
-      const cuerpo = modo === "uno" ? { calendario: uno } : { por_recurso: elegidos };
+      const cuerpo = unoSolo ? { calendario: uno } : { por_recurso: elegidos };
       setEstado(await pedir<Estado>(clave, `${ruta}/calendarios`, "PUT", cuerpo));
       setLista(null);
       setLink({});
@@ -110,7 +129,6 @@ export function GoogleCalendar({
       setLink({});
     });
 
-  const sePuedeGuardar = modo === "uno" ? Boolean(uno) : Object.values(porRecurso).some(Boolean);
 
   return (
     <Bloque
@@ -131,7 +149,8 @@ export function GoogleCalendar({
       )}
       {estado.en_uso && estado.sin_calendario.length > 0 && (
         <p role="status" className="r-aviso mb-3 bg-(--r-sena-fondo) text-(--r-sena)">
-          Sin calendario elegido, no se ofrecen turnos de: {estado.sin_calendario.join(", ")}.
+          Sin calendario elegido, no se ofrecen turnos de: {estado.sin_calendario.join(", ")}. Los que ya tenían
+          confirmados no se anotan en Google y quedan «para revisar».
         </p>
       )}
       {estado.en_uso && !estado.pausa && (
@@ -157,7 +176,7 @@ export function GoogleCalendar({
                 Lo abre el dueño, entra con su cuenta de Google y acepta los tres permisos. Vence a las {link.vence} y
                 sirve una sola vez. Cuando avise que aceptó, tocá «Ya dio el permiso».
               </p>
-              <button type="button" className={`${BOTON_SECUNDARIO} mt-3`} disabled={ocupado} onClick={() => void mirar()}>
+              <button type="button" className={`${BOTON_SECUNDARIO} mt-3`} disabled={ocupado} onClick={() => void refrescar()}>
                 Ya dio el permiso
               </button>
             </>
@@ -192,7 +211,7 @@ export function GoogleCalendar({
                   ))}
                 </div>
               )}
-              {modo === "uno" || lista.recursos.length <= 1 ? (
+              {unoSolo ? (
                 <label className="mt-3 block text-[14px]">
                   Calendario
                   <select className={`${CAMPO} mt-1`} value={uno} onChange={(e) => setUno(e.target.value)}>

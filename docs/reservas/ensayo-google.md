@@ -15,7 +15,7 @@ Cómo anda el conector: [`agendas.md`](agendas.md). Por qué se decidió cada co
 
 ## Lo primero: lo que no pudimos confirmar en la documentación
 
-Desde donde se programó no se podía abrir `developers.google.com`. Estas siete cosas se asumieron; el ensayo las confirma o las tira. **Anotá al lado qué pasó.**
+Desde donde se programó no se podía abrir `developers.google.com`. Estas ocho cosas se asumieron; el ensayo las confirma o las tira. **Anotá al lado qué pasó.**
 
 | # | Qué asumimos | Cómo se ve en el ensayo | Si no es así |
 | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Desde donde se programó no se podía abrir `developers.google.com`. Estas siete
 | 5 | `freeBusy` acepta un rango de 31 días | Paso 5: se ven horarios a 30 días | Bajar `DIAS_POR_CONSULTA` |
 | 6 | Anular un permiso viejo puede cortar el nuevo de la misma cuenta | No se prueba: por eso al reconectar no se anula | — |
 | 7 | Google manda avisos a la API sin verificar el dominio aparte | Paso 14: `avisos: true` y el aviso llega | Verificar el dominio de la API en Search Console; mientras tanto cubre la conciliación |
+| 8 | Después de desconectar (se anula el permiso) y conectar de nuevo, Aparecé puede seguir usando el «Turnos de Aparecé» que había creado | Paso 21 bis: sigue habiendo uno solo | Se crea otro y queda el viejo en la cuenta: no rompe nada, pero el dueño ve dos; decírselo |
 
 ## Los pasos
 
@@ -70,6 +71,8 @@ Cada paso dice qué hacer y **qué tenés que ver**. Si algo no da, frená ahí,
 
 21. *Desconectar Google Calendar*. **Ves:** el bloque vuelve a «Pedir el link»; `/reservar` ofrece los horarios de la agenda de Aparecé; en [myaccount.google.com/permissions](https://myaccount.google.com/permissions) «Aparecé Reservas» ya no está. «Turnos de Aparecé» sigue en Google con lo que tenía: no se borra.
 
+21 bis. **Conectar otra vez después de desconectar.** Pedí el link, aceptá y elegí el mismo calendario. **Ves:** en Google sigue habiendo un solo «Turnos de Aparecé», con los turnos de antes, y a los 4 minutos cada turno confirmado por venir está una sola vez. Si aparecen dos calendarios con ese nombre, anotalo (asunción 8).
+
 ### Apagado
 
 22. En Render, borrá `GOOGLE_RESERVAS_CLIENT_SECRET` y *Save and deploy*. **Ves:** el bloque «Conectar su Google Calendar» desaparece del panel y todo lo demás anda igual. Volvé a cargarla.
@@ -98,4 +101,4 @@ Cada paso dice qué hacer y **qué tenés que ver**. Si algo no da, frená ahí,
 | 17 a 20 | | |
 | 21 y 22 | | |
 
-Las siete asunciones: *(cuáles se confirmaron y cuáles no)*.
+Las ocho asunciones: *(cuáles se confirmaron y cuáles no)*.

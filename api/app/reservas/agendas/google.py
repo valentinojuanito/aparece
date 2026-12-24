@@ -196,10 +196,11 @@ class Google(Agenda):
             # Lo creó recién un pedido igual a este, o se cortó la respuesta la vez anterior: es el mismo turno.
             g.cambiar(propio, fijo, cuerpo)
             return fijo
-        # Ese id ya se usó y el evento se borró (venció la seña y después se pagó): Google no deja usarlo de nuevo.
+        # Ese id ya se usó y el evento se borró (venció la seña y después se pagó): Google no deja usarlo de nuevo. Con
+        # uno al azar no se reintenta: si la respuesta se corta, el evento se reconoce después por el número de reserva.
         for _ in range(2):
             otro = fijo + secrets.token_hex(4)
-            if g.insertar(propio, cuerpo | {"id": otro}):
+            if g.insertar(propio, cuerpo | {"id": otro}, reintentar=False):
                 return otro
         raise ErrorDeLaAgenda("google: no se pudo crear el evento")
 

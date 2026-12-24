@@ -1496,6 +1496,7 @@ Sin confirmar (están todos en `ensayo-google.md`):
 - **El rango máximo de `freeBusy`.** Pedimos de a 31 días.
 - **Si anular un permiso corta los canales o anula otros permisos de la misma cuenta.** Por eso, al volver a conectar, el permiso anterior **no** se anula.
 - **Si Google sigue pidiendo verificar el dominio para mandar avisos.** Si `events.watch` falla, el negocio queda conectado sin avisos y lo cubre la conciliación.
+- **Si, después de anular el permiso y darlo de nuevo, Aparecé puede seguir usando el calendario que había creado.** Se prueba al reconectar: si Google no lo deja leer, se crea otro.
 
 ### Los permisos
 
@@ -1569,6 +1570,7 @@ Para la justificación, si Google la pide: «Aparecé toma turnos online para co
 - **Sin permiso: pausa en el momento.** No se arregla esperando, y el dueño tiene que hacer algo.
 - **Sin respuesta: pausa a los 10 minutos.** Antes ya no se ofrecen horarios (cada consulta falla y lo dice); la pausa agrega el mail al dueño y deja de preguntarle a Google en cada consulta. 10 minutos son dos conciliaciones seguidas: un corte de un minuto no le escribe a nadie.
 - **Límite de uso: un reintento, y después 30 segundos sin preguntar.** No es pausa: es pasajero y es nuestro, no del negocio.
+- **Un 403 que habla del proyecto de Aparecé no es un permiso perdido.** Si la API de Calendar queda apagada en la consola de Google (`accessNotConfigured`, `SERVICE_DISABLED`) o es de facturación, se trata como «Google no responde»: reconectar no lo arregla, y decirle a cada dueño que reconecte sería mandarlos a hacer algo que no sirve. Cualquier otro 403 sí es del permiso.
 - **No hay aviso de «conectaste tu agenda».** El dueño acaba de hacerlo y la página de vuelta se lo dice.
 - **El mail de pausa no lleva ningún dato de una persona** y sigue las reglas de siempre: con `RESERVAS_SOLO_DEMO` en 1, a un negocio de prueba no le sale.
 
@@ -1595,3 +1597,13 @@ Vale para cualquier agenda externa, no solo para Google (`fuentes.puede_usar_ext
 - **Los turnos de antes de conectar** aparecen en Google en la conciliación siguiente, no al instante.
 - **Un profesional nuevo, con «uno por profesional», no se ofrece** hasta que se le elija calendario. El panel lo dice.
 - **El freno por límite de uso y el permiso de corta duración viven en la memoria del proceso:** con más de un proceso, cada uno tiene el suyo. Hoy hay uno.
+- **Con «uno por profesional», los turnos ya confirmados de un profesional sin calendario quedan «para revisar»,** con un mail por turno: es lo que hace la puerta de agendas con un servicio sin vincular, y no se cambió. El panel lo dice al lado de «Sin calendario elegido».
+
+### Lo que cambió con la revisión (`/code-review` alto)
+
+- **Un 403 del proyecto ya no pone a todos en pausa «sin permiso».** Antes cualquier 403 que no fuera de límite contaba como permiso perdido: con la API apagada en la consola, a cada dueño le habría llegado «volvé a conectar tu agenda». Ver «Cuando Google falla».
+- **Con el id fijo ya usado, el evento se crea sin reintentar.** Si se cortaba la respuesta, el reintento recibía «ya existe» y se creaba otro evento con otro id: el turno quedaba anotado dos veces, y el de más seguía ocupando el horario después de cancelar. Ahora es un error, y la vuelta siguiente lo encuentra por el número de reserva.
+- **Volver a conectar después de desconectar sigue con el mismo «Turnos de Aparecé».** Antes se creaba otro cada vez. Se busca en la lista uno con ese nombre que este permiso pueda leer; uno hecho a mano por el dueño con el mismo nombre no se puede leer, así que no se toma. Queda como algo a confirmar en el ensayo.
+- **Desconectar anula el permiso en Google también sin las variables cargadas.** Anular no las necesita; cortar los canales sí.
+- **En el panel:** si el calendario elegido ya no está en la cuenta, no se guarda el borrado (antes la API respondía 422 y, con un solo calendario, no había forma de salir); con un solo profesional se guarda lo que muestra el único select; y si falla «Ya dio el permiso», el bloque y el link siguen en pantalla.
+- **El comentario de `google_api.py` decía que todo estaba confirmado con las guías de Google.** Ahora dice qué se confirmó (el documento de descubrimiento) y que lo demás está en `ensayo-google.md`.

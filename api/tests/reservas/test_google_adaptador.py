@@ -271,6 +271,19 @@ def test_un_turno_que_se_solto_y_se_vuelve_a_anotar_usa_otro_id_y_queda_uno_solo
     assert [e["id"] for e in c.falso.eventos_propios()] == [segundo]
 
 
+def test_si_se_corta_la_respuesta_con_un_id_que_no_es_el_fijo_no_quedan_dos_eventos(c):
+    """Con el id fijo ya usado se crea con uno al azar. Si esa respuesta se corta no se reintenta (crearía otro): es un
+    error, y la vuelta que sigue encuentra el evento por el número de reserva."""
+    t = turno(c)
+    c.agenda.liberar(c.agenda.apartar(t, conexion=c.conexion), conexion=c.conexion)
+    c.falso.despues["leer"] = lambda: c.falso.cortadas.add("insertar")  # se corta el insert que viene después de leer
+    with pytest.raises(google_api.ErrorGoogle):
+        c.agenda.confirmar(None, t, conexion=c.conexion)
+    (creado,) = c.falso.eventos_propios()
+    assert c.agenda.confirmar(None, t, conexion=c.conexion) == creado["id"]
+    assert [e["id"] for e in c.falso.eventos_propios()] == [creado["id"]]
+
+
 def test_un_evento_de_afuera_encima_de_un_turno_apartado_gana_al_confirmar(c):
     t = turno(c)
     apartado = c.agenda.apartar(t, conexion=c.conexion)
@@ -347,6 +360,17 @@ def test_si_el_permiso_fue_revocado_es_sin_permiso_y_no_se_ofrece_ni_se_anota_na
         with pytest.raises(base.SinPermiso):
             intento()
     assert c.falso.eventos_propios() == []
+
+
+@pytest.mark.parametrize("motivo", ["accessNotConfigured", "SERVICE_DISABLED"])
+def test_un_403_del_proyecto_de_aparece_no_es_un_permiso_perdido(c, motivo):
+    """Si la API de Calendar quedó apagada en el proyecto de Aparecé, conectar de nuevo no arregla nada: es una falla de
+    Google como cualquier otra, no «el dueño quitó el permiso»."""
+    c.falso.fallar("todo", (403, motivo))
+    for intento in (lambda: libres(c), lambda: c.agenda.cambios_desde(None, conexion=c.conexion)):
+        with pytest.raises(google_api.ErrorGoogle) as error:
+            intento()
+        assert not isinstance(error.value, base.SinPermiso)
 
 
 def test_si_vence_el_access_token_se_pide_otro_y_se_sigue(c):

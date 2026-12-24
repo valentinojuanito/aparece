@@ -311,10 +311,9 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
     try:
         google_api.recordar_acceso(refresh, datos)
         with google_api.Sesion(refresh) as g:
-            # Si ya había un calendario de Aparecé y esta cuenta lo ve, se sigue con ese: los turnos ya están ahí.
-            propio = anterior["calendario"] if anterior is not None and g.esta(anterior["calendario"]) \
-                else g.crear_calendario(CALENDARIO_PROPIO, ZONA)
-            a_la_vista = {c["id"] for c in g.calendarios()}
+            de_la_cuenta = g.calendarios()
+            propio = _calendario_propio(g, anterior, de_la_cuenta)
+            a_la_vista = {c["id"] for c in de_la_cuenta}
         cifrada = conexiones.cifrada({"refresh_token": refresh, "calendario": propio, "de": NOMBRE})
     except (ErrorDeLaAgenda, FaltaConfigurar, SinClave) as falla:
         registro.warning("Reservas: no se pudo preparar el Google Calendar del negocio %s (%s)", negocio_id,
@@ -358,6 +357,19 @@ def recibir_vuelta(*, code: str | None, state: str | None, error: str | None = N
                   f"Listo: Aparecé ya tiene permiso para ver si estás libre u ocupado, y creó en tu cuenta el calendario "
                   f"«{CALENDARIO_PROPIO}», donde vas a ver los turnos de «{nombre}». Falta un paso, que hace Aparecé: "
                   "elegir qué calendario tuyo se mira. Avisale que ya diste el permiso.")
+
+
+def _calendario_propio(g: google_api.Sesion, anterior: dict | None, de_la_cuenta: list[dict]) -> str:
+    """El calendario donde se anotan los turnos. Si ya hay uno de Aparecé en esa cuenta y este permiso lo puede leer, se
+    sigue con ese: los turnos ya están ahí, y el dueño no termina con dos iguales. Primero el que estaba guardado; si no
+    (se había desconectado), uno de la lista con ese nombre. Uno con ese nombre que hizo el dueño a mano no se puede leer
+    con este permiso, así que no se toma. Si no hay ninguno, se crea."""
+    candidatos = ([anterior["calendario"]] if anterior is not None else []) + [
+        c["id"] for c in de_la_cuenta if c.get("summary") == CALENDARIO_PROPIO and c.get("accessRole") == "owner"]
+    for calendario in list(dict.fromkeys(candidatos))[:5]:
+        if g.esta(calendario):
+            return calendario
+    return g.crear_calendario(CALENDARIO_PROPIO, ZONA)
 
 
 def _cerrar(nonce: str, resultado: str) -> None:
@@ -455,8 +467,10 @@ def desconectar(negocio_id: object, *, ahora: datetime | None = None) -> EstadoD
         negocio_id = negocio.id
     flujo.olvidar(negocio_id)
     _proximo_intento.pop(negocio_id, None)
-    if permiso is not None and not faltan_para_google():
-        _cortar(permiso["refresh_token"], canales)
+    if permiso is not None:
+        if not faltan_para_google():
+            _cortar(permiso["refresh_token"], canales)
+        # Anular el permiso no pide las variables de Google: se hace también con Google Calendar apagado.
         google_api.revocar(permiso["refresh_token"])
     return estado(negocio_id, ahora=momento)
 

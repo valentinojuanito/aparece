@@ -8,8 +8,10 @@ Con eso no se puede leer ni tocar ningún evento del dueño.
 Nunca se escribe en un error ni en un log un token, un code ni el cuerpo de una respuesta (regla 8): un error lleva solo
 el código HTTP y el motivo que da Google.
 
-De dónde sale cada cosa (confirmado el 24/12/2026 con el documento de descubrimiento de la API, revisión 20261216, en
-www.googleapis.com/discovery/v1/apis/calendar/v3/rest, y con las guías de Google):
+De dónde sale cada cosa: los métodos, sus parámetros y qué permiso acepta cada uno se confirmaron el 24/12/2026 con el
+documento de descubrimiento de la API (revisión 20261216, www.googleapis.com/discovery/v1/apis/calendar/v3/rest). Las
+guías de Google no se pudieron abrir desde donde se programó: quedan acá como referencia, y lo que depende de ellas y no
+se pudo confirmar está en docs/reservas/ensayo-google.md, para mirar con un calendario de verdad.
 - OAuth para aplicaciones web de servidor: developers.google.com/identity/protocols/oauth2/web-server
 - Permisos de Calendar: developers.google.com/workspace/calendar/api/auth
 - freeBusy.query, events.*, calendarList.list, calendars.insert, channels.stop: la referencia de la API v3
@@ -49,7 +51,10 @@ SEGUNDOS_POR_PEDIDO = 6.0
 # Google corta por proyecto y por usuario, por minuto. Cuando avisa que se pasó, se deja de pedirle un rato por ese negocio.
 SEGUNDOS_DE_FRENO = 30.0
 PEDIDOS_POR_MINUTO = 600  # por usuario; el proyecto entero tiene 10.000
-_LIMITES = ("rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded")
+_LIMITES = ("rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded", "RESOURCE_EXHAUSTED")
+# Un 403 que habla del proyecto de Aparecé en Google (la API apagada, la facturación), no del permiso que dio el dueño:
+# conectar de nuevo no lo arregla, así que no es un permiso perdido.
+_DEL_PROYECTO = ("accessNotConfigured", "SERVICE_DISABLED", "billingNotEnabled", "BILLING_DISABLED")
 _MOTIVO = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 # De un evento se pide solo esto: nunca el título, las notas ni los invitados.
 CAMPOS_DE_EVENTO = "id,status,start,end,transparency,extendedProperties/private"
@@ -278,7 +283,7 @@ class Sesion:
                     raise ErrorGoogle(estado, motivo or "limite")
                 _dormir(1.0)
                 continue
-            if estado == 403:
+            if estado == 403 and motivo not in _DEL_PROYECTO:
                 raise PermisoPerdido(403, motivo)
             if estado >= 500 and not ultimo:
                 _dormir(0.3)
@@ -369,10 +374,13 @@ class Sesion:
                 return eventos, sync if isinstance(sync, str) and sync else None
         raise ErrorGoogle(200, "demasiadas_paginas")
 
-    def insertar(self, calendario: str, cuerpo: dict) -> bool:
-        """Crea el evento con el id que trae. False si ese id ya existe (vivo o borrado). Sin avisarle a nadie."""
+    def insertar(self, calendario: str, cuerpo: dict, *, reintentar: bool = True) -> bool:
+        """Crea el evento con el id que trae. False si ese id ya existe (vivo o borrado). Sin avisarle a nadie.
+
+        «reintentar» en false para un id que no se va a poder reconocer después (uno al azar): si la respuesta se corta,
+        probar de nuevo daría «ya existe» sin saber que lo creó este mismo pedido."""
         estado, _ = self.pedir("POST", _eventos(calendario), query={"sendUpdates": "none"}, cuerpo=cuerpo,
-                               tambien=(404, 409))
+                               tambien=(404, 409), reintentar=reintentar)
         if estado == 404:
             raise PermisoPerdido(404, "notFound")
         return estado != 409
