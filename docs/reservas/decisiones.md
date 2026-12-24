@@ -1965,3 +1965,7 @@ La revisión encontró 20 frases comunes que se leían mal o se rechazaban de m�
 - **«Implante», «extracción» y «lifting» sueltos ya no eligen un servicio.** Valen como implante dental o extracción si el texto nombra al dentista o viene la categoría; si no, se buscan por el nombre en todos los rubros. Es menos acierto fácil a cambio de no ofrecer un dentista a quien pidió un implante capilar.
 - **«A fin de mes» no se lee como fecha.** No se inventa un rango: se busca en los próximos días y `entendido` lo muestra.
 - **En «Pasame tu horario», una palabra parecida a un día se corrige solo donde va un día** (pegada a otro día, después de «menos» o antes de las horas), y nunca cerca de un título («Dra.»). El día exceptuado puede traer su propio horario («menos el miércoles, que es de 14 a 18»).
+
+### Dónde quedó (24/12/2026)
+
+PR 38 (`puente-precision` → `puente`). Antes de la revisión: SQLite 2827 pasan y 2 salteados, Postgres 2829. Con los 20 arreglos de la revisión: **SQLite 2869 pasan y 2 salteados, Postgres 2871**, navegador 92, `npm run build` y contraste bien, CI verde. Medición final, igual antes y después de la revisión: apartado 84/84, tanda 2 52/61 (3 equivocados, 6 vacíos), horarios 19/21. El script de IA (`medir_precision_ia.py`) no se corrió: gasta, y lo lanza Valentino. Sigue: el ensayo general (bloque 3).
