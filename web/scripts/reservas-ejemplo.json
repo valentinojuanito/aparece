@@ -1,5 +1,5 @@
 {
-  "_nota": "Respuestas de ejemplo de la API de reservas para probar-reservas.mjs. Tienen exactamente los campos de los modelos de la API: api/tests/reservas/test_web_pantallas.py lo controla. Las horas las corre el script a «ahora».",
+  "_nota": "Respuestas de ejemplo de la API de reservas para probar-reservas.mjs. Tienen exactamente los campos de los modelos de la API: api/tests/reservas/test_web_pantallas.py lo controla (y test_web_cambiar.py, el turno para cambiar). Las horas las corre el script a «ahora».",
   "servicios": {
     "negocio": {
       "id": "3f9a1c0e7b24",
@@ -481,6 +481,20 @@
     "politica": { "version": 2, "texto": "Si cancelás con 24 horas o más de anticipación, te devuelven la seña; con menos, no. La seña se descuenta del precio del servicio. Tolerancia por llegar tarde: 10 minutos. La devolución la hace el negocio, no es automática." },
     "avisos": [],
     "codigo_vale": true
+  },
+  "turno_para_cambiar": {
+    "negocio_id": "3f9a1c0e7b24",
+    "negocio": "Consultorio /scriptbSonrisas/b",
+    "demo": false,
+    "reserva_id": "b7e2a9c41d06",
+    "servicio_id": "5e1f0a7c2b93",
+    "servicio": "Limpieza",
+    "profesional": "Dra. Ana",
+    "inicio": "2026-12-21T09:00:00-03:00",
+    "dia_semana": "lunes",
+    "sena": 5000,
+    "sena_pagada": true,
+    "dias_adelante": 30
   },
   "buscar": {
     "zona_horaria": "America/Argentina/Buenos_Aires",

@@ -19,6 +19,7 @@
 // las pruebas de esa compilación (las que dicen «dominio propio»): los QR sin aviso y los links viejos que redirigen.
 // Con CAPTURAS=/carpeta, las pruebas de pantallas que no salen en el recorrido normal guardan una captura ahí.
 // Con CAPTURAS_TURNERA=/carpeta, las pruebas de la turnera guardan sus capturas ahí, a 390×844 y densidad 2.
+// Con CAPTURAS_REPROGRAMAR=/carpeta, lo mismo con las de reprogramar (docs/reservas/capturas-reprogramar/).
 
 import { readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -3498,6 +3499,491 @@ prueba("la agenda lleva a «Mis horarios» solo con el link del dueño o con la 
 });
 
 
+// --- Reprogramar: el paciente ---
+// «Cambiar el horario» en /turnos/ (con el código de siempre) y /turnos/cambiar/ (el link que manda el negocio cuando él no
+// puede atender). La API es api/app/reservas/reprogramar.py; acá, interceptada.
+
+const LLAVE_CAMBIO = "Kc7-_".repeat(8) + "Qz9";
+const NUEVA_ID = "c8f3b0d52e17";
+const SONRISAS = "Consultorio Sonrisas";
+const NEGOCIO_ID = EJEMPLO.reserva.negocio.id;
+const DIA_MS = 24 * 60 * MINUTO;
+const DIAS_DE_LA_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const diaDe = (ms) => DIAS_DE_LA_SEMANA[new Date(ms - 3 * 3600 * 1000).getUTCDay()];
+// La hora de Argentina hh:mm del día que cae n días después de hoy.
+const alas = (n, hh, mm = 0) => Date.parse(`${enDias(n)}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00-03:00`);
+const linkDeCambio = (base, llave = LLAVE_CAMBIO, reserva = EJEMPLO.reserva.reserva_id) =>
+  `${base}/turnos/cambiar/?n=${NEGOCIO_ID}&r=${reserva}${llave ? `#t=${llave}` : ""}`;
+const YA_NO_ESTA = "Ese horario ya no está libre: pedí los horarios de nuevo y elegí otro.";
+const PASO_EL_PLAZO = "Este turno se podía cambiar hasta 24 horas antes: ya pasó ese plazo. Si no podés ir, todavía lo podés cancelar o comunicarte con el negocio.";
+const LINK_VIEJO = "Ese link ya no sirve: se usó, se venció o el negocio mandó otro. Pedile uno nuevo al negocio.";
+
+// Las capturas de reprogramar (docs/reservas/capturas-reprogramar/): con CAPTURAS_REPROGRAMAR=/carpeta, a 390×844 y densidad 2.
+async function capturarReprogramar(pagina, nombre) {
+  if (!process.env.CAPTURAS_REPROGRAMAR) return;
+  await pagina.waitForTimeout(400);
+  await pagina.screenshot({ path: path.join(process.env.CAPTURAS_REPROGRAMAR, nombre), fullPage: true, animations: "disabled" });
+}
+
+// El turno de ejemplo, confirmado y con la seña paga, a las 10:00 de dentro de 5 días: se puede cambiar hasta un día antes.
+function turnoConfirmado(cambios = {}) {
+  const inicio = alas(5, 10);
+  const r = reservaEn("confirmada", { inicio: iso(inicio), fin: iso(inicio + 45 * MINUTO), dia_semana: diaDe(inicio),
+    cambio_hasta: iso(inicio - DIA_MS),
+    proximo_paso: "Turno confirmado: la seña está paga. Con el link que te dio la página web al reservar ves o cancelás el turno." });
+  r.negocio.nombre = SONRISAS;
+  return Object.assign(r, cambios);
+}
+
+// El turno nuevo: otra reserva (otro número), en el horario elegido, que reemplaza a la de ejemplo. Ya no se puede cambiar.
+const turnoNuevo = (horario, cambios = {}) => turnoConfirmado({ reserva_id: NUEVA_ID, inicio: horario.inicio, fin: horario.fin,
+  dia_semana: horario.dia_semana, recurso: horario.recurso, reemplaza_a: EJEMPLO.reserva.reserva_id, cambio_hasta: null, ...cambios });
+
+// La reserva de antes, una vez que se pasó a otro horario: cancelada, pero con reemplazada_por.
+const turnoReemplazado = () => turnoConfirmado({ estado: "cancelada", reemplazada_por: NUEVA_ID, cambio_hasta: null,
+  proximo_paso: `Este turno se pasó a otro horario: ahora es la reserva ${NUEVA_ID}, que se ve con el mismo código. No es una cancelación.` });
+
+// Horarios libres del servicio de ejemplo, contados desde hoy: [día, hora, minutos, profesional (0 Dra. Ana, 1 Dr. Luis)].
+function horariosLibres({ desde = 0, hasta = 6, reservable = 60, en = [[6, 9, 0, 0], [6, 9, 0, 1], [6, 9, 45, 0], [7, 16, 30, 1]] } = {}) {
+  const h = copia(EJEMPLO.horarios);
+  const quien = [h.horarios[0].recurso, h.horarios[1].recurso];
+  h.negocio.nombre = SONRISAS;
+  Object.assign(h, { hoy: enDias(0), desde: enDias(desde), hasta: enDias(hasta), reservable_hasta: enDias(reservable) });
+  h.horarios = en.map(([dia, hh, mm, r]) => {
+    const inicio = alas(dia, hh, mm);
+    return { horario_id: `h1_reprogramar-${dia}-${hh}-${mm}-${r}`, inicio: iso(inicio), fin: iso(inicio + 45 * MINUTO),
+      dia_semana: diaDe(inicio), recurso: quien[r] };
+  });
+  return h;
+}
+
+// Lo que ve la persona al abrir el link del negocio (TurnoParaCambiar): el mismo turno de ejemplo.
+function turnoParaCambiar(cambios = {}) {
+  const inicio = alas(5, 10);
+  return { ...copia(EJEMPLO.turno_para_cambiar), negocio: SONRISAS, inicio: iso(inicio), dia_semana: diaDe(inicio), ...cambios };
+}
+
+// Como conApi, y además anota la llave de cada pedido (X-Cambio) y todas las direcciones que pidió el navegador.
+async function conCambios(contexto, manejar) {
+  const pedidos = [];
+  pedidos.direcciones = [];
+  contexto.on("request", (p) => pedidos.direcciones.push(p.url()));
+  await contexto.route("**/api/reservas/**", async (ruta) => {
+    const p = ruta.request();
+    const url = new URL(p.url());
+    const anotado = { metodo: p.method(), ruta: url.pathname.replace("/api/reservas", ""), query: url.search,
+      llave: p.headers()["x-cambio"] ?? null, cuerpo: p.postData() ? JSON.parse(p.postData()) : null };
+    pedidos.push(anotado);
+    const [estado, datos] = await manejar(anotado);
+    return ruta.fulfill({ status: estado, contentType: "application/json", body: JSON.stringify(datos) });
+  });
+  return pedidos;
+}
+
+const RUTA_HORARIOS = `/negocios/${NEGOCIO_ID}/horarios`;
+const rutaDelCambio = (que = "") => `/negocios/${NEGOCIO_ID}/cambios/${EJEMPLO.reserva.reserva_id}${que}`;
+const nadaGuardado = (pagina, secreto) =>
+  pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]).includes(k), secreto);
+
+prueba("reprogramar: desde /turnos se cambia el horario viendo de cuál a cuál, la seña pasa y queda el turno nuevo sin recargar", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  // La primera tanda llega hasta el día 27 (como si la API la hubiera cortado) y el negocio deja reservar a 60 días.
+  const libres = horariosLibres({ hasta: 27 });
+  const elegido = libres.horarios[2];
+  let cambiado = false;
+  const pedidos = await conCambios(contexto, async (p) => {
+    if (p.ruta === RUTA_HORARIOS) return [200, p.query.includes("desde=") ? horariosLibres({ desde: 28, hasta: 30, en: [] }) : libres];
+    if (p.cuerpo?.codigo !== CODIGO) return [404, { detail: "No existe." }];
+    if (p.ruta === `/reservas/${id}/cambio`) {
+      cambiado = true;
+      return [200, turnoNuevo(elegido)];
+    }
+    if (p.ruta === `/reservas/${id}/consulta`) return [200, cambiado ? turnoReemplazado() : turnoConfirmado()];
+    if (p.ruta === `/reservas/${NUEVA_ID}/consulta`) return [200, turnoNuevo(elegido)];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("Turno confirmado", { exact: true }).waitFor();
+  // Dice que es una sola vez y hasta cuándo: lo que manda la API en cambio_hasta, con el nombre del día.
+  const limite = alas(4, 10);
+  const hasta = await pagina.getByText("Lo podés cambiar una sola vez, hasta el", { exact: false }).innerText();
+  controlar(hasta.includes(`hasta el ${diaDe(limite)} ${Number(enDias(4).slice(8))} de `) && hasta.endsWith("a las 10:00."), `dice «${hasta}»`);
+  await capturarReprogramar(pagina, "turnos-1-con-cambiar-el-horario.png");
+  await pagina.evaluate(() => { window.sinRecargar = true; });
+
+  await pagina.getByRole("button", { name: "Cambiar el horario" }).click();
+  const panel = pagina.getByRole("region", { name: "Elegí el horario nuevo" });
+  await hora(pagina, "09:45").waitFor();
+  // Los horarios son los del mismo servicio, sin el código; y mientras se elige no se ofrece cancelar.
+  const pedido = pedidos.find((p) => p.ruta === RUTA_HORARIOS);
+  controlar(pedido.metodo === "GET" && pedido.query === `?servicio_id=${EJEMPLO.reserva.servicio.id}`, `pidió los horarios con ${pedido.query}`);
+  controlar(!(await pagina.getByRole("button", { name: "Cancelar el turno" }).count()), "ofrece cancelar mientras se elige el horario");
+  controlar(JSON.stringify(await panel.locator(".grid button").allInnerTexts()) === JSON.stringify(["09:00", "09:45"]), "no dibuja los horarios como /reservar");
+  // Solo los próximos 30 días, aunque el negocio deje reservar más adelante: «Ver más días» pide hasta ahí y no más.
+  await panel.getByRole("button", { name: "Ver más días" }).click();
+  await panel.getByText("No hay horarios libres", { exact: false }).waitFor();
+  const masDias = pedidos.filter((p) => p.ruta === RUTA_HORARIOS)[1];
+  controlar(masDias.query === `?servicio_id=${EJEMPLO.reserva.servicio.id}&desde=${enDias(28)}&hasta=${enDias(30)}`, `«Ver más días» pidió ${masDias.query}`);
+  controlar(!(await panel.getByRole("button", { name: "Ver más días" }).count()), "ofrece días más allá de los 30");
+  await capturarReprogramar(pagina, "turnos-2-elegir-el-horario-nuevo.png");
+
+  // Antes de confirmar: de cuál a cuál, que la seña pasa y que es el único cambio. Todavía no se pidió nada.
+  await hora(pagina, "09:45").click();
+  const confirmar = pagina.getByRole("group", { name: "Confirmar el cambio" });
+  await confirmar.getByText("¿Pasamos tu turno a este horario?").waitFor();
+  const texto = (await confirmar.innerText()).replace(/\s+/g, " ");
+  controlar(/de \S+ \d+ de \S+, 10:00, con Dra\. Ana → a \S+ \d+ de \S+, 09:45, con Dra\. Ana/i.test(texto), `no dice de cuál a cuál: ${texto}`);
+  controlar(texto.toLowerCase().includes(`de ${diaDe(alas(5, 10))} `) && texto.toLowerCase().includes(`a ${elegido.dia_semana} `), `no nombra los días: ${texto}`);
+  controlar(texto.includes("Tu seña pasa al turno nuevo: no hay que pagar de nuevo."), "no dice que la seña pasa al turno nuevo");
+  controlar(texto.includes("Es tu único cambio"), "no avisa que es el único cambio");
+  controlar(!pedidos.some((p) => p.ruta.endsWith("/cambio")), "cambió el turno antes de confirmar");
+  await capturarReprogramar(pagina, "turnos-3-confirmar-el-cambio.png");
+
+  await confirmar.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await pagina.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+  const cambio = pedidos.find((p) => p.ruta.endsWith("/cambio"));
+  controlar(cambio.metodo === "POST" && cambio.ruta === `/reservas/${id}/cambio`, `el cambio fue a ${cambio.ruta}`);
+  controlar(JSON.stringify(cambio.cuerpo) === JSON.stringify({ codigo: CODIGO, horario_id: elegido.horario_id }), `mandó ${JSON.stringify(cambio.cuerpo)}`);
+  // La página muestra el turno nuevo (otro número, el mismo código) sin recargar, y lo vuelve a pedir a la API.
+  await pagina.waitForURL(`${base}/turnos/?r=${NUEVA_ID}`);
+  await pagina.getByText("Listo: tu turno pasó a este horario.").waitFor();
+  const estado = (await pagina.locator("[role=status]").first().innerText()).replace(/\s+/g, " ");
+  controlar(/Turno confirmado/.test(estado) && estado.includes(", 09:45, con Dra. Ana") && estado.includes("La seña de $5.000 está paga."), `el turno nuevo dice: ${estado}`);
+  controlar(await pagina.evaluate(() => window.sinRecargar === true), "recargó la página para mostrar el turno nuevo");
+  await pagina.waitForFunction(() => window.scrollY === 0);
+  const delNuevo = pedidos.filter((p) => p.ruta === `/reservas/${NUEVA_ID}/consulta`);
+  controlar(delNuevo.length >= 1 && delNuevo.every((p) => JSON.stringify(p.cuerpo) === JSON.stringify({ codigo: CODIGO })), "no consultó el turno nuevo con el mismo código");
+  // Ya usó su cambio: no se ofrece de nuevo. Cancelar y guardar el link, sí, y el link es el del turno nuevo.
+  controlar(!(await pagina.getByRole("button", { name: "Cambiar el horario" }).count()), "ofrece cambiar de nuevo");
+  controlar(await pagina.getByRole("button", { name: "Cancelar el turno" }).isVisible(), "el turno nuevo no se puede cancelar");
+  controlar(await pagina.getByText("Guardá este link para ver o cancelar el turno").isVisible(), "no ofrece guardar el link del turno nuevo");
+  // El código no viajó en ninguna dirección: quedó en esta pestaña, ahora también para el número nuevo.
+  controlar(!pedidos.direcciones.some((u) => u.includes(CODIGO)), "el código viajó en una dirección");
+  controlar(await pagina.evaluate((n) => sessionStorage.getItem(`aparece-reservas-codigo:${n}`), NUEVA_ID) === CODIGO, "el código no quedó para el turno nuevo");
+  await capturarReprogramar(pagina, "turnos-4-el-turno-nuevo.png");
+  // Al recargar sigue ahí: el número nuevo está en la barra y el código en la pestaña.
+  await pagina.reload();
+  await pagina.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+});
+
+prueba("reprogramar: si el horario ya no está (409) lo dice, el turno queda como estaba y se elige otro", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  const libres = horariosLibres();
+  const respuestas = [[409, { detail: YA_NO_ESTA }], [409, { detail: PASO_EL_PLAZO }]];
+  const pedidos = await conCambios(contexto, async (p) => {
+    if (p.ruta === RUTA_HORARIOS) return [200, libres];
+    if (p.ruta === `/reservas/${id}/cambio`) return respuestas.shift() ?? [200, turnoNuevo(libres.horarios.find((h) => h.horario_id === p.cuerpo.horario_id))];
+    if (p.ruta === `/reservas/${NUEVA_ID}/consulta`) return [200, turnoNuevo(libres.horarios[3])];
+    return [200, turnoConfirmado()];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByRole("button", { name: "Cambiar el horario" }).click();
+  const panel = pagina.getByRole("region", { name: "Elegí el horario nuevo" });
+  const cuantos = (ruta) => pedidos.filter((p) => p.ruta === ruta).length;
+  await hora(pagina, "09:00").click();
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  // Otra persona lo tomó recién: lo dice a su modo (lo de la API es para un asistente), y trae los horarios de nuevo.
+  await panel.getByRole("alert").filter({ hasText: "Ese horario se acaba de ocupar: tu turno quedó como estaba. Elegí otro." }).waitFor();
+  controlar(!(await pagina.getByText("pedí los horarios de nuevo", { exact: false }).count()), "le muestra a la persona el texto para agentes");
+  await hora(pagina, "09:45").waitFor();
+  controlar(cuantos(RUTA_HORARIOS) === 2, "no volvió a pedir los horarios");
+  controlar(!(await pagina.getByRole("group", { name: "Confirmar el cambio" }).count()), "sigue ofreciendo confirmar el horario que ya no está");
+  controlar(new URL(pagina.url()).search === `?r=${id}`, "cambió de turno sin que el cambio saliera bien");
+  await capturarReprogramar(pagina, "turnos-5-el-horario-ya-no-esta.png");
+  // Cualquier otro 409 (acá, pasó el plazo) muestra lo que dice la API, tal cual, y deja elegir otro.
+  await hora(pagina, "09:45").click();
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await panel.getByRole("alert").filter({ hasText: PASO_EL_PLAZO }).waitFor();
+  controlar(!(await panel.getByText("se acaba de ocupar", { exact: false }).count()), "quedó el aviso del intento anterior");
+  // Al elegir otro, el aviso se va, y el cambio sale.
+  await pagina.getByRole("button", { name: new RegExp(`^${libres.horarios[3].dia_semana.slice(0, 3)}`) }).click();
+  await hora(pagina, "16:30").click();
+  controlar(!(await panel.getByRole("alert").count()), "el aviso sigue al elegir otro horario");
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await pagina.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+  const mandados = pedidos.filter((p) => p.ruta.endsWith("/cambio")).map((p) => p.cuerpo.horario_id);
+  controlar(JSON.stringify(mandados) === JSON.stringify([libres.horarios[0], libres.horarios[2], libres.horarios[3]].map((h) => h.horario_id)), `pidió ${mandados}`);
+  // «Dejar el turno como está» cierra sin pedir nada.
+  const otra = await contexto.newPage();
+  await otra.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await otra.getByRole("button", { name: "Cambiar el horario" }).click();
+  await hora(otra, "09:00").click();
+  await otra.getByRole("button", { name: "Dejar el turno como está" }).click();
+  await otra.getByRole("button", { name: "Cambiar el horario" }).waitFor();
+  controlar(cuantos(`/reservas/${id}/cambio`) === 3 && await otra.getByRole("button", { name: "Cancelar el turno" }).isVisible(), "dejarlo como está pidió un cambio o escondió «Cancelar»");
+});
+
+prueba("reprogramar: un turno que se pasó a otro horario no figura cancelado y lleva al turno nuevo con el mismo código", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  const nuevo = turnoNuevo(horariosLibres().horarios[3]);
+  const pedidos = await conCambios(contexto, async (p) => {
+    const de = /^\/reservas\/([a-z0-9]+)\/consulta$/.exec(p.ruta)?.[1];
+    if (p.cuerpo?.codigo !== CODIGO && p.cuerpo?.telefono !== "221 555-1234") return [404, { detail: "No existe." }];
+    if (de === id) return [200, turnoReemplazado()];
+    if (de === NUEVA_ID) return [200, p.cuerpo.telefono ? { ...nuevo, cambio_hasta: iso(alas(6, 16, 30)) } : nuevo];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByText("Este turno se pasó a otro horario", { exact: true }).waitFor();
+  const estado = (await pagina.locator("[role=status]").first().innerText()).replace(/\s+/g, " ");
+  controlar(estado.startsWith("Cambió de horario") && estado.includes("No es una cancelación."), `dice: ${estado}`);
+  const todo = await pagina.locator("body").innerText();
+  controlar(!/cancelado|Reservar otro turno/i.test(todo), "muestra como cancelado un turno que cambió de horario");
+  controlar(!(await pagina.getByRole("button", { name: /Cancelar el turno|Cambiar el horario|Copiar el link/ }).count()), "ofrece cancelar, cambiar o guardar el link del turno de antes");
+  controlar(await pagina.getByText("Cuándo era").isVisible(), "no aclara que ese horario era el de antes");
+  await capturarReprogramar(pagina, "turnos-6-se-paso-a-otro-horario.png");
+  await pagina.evaluate(() => { window.sinRecargar = true; });
+  await pagina.getByRole("button", { name: "Ver el turno nuevo" }).click();
+  await pagina.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+  controlar(pagina.url() === `${base}/turnos/?r=${NUEVA_ID}` && await pagina.evaluate(() => window.sinRecargar === true), `quedó en ${pagina.url()} o recargó`);
+  controlar(JSON.stringify(pedidos.at(-1)) === JSON.stringify({ metodo: "POST", ruta: `/reservas/${NUEVA_ID}/consulta`, query: "", llave: null, cuerpo: { codigo: CODIGO } }), "no abrió el turno nuevo con el mismo código");
+  controlar(await pagina.getByRole("button", { name: "Cancelar el turno" }).isVisible(), "el turno nuevo no se puede cancelar con el mismo código");
+  controlar(!pedidos.direcciones.some((u) => u.includes(CODIGO)), "el código viajó en una dirección");
+  // Con el teléfono (sin código) también lleva al turno nuevo; ahí se ve, y para cambiarlo o cancelarlo manda al link.
+  const conTelefono = await contexto.newPage();
+  await conTelefono.goto(`${base}/turnos/?r=${id}`);
+  await conTelefono.getByLabel("Teléfono con el que reservaste").fill("221 555-1234");
+  await conTelefono.getByRole("button", { name: "Ver el turno" }).click();
+  await conTelefono.getByRole("button", { name: "Ver el turno nuevo" }).click();
+  await conTelefono.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+  controlar(JSON.stringify(pedidos.at(-1).cuerpo) === JSON.stringify({ telefono: "221 555-1234" }) && pedidos.at(-1).ruta === `/reservas/${NUEVA_ID}/consulta`, "no abrió el turno nuevo con el teléfono");
+  await conTelefono.getByText("Para cancelar o cambiar el horario, usá el link del mail", { exact: false }).waitFor();
+  controlar(!(await conTelefono.getByRole("button", { name: /Cambiar el horario|Cancelar el turno/ }).count()), "sin código ofrece cambiar o cancelar");
+});
+
+prueba("reprogramar: sin cambio_hasta (ya lo cambió, pasó el plazo o una API de antes) no se ofrece cambiar el horario", async ({ contexto, base }) => {
+  const id = EJEMPLO.reserva.reserva_id;
+  const variantes = [turnoConfirmado({ cambio_hasta: null }), reservaEn("confirmada"), reservaEn("retenida", { cambio_hasta: iso(alas(4, 10)) })];
+  delete variantes[1].cambio_hasta;
+  delete variantes[1].reemplaza_a;
+  delete variantes[1].reemplazada_por;
+  let cual = 0;
+  await conCambios(contexto, async () => [200, variantes[cual]]);
+  for (cual = 0; cual < variantes.length; cual++) {
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+    await pagina.getByRole("button", { name: "Cancelar el turno" }).waitFor();
+    controlar(!(await pagina.getByRole("button", { name: "Cambiar el horario" }).count()), `ofrece cambiar el horario (variante ${cual})`);
+    controlar(!(await pagina.getByText("una sola vez", { exact: false }).count()), `habla del cambio sin poder cambiar (variante ${cual})`);
+    await pagina.close();
+  }
+});
+
+prueba("reprogramar: el link del negocio muestra el turno y, con la seña paga, lo pasa a otro horario y da el link del turno nuevo", async ({ contexto, base }) => {
+  const libres = horariosLibres();
+  const elegido = libres.horarios[3];
+  const pedidos = await conCambios(contexto, async (p) => {
+    if (p.ruta === RUTA_HORARIOS) return [200, libres];
+    if (p.ruta === `/reservas/${NUEVA_ID}/consulta`) return [200, turnoNuevo(elegido)];
+    if (p.llave !== LLAVE_CAMBIO) return [401, { detail: LINK_VIEJO }];
+    if (p.ruta === rutaDelCambio() && p.metodo === "GET") return [200, turnoParaCambiar()];
+    if (p.ruta === rutaDelCambio() && p.metodo === "POST") return [200, { ...turnoNuevo(elegido), codigo_vale: true }];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(linkDeCambio(base));
+  const cuando = `${diaDe(alas(5, 10))} ${Number(enDias(5).slice(8))} de `;
+  const titulo = await pagina.getByRole("heading", { level: 1 }).innerText();
+  controlar(titulo.startsWith(`${SONRISAS} no va a poder atenderte en tu turno de Limpieza del ${cuando}`) && titulo.endsWith(" a las 10:00"), `el título dice «${titulo}»`);
+  await pagina.getByText("con la seña de $5.000 que ya pagaste", { exact: false }).waitFor();
+  controlar(await pagina.locator('meta[name="robots"][content*="noindex"]').count(), "la página se puede indexar");
+  controlar(await pagina.locator('meta[name="referrer"][content="no-referrer"]').count(), "falta no-referrer");
+  // Abrir el link solo mira el turno: un pedido, con la llave en X-Cambio, y nada cambió.
+  await pagina.waitForTimeout(300);
+  controlar(JSON.stringify(pedidos) === JSON.stringify([{ metodo: "GET", ruta: rutaDelCambio(), query: "", llave: LLAVE_CAMBIO, cuerpo: null }]), `al abrir pidió ${JSON.stringify(pedidos)}`);
+  await capturarReprogramar(pagina, "cambiar-1-el-negocio-no-puede.png");
+
+  await pagina.getByRole("button", { name: "Elegir otro horario" }).click();
+  const panel = pagina.getByRole("region", { name: "Elegí el horario nuevo" });
+  await hora(pagina, "09:00").waitFor();
+  // Los horarios son los del mismo servicio y se piden sin la llave.
+  const horarios = pedidos.find((p) => p.ruta === RUTA_HORARIOS);
+  controlar(horarios.query === `?servicio_id=${EJEMPLO.turno_para_cambiar.servicio_id}` && horarios.llave === null, `pidió los horarios con ${horarios.query} y llave ${horarios.llave}`);
+  await pagina.getByRole("button", { name: "Dr. Luis" }).click();
+  await pagina.getByRole("button", { name: new RegExp(`^${elegido.dia_semana.slice(0, 3)}`) }).click();
+  await capturarReprogramar(pagina, "cambiar-2-elegir-otro-horario.png");
+  await hora(pagina, "16:30").click();
+  const confirmar = pagina.getByRole("group", { name: "Confirmar el cambio" });
+  const texto = (await confirmar.innerText()).replace(/\s+/g, " ");
+  controlar(/de \S+ \d+ de \S+, 10:00, con Dra\. Ana → a \S+ \d+ de \S+, 16:30, con Dr\. Luis/i.test(texto), `no dice de cuál a cuál: ${texto}`);
+  controlar(texto.includes("Tu seña pasa al turno nuevo: no hay que pagar de nuevo."), "no dice que la seña pasa al turno nuevo");
+  // Con el link del negocio no gasta su cambio: no se le dice que es el único.
+  controlar(!texto.includes("único cambio"), "dice que gasta su único cambio");
+  controlar(pedidos.every((p) => p.metodo === "GET"), "cambió el turno antes de confirmar");
+  await capturarReprogramar(pagina, "cambiar-3-confirmar-el-cambio.png");
+
+  await confirmar.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await pagina.getByRole("heading", { name: "Listo: tu turno pasó a otro horario" }).waitFor();
+  const cambio = pedidos.find((p) => p.metodo === "POST");
+  controlar(cambio.ruta === rutaDelCambio() && cambio.llave === LLAVE_CAMBIO, `el cambio fue a ${cambio.ruta} con la llave ${cambio.llave}`);
+  // El código para ver y cancelar el turno nuevo lo arma la página, al azar, como al reservar.
+  const codigo = cambio.cuerpo.codigo;
+  controlar(JSON.stringify(Object.keys(cambio.cuerpo)) === JSON.stringify(["horario_id", "codigo"]) && cambio.cuerpo.horario_id === elegido.horario_id, `mandó ${JSON.stringify(Object.keys(cambio.cuerpo))}`);
+  controlar(/^[A-Za-z0-9_-]{32}$/.test(codigo) && new Set(codigo).size >= 12 && codigo !== CODIGO, "no mandó un código nuevo de 32 caracteres");
+  const listo = (await pagina.locator("[role=status]").first().innerText()).replace(/\s+/g, " ");
+  controlar(listo.startsWith("Confirmado") && listo.includes(`Limpieza: ${elegido.dia_semana} `) && listo.includes(", 16:30, con Dr. Luis."), `el turno nuevo dice: ${listo}`);
+  controlar(listo.includes("Tu seña de $5.000 pasó al turno nuevo: no hay que pagar de nuevo."), "no dice que la seña pasó");
+  const link = pagina.getByRole("link", { name: "Ver el turno nuevo" });
+  controlar(await link.getAttribute("href") === `/turnos/#r=${NUEVA_ID}&c=${codigo}`, `el link lleva a ${await link.getAttribute("href")}`);
+  await capturarReprogramar(pagina, "cambiar-4-el-turno-nuevo.png");
+  // La llave fue solo en X-Cambio y solo a los cambios de ese turno: ni en una dirección, ni guardada, ni en el link nuevo.
+  controlar(pedidos.every((p) => (p.llave === LLAVE_CAMBIO) === p.ruta.startsWith(rutaDelCambio())), "la llave fue a otra ruta, o faltó");
+  controlar(!pedidos.direcciones.some((u) => u.includes(LLAVE_CAMBIO) || u.includes(codigo)), "la llave o el código viajaron en una dirección");
+  controlar(await nadaGuardado(pagina, LLAVE_CAMBIO), "la llave quedó guardada");
+  controlar(!(await pagina.content()).includes(LLAVE_CAMBIO), "la llave quedó escrita en la página");
+  // El link lleva al turno nuevo, que se abre con ese código (y la barra queda sin él).
+  await link.click();
+  await pagina.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+  controlar(pagina.url() === `${base}/turnos/?r=${NUEVA_ID}`, `quedó en ${pagina.url()}`);
+  controlar(JSON.stringify(pedidos.at(-1).cuerpo) === JSON.stringify({ codigo }) && pedidos.at(-1).llave === null, "no abrió el turno nuevo con el código que armó la página");
+  controlar(await pagina.getByRole("button", { name: "Cancelar el turno" }).isVisible(), "el turno nuevo no se puede cancelar");
+  controlar(await nadaGuardado(pagina, LLAVE_CAMBIO), "la llave quedó guardada después de ir al turno");
+});
+
+prueba("reprogramar: con el link del negocio, si el código no quedó registrado no muestra el link y dice que se ve con el número y el teléfono", async ({ contexto, base }) => {
+  const libres = horariosLibres();
+  const respuestas = [[409, { detail: YA_NO_ESTA }]];
+  const pedidos = await conCambios(contexto, async (p) => {
+    if (p.ruta === RUTA_HORARIOS) return [200, libres];
+    if (p.metodo === "GET") return [200, turnoParaCambiar({ sena_pagada: false })];
+    return respuestas.shift() ?? [200, { ...turnoNuevo(libres.horarios[2], { sena_pagada: false }), ya_existia: true, codigo_vale: false }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(linkDeCambio(base));
+  await pagina.getByRole("button", { name: "Elegir otro horario" }).click();
+  // Sin seña paga no se habla de seña.
+  controlar(!(await pagina.getByText("seña", { exact: false }).count()), "habla de la seña sin seña paga");
+  await hora(pagina, "09:00").click();
+  controlar(!(await pagina.getByText("seña", { exact: false }).count()), "al confirmar habla de la seña sin seña paga");
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  // 409: el link sigue sirviendo y se elige otro.
+  await pagina.getByRole("alert").filter({ hasText: "Ese horario se acaba de ocupar: tu turno quedó como estaba. Elegí otro." }).waitFor();
+  await hora(pagina, "09:45").click();
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await pagina.getByRole("heading", { name: "Listo: tu turno pasó a otro horario" }).waitFor();
+  const codigos = pedidos.filter((p) => p.metodo === "POST").map((p) => p.cuerpo.codigo);
+  controlar(codigos.length === 2 && codigos[0] !== codigos[1], "reusó el código de un horario para otro");
+  await pagina.getByText("Para ver el turno nuevo, usá este número de reserva y el teléfono con el que reservaste.").waitFor();
+  await pagina.getByText(`Reserva número ${NUEVA_ID}`).waitFor();
+  const link = pagina.getByRole("link", { name: "Ver el turno con mi teléfono" });
+  controlar(await link.getAttribute("href") === `/turnos/?r=${NUEVA_ID}`, `el link lleva a ${await link.getAttribute("href")}`);
+  controlar(!(await pagina.getByRole("link", { name: "Ver el turno nuevo" }).count()), "muestra el link con un código que no sirve");
+  controlar(!(await pagina.content()).includes(codigos[1]) && await nadaGuardado(pagina, codigos[1]), "dejó escrito o guardado un código que no sirve");
+});
+
+prueba("reprogramar: con el link del negocio se cancela; con la seña paga dice que la devuelve el negocio desde su Mercado Pago, sin plazos", async ({ contexto, base }) => {
+  let conSena = true;
+  const pedidos = await conCambios(contexto, async (p) => {
+    if (p.llave !== LLAVE_CAMBIO) return [401, { detail: LINK_VIEJO }];
+    if (p.ruta === rutaDelCambio() && p.metodo === "GET") return [200, turnoParaCambiar({ sena_pagada: conSena })];
+    if (p.ruta === rutaDelCambio("/cancelacion") && p.metodo === "POST") return [200, turnoConfirmado({ estado: "cancelada", cambio_hasta: null })];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(linkDeCambio(base));
+  await pagina.getByRole("button", { name: "Cancelar el turno" }).click();
+  const pregunta = pagina.getByRole("group", { name: "Cancelar el turno" });
+  await pregunta.getByText("¿Seguro que querés cancelar el turno?").waitFor();
+  const devolucion = `${SONRISAS} te va a devolver la seña de $5.000. La devuelve el negocio, desde su Mercado Pago.`;
+  await pregunta.getByText(devolucion).waitFor();
+  controlar(pedidos.length === 1, "canceló antes de confirmar");
+  await capturarReprogramar(pagina, "cambiar-5-cancelar-con-la-sena-paga.png");
+  // «No, volver» no cancela nada.
+  await pregunta.getByRole("button", { name: "No, volver" }).click();
+  await pagina.getByRole("button", { name: "Elegir otro horario" }).waitFor();
+  controlar(pedidos.length === 1, "«No, volver» pidió algo");
+  await pagina.getByRole("button", { name: "Cancelar el turno" }).click();
+  await pregunta.getByRole("button", { name: "Sí, cancelar" }).click();
+  await pagina.getByRole("heading", { name: "Turno cancelado" }).waitFor();
+  controlar(JSON.stringify(pedidos.at(-1)) === JSON.stringify({ metodo: "POST", ruta: rutaDelCambio("/cancelacion"), query: "", llave: LLAVE_CAMBIO, cuerpo: null }), `canceló con ${JSON.stringify(pedidos.at(-1))}`);
+  await pagina.getByText(devolucion).waitFor();
+  const todo = await pagina.locator("main").innerText();
+  controlar(!/\d+\s*(d[ií]as|horas|hs)\b|h[aá]biles|autom[aá]tic/i.test(todo), `promete un plazo de devolución: ${todo}`);
+  controlar(!(await pagina.getByRole("button", { name: /Elegir otro horario|Cancelar el turno/ }).count()), "después de cancelar sigue ofreciendo cambiar o cancelar");
+  controlar(await pagina.getByRole("link", { name: "Reservar otro turno" }).getAttribute("href") === `/reservar/?n=${NEGOCIO_ID}`, "no lleva a reservar en el mismo negocio");
+  controlar(!pedidos.direcciones.some((u) => u.includes(LLAVE_CAMBIO)) && await nadaGuardado(pagina, LLAVE_CAMBIO), "la llave viajó en una dirección o quedó guardada");
+  await capturarReprogramar(pagina, "cambiar-6-cancelado-con-la-sena-paga.png");
+  // Sin seña paga, no se habla de devolver nada.
+  conSena = false;
+  const sinSena = await contexto.newPage();
+  await sinSena.goto(linkDeCambio(base));
+  await sinSena.getByRole("button", { name: "Cancelar el turno" }).click();
+  await sinSena.getByRole("button", { name: "Sí, cancelar" }).click();
+  await sinSena.getByRole("heading", { name: "Turno cancelado" }).waitFor();
+  controlar(!/seña|Mercado Pago/i.test(await sinSena.locator("main").innerText()), "habla de devolver una seña que no se pagó");
+});
+
+prueba("reprogramar: link del negocio vencido o usado (401) muestra lo que dice la API; cortado, no pide nada", async ({ contexto, base }) => {
+  let vale = false;
+  const pedidos = await conCambios(contexto, async (p) => {
+    if (p.ruta === RUTA_HORARIOS) return [200, horariosLibres()];
+    if (!vale || p.metodo === "POST") return [401, { detail: LINK_VIEJO }];
+    return [200, turnoParaCambiar()];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(linkDeCambio(base));
+  await pagina.getByText(LINK_VIEJO).waitFor();
+  controlar(!(await pagina.getByRole("button").count()), "con el link vencido ofrece algo para tocar");
+  controlar(!/Limpieza|Sonrisas/.test(await pagina.locator("main").innerText()), "con el link vencido muestra algo del turno");
+  controlar(pedidos.length === 1 && pedidos[0].llave === LLAVE_CAMBIO, "no preguntó una sola vez, con la llave");
+  await capturarReprogramar(pagina, "cambiar-7-link-vencido.png");
+  // El link se usó mientras la página estaba abierta: al confirmar (o al cancelar), lo mismo.
+  vale = true;
+  for (const camino of ["cambiar", "cancelar"]) {
+    const abierta = await contexto.newPage();
+    await abierta.goto(linkDeCambio(base));
+    if (camino === "cambiar") {
+      await abierta.getByRole("button", { name: "Elegir otro horario" }).click();
+      await hora(abierta, "09:00").click();
+      await abierta.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+    } else {
+      await abierta.getByRole("button", { name: "Cancelar el turno" }).click();
+      await abierta.getByRole("button", { name: "Sí, cancelar" }).click();
+    }
+    await abierta.getByText(LINK_VIEJO).waitFor();
+    controlar(!(await abierta.getByRole("button").count()), `después del 401 al ${camino} sigue ofreciendo algo`);
+    await abierta.close();
+  }
+  // Sin la llave, con una de otro largo o sin el número: no se le pregunta nada a la API.
+  const antes = pedidos.length;
+  for (const link of [linkDeCambio(base, ""), linkDeCambio(base, LLAVE_CAMBIO.slice(1)), linkDeCambio(base, `${LLAVE_CAMBIO}&x=1`),
+    `${base}/turnos/cambiar/?n=${NEGOCIO_ID}#t=${LLAVE_CAMBIO}`, `${base}/turnos/cambiar/?n=${NEGOCIO_ID}&r=a%2Fb#t=${LLAVE_CAMBIO}`,
+    // La llave en la dirección (y no después de «#») no se lee: no se manda.
+    `${base}/turnos/cambiar/?n=${NEGOCIO_ID}&r=${EJEMPLO.reserva.reserva_id}&t=${LLAVE_CAMBIO}`]) {
+    const cortado = await contexto.newPage();
+    await cortado.goto(link);
+    await cortado.getByText("A este link le falta una parte").waitFor();
+    await cortado.close();
+  }
+  controlar(pedidos.length === antes, "con el link cortado le preguntó algo a la API");
+});
+
+prueba("reprogramar: el link de un negocio de demostración lo dice y el turno nuevo es de prueba, nunca «Confirmado»", async ({ contexto, base }) => {
+  const libres = horariosLibres();
+  const demo = (r) => ({ ...r, negocio: { ...r.negocio, nombre: "Consultorio Demo", demo: true },
+    avisos: ["Negocio de demostración: los datos y los horarios son inventados, para probar."] });
+  await conCambios(contexto, async (p) => {
+    if (p.ruta === RUTA_HORARIOS) return [200, { ...libres, negocio: { ...libres.negocio, nombre: "Consultorio Demo", demo: true } }];
+    if (p.metodo === "GET") return [200, turnoParaCambiar({ negocio: "Consultorio Demo", demo: true })];
+    return [200, { ...demo(turnoNuevo(libres.horarios[0])), codigo_vale: true }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(linkDeCambio(base));
+  await pagina.getByRole("note").filter({ hasText: "Negocio de demostración: los datos son inventados." }).waitFor();
+  await pagina.getByRole("button", { name: "Elegir otro horario" }).click();
+  await hora(pagina, "09:00").click();
+  await pagina.getByRole("note").filter({ hasText: "Negocio de demostración" }).waitFor();
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await pagina.getByRole("heading", { name: "Listo: tu turno pasó a otro horario" }).waitFor();
+  await pagina.getByRole("note").filter({ hasText: "Negocio de demostración" }).waitFor();
+  const estado = await pagina.locator("[role=status]").first().innerText();
+  controlar(estado.startsWith("De prueba") && !/confirmad/i.test(await pagina.locator("main").innerText()), `en el demo dice: ${estado}`);
+});
+
+
 // --- Correr ---
 
 const { chromium, devices } = await cargarPlaywright();
@@ -3505,7 +3991,7 @@ const servidor = await servir();
 const base = `http://127.0.0.1:${servidor.address().port}`;
 const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const celular = { ...(devices["Pixel 7"] ?? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) };
-if (process.env.CAPTURAS_TURNERA) Object.assign(celular, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+if (process.env.CAPTURAS_TURNERA || process.env.CAPTURAS_REPROGRAMAR) Object.assign(celular, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 let fallas = 0;
 // SOLO=texto corre solo las pruebas cuyo nombre lo incluye.
 // PARTE=1/3 corre una de cada tres: con tres terminales (1/3, 2/3 y 3/3) corren todas a la vez, y ninguna dos veces.
