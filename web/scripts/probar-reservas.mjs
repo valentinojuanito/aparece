@@ -4074,6 +4074,7 @@ prueba("reprogramar: desde /turnos se cambia el horario viendo de cuál a cuál,
   const libres = horariosLibres({ hasta: 27 });
   const elegido = libres.horarios[2];
   let cambiado = false;
+  let cancelado = false;
   const pedidos = await conCambios(contexto, async (p) => {
     if (p.ruta === RUTA_HORARIOS) return [200, p.query.includes("desde=") ? horariosLibres({ desde: 28, hasta: 30, en: [] }) : libres];
     if (p.cuerpo?.codigo !== CODIGO) return [404, { detail: "No existe." }];
@@ -4082,7 +4083,11 @@ prueba("reprogramar: desde /turnos se cambia el horario viendo de cuál a cuál,
       return [200, turnoNuevo(elegido)];
     }
     if (p.ruta === `/reservas/${id}/consulta`) return [200, cambiado ? turnoReemplazado() : turnoConfirmado()];
-    if (p.ruta === `/reservas/${NUEVA_ID}/consulta`) return [200, turnoNuevo(elegido)];
+    if (p.ruta === `/reservas/${NUEVA_ID}/cancelacion`) {
+      cancelado = true;
+      return [200, turnoNuevo(elegido, { estado: "cancelada" })];
+    }
+    if (p.ruta === `/reservas/${NUEVA_ID}/consulta`) return [200, turnoNuevo(elegido, cancelado ? { estado: "cancelada" } : {})];
     return [404, { detail: "No existe." }];
   });
   const pagina = await contexto.newPage();
@@ -4148,6 +4153,17 @@ prueba("reprogramar: desde /turnos se cambia el horario viendo de cuál a cuál,
   // Al recargar sigue ahí: el número nuevo está en la barra y el código en la pestaña.
   await pagina.reload();
   await pagina.getByText("Este turno reemplaza al que tenías antes.").waitFor();
+  // Si después lo cancela sin salir de la página, el «Listo: tu turno pasó…» no queda debajo de «Turno cancelado».
+  cambiado = false;
+  await pagina.goto(`${base}/turnos/#r=${id}&c=${CODIGO}`);
+  await pagina.getByRole("button", { name: "Cambiar el horario" }).click();
+  await hora(pagina, "09:45").click();
+  await pagina.getByRole("button", { name: "Sí, cambiar el turno" }).click();
+  await pagina.getByText("Listo: tu turno pasó a este horario.").waitFor();
+  await pagina.getByRole("button", { name: "Cancelar el turno" }).click();
+  await pagina.getByRole("button", { name: "Sí, cancelar" }).click();
+  await pagina.getByText("Turno cancelado", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("Listo: tu turno pasó a este horario.").count()), "cancelado, sigue diciendo que el turno pasó a este horario");
 });
 
 prueba("reprogramar: si el horario ya no está (409) lo dice, el turno queda como estaba y se elige otro", async ({ contexto, base }) => {

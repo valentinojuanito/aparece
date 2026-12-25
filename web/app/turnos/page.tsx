@@ -494,7 +494,8 @@ function PantallaDelTurno({
         <Estado d={d} siguiendo={siguiendo} venceSabido={venceSabido} alVerElNuevo={alVerElNuevo} />
       </div>
 
-      {avisoPaso && <p className="r-aviso mt-4 bg-(--r-marca-suave)">{avisoPaso}</p>}
+      {/* Si después lo cancela, el «Listo: tu turno pasó…» ya no va: quedaba debajo de «Turno cancelado». */}
+      {avisoPaso && d.estado !== "cancelada" && <p className="r-aviso mt-4 bg-(--r-marca-suave)">{avisoPaso}</p>}
 
       {d.estado === "retenida" && d.link_pago && (
         <div className="mt-4">

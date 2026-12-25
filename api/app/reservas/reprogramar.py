@@ -237,9 +237,9 @@ def _direccion_del_link(negocio_id: str, reserva_id: str, llave: str) -> str | N
 
 def _texto_del_aviso(nombre: str, servicio: str, negocio: str, reserva: Reserva, link: str) -> str:
     inicio = reserva.inicio.astimezone(ZONA_HORARIA)
-    cuando = f"el {DIAS_SEMANA[inicio.weekday()]} {inicio.day}/{inicio.month} a las {inicio:%H:%M}"
+    cuando = f"{DIAS_SEMANA[inicio.weekday()]} {inicio.day}/{inicio.month} a las {inicio:%H:%M}"
     return (f"Hola{' ' + nombre if nombre else ''}, te escribimos de {_sin_links(negocio)}. No vamos a poder atenderte en "
-            f"tu turno de {_sin_links(servicio)} de {cuando}. Disculpá la molestia. Desde este link lo pasás a otro "
+            f"tu turno de {_sin_links(servicio)} del {cuando}. Disculpá la molestia. Desde este link lo pasás a otro "
             f"horario, con la seña que ya pagaste si tenías una, o lo cancelás: {link}")
 
 

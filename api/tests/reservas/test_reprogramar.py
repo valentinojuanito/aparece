@@ -440,7 +440,7 @@ def test_avisar_por_whatsapp_abre_el_mensaje_con_un_link_de_ese_turno_y_guarda_s
     assert (destino.netloc, destino.path) == ("wa.me", "/5491155551234")
     texto = parse_qs(destino.query)["text"][0]
     assert texto.startswith("Hola Ana, te escribimos de Consultorio de prueba. No vamos a poder atenderte en tu turno de "
-                            "Consulta de el lunes 14/12 a las 09:00.") and "Pérez" not in texto
+                            "Consulta del lunes 14/12 a las 09:00.") and "Pérez" not in texto
     llave = _llave_del_aviso(n, reserva)  # pedirlo de nuevo arma otro link
     assert len(llave) == 43
     with sesion() as s:
