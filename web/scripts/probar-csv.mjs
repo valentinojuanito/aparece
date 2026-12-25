@@ -93,5 +93,20 @@ prueba("un CSV de Excel en Windows-1252 se lee con sus tildes", () => {
   igual(leido.turnos.length, 1, "cuántos turnos");
 });
 
+prueba("la hora de fin no se carga como la hora del turno", () => {
+  // A las 10:00 quedaría tapado un horario libre, y el de verdad (9:30) se le seguiría ofreciendo a otra persona.
+  const uno = leerCsvDeTurnos("Fecha;Hora de fin;Hora de comienzo;Duración\n05/01/2027;10:00;09:30;30\n", PROFESIONALES.slice(0, 1));
+  igual(uno.turnos.map((t) => t.hora), ["09:30"], "con las dos columnas");
+  const otro = leerCsvDeTurnos("Fecha y hora;Hora fin;Duración\n05/01/2027 09:30;10:00;30\n", PROFESIONALES.slice(0, 1));
+  igual(otro.turnos, [], "sin columna de comienzo no se carga nada");
+  if (!otro.falla) throw new Error("tenía que decir que falta la columna de la hora");
+});
+
+prueba("la fecha de nacimiento no se toma como la fecha del turno", () => {
+  const leido = leerCsvDeTurnos("Fecha de nacimiento;Fecha turno;Hora;Duración\n01/02/1980;05/01/2027;09:30;30\n", PROFESIONALES.slice(0, 1));
+  igual(leido.turnos.map((t) => t.dia), ["2027-01-05"], "el día");
+  if (JSON.stringify(leido).includes("1980")) throw new Error("la fecha de nacimiento quedó en lo leído");
+});
+
 console.log(fallas ? `\n${fallas} fallaron` : "\nLector del CSV: todo bien.");
 process.exit(fallas ? 1 : 0);

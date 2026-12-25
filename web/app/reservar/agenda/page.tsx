@@ -654,6 +654,14 @@ function Agenda() {
     ...feriados
       .filter((f) => !f.atiende)
       .map((f) => ({ id: null, desde: f.dia, hasta: f.dia, recurso_id: null, profesional: null })),
+    // Y uno que atienden solo algunos es un día cerrado para los demás.
+    ...feriados
+      .filter((f) => f.solo?.length)
+      .flatMap((f) =>
+        (para?.profesionales ?? [])
+          .filter((p) => !f.solo?.some((q) => q.recurso_id === p.id))
+          .map((p) => ({ id: null, desde: f.dia, hasta: f.dia, recurso_id: p.id, profesional: p.nombre })),
+      ),
   ];
   const cerradoEl = (fecha: string) =>
     datos.cierres.some((c) => c.profesional === null && c.desde <= fecha && fecha <= c.hasta);
@@ -935,22 +943,24 @@ function Agenda() {
                 <span className="min-w-0 flex-1 py-2.5 text-[16px] font-semibold">
                   {conMayuscula(diaConNombre(f.dia))}
                   <span className="block text-[15px] font-normal text-(--r-texto-2)">
-                    {f.nombre} · {f.atiende ? "atendés" : "cerrado"}
+                    {f.nombre} ·{" "}
+                    {f.solo?.length ? `atiende solo ${f.solo.map((q) => q.profesional).join(" y ")}` : f.atiende ? "atendés" : "cerrado"}
                   </span>
                 </span>
                 {/* Si además lo cerró a mano, se abre desde «Días cerrados», arriba. */}
-                {para && (f.atiende || !cerradoEl(f.dia)) && (
+                {/* Si atienden solo algunos, el feriado sigue cerrado para el resto: se puede abrir para todos. */}
+                {para && ((f.atiende && !f.solo?.length) || !cerradoEl(f.dia)) && (
                   <button
                     type="button"
                     className="r-enlace"
                     disabled={ocupado !== null}
                     onClick={() =>
-                      f.atiende
+                      f.atiende && !f.solo?.length
                         ? void cerrar({ desde: f.dia }).then((falla) => falla && setAviso(falla))
                         : void actuar(`feriado-${f.dia}`, FERIADO_ABIERTO, `${rutaAgenda}/feriados/${f.dia}/apertura`)
                     }
                   >
-                    {f.atiende ? "Cerrar ese día" : "Abrir ese día"}
+                    {f.atiende && !f.solo?.length ? "Cerrar ese día" : "Abrir ese día"}
                   </button>
                 )}
               </li>

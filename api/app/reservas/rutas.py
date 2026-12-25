@@ -40,7 +40,9 @@ from .agendas.base import FaltaConfigurar as FaltaConfigurarLaAgenda
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
-from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
+from .disponibilidad import (
+    DatoInvalido, ErrorDeConsulta, HorarioPasado, HorariosLibres, NoExiste, consultar_horarios,
+)
 from .pagos import flujo
 from .pagos.base import ErrorDePago, FaltaConfigurar, SinCobro, Vuelta
 from .pagos.mercadopago import EstadoDeCobro, LinkDeConexion, estado_de_cobro
@@ -155,6 +157,10 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, demo_nueva.NoEsDemo):
         return HTTPException(403, str(error))
+    if isinstance(error, HorarioPasado):
+        # Antes que DatoInvalido: no hay nada mal escrito. Con 409, la página ofrece «Elegir otro horario», como cuando
+        # se ocupó; con 422 la persona quedaba con una lista de horarios vieja y sin salida.
+        return HTTPException(409, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
     if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado,
@@ -1031,8 +1037,9 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
     Con seña queda retenida hasta «vence» y trae link_pago (Mercado Pago del negocio); sin seña, confirmada. Errores:
-    404, 409 (ocupado, tope de 3 retenidas por teléfono, tope de 5 turnos sin seña a ese nombre y ese teléfono o el
-    negocio no toma señas), 422 (datos), 429 (muchos pedidos), 503 (probá de nuevo: la base o Mercado Pago).
+    404, 409 (ocupado, el horario ya pasó o quedó muy cerca, tope de 3 retenidas por teléfono, tope de 5 turnos sin
+    seña a ese nombre y ese teléfono o el negocio no toma señas), 422 (datos), 429 (muchos pedidos), 503 (probá de
+    nuevo: la base o Mercado Pago).
     """
     _sin_campos_de_mas(pedido)
     try:

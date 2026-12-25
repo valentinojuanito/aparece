@@ -23,7 +23,8 @@ from sqlalchemy import and_, delete, func, or_, select
 from . import disponibilidad, feriados
 from .disponibilidad import DatoInvalido, NoExiste, _instante, es_id
 from .modelos import (
-    MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Bloqueo, Excepcion, FeriadoAbierto, Negocio, Recurso, Reserva, Servicio,
+    MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Bloqueo, DiaSuelto, Excepcion, FeriadoAbierto, Negocio, Recurso, Reserva,
+    Servicio,
 )
 from .reservas import HorarioOcupado, TransicionInvalida, _transaccion, _viva, ocupar_bloques, se_libero
 from .textos import limpiar
@@ -56,11 +57,19 @@ class CierreDeLaAgenda(BaseModel):
     profesional: str | None = Field(description="null = todo el negocio.")
 
 
+class QuienAtiende(BaseModel):
+    recurso_id: str
+    profesional: str
+
+
 class FeriadoDeLaAgenda(BaseModel):
     dia: str = Field(description="AAAA-MM-DD, Argentina.")
     nombre: str
     atiende: bool = Field(description="true si ese día se ofrecen turnos: el negocio atiende los feriados o abrió ese, y "
-                                      "no cerró el día.")
+                                      "no cerró el día; o algún profesional cargó un horario para ese día puntual.")
+    solo: list[QuienAtiende] = Field(default_factory=list, description="Si atienden solo algunos (los demás siguen "
+                                                                       "cerrados por el feriado), quiénes. Vacío: "
+                                                                       "todos o nadie.")
 
 
 class CierreHecho(BaseModel):
@@ -378,13 +387,54 @@ def abrir_feriado(negocio_id: object, dia: date, *, ahora: datetime | None = Non
     return Hecho()
 
 
-def feriados_proximos(s, negocio: Negocio, hoy: date) -> list[FeriadoDeLaAgenda]:
+def con_dia_suelto(s, negocio_id: str, dias, *,
+                   momento: datetime | None = None) -> dict[date, dict[str, list[tuple[datetime, datetime]]]]:
+    """De esos días, los ratos en que cada profesional activo atiende por tener cargado «otro horario un día», sin los
+    que tapa entero una ausencia (suya o del negocio, aunque sea de unas horas).
+
+    Con «momento» se mira solo lo que queda del rato: el que tocó «Hoy no llego» a mitad de la mañana ya no atiende,
+    aunque haya atendido un rato. Uno que ya terminó se mira por su último bloque, así que sigue contando si nadie lo
+    cortó."""
+    dias = sorted(dias)
+    if not dias:
+        return {}
+    filas = s.execute(select(DiaSuelto.dia, DiaSuelto.recurso_id, DiaSuelto.desde, DiaSuelto.hasta)
+                      .join(Recurso, Recurso.id == DiaSuelto.recurso_id).where(
+        DiaSuelto.negocio_id == negocio_id, DiaSuelto.dia.in_(dias), Recurso.activo.is_(True))).all()
+    if not filas:
+        return {}
+    cierres = sorted(((inicio, fin, e.recurso_id) for e, inicio, fin in disponibilidad.cierres_entre(
+        s, negocio_id, _instante(dias[0], 0), _instante(dias[-1], 24 * 60))), key=lambda c: c[:2])
+    abren: dict[date, dict[str, list[tuple[datetime, datetime]]]] = {}
+    for dia, recurso_id, desde, hasta in filas:
+        inicio, fin = _instante(dia, desde), _instante(dia, hasta)
+        libre_desde = inicio if momento is None else max(
+            inicio, min(momento, fin - timedelta(minutes=MINUTOS_BLOQUE)))
+        for cierra, abre, de_quien in cierres:
+            if de_quien in (None, recurso_id) and cierra <= libre_desde:
+                libre_desde = max(libre_desde, abre)
+        if libre_desde < fin:
+            abren.setdefault(dia, {}).setdefault(recurso_id, []).append((inicio, fin))
+    return abren
+
+
+def feriados_proximos(s, negocio: Negocio, momento: datetime) -> list[FeriadoDeLaAgenda]:
     """Los feriados nacionales de los próximos DIAS_DE_FERIADOS días y si ese día el negocio atiende."""
+    hoy = momento.astimezone(ZONA_HORARIA).date()
     hasta = hoy + timedelta(days=DIAS_DE_FERIADOS)
     no_atiende = feriados.cerrados(s, negocio.id, hoy, hasta)
-    return [FeriadoDeLaAgenda(dia=dia.isoformat(), nombre=feriados.nombre(dia),
-                              atiende=dia not in no_atiende and not _cerrado_a_mano(s, negocio.id, dia))
-            for dia in feriados.entre(hoy, hasta)]
+    sueltos = con_dia_suelto(s, negocio.id, no_atiende, momento=momento)
+    activos = s.execute(select(Recurso.id, Recurso.nombre).where(
+        Recurso.negocio_id == negocio.id, Recurso.activo.is_(True)).order_by(Recurso.orden, Recurso.nombre)).all()
+    salida = []
+    for dia in feriados.entre(hoy, hasta):
+        atienden = [QuienAtiende(recurso_id=recurso_id, profesional=limpiar(nombre)) for recurso_id, nombre in activos
+                    if recurso_id in sueltos.get(dia, {})]
+        salida.append(FeriadoDeLaAgenda(
+            dia=dia.isoformat(), nombre=feriados.nombre(dia),
+            atiende=bool(atienden) if dia in no_atiende else not _cerrado_a_mano(s, negocio.id, dia),
+            solo=atienden if dia in no_atiende and len(atienden) < len(activos) else []))
+    return salida
 
 
 def proximos(s, negocio: Negocio, desde: datetime, *, con_clave: bool, tope: int = 200):

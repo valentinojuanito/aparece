@@ -530,14 +530,28 @@ def cargar(negocio_id: object, datos: AusenciaConTurnos, *, ahora: datetime | No
         desde, hasta = _rato(datos)
         if not datos.repite_cada_dias and hasta <= momento:
             raise DatoInvalido(YA_PASO)
-        con_lugar_para_otro(s, negocio, momento)
-        s.add(Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
-                        tipo="vacaciones" if recurso else "cierre", desde=desde, hasta=hasta, creado=momento,
-                        rotulo=datos.rotulo or "", repite_cada=datos.repite_cada_dias, repite_hasta=datos.repite_hasta))
+        # Guardar de nuevo la misma (se perdió la respuesta y la pantalla dice «probá de nuevo») no carga otra: con dos
+        # iguales, borrar una dejaba el día cerrado por la otra. Lo elegido para cada turno sí se aplica.
+        de_quien = Excepcion.recurso_id == recurso.id if recurso else Excepcion.recurso_id.is_(None)
+        hasta_cuando = (Excepcion.repite_hasta == datos.repite_hasta if datos.repite_hasta is not None
+                        else Excepcion.repite_hasta.is_(None))
+        igual = s.scalars(select(Excepcion).where(
+            Excepcion.negocio_id == negocio.id, Excepcion.tipo != "feriado", de_quien, Excepcion.desde == desde,
+            Excepcion.hasta == hasta, Excepcion.repite_cada == datos.repite_cada_dias, hasta_cuando)).first()
+        if igual is not None:
+            igual.rotulo = datos.rotulo or igual.rotulo
+        else:
+            con_lugar_para_otro(s, negocio, momento)
+            s.add(Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
+                            tipo="vacaciones" if recurso else "cierre", desde=desde, hasta=hasta, creado=momento,
+                            rotulo=datos.rotulo or "", repite_cada=datos.repite_cada_dias,
+                            repite_hasta=datos.repite_hasta))
         s.flush()
         a_otro = _elegir(s, negocio, _veces_de(datos, recurso.id if recurso else None, momento), datos.turnos, momento)
-        turnera._anotar(s, negocio, "dueno", "ausencia", _resumen_de(datos, recurso.nombre if recurso else None, hoy),
-                        momento, raros=_raros(s, negocio, momento))
+        if igual is None:
+            turnera._anotar(s, negocio, "dueno", "ausencia",
+                            _resumen_de(datos, recurso.nombre if recurso else None, hoy), momento,
+                            raros=_raros(s, negocio, momento))
         nid = negocio.id
         s.commit()
     avisos = _aplicar(nid, a_otro, momento)
@@ -648,7 +662,8 @@ def borrar(negocio_id: object, ausencia_id: object, *, ahora: datetime | None = 
 def hoy_no_llego(negocio_id: object, recurso_id: object = None, *, ahora: datetime | None = None) -> HoyNoLlego:
     """Cierra desde ahora hasta el fin del día, para un profesional o para todos, y devuelve los turnos de hoy que
     quedaron adentro, por hora. No cancela ninguno: el que está en curso se sigue atendiendo y no figura. Tocarlo dos
-    veces no carga dos ausencias."""
+    veces no carga dos ausencias. Sobre un día que ya estaba cerrado carga la suya igual: es más nueva que lo que se
+    había elegido para cada turno, y los deja de nuevo para mover."""
     momento = ahora or disponibilidad._ahora()
     local = momento.astimezone(ZONA_HORARIA)
     hoy = local.date()
@@ -658,9 +673,15 @@ def hoy_no_llego(negocio_id: object, recurso_id: object = None, *, ahora: dateti
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         recurso = _recurso(s, negocio, recurso_id) if recurso_id is not None else None
         de_quien = Excepcion.recurso_id == recurso.id if recurso else Excepcion.recurso_id.is_(None)
-        excepcion = s.scalars(select(Excepcion).where(
+        # Solo se reusa la de un «Hoy no llego» anterior: empezó hoy y se cargó en ese mismo momento («desde» es la hora
+        # del toque, redondeada para abajo al bloque). Un cierre que ya estaba (vacaciones, el día cerrado, unas horas
+        # cargadas a mano) no: con ese, los turnos marcados «Lo atiendo igual» seguirían así, y el que no llega no los
+        # vería para avisar. Se mira acá y no en la consulta para restar las dos horas igual en SQLite y en Postgres.
+        candidatas = s.scalars(select(Excepcion).where(
             Excepcion.negocio_id == negocio.id, de_quien, Excepcion.repite_cada == 0, Excepcion.desde <= momento,
-            Excepcion.hasta >= hasta).order_by(Excepcion.desde, Excepcion.id)).first()
+            Excepcion.hasta >= hasta, Excepcion.desde >= _instante(hoy, 0)).order_by(Excepcion.desde, Excepcion.id))
+        excepcion = next((e for e in candidatas if e.creado is not None
+                          and timedelta(0) <= e.creado - e.desde < timedelta(minutes=MINUTOS_BLOQUE)), None)
         if excepcion is None:
             con_lugar_para_otro(s, negocio, momento)
             excepcion = Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,

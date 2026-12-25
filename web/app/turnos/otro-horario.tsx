@@ -13,6 +13,7 @@ import {
   ErrorApi,
   fechaDe,
   horarioRecienOcupado,
+  horarioYaPaso,
   SinRespuesta,
   sumarDias,
   type HorarioLibre,
@@ -27,6 +28,7 @@ import { AvisoLento, bajarA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Falla } from "..
 // horario a cuál. No conoce el código ni la llave: el cambio lo pide la página, en alConfirmar.
 
 const RECIEN_OCUPADO = "Ese horario se acaba de ocupar: tu turno quedó como estaba. Elegí otro.";
+const YA_PASO = "Ese horario ya pasó o quedó muy cerca: tu turno quedó como estaba. Elegí otro.";
 const SIN_RESPUESTA =
   "No sabemos si se cambió: tocá «Sí, cambiar el turno» de nuevo. Si ya se había cambiado, te mostramos el turno nuevo: " +
   "no se cambia dos veces.";
@@ -125,7 +127,9 @@ export function OtroHorario({
       await conDemora(alConfirmar(elegido), setLento);
     } catch (e) {
       if (e instanceof ErrorApi && PARA_ELEGIR_OTRO.includes(e.estado)) {
-        setFallaCambio(horarioRecienOcupado(e.message) ? RECIEN_OCUPADO : e.message);
+        setFallaCambio(
+          horarioRecienOcupado(e.message) ? RECIEN_OCUPADO : horarioYaPaso(e.message) ? YA_PASO : e.message,
+        );
         setElegido(null);
         setTandas([]);
         setDia(null);

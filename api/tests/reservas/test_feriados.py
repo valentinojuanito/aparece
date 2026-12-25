@@ -163,7 +163,7 @@ def test_la_lista_de_espera_no_ofrece_un_turno_en_un_feriado(dos, resend, monkey
 def test_el_dueno_abre_un_feriado_puntual_y_lo_puede_volver_a_cerrar(dos):
     llave = _llave()
     antes = {f["dia"]: f for f in _agenda(dos, llave)["feriados"]}
-    assert antes["2026-12-25"] == {"dia": "2026-12-25", "nombre": "Navidad", "atiende": False}
+    assert antes["2026-12-25"] == {"dia": "2026-12-25", "nombre": "Navidad", "atiende": False, "solo": []}
     assert _abrir(dos, llave).status_code == 200
     assert _abrir(dos, llave).status_code == 200  # dos toques no lo duplican
     with sesion() as s:

@@ -119,6 +119,12 @@ def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, c
             nueva = s.get(Reserva, vieja.reemplazada_por)
             if nueva is not None and (nueva.servicio_id, nueva.recurso_id, nueva.inicio) == (servicio_id, recurso_id,
                                                                                             inicio):
+                # ...salvo que después haya cambiado otra vez: el pedido viejo de una pestaña que quedó abierta no puede
+                # contestar «listo» con un horario que ya no es el del turno, o de un turno que se canceló.
+                if nueva.reemplazada_por is not None:
+                    raise TransicionInvalida("Ese turno después se pasó a otro horario: fijate en el turno nuevo.")
+                if nueva.estado == "cancelada":
+                    raise TransicionInvalida("Ese turno después se canceló: ya no está reservado.")
                 vale = codigo_nuevo is None or accesos.verificar(s, nueva, codigo_nuevo, momento) == "ok"
                 return reservas._publicar(s, nueva, momento, ya_existia=True), vale
             raise TransicionInvalida("Ese turno ya se pasó a otro horario: fijate en el turno nuevo.")

@@ -23,6 +23,7 @@ import {
   guardarEnLaPestana,
   guardarReserva,
   horarioRecienOcupado,
+  horarioYaPaso,
   leerOferta,
   limpiarGuardado,
   olvidarPedido,
@@ -62,7 +63,9 @@ import {
   TituloDePaso,
 } from "./_lib/ui";
 
-const RECIEN_OCUPADO = "Ese horario se acaba de ocupar. Elegí otro: tus datos quedan escritos.";
+// «Ya no está libre» y no «se acaba de ocupar»: también pasa si el negocio cerró ese rato, y ahí nadie lo ocupó.
+const RECIEN_OCUPADO = "Ese horario ya no está libre. Elegí otro: tus datos quedan escritos.";
+const YA_PASO = "Ese horario ya pasó o quedó muy cerca. Elegí otro: tus datos quedan escritos.";
 
 // Página pública de reservas de un negocio: /reservar/?n=ID. Se exporta estática y lee todo de la API desde el
 // navegador. Solo ofrece lo que devuelve la API: servicios, días y horarios.
@@ -410,7 +413,9 @@ function Reservar() {
         return;
       }
       if (err instanceof ErrorApi) {
-        setFallaReserva(horarioRecienOcupado(err.message) ? RECIEN_OCUPADO : err.message);
+        setFallaReserva(
+          horarioRecienOcupado(err.message) ? RECIEN_OCUPADO : horarioYaPaso(err.message) ? YA_PASO : err.message,
+        );
         if (err.estado === 409 || err.estado === 404) {
           olvidarPedido(horario.horario_id);
           setOtroHorario(true);
@@ -444,7 +449,7 @@ function Reservar() {
   const simulada = n.demo && ficha.sena_simulada;
   const pagaAhora = sena > 0 && !simulada;
 
-  const recienOcupado = otroHorario && fallaReserva === RECIEN_OCUPADO;
+  const recienOcupado = otroHorario && (fallaReserva === RECIEN_OCUPADO || fallaReserva === YA_PASO);
   let barra: React.ReactNode = null;
   if (paso === 3 && servicio && horario) {
     barra = (
@@ -634,6 +639,7 @@ function Reservar() {
                 value={telefono}
                 onChange={(e) => setTelefono(e.target.value)}
               />
+              <span className={AYUDA}>Por ejemplo, 221 555-1234. El 0 y el 15 no hacen falta.</span>
             </label>
             <label className={ETIQUETA}>
               Email (opcional)

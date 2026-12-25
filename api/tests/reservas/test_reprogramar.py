@@ -974,3 +974,23 @@ def test_un_turno_que_se_paso_de_horario_cuenta_una_sola_vez_para_el_tope_sin_se
     with pytest.raises(reservas.LimiteDelNegocio):
         reservas.retener(horario(n, MARTES, "9:30", servicio="sin_sena"), "Caro Sosa", "11 5555-0003", None,
                          canal="web", ahora=AHORA, codigo=NUEVO_COD)
+
+
+def test_repetir_el_cambio_a_un_horario_del_que_el_turno_ya_se_movio_no_dice_listo(n):
+    """La página del link muestra «Listo: tu turno pasó a otro horario» con cualquier 200: si después se movió a otro
+    día, repetir el pedido de antes (una pestaña vieja) no puede contestar el horario del medio."""
+    primera = turno(n, MARTES, "9:00")
+    llave = _llave_del_aviso(n, primera)
+    segunda = _cambiar_con_link(n, primera, llave, JUEVES, "10:00").json()["reserva_id"]
+    tercera = cambiar(n, segunda, VIERNES, "11:00").reserva_id
+    r = _cambiar_con_link(n, primera, llave, JUEVES, "10:00")
+    assert r.status_code == 409 or r.json()["reserva_id"] == tercera
+
+
+def test_repetir_el_cambio_a_un_turno_que_ya_se_cancelo_no_dice_listo(n):
+    """Lo mismo si el turno nuevo se canceló: con un 200, la página diría «Confirmado» de un turno que no existe."""
+    primera = turno(n, MARTES, "9:00")
+    llave = _llave_del_aviso(n, primera)
+    segunda = _cambiar_con_link(n, primera, llave, JUEVES, "10:00").json()["reserva_id"]
+    reservas.cancelar(segunda, codigo=COD, ahora=AHORA)
+    assert _cambiar_con_link(n, primera, llave, JUEVES, "10:00").status_code == 409

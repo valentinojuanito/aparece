@@ -437,7 +437,7 @@ prueba("si el horario se ocupa, se elige otro sin perder lo escrito", async ({ c
   await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
   await pagina.getByLabel("Email (opcional)").fill("ana@ejemplo.com");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
-  await pagina.getByText("Ese horario se acaba de ocupar").waitFor();
+  await pagina.getByText("Ese horario ya no está libre. Elegí otro").waitFor();
   controlar(!(await pagina.getByRole("button", { name: /^Reservar/ }).count()), "sigue ofreciendo reservar el horario ocupado");
   // El error y su acción quedan a la vista, al lado del botón que se tocó (no abajo del formulario, tapados).
   const otro = pagina.getByRole("button", { name: "Elegir otro horario" });
@@ -1835,6 +1835,25 @@ prueba("agenda con el link del dueño: un feriado se abre y se vuelve a cerrar, 
   const posts = pedidos.filter((p) => p.metodo === "POST");
   controlar(posts.length === 2 && JSON.stringify(posts[1].cuerpo) === JSON.stringify({ desde: mananaAr }), JSON.stringify(posts));
   controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
+});
+
+prueba("agenda con el link del dueño: un feriado que atiende una sola dice quién, está cerrado para el resto y se puede abrir", async ({ contexto, base }) => {
+  const LLAVE = "Ag5_".repeat(10) + "abc";
+  const agenda = agendaDe({ demo: false, conClave: true, feriados: [{ dia: mananaAr, nombre: "Navidad", atiende: true,
+    solo: [{ recurso_id: "ana", profesional: "Dra. Ana Demo" }] }] });
+  agenda.para_ocupar.profesionales.push({ ...agenda.para_ocupar.profesionales[0], id: "beto", nombre: "Dr. Beto Demo" });
+  await conAgenda(contexto, async () => [200, agenda]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const feriados = pagina.getByRole("region", { name: "Feriados", exact: true });
+  await feriados.getByText(/Navidad · atiende solo Dra\. Ana Demo/).waitFor();
+  await feriados.getByRole("button", { name: "Abrir ese día" }).waitFor();
+  await pagina.getByRole("button", { name: "Ocupar horario" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  const cerrado = pagina.getByText("Ese día está cerrado: no se ofrecen turnos.");
+  controlar(!(await cerrado.count()), "dice cerrado para la que atiende");
+  await pagina.getByLabel("¿Con quién?").selectOption("beto");
+  await cerrado.waitFor();
 });
 
 prueba("agenda sin el link del dueño: los feriados se ven y no se pueden abrir", async ({ contexto, base }) => {

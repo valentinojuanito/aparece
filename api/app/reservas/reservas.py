@@ -37,7 +37,7 @@ from .clientes import (
     enmascarar_email, enmascarar_telefono, normalizar_telefono, validar_canal, validar_email, validar_nombre,
 )
 from .disponibilidad import (
-    AVISO_DEMO, DIAS_SEMANA, DatoInvalido, ErrorDeConsulta, HorarioInvalido, NoExiste,
+    AVISO_DEMO, DIAS_SEMANA, DatoInvalido, ErrorDeConsulta, HorarioInvalido, HorarioPasado, NoExiste,
     RecursoDelHorario, ServicioDeLaConsulta, armar_horario_id, es_id, horarios_libres, leer_horario_id,
 )
 from .mensajes import pesos
@@ -692,10 +692,10 @@ def _por_que_no_esta_libre(inicio: datetime, momento: datetime) -> ErrorDeConsul
     """
     a = ajustes()
     if inicio <= momento:
-        return DatoInvalido("Ese horario ya pasó: pedí los horarios de nuevo y elegí otro.")
+        return HorarioPasado("Ese horario ya pasó: pedí los horarios de nuevo y elegí otro.")
     if inicio < momento + timedelta(minutes=a.anticipacion_minutos):
-        return DatoInvalido(f"Ese horario ya quedó muy cerca: los turnos se reservan con al menos "
-                            f"{a.anticipacion_minutos} minutos de anticipación. Pedí los horarios de nuevo y elegí otro.")
+        return HorarioPasado(f"Ese horario ya quedó muy cerca: los turnos se reservan con al menos "
+                             f"{a.anticipacion_minutos} minutos de anticipación. Pedí los horarios de nuevo y elegí otro.")
     if inicio.astimezone(ZONA_HORARIA).date() > momento.astimezone(ZONA_HORARIA).date() + timedelta(
             days=a.dias_adelante):
         return DatoInvalido(f"Ese día todavía no se puede reservar: se reserva hasta {a.dias_adelante} días adelante.")
@@ -842,8 +842,8 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
             # se nota con RESERVAS_ANTICIPACION_MINUTOS menor que la retención; y si ya casi no queda tiempo para
             # pagar, no se entrega un link que vence enseguida.
             if inicio - momento < timedelta(minutes=MINIMO_RETENCION):
-                raise DatoInvalido("Ese horario empieza muy pronto y ya no da el tiempo para pagar la seña. Pedí los "
-                                   "horarios de nuevo y elegí otro.")
+                raise HorarioPasado("Ese horario empieza muy pronto y ya no da el tiempo para pagar la seña. Pedí los "
+                                    "horarios de nuevo y elegí otro.")
             # Las del negocio de demostración se cuentan aparte de las de los negocios reales: ahí la seña es simulada
             # y cualquiera puede hacer reservas de prueba con el teléfono de otra persona (no se verifica).
             esperando = s.scalar(select(func.count()).select_from(Reserva).join(

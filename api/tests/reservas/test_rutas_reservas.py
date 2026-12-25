@@ -349,12 +349,13 @@ def test_las_lecturas_de_la_web_tienen_su_tope_y_es_el_de_las_tools_que_leen(bas
 
 
 @pytest.mark.parametrize("servicio", ["demo-limpieza", "demo-consulta"])
-@pytest.mark.parametrize("inicio, dice", [
-    (datetime(1, 1, 1, tzinfo=timezone.utc), "Ese horario_id no es válido"),
-    (datetime(1, 1, 1, 3, 54, tzinfo=timezone.utc), "Ese horario ya pasó"),
-    (datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc), "Ese día todavía no se puede reservar"),
+@pytest.mark.parametrize("inicio, dice, estado", [
+    (datetime(1, 1, 1, tzinfo=timezone.utc), "Ese horario_id no es válido", 422),
+    (datetime(1, 1, 1, 3, 54, tzinfo=timezone.utc), "Ese horario ya pasó", 409),  # como uno que se ocupó: se elige otro
+    (datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc), "Ese día todavía no se puede reservar", 422),
 ], ids=["antes_del_anio_1_en_buenos_aires", "el_primer_minuto_del_anio_1", "el_ultimo_minuto_del_anio_9999"])
-def test_un_horario_id_armado_con_una_fecha_del_borde_del_calendario_da_422_y_no_500(demo, servicio, inicio, dice):
+def test_un_horario_id_armado_con_una_fecha_del_borde_del_calendario_da_un_error_y_no_500(demo, servicio, inicio, dice,
+                                                                                          estado):
     """El horario_id no es un secreto: cualquiera arma uno bien formado con la fecha que quiera. Con una que no existe
     en hora de Buenos Aires, o en los extremos del calendario, la respuesta es un error con texto y no se reserva."""
     from fastapi.testclient import TestClient
@@ -362,7 +363,7 @@ def test_un_horario_id_armado_con_una_fecha_del_borde_del_calendario_da_422_y_no
     web = TestClient(demo.app, raise_server_exceptions=False)  # para ver la respuesta y no la excepción del servidor
     respuesta = web.post("/api/reservas/reservas", json={
         "horario_id": armar_horario_id(servicio, "demo-dra-ana", inicio), "nombre": "Ana Pérez", "telefono": TEL})
-    assert respuesta.status_code == 422, respuesta.text
+    assert respuesta.status_code == estado, respuesta.text
     assert respuesta.json()["detail"].startswith(dice)
     assert guardadas() == []
 
