@@ -3846,12 +3846,19 @@ prueba("no atiendo: si otra persona cambió la ausencia, editar o acortar avisa,
     await fila.getByRole("button", { name: "Acortar", exact: true }).click();
   };
   estado.ausencias = [deLuis(26)];
+  const nueva = pagina.getByRole("region", { name: "Cargar una ausencia" });
+  await nueva.getByLabel("Desde", { exact: true }).fill(enDias(50));
   await acortar(deLuis(24), 22);
   await pagina.getByRole("alert").getByText(LA_CAMBIARON).waitFor();
   await lista.getByText(deLuis(26).resumen, { exact: true }).waitFor();
   controlar(await pagina.getByText(LA_CAMBIARON).count() === 1, "lo dice dos veces");
+  controlar(await nueva.getByLabel("Desde", { exact: true }).inputValue() === enDias(50), "borró lo escrito para otra ausencia");
+  // Acortar la que está abierta para editar cierra ese formulario: tenía la de antes.
+  await lista.getByRole("button", { name: `Editar: ${deLuis(26).resumen}`, exact: true }).click();
+  await editar.waitFor();
   await acortar(deLuis(26), 22);
   await pagina.getByText("Listo: quedó más corta.", { exact: false }).waitFor();
+  await editar.waitFor({ state: "detached" });
   controlar(estado.ausencias[0].hasta === enDias(22) && !(await pagina.getByText(LA_CAMBIARON).count()), "no la acortó o sigue el aviso");
   controlar(cambiosDe(pedidos).filter(([, r]) => !r.endsWith("/vista")).every(([, , c]) => typeof c.huella === "string"), "mandó un cambio sin la huella");
 });
@@ -4669,13 +4676,14 @@ prueba("la agenda del dueño: cancelar un turno con la seña paga deja anotado q
   const bloqueo = { id: "d".repeat(32), dia: enDias(5), hora: "10:00", hora_fin: "10:30", profesional: "Dra. Ana Demo", rotulo: null };
   let cancelado = false;
   let hayMas = true;
+  let politica = true; // la canceló antes la persona: la pantalla todavía no se enteró, y no hay nada que devolver
   await conAgenda(contexto, async (p) => {
     if (p.metodo === "POST" && p.ruta.endsWith("/cancelacion")) {
       cancelado = true;
       return [200, { ...turno, estado: "cancelada" }];
     }
     return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [cancelado ? { ...turno, estado: "cancelada" } : turno], bloqueos: [bloqueo] }),
-      hay_mas: hayMas, devoluciones: cancelado ? [{ pago_id: "e".repeat(32), reserva_id: id, monto: 5000, texto: "Devolver la seña de $5.000",
+      hay_mas: hayMas, devoluciones: cancelado && !politica ? [{ pago_id: "e".repeat(32), reserva_id: id, monto: 5000, texto: "Devolver la seña de $5.000",
         por_que: "El turno se canceló.", dia: mananaAr, hora: "09:00", servicio: "Limpieza", inicial: "J." }] : [] }];
   });
   const pagina = await contexto.newPage();
@@ -4686,7 +4694,14 @@ prueba("la agenda del dueño: cancelar un turno con la seña paga deja anotado q
   await pagina.getByText("Más opciones").click();
   pagina.once("dialog", (d) => d.accept());
   await pagina.getByRole("button", { name: "Cancelar" }).click();
-  await pagina.getByText("Turno cancelado. La seña la devolvés vos", { exact: false }).waitFor();
+  await pagina.getByText("Turno cancelado.", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("devolver", { exact: false }).count()), "pide devolver una seña que no quedó anotada");
+  cancelado = politica = false;
+  await pagina.reload();
+  await pagina.getByText("Más opciones").click();
+  pagina.once("dialog", (d) => d.accept());
+  await pagina.getByRole("button", { name: "Cancelar" }).click();
+  await pagina.getByText("Turno cancelado. Falta devolver la seña: quedó anotada arriba.").waitFor();
   const senas = pagina.getByRole("region", { name: "Una seña para devolver" });
   await senas.getByText("El turno se canceló.").waitFor();
   await senas.getByRole("button", { name: "Ya la devolví" }).waitFor();

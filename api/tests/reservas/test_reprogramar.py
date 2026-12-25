@@ -658,6 +658,21 @@ def test_si_pago_dos_veces_y_cancela_el_negocio_tiene_que_devolver_las_dos(n):
     assert reservas.anotar_devolucion(reserva, "mp-2", ahora=AHORA) is True and _para_devolver(n) == []
 
 
+@pytest.mark.parametrize("devolvio, marco", [("mp-1", "mp-2"), ("mp-2", "mp-1")])
+def test_si_marca_la_que_no_devolvio_la_otra_sigue_para_devolver(n, devolvio, marco):
+    """Las dos se ven iguales en la agenda: lo que cuenta es cuál se devolvió en Mercado Pago."""
+    reserva = turno(n, MARTES, "9:00")
+    reservas.registrar_pago(reserva, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA)
+    reservas.cancelar_por_el_negocio(reserva, negocio_id=n["id"], ahora=AHORA)
+    with sesion() as s:
+        marcada = s.scalars(select(Pago.id).where(Pago.mp_payment_id == marco)).one()
+    reprogramar.devolucion_hecha(n["id"], marcada, ahora=AHORA)
+    assert reservas.anotar_devolucion(reserva, devolvio, ahora=AHORA) is True
+    [queda] = agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones
+    assert queda.pago_id == marcada
+    assert reservas.anotar_devolucion(reserva, marco, ahora=AHORA) is True and _para_devolver(n) == []
+
+
 def test_si_marco_las_dos_como_devueltas_el_aviso_de_una_no_vuelve_a_pedir_la_otra(n):
     reserva = turno(n, MARTES, "9:00")
     reservas.registrar_pago(reserva, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA)

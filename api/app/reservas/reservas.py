@@ -1706,6 +1706,15 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
                 reserva.sena_vista = None
                 s.commit()
             return False
+        if pago.devolucion_hecha is None:
+            # El dueño devolvió este y en su agenda marcó otro del mismo turno (se ven iguales): la marca era de este, y
+            # el otro sigue sin devolver.
+            marcado = s.scalar(select(Pago).where(
+                Pago.reserva_id == reserva.id, Pago.id != pago.id, Pago.devolucion_hecha.is_not(None),
+                Pago.estado.in_(("aprobado", "pago_doble", "pago_sin_turno")))
+                .order_by(Pago.creado, Pago.id).limit(1))
+            if marcado is not None:
+                marcado.devolucion_hecha = None
         if pago.estado == "aprobado":
             otro = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "pago_doble")
                             .order_by(Pago.creado, Pago.id).limit(1))
@@ -1713,9 +1722,6 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
                 otro.estado = "aprobado"
                 # La otra, que el negocio todavía tiene, ocupa el lugar de esta en «Devolver la seña»: si esta estaba
                 # para devolver (se canceló el turno), la otra también; si era la que valía, la otra ya no está de más.
-                # Lo que el dueño marcó como devuelto fue una sola: vale para la otra solo si marcó las dos.
-                if pago.devolucion_hecha is None:
-                    otro.devolucion_hecha = None
                 otro.devolver_pedido = pago.devolver_pedido
             elif reserva.estado == "confirmada" and reserva.inicio > momento:
                 avisos.anotar(s, reserva.negocio_id, "sena_devuelta", reserva_id=reserva.id,

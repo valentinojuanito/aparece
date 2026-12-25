@@ -157,6 +157,13 @@ function NoAtiendo() {
 
   const ruta = `/negocios/${encodeURIComponent(negocioId)}/agenda`;
 
+  // Lo que se estaba editando de esa ausencia ya no vale. Lo escrito para otra, o para una nueva, queda.
+  const dejarDeEditar = (id: string) => {
+    if (editando?.id !== id) return;
+    setEditando(null);
+    setVuelta((v) => v + 1);
+  };
+
   // Un cambio: la API responde cómo quedó todo. Devuelve la falla, o null si salió bien o si ya se dijo arriba.
   async function cambiar(
     marca: string,
@@ -186,11 +193,10 @@ function NoAtiendo() {
         // Puede que la hayan cambiado o borrado en otro lado: se vuelve a leer y se muestra cómo quedó.
         const hoy = await cargar();
         if (hoy && hoy.ausencias.find((a) => a.id === vista.id)?.huella !== vista.huella) {
-          setEditando(null);
-          setVuelta((v) => v + 1);
+          dejarDeEditar(vista.id);
           setFalla(f.message);
           window.setTimeout(() => bajarA(resultado.current), 0);
-          return null; // ya se dijo arriba, y no queda nada abierto
+          return null; // ya se dijo arriba
         }
       }
       return f.message;
@@ -326,15 +332,14 @@ function NoAtiendo() {
           setEditando(a);
           window.setTimeout(() => bajarA(formulario.current), 0);
         }}
-        acortar={(a, hasta) =>
-          cambiar(a.id, () => "Listo: quedó más corta. Lo que se abrió vuelve a ofrecerse.", `${ruta}/ausencias/${encodeURIComponent(a.id)}/acortar`, "POST", { hasta, huella: a.huella }, a)
-        }
+        acortar={async (a, hasta) => {
+          const noSalio = await cambiar(a.id, () => "Listo: quedó más corta. Lo que se abrió vuelve a ofrecerse.", `${ruta}/ausencias/${encodeURIComponent(a.id)}/acortar`, "POST", { hasta, huella: a.huella }, a);
+          if (!noSalio) dejarDeEditar(a.id);
+          return noSalio;
+        }}
         borrar={async (a) => {
           const noSalio = await cambiar(a.id, () => "Listo: la borraste. Esos horarios vuelven a ofrecerse.", `${ruta}/ausencias/${encodeURIComponent(a.id)}/baja`, "POST");
-          if (!noSalio && editando?.id === a.id) {
-            setEditando(null);
-            setVuelta((v) => v + 1);
-          }
+          if (!noSalio) dejarDeEditar(a.id);
           return noSalio;
         }}
       />

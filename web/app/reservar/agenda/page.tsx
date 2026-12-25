@@ -284,13 +284,13 @@ function Agenda() {
     return () => window.removeEventListener("hashchange", alCambiar);
   }, []);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (): Promise<DatosDeLaAgenda | undefined> => {
     if (!FORMA_ID.test(negocioId) || cambiandoLink.current) return;
     const este = ++ultimo.current;
     try {
       const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda`, { llave, clave });
       const leidos = (await r.json()) as DatosDeLaAgenda;
-      if (este !== ultimo.current) return;
+      if (este !== ultimo.current) return leidos;
       const ahora = new Set(leidos.dias.flatMap((d) => d.turnos.map(claveDelTurno)));
       if (vistos.current) {
         const antes = vistos.current;
@@ -304,6 +304,7 @@ function Agenda() {
       setDatos(leidos);
       setFalla(null);
       setPideClave(false);
+      return leidos;
     } catch (e) {
       if (este !== ultimo.current) return;
       const f = e as FallaDeLaAgenda;
@@ -374,7 +375,8 @@ function Agenda() {
   const rutaAgenda = `/negocios/${encodeURIComponent(negocioId)}/agenda`;
 
   // Con «vuelta», el aviso ofrece deshacer lo que se acaba de hacer.
-  async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) {
+  // «alLeer» dice qué más contar según cómo quedó la agenda, y no según lo que había en la pantalla.
+  async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta, alLeer?: (quedo: DatosDeLaAgenda) => string) {
     setOcupado(marca);
     setAviso(null);
     setDeshacer(null);
@@ -382,7 +384,8 @@ function Agenda() {
       await pedir(ruta, { llave, clave }, "POST", cuerpo ?? {});
       setAviso(texto);
       if (vuelta) setDeshacer(vuelta);
-      await cargar();
+      const quedo = await cargar();
+      if (quedo && alLeer) setAviso(texto + alLeer(quedo));
     } catch (e) {
       setAviso((e as Error).message);
     } finally {
@@ -1118,7 +1121,7 @@ function FilaDeTurno({
   rutas: string;
   llave: string;
   ocupado: string | null;
-  actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) => Promise<void>;
+  actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta, alLeer?: (quedo: DatosDeLaAgenda) => string) => Promise<void>;
 }) {
   const delEstado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
   // Un turno que se le ofreció a la lista de espera y todavía nadie tomó: no es una reserva que espera la seña.
@@ -1221,12 +1224,8 @@ function FilaDeTurno({
                   className={`${BOTON_SECUNDARIO} w-auto flex-1 border-(--r-error) text-(--r-error)`}
                   onClick={() => {
                     if (window.confirm(`¿Cancelar el turno de las ${t.hora} (${t.servicio})?`))
-                      void actuar(
-                        `${id}-cancelar`,
-                        t.estado === "confirmada" && t.sena_pagada
-                          ? "Turno cancelado. La seña la devolvés vos: te la dejamos anotada en «para devolver»."
-                          : "Turno cancelado.",
-                        `${ruta}/cancelacion`,
+                      void actuar(`${id}-cancelar`, "Turno cancelado.", `${ruta}/cancelacion`, undefined, undefined, (quedo) =>
+                        quedo.devoluciones?.some((d) => d.reserva_id === id) ? " Falta devolver la seña: quedó anotada arriba." : "",
                       );
                   }}
                 >
