@@ -39,10 +39,10 @@ export default function Pagina() {
 
   const alFallar = useCallback((e: unknown): string => {
     const f = e as FallaDelPanel;
-    if (f.estado === 401) {
+    if (f.estado === 401 || f.frenada) {
       guardarClave("");
       setClave("");
-      setAvisoDeClave("La clave no es correcta.");
+      setAvisoDeClave(f.frenada ? f.message : "La clave no es correcta.");
     }
     return f instanceof FallaDelPanel ? f.message : PEDIDO;
   }, []);

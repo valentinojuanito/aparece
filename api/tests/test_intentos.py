@@ -47,6 +47,7 @@ def test_pasado_el_limite_responde_429_con_un_mensaje_claro(cliente):
     assert r.status_code == 429
     assert r.json()["detail"] == "Hubo demasiados intentos con una clave equivocada. Esperá 15 minutos y probá de nuevo."
     assert 0 < int(r.headers["Retry-After"]) <= 15 * 60
+    assert r.headers[intentos.FRENADA] == "1"
 
 
 def test_frenado_la_clave_correcta_responde_lo_mismo_que_una_mala(cliente):
@@ -121,6 +122,17 @@ def test_una_clave_con_enie_o_acentos_no_rompe(cliente):
     with pytest.raises(HTTPException) as falla:
         intentos.controlar_clave(pedido_http, "nandu azul", "ñandú azul")
     assert falla.value.status_code == 401
+
+
+def test_un_espacio_de_mas_en_admin_clave_no_deja_afuera(cliente, monkeypatch):
+    monkeypatch.setenv("ADMIN_CLAVE", f" {CLAVE}\n")
+    assert entrar(cliente, CLAVE).status_code == 200
+
+
+def test_la_web_puede_leer_que_esta_frenada(cliente):
+    """Sin esto, el navegador no le muestra el encabezado a una web que está en otra dirección que la API."""
+    r = cliente.get("/api/salud", headers={"Origin": "http://localhost:3000"})
+    assert intentos.FRENADA in r.headers["Access-Control-Expose-Headers"]
 
 
 def test_sin_admin_clave_el_panel_local_sigue_abierto(cliente, monkeypatch):

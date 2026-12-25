@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { API_RESERVAS, conMayuscula, FORMA_ID, nadaSiSeMuda, pesos } from "../_lib/api";
+import { API_RESERVAS, claveFrenada, conMayuscula, FORMA_ID, nadaSiSeMuda, pesos } from "../_lib/api";
 import { destinoDeLosLinks } from "../_lib/direccion";
 import { Copiar, Texto } from "../_lib/copiar";
 import { IconoDescargar } from "../_lib/iconos";
@@ -116,6 +116,7 @@ class FallaDeLaAgenda extends Error {
   constructor(
     public estado: number,
     mensaje: string,
+    public frenada = false,
   ) {
     super(mensaje);
   }
@@ -151,7 +152,7 @@ async function pedir(ruta: string, acceso: Acceso, metodo: "GET" | "POST" = "GET
     } catch {
       // sin cuerpo legible
     }
-    throw new FallaDeLaAgenda(r.status, mensaje);
+    throw new FallaDeLaAgenda(r.status, mensaje, claveFrenada(r));
   }
   return r;
 }
@@ -308,11 +309,11 @@ function Agenda() {
         // El link ya no anda (sacaron uno nuevo o lo borraron): sin él, el demo se sigue viendo y uno real pide entrar.
         setLlave("");
         setAviso("Este link de la agenda ya no anda: puede que lo hayan cambiado. Pedile el nuevo a Aparecé.");
-      } else if (f.estado === 401 && clave) {
-        // Clave equivocada: se borra y se vuelve a pedir sin ella (el demo se sigue viendo; uno real pide la clave).
+      } else if ((f.estado === 401 || f.frenada) && clave) {
+        // Clave equivocada, o sin comprobar porque hubo demasiados intentos: se borra y se vuelve a pedir sin ella (el demo se sigue viendo; uno real pide la clave).
         guardarClave("");
         setClave("");
-        setAviso("La clave no es correcta.");
+        setAviso(f.frenada ? f.message : "La clave no es correcta.");
       } else if (f.estado === 401) {
         setDatos(null);
         setPideClave(true);

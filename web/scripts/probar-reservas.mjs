@@ -1458,8 +1458,10 @@ async function conAgenda(contexto, manejar) {
     const anotado = { metodo: p.method(), ruta: url.pathname, query: url.search, clave: p.headers()["x-clave"] ?? null,
       llave: p.headers()["x-agenda"] ?? null, cuerpo: p.postData() ? JSON.parse(p.postData()) : null };
     pedidos.push(anotado);
-    const [estado, datos, tipo = "application/json"] = await manejar(anotado);
-    return ruta.fulfill({ status: estado, contentType: tipo, body: typeof datos === "string" ? datos : JSON.stringify(datos) });
+    const [estado, datos, tipo = "application/json", encabezados] = await manejar(anotado);
+    const headers = encabezados && { "access-control-allow-origin": "*",
+      "access-control-expose-headers": Object.keys(encabezados).join(", "), ...encabezados };
+    return ruta.fulfill({ status: estado, contentType: tipo, headers, body: typeof datos === "string" ? datos : JSON.stringify(datos) });
   });
   return pedidos;
 }
@@ -2082,6 +2084,38 @@ prueba("agenda del dueño: una seña paga que espera a su agenda no figura impag
   await pagina.getByText("Seña $5.000 paga", { exact: true }).waitFor();
   controlar((await pagina.getByText(/^Espera la seña/).count()) === 1, "la paga dice que espera la seña, o la impaga no");
   controlar((await pagina.getByText("Espera la seña de $5.000", { exact: true }).count()) === 1, "no dice cuánto falta pagar");
+});
+
+const FRENADO = "Hubo demasiados intentos con una clave equivocada. Esperá 12 minutos y probá de nuevo.";
+const frenar = () => [429, { detail: FRENADO }, "application/json", { "x-clave-frenada": "1" }];
+
+prueba("con demasiadas claves equivocadas, cada pantalla dice cuánto esperar, no guarda la clave sin comprobar y deja probar de nuevo", async ({ contexto, base }) => {
+  let frenada = true;
+  await conAgenda(contexto, async (p) => {
+    if (!p.clave) return [401, { detail: "Clave incorrecta." }];
+    if (frenada) return frenar();
+    if (p.ruta.endsWith("/agenda/horarios")) return [200, horariosDe()];
+    if (p.ruta.endsWith("/agenda")) return [200, agendaDe({ demo: false, conClave: true, turnos: [] })];
+    return [200, { negocios: [] }];
+  });
+  for (const ruta of ["/reservar/agenda/?n=estetica-real", "/reservar/agenda/horarios/?n=estetica-real", "/admin/reservas/alta/", "/admin/reservas/turnera/"]) {
+    frenada = true;
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${base}${ruta}`);
+    const entrar = async () => {
+      await pagina.getByLabel("Clave del panel").fill(CLAVE_PANEL);
+      await pagina.getByRole("button", { name: "Entrar" }).click();
+    };
+    await entrar();
+    await pagina.getByText(FRENADO).waitFor();
+    controlar(await pagina.getByLabel("Clave del panel").isVisible(), `${ruta}: no deja escribir la clave de nuevo`);
+    controlar(await pagina.getByText("La clave no es correcta.").count() === 0, `${ruta}: dice que la clave está mal`);
+    controlar(await pagina.evaluate((c) => !JSON.stringify(sessionStorage).includes(c), CLAVE_PANEL), `${ruta}: guardó una clave sin comprobar`);
+    frenada = false;
+    await entrar();
+    await pagina.getByLabel("Clave del panel").waitFor({ state: "detached" });
+    await pagina.close();
+  }
 });
 
 prueba("alta: la clave queda solo en la pestaña, una clave mala se vuelve a pedir y lo cargado no se pierde", async ({ contexto, base }) => {
@@ -3177,6 +3211,19 @@ prueba("pasame tu horario: arma un borrador dibujado, muestra las preguntas y no
   await borrador.getByText("Va a: Dra. Ana Paz, Lic. Bruno Ríos.").waitFor();
   await borrador.getByRole("button", { name: "Descartar el borrador" }).click();
   controlar(pedidos.filter((p) => p.metodo === "PUT").length === 3, "descartar el borrador publicó algo");
+});
+
+prueba("turnos que ya tenías dados: frenado por claves equivocadas, lo dice en el momento y no espera como con muchos pedidos", async ({ contexto, base }) => {
+  const pedidos = await conTurnera(contexto, horariosDe({ profesionales: [ANA] }), {
+    antes: (p) => (p.ruta.endsWith("/agenda/bloqueos/varios") ? frenar() : null) });
+  const pagina = await contexto.newPage();
+  await pagina.goto(horariosCon(base));
+  const seccion = pagina.getByRole("region", { name: "Turnos que ya tenías dados" });
+  await seccion.getByRole("button", { name: "Con un archivo CSV" }).click();
+  await seccion.getByLabel("Archivo CSV").setInputFiles({ name: "t.csv", mimeType: "text/csv", buffer: Buffer.from(`Fecha;Hora;Duración;Profesional\r\n${enDias(10)};09:30;30;Dra. Ana Paz`) });
+  await seccion.getByRole("group", { name: "Vista previa del archivo" }).getByRole("button", { name: "Cargar", exact: true }).click();
+  await seccion.getByText(FRENADO).waitFor({ timeout: 5000 });
+  controlar(pedidos.filter((p) => p.metodo === "POST").length === 1, "insistió con la conexión frenada");
 });
 
 prueba("turnos que ya tenías dados: del CSV salen solo fecha, hora, duración y profesional; el nombre y el teléfono no viajan", async ({ contexto, base }) => {
