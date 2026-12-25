@@ -179,7 +179,7 @@ def test_un_feriado_abierto_a_mano_dentro_de_las_vacaciones_sigue_cerrado_gana_l
     # Y con las vacaciones cargadas, el feriado no se puede abrir por arriba: primero hay que borrar la ausencia.
     with sesion() as s:
         n = s.get(Negocio, negocio["id"])
-        [feriado] = [f for f in bloqueos.feriados_proximos(s, n, AHORA.date()) if f.dia == NAVIDAD.isoformat()]
+        [feriado] = [f for f in bloqueos.feriados_proximos(s, n, AHORA) if f.dia == NAVIDAD.isoformat()]
     assert feriado.atiende is False
 
 
