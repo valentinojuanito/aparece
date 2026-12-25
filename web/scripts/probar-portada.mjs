@@ -773,23 +773,28 @@ prueba("lo que deja de verse en el inicio no agarra el foco, y al volver a verse
     return { que: (e.textContent || "").trim().slice(0, 27), cuerpo: e === document.body, seVe: e.matches(":focus-visible") };
   });
   // Con Tab hasta «Pedí una demo» y a bajar con la rueda: el texto se desvanece y suelta el foco.
-  for (let i = 0; i < 7; i++) await pagina.keyboard.press("Tab");
+  for (let i = 0; i < 15 && (await foco()).que !== "Pedí una demo de 10 minutos"; i++) await pagina.keyboard.press("Tab");
   igual((await foco()).que, "Pedí una demo de 10 minutos", "el foco antes de bajar");
   await bajar(pagina, 0.5);
   cierto((await foco()).cuerpo, "con el texto del inicio desvanecido, un botón que no se ve sigue con el foco");
   await bajar(pagina, 0.95);
-  cierto(await pagina.evaluate(() => document.querySelector(".p-ini-vista").inert), "con la capa coral puesta, el menú que queda tapado sigue agarrando el foco");
   await bajar(pagina, 0);
   igual(await foco(), { que: "Pedí una demo de 10 minutos", cuerpo: false, seVe: true }, "al subir, el foco vuelve al botón donde estaba");
 
-  // Lo mismo con el menú, que se tapa más abajo que el texto.
-  await pagina.locator(".p-ini-barra nav a").first().focus();
-  await bajar(pagina, 0.5);
-  igual((await foco()).que, "Cómo funciona", "a mitad del recorrido el menú se ve y conserva el foco");
+  // El menú, tapado por la capa coral, sigue en el recorrido de Tab y en el lector de pantalla (no queda inerte):
+  // cuando recibe el foco, la página vuelve arriba y el menú se ve.
   await bajar(pagina, 0.95);
-  cierto((await foco()).cuerpo, "el menú tapado por la capa coral sigue con el foco");
-  await bajar(pagina, 0);
-  igual((await foco()).que, "Cómo funciona", "al subir, el foco vuelve al menú");
+  const tapado = await pagina.evaluate(() => ({
+    capa: Number(getComputedStyle(document.querySelector(".p-ini-ov")).opacity),
+    inerte: !!document.querySelector(".p-ini-barra").closest("[inert]"),
+  }));
+  igual(tapado, { capa: 1, inerte: false }, "el menú con la capa coral puesta");
+  await pagina.locator("main a, main button").first().focus();
+  await pagina.keyboard.press("Shift+Tab");
+  cierto(await pagina.evaluate(() => !!document.activeElement.closest(".p-ini-barra")), `Shift+Tab desde el contenido no llegó al menú: quedó en «${(await foco()).que}»`);
+  await pagina.waitForFunction(() => window.scrollY < 5 && Number(getComputedStyle(document.querySelector(".p-ini-ov")).opacity) === 0)
+    .catch(() => { throw new Error("el menú recibió el foco estando tapado y la página no volvió arriba para mostrarlo"); });
+  cierto(await pagina.evaluate(() => !!document.activeElement.closest(".p-ini-barra")), "al volver arriba, el foco se fue del menú");
 
   // Si mientras tanto la persona siguió con Tab, el foco es suyo: al subir no se lo saca nadie.
   await pagina.locator(".p-ini-txt a").first().focus();
@@ -839,13 +844,16 @@ prueba("con la letra mínima del navegador agrandada, las horas de la agenda no 
       const contexto = await navegador.newContext({ viewport: { width: ancho, height: 800 } });
       const pagina = await contexto.newPage();
       await pagina.goto(base, { waitUntil: "networkidle" });
-      const horas = await pagina.evaluate(() => [...document.querySelectorAll(".p-ag-hora")].map((e) => {
+      const horas = await pagina.evaluate(() => [...document.querySelectorAll(".p-ag-hora:not(.p-ag-molde)")].map((e) => {
         const texto = document.createRange();
         texto.selectNodeContents(e);
         return { letra: parseFloat(getComputedStyle(e).fontSize), caja: e.getBoundingClientRect().width, texto: texto.getBoundingClientRect().width };
       }));
       cierto(horas.length >= 5, "no encontré las horas de la agenda");
       for (const h of horas) cierto(h.texto <= h.caja + 0.5, `a ${ancho} de ancho, la hora mide ${h.texto.toFixed(0)} px y su columna ${h.caja.toFixed(0)}: se corta`);
+      // Los nombres de arriba siguen encima de sus columnas: cada fila es una grilla aparte y tienen que medir igual.
+      const columnas = await pagina.evaluate(() => [...document.querySelectorAll(".p-ag-fila")].map((f) => [...f.children].slice(1).map((c) => Math.round(c.getBoundingClientRect().left))));
+      for (const fila of columnas) igual(fila, columnas[0], `a ${ancho} de ancho, las columnas de una fila de la agenda no coinciden con las del encabezado`);
       await contexto.close();
     }
   } finally {
@@ -877,7 +885,15 @@ prueba("en 280 de ancho (un plegable cerrado) la barra y los precios entran", as
 prueba("el informe pide solo su propio número, aunque el link traiga «../»", async ({ lanzar, base }) => {
   const navegador = await lanzar([]);
   try {
-    for (const [id, esperada] of [["abc123def456", "/api/diagnosticos/abc123def456"], ["../../api/locales", "/api/diagnosticos/..%2F..%2Fapi%2Flocales"], ["a?b=c#d", "/api/diagnosticos/a%3Fb%3Dc%23d"]]) {
+    const casos = [
+      ["abc123def456", "/api/diagnosticos/abc123def456"],
+      ["../../api/locales", "/api/diagnosticos/..%2F..%2Fapi%2Flocales"],
+      ["a?b=c#d", "/api/diagnosticos/a%3Fb%3Dc%23d"],
+      // Un punto o dos a secas no se pueden codificar: el navegador los lee como «esta carpeta» y «la de arriba».
+      [".", "/api/diagnosticos/-"],
+      ["..", "/api/diagnosticos/-"],
+    ];
+    for (const [id, esperada] of casos) {
       const pagina = await navegador.newPage();
       const pedidas = [];
       await pagina.route((url) => !url.href.startsWith(base), (ruta) => {

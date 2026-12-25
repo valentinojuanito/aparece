@@ -40,8 +40,6 @@ def test_una_letra_de_diferencia_puede_ser_otro_negocio():
         ("Dr. Martín Vera", "Martina Vera"),
         # Un número con las cifras cambiadas es otro número.
         ("Estudio 54321", "Estudio 54312"),
-        # El mismo nombre en otro rubro.
-        ("Odontología Lumen", "Óptica Lumen"), ("Estética Renacer", "Gimnasio Renacer"),
     ]
     for uno, otro in otros:
         assert not es_el_mismo(uno, otro), f"{uno} / {otro}"

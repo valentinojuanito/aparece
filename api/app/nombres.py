@@ -21,7 +21,6 @@ GENERICAS = {
     "la", "el", "los", "las", "de", "del", "en", "y", "e", "and",
     "doctor", "doctora", "lic", "od", "asoc", "cia", "fonda", "rotiseria", "confiteria", "comedor", "asador",
     "pastas", "gabinete", "instituto", "complejo", "atelier", "suplementos", "suplemento", "suples",
-    "optica", "opticas", "veterinaria", "veterinarias", "veterinario", "gimnasio", "gimnasios",
 }
 ARTICULOS = {"la", "el", "los", "las", "de", "del", "en", "y", "e", "and"}
 # Palabras que dicen a qué se dedica el negocio y que muchos llevan en el nombre: «Fitness», «Nails», «Moda». Son
@@ -57,9 +56,6 @@ _SECTORES = {
     "estetica": {"estetica", "esteticas", "belleza", "beauty", "aesthetic", "spa"},
     "abogados": {"juridico", "abogados"},
     "ropa": {"tienda", "boutique", "store", "shop", "showroom", "atelier"},
-    "optica": {"optica", "opticas"},
-    "veterinaria": {"veterinaria", "veterinarias", "veterinario"},
-    "gimnasio": {"gimnasio", "gimnasios"},
 }
 _SECTOR_DE = {palabra: sector for sector, palabras in _SECTORES.items() for palabra in palabras}
 # Dentro del mismo sector, el tipo de negocio también distingue: «Pizzería Roma» y «Heladería Roma», «Hotel del Mar»

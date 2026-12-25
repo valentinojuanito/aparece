@@ -164,7 +164,8 @@ export function TuDia() {
             </p>
           </div>
           <div className="p-ag-fila p-ag-quienes" aria-hidden="true">
-            <span />
+            {/* Una hora que no se ve: le da a esta fila el mismo ancho de columna que a las de abajo. */}
+            <span className="p-ag-hora p-ag-molde">{HORAS[0]}</span>
             {PROFESIONALES.map((p) => (
               <span key={p.letra}>{p.nombre}</span>
             ))}

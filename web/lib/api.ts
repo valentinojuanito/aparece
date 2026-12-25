@@ -196,8 +196,9 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
 }
 
 /** Un id dentro de la ruta. Va codificado: el del informe llega en el link (?id=…) y lo puede escribir cualquiera;
- * con «../» adentro, el pedido terminaba en otra ruta de la API. */
-const enRuta = (id: string) => encodeURIComponent(id);
+ * con «../» adentro, el pedido terminaba en otra ruta de la API. Un «.» o un «..» a secas no se pueden codificar (el
+ * navegador los toma igual por «esta carpeta» y «la de arriba»): van como un id que no existe. */
+const enRuta = (id: string) => (id === "." || id === ".." ? "-" : encodeURIComponent(id));
 
 export const api = {
   salud: () => pedir<Salud>("/api/salud"),

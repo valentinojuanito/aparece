@@ -83,8 +83,7 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
     const meta = fach?.querySelector<HTMLElement>("[data-meta]");
     const letra = meta?.querySelector<HTMLElement>(".p-ini-letra");
     const barraDelMenu = marco?.querySelector(".p-ini-barra");
-    const vista = txt?.parentElement;
-    if (!hero || !marco || !fach || !txt || !ov || !num || !meta || !vista) return;
+    if (!hero || !marco || !fach || !txt || !ov || !num || !meta) return;
 
     let medidas: { arriba: number; largo: number; dx: number; dy: number; escala: number } | null = null;
     let pedido = 0;
@@ -93,10 +92,10 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
     let medido = "";
     const tamano = () => `${marco.offsetWidth}x${marco.offsetHeight}`;
 
-    // Lo que deja de verse (el texto cuando se desvanece; el menú cuando lo tapa la capa coral) tampoco agarra el
-    // foco. Si el foco estaba ahí, se pierde: se anota dónde estaba y, al volver a verse, se le devuelve, salvo que
-    // la persona ya lo haya llevado a otro lado.
+    // El texto, cuando se desvanece, tampoco agarra el foco. Si el foco estaba ahí, se pierde: se anota dónde estaba
+    // y, al volver a verse, se le devuelve, salvo que la persona ya lo haya llevado a otro lado.
     let conFoco: HTMLElement | null = null;
+    let menuTapado = false;
     const esconder = (parte: HTMLElement, si: boolean) => {
       if (parte.inert === si) return;
       const activo = document.activeElement;
@@ -111,6 +110,14 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
     const olvidarElFoco = () => {
       conFoco = null;
     };
+    // El menú, cuando lo tapa la capa coral, sigue en el recorrido de Tab y en el lector de pantalla: si recibe el
+    // foco, la página vuelve al principio del inicio, donde se ve.
+    const alEnfocar = (e: FocusEvent) => {
+      conFoco = null;
+      if (menuTapado && medidas && e.target instanceof Node && barraDelMenu?.contains(e.target)) {
+        window.scrollTo({ top: medidas.arriba });
+      }
+    };
 
     const soltar = () => {
       medidas = null;
@@ -119,8 +126,9 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       fach.style.transform = fach.style.transformOrigin = fach.style.willChange = "";
       delete fach.dataset.lejos;
       txt.style.opacity = txt.style.transform = "";
-      txt.inert = vista.inert = false;
+      esconder(txt, false);
       conFoco = null;
+      menuTapado = false;
       ov.style.opacity = "";
       num.style.fontSize = num.style.transform = "";
       if (letra) letra.style.left = letra.style.top = "";
@@ -145,7 +153,7 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       const tapa = entre0y1((p - 0.7) / 0.08);
       ov.style.opacity = String(tapa);
       tapada.current = tapa === 1;
-      esconder(vista, tapa >= 0.5);
+      menuTapado = tapa >= 0.5;
     };
 
     const medir = () => {
@@ -223,7 +231,7 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       if (sinZoom || tamano() !== medido) medir();
     };
     window.addEventListener("resize", alCambiarElTamano);
-    document.addEventListener("focusin", olvidarElFoco);
+    document.addEventListener("focusin", alEnfocar);
     document.addEventListener("pointerdown", olvidarElFoco);
     // Con la letra ya cargada, las medidas son las definitivas.
     document.fonts?.ready.then(medir);
@@ -232,7 +240,7 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       vivo = false;
       window.removeEventListener("scroll", alBajar);
       window.removeEventListener("resize", alCambiarElTamano);
-      document.removeEventListener("focusin", olvidarElFoco);
+      document.removeEventListener("focusin", alEnfocar);
       document.removeEventListener("pointerdown", olvidarElFoco);
       cancelAnimationFrame(pedido);
       delete hero.dataset.apretado;

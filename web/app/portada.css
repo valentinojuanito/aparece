@@ -651,6 +651,13 @@
   grid-template-columns: minmax(62px, max-content) minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
+/* En el encabezado, una hora que no se ve: ocupa el ancho de la columna de las horas y nada de alto. */
+.p-ag-hora.p-ag-molde {
+  visibility: hidden;
+  height: 0;
+  padding: 0;
+  overflow: hidden;
+}
 .p-ag-quienes {
   margin-bottom: 10px;
   font-size: 16px;
