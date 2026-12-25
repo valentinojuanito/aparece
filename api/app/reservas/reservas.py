@@ -1692,6 +1692,9 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
                             .order_by(Pago.creado, Pago.id).limit(1))
             if otro is not None:
                 otro.estado = "aprobado"
+                # Si esta seña estaba en «Devolver la seña» (la persona canceló con el link del negocio), la otra, que
+                # el negocio todavía tiene, ocupa su lugar en esa lista.
+                otro.devolver_pedido = otro.devolver_pedido or pago.devolver_pedido
             elif reserva.estado == "confirmada" and reserva.inicio > momento:
                 avisos.anotar(s, reserva.negocio_id, "sena_devuelta", reserva_id=reserva.id,
                               mp_payment_id=mp_payment_id, ahora=momento)

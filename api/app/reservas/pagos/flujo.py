@@ -16,7 +16,7 @@ import logging
 import random
 from datetime import datetime, timedelta
 
-from sqlalchemy import case, exists, select, update
+from sqlalchemy import case, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.db import sesion
@@ -424,8 +424,11 @@ def _conciliar(reloj) -> int:
     Si hay más de TOPE_POR_VUELTA, se miran por turnos (_por_turnos): ninguna queda sin mirar.
     """
     momento = reloj()
-    con_link = exists().where(Pago.reserva_id == Reserva.id, Pago.mp_preference_id.is_not(None))
-    con_pago = exists().where(Pago.reserva_id == Reserva.id, Pago.mp_payment_id.is_not(None))
+    # El pago de un turno que se pasó de horario está en la reserva nueva (movido_de dice de cuál salió), pero el link
+    # de pago sigue siendo el de la primera: un segundo pago se busca con ese número.
+    de_esta = or_(Pago.reserva_id == Reserva.id, Pago.movido_de == Reserva.id)
+    con_link = exists().where(de_esta, Pago.mp_preference_id.is_not(None))
+    con_pago = exists().where(de_esta, Pago.mp_payment_id.is_not(None))
     with reservas.errores_de_la_base(), sesion() as s:
         recientes = s.execute(
             select(Reserva.id, Reserva.negocio_id, Reserva.proveedor_pago)
@@ -507,8 +510,8 @@ def _buscar_pagos_de(reserva_id: str, permiso: Permiso, reloj, proveedor: Provee
         # demás (el proveedor caído) se intenta en la vuelta que viene.
         return 0, error.rechazo_el_permiso
     with reservas.errores_de_la_base(), sesion() as s:
-        anotados = set(s.scalars(select(Pago.mp_payment_id).where(Pago.reserva_id == reserva_id,
-                                                                  Pago.mp_payment_id.is_not(None))))
+        anotados = set(s.scalars(select(Pago.mp_payment_id).where(
+            or_(Pago.reserva_id == reserva_id, Pago.movido_de == reserva_id), Pago.mp_payment_id.is_not(None))))
     hechos = 0
     for encontrado in encontrados:
         pago_id = encontrado.id_externo

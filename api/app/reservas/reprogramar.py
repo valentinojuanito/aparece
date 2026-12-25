@@ -146,7 +146,10 @@ def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, c
         dia = inicio.astimezone(ZONA_HORARIA).date()
         if dia > hoy + timedelta(days=DIAS_ADELANTE):
             raise DatoInvalido(f"Un turno se cambia a un horario de los próximos {DIAS_ADELANTE} días.")
-        if not reservas._compartir_negocio(s, negocio.id):
+        # Desactivar un servicio toma la fila del negocio: lo que se leyó arriba pudo cambiar en esa espera (como en
+        # reservas.retener).
+        if not reservas._compartir_negocio(s, negocio.id) or \
+                not s.scalar(select(Servicio.activo).where(Servicio.id == servicio.id)):
             raise NoExiste("Ese horario ya no existe: pedí los horarios de nuevo.")
         # Primero se suelta el horario viejo: el nuevo puede pisarlo (el mismo turno, media hora más tarde). Si después
         # algo falla, la transacción se deshace entera y el turno queda como estaba.
