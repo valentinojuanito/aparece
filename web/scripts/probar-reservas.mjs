@@ -2087,7 +2087,7 @@ prueba("agenda del dueño: una seña paga que espera a su agenda no figura impag
 });
 
 const FRENADO = "Hubo demasiados intentos con una clave equivocada. Esperá 12 minutos y probá de nuevo.";
-const frenar = () => [429, { detail: FRENADO }, "application/json", { "x-clave-frenada": "1" }];
+const frenar = () => [429, { detail: FRENADO }, "application/json", { "x-intentos-agotados": "1" }];
 
 prueba("con demasiadas claves equivocadas, cada pantalla dice cuánto esperar, no guarda la clave sin comprobar y deja probar de nuevo", async ({ contexto, base }) => {
   let frenada = true;

@@ -26,7 +26,7 @@ registro = logging.getLogger(__name__)
 MAXIMO = 10
 MINUTOS = 15
 # Va en el 429 de la clave: así una pantalla lo distingue de otro 429 (el límite de pedidos por minuto).
-FRENADA = "X-Clave-Frenada"
+FRENADA = "X-Intentos-Agotados"
 
 
 class ClavesEquivocadas:

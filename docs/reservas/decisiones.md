@@ -2051,6 +2051,6 @@ La clave del panel (`X-Clave`) no tenía un tope propio de intentos: la protegí
 - **La clave correcta y los pedidos sin clave no gastan intentos.** El demo se sigue viendo sin clave.
 - **La llave de la agenda del dueño no lleva este tope:** son 192 bits al azar y ya tiene el límite por conexión.
 - **El módulo recibe el control de la app** (`reservas.registrar(app, controlar_clave)`) porque no importa nada de afuera (regla 6). Por la misma regla, el código que reconoce la conexión está dos veces, en `app/ip_cliente.py` y en `reservas/limites.py`: un test mira que sean iguales.
-- **El 429 de la clave lleva `X-Clave-Frenada`,** para que las pantallas no lo confundan con el de muchos pedidos seguidos. Vuelven a pedir la clave con el mensaje, no guardan una sin comprobar, y la carga de un CSV corta en el momento en vez de esperar.
+- **El 429 de la clave lleva `X-Intentos-Agotados`,** para que las pantallas no lo confundan con el de muchos pedidos seguidos. Vuelven a pedir la clave con el mensaje, no guardan una sin comprobar, y la carga de un CSV corta en el momento en vez de esperar.
 - **`ADMIN_CLAVE` se lee sin los espacios de los costados** también en el panel de siempre, como ya hacía este módulo.
 - La clave de 32 caracteres o más sigue siendo obligatoria.
