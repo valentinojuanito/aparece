@@ -70,6 +70,19 @@ _TIPO_DE = {palabra: i for i, palabras in enumerate(_TIPOS) for palabra in palab
 _ABREVIABLES = [g for g in GENERICAS if len(g) >= 5]
 # Letras que se confunden al escribir un nombre de oído.
 _CONFUNDIBLES = [frozenset(par) for par in ("zs", "bv", "cs", "ck", "iy", "gj", "mn")]
+# Nombres, apellidos y palabras que existen y se parecen a otro que también existe: «Silva» y «Silvia», «Marín» y
+# «Martín», «García» y «Gracia», «Acosta» y «Costa». Entre dos de estos, una letra de diferencia no es un error de
+# tipeo: son dos nombres, y dos negocios. Las variantes de un mismo nombre («Elena» y «Helena», «Cortés» y «Cortez»,
+# «Giménez» y «Jiménez») no van acá. Sin tildes, como las deja normalizar().
+_EXISTEN = frozenset("""
+    acosta costa aires aries alana aldana amalia analia amora zamora arias farias avila davila bruma bruna campo ocampo
+    campos ocampos candela canela carla carola castor castro celia celina coqueta croqueta coral corral cristian
+    cristina cuarto cuatro daiana diana duran durand elias elisa melisa elina eliana ferro fierro garcia gracia greco
+    grieco julia julian leone leonel lucia lucila macro marco macros marcos maira maria marian mariana mariani mariano
+    marin marina marini marino mario marion marisa marita marta martin martina martini martino moreira morera oliva
+    olivia oliveira olivera oliver oliveri pardo prado pereira perera romeo romero sabia savia salas salsa serra sierra
+    silva silvia silvina silveira silvera simon simone terra tierra visita vista vital vitral
+""".split())
 _PALABRA = re.compile(r"[^\W\d_]+\.?|\d+")
 
 
@@ -131,6 +144,10 @@ def _parecidas(x: str, y: str) -> bool:
         return True
     if min(len(x), len(y)) < 5 or abs(len(x) - len(y)) > 1:
         return False
+    if x.isdigit() or y.isdigit():
+        return False  # un número con una cifra distinta es otro número: «Café 18100» no es «Café 18010»
+    if x in _EXISTEN and y in _EXISTEN:
+        return False  # dos nombres que existen: «Silva» no es «Silvia» mal escrito
     if len(x) == len(y):
         distintas = [i for i in range(len(x)) if x[i] != y[i]]
         if len(distintas) == 1:
@@ -140,6 +157,8 @@ def _parecidas(x: str, y: str) -> bool:
     corta, larga = sorted((x, y), key=len)
     if larga == corta + "s":
         return False  # «El Tamarisco» y «Los Tamariscos» son dos nombres, no un error de tipeo
+    if larga in (corta + "a", corta + "o"):
+        return False  # «Daniel» y «Daniela», «Martín» y «Martina», «Ferrer» y «Ferrero»: otro nombre, no una errata
     return any(larga[:i] + larga[i + 1:] == corta for i in range(len(larga)))
 
 

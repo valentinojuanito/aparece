@@ -195,13 +195,18 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
   return r.status === 204 ? (undefined as T) : r.json();
 }
 
+/** Un id dentro de la ruta. Va codificado: el del informe llega en el link (?id=…) y lo puede escribir cualquiera;
+ * con «../» adentro, el pedido terminaba en otra ruta de la API. Un «.» o un «..» a secas no se pueden codificar (el
+ * navegador los toma igual por «esta carpeta» y «la de arriba»): van como un id que no existe. */
+const enRuta = (id: string) => (id === "." || id === ".." ? "-" : encodeURIComponent(id));
+
 export const api = {
   salud: () => pedir<Salud>("/api/salud"),
   acceso: () => pedir<{ ok: boolean }>("/api/acceso"),
   motores: () => pedir<Motor[]>("/api/motores"),
   rubros: () => pedir<Rubro[]>("/api/rubros"),
   diagnosticos: () => pedir<Diagnostico[]>("/api/diagnosticos"),
-  diagnostico: (id: string) => pedir<Diagnostico>(`/api/diagnosticos/${id}`),
+  diagnostico: (id: string) => pedir<Diagnostico>(`/api/diagnosticos/${enRuta(id)}`),
   crear: (datos: {
     local: string;
     zona: string;
@@ -211,18 +216,18 @@ export const api = {
     motores?: string[];
   }) => pedir<{ id: string }>("/api/diagnosticos", { method: "POST", body: JSON.stringify(datos) }),
   marcarDatos: (id: string, datos: Datos) =>
-    pedir<Diagnostico>(`/api/diagnosticos/${id}/datos`, { method: "PATCH", body: JSON.stringify({ datos }) }),
-  borrar: (id: string) => pedir<void>(`/api/diagnosticos/${id}`, { method: "DELETE" }),
+    pedir<Diagnostico>(`/api/diagnosticos/${enRuta(id)}/datos`, { method: "PATCH", body: JSON.stringify({ datos }) }),
+  borrar: (id: string) => pedir<void>(`/api/diagnosticos/${enRuta(id)}`, { method: "DELETE" }),
   locales: () => pedir<LocalResumen[]>("/api/locales"),
-  local: (id: string) => pedir<LocalDetalle>(`/api/locales/${id}`),
+  local: (id: string) => pedir<LocalDetalle>(`/api/locales/${enRuta(id)}`),
   gestion: (localId: string, mes?: string) =>
-    pedir<Gestion>(`/api/locales/${localId}/gestion${mes ? `?mes=${mes}` : ""}`),
+    pedir<Gestion>(`/api/locales/${enRuta(localId)}/gestion${mes ? `?mes=${enRuta(mes)}` : ""}`),
   marcarTarea: (localId: string, mes: string, clave: string, hecha: boolean) =>
-    pedir<Gestion>(`/api/locales/${localId}/gestion/${mes}/${clave}`, { method: "PUT", body: JSON.stringify({ hecha }) }),
+    pedir<Gestion>(`/api/locales/${enRuta(localId)}/gestion/${enRuta(mes)}/${enRuta(clave)}`, { method: "PUT", body: JSON.stringify({ hecha }) }),
   generarContenidos: (localId: string) =>
-    pedir<ContenidoGestion>(`/api/locales/${localId}/gestion/contenidos`, { method: "POST" }),
+    pedir<ContenidoGestion>(`/api/locales/${enRuta(localId)}/gestion/contenidos`, { method: "POST" }),
   repetir: (localId: string, motores?: string[]) =>
-    pedir<{ id: string }>(`/api/locales/${localId}/diagnosticos`, {
+    pedir<{ id: string }>(`/api/locales/${enRuta(localId)}/diagnosticos`, {
       method: "POST",
       body: JSON.stringify({ motores: motores ?? null }),
     }),

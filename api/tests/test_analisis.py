@@ -25,6 +25,39 @@ def test_mismo_local_con_y_sin_rubro():
     assert not es_el_mismo("Bar", "Bar Diagonal")
 
 
+def test_una_letra_de_diferencia_puede_ser_otro_negocio():
+    # Dos nombres que existen no son uno mal escrito: decir «aparecés» por el otro es el peor error.
+    otros = [
+        ("Estética Marina", "Estética Mariana"), ("Estudio Jurídico García", "Estudio Jurídico Gracia"),
+        ("Dr. Esteban Marín", "Dr. Esteban Martín"), ("Consultorio Dental Silva", "Consultorio Dental Silvia"),
+        ("Parrilla Don Pardo", "Parrilla Don Prado"), ("Café Salas", "Café Salsa"), ("Posada Oliva", "Posada Olivia"),
+        ("Bruna Indumentaria", "Bruma Indumentaria"), ("Castor Suplementos", "Castro Suplementos"),
+        ("Consultorio Acosta", "Consultorio Costa"), ("Odontología Serra", "Odontología Sierra"),
+        ("Estudio Romero", "Estudio Romeo"), ("Lic. Analía Ríos", "Lic. Amalia Ríos"),
+        # Con una «a» o una «o» más al final es otro nombre: de varón y de mujer, o dos apellidos.
+        ("Peluquería Adrián", "Peluquería Adriana"), ("Odontología Daniel Paz", "Odontología Daniela Paz"),
+        ("Estudio Julián Rey", "Estudio Julia Rey"), ("Estudio Ferrer", "Estudio Ferrero"),
+        ("Dr. Martín Vera", "Martina Vera"),
+        # Un número con las cifras cambiadas es otro número.
+        ("Estudio 54321", "Estudio 54312"),
+    ]
+    for uno, otro in otros:
+        assert not es_el_mismo(uno, otro), f"{uno} / {otro}"
+        assert not es_el_mismo(otro, uno), f"{otro} / {uno}"
+
+
+def test_un_error_de_tipeo_sigue_siendo_el_mismo():
+    mismos = [
+        ("Estética Margarita Zambrano", "Estetica Margarita Zanbrano"), ("Estudio Jurídico Cortés", "Estudio Cortez"),
+        ("Pizzería Belvedere", "Pizzeria Belvdere"), ("Dra. Mirta Ibarra", "Dra. Mirtha Ibarra"),
+        ("Cabañas Aguaribay", "Cabañas Aguaribai"), ("Suplementos Kratos", "Suplementos Kraots"),
+        ("Dr. Navarro", "Dr. Navaro"), ("Estética Helena", "Estética Elena"), ("Café Rossini", "Café Rosini"),
+    ]
+    for uno, otro in mismos:
+        assert es_el_mismo(uno, otro), f"{uno} / {otro}"
+        assert es_el_mismo(otro, uno), f"{otro} / {uno}"
+
+
 def test_buscar_local():
     negocios = extraer_heuristico(RESPUESTA)
     assert buscar_local("La Esquina", negocios, RESPUESTA) == (True, 2)

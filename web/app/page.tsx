@@ -273,7 +273,7 @@ export default function Portada() {
                 <TarjetaPlan
                   key={p.nombre}
                   nombre={p.nombre}
-                  titular={<span className="text-[50px] leading-none tabular-nums">{p.precio}</span>}
+                  titular={<span className="text-[50px] leading-none tabular-nums max-[330px]:text-[42px]">{p.precio}</span>}
                   bajada={`Por mes. Primer mes ${precioPrimerMes(p.precio)} para los primeros 10.`}
                   puntos={p.puntos}
                 >

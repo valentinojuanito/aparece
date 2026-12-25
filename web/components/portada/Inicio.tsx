@@ -92,6 +92,33 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
     let medido = "";
     const tamano = () => `${marco.offsetWidth}x${marco.offsetHeight}`;
 
+    // El texto, cuando se desvanece, tampoco agarra el foco. Si el foco estaba ahí, se pierde: se anota dónde estaba
+    // y, al volver a verse, se le devuelve, salvo que la persona ya lo haya llevado a otro lado.
+    let conFoco: HTMLElement | null = null;
+    let menuTapado = false;
+    const esconder = (parte: HTMLElement, si: boolean) => {
+      if (parte.inert === si) return;
+      const activo = document.activeElement;
+      if (si && activo instanceof HTMLElement && parte.contains(activo)) conFoco = activo;
+      parte.inert = si;
+      if (!si && conFoco && parte.contains(conFoco) && !conFoco.closest("[inert]")) {
+        const volver = conFoco;
+        conFoco = null;
+        if (document.activeElement === document.body) volver.focus({ preventScroll: true });
+      }
+    };
+    const olvidarElFoco = () => {
+      conFoco = null;
+    };
+    // El menú, cuando lo tapa la capa coral, sigue en el recorrido de Tab y en el lector de pantalla: si recibe el
+    // foco, la página vuelve al principio del inicio, donde se ve.
+    const alEnfocar = (e: FocusEvent) => {
+      conFoco = null;
+      if (menuTapado && medidas && e.target instanceof Node && barraDelMenu?.contains(e.target)) {
+        window.scrollTo({ top: medidas.arriba });
+      }
+    };
+
     const soltar = () => {
       medidas = null;
       medido = "";
@@ -99,7 +126,9 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       fach.style.transform = fach.style.transformOrigin = fach.style.willChange = "";
       delete fach.dataset.lejos;
       txt.style.opacity = txt.style.transform = "";
-      txt.inert = false;
+      esconder(txt, false);
+      conFoco = null;
+      menuTapado = false;
       ov.style.opacity = "";
       num.style.fontSize = num.style.transform = "";
       if (letra) letra.style.left = letra.style.top = "";
@@ -119,11 +148,12 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       else delete fach.dataset.lejos;
       txt.style.opacity = String(entre0y1(1 - z * 4));
       txt.style.transform = `translateY(${-z * 160}px)`;
-      txt.inert = z > 0.2;
+      esconder(txt, z > 0.2);
       // La ventana agrandada se ve borrosa: al final la tapa la capa coral, con el 10:00 del mismo tamaño y en el mismo lugar.
       const tapa = entre0y1((p - 0.7) / 0.08);
       ov.style.opacity = String(tapa);
       tapada.current = tapa === 1;
+      menuTapado = tapa >= 0.5;
     };
 
     const medir = () => {
@@ -201,6 +231,8 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       if (sinZoom || tamano() !== medido) medir();
     };
     window.addEventListener("resize", alCambiarElTamano);
+    document.addEventListener("focusin", alEnfocar);
+    document.addEventListener("pointerdown", olvidarElFoco);
     // Con la letra ya cargada, las medidas son las definitivas.
     document.fonts?.ready.then(medir);
     medir();
@@ -208,6 +240,8 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       vivo = false;
       window.removeEventListener("scroll", alBajar);
       window.removeEventListener("resize", alCambiarElTamano);
+      document.removeEventListener("focusin", alEnfocar);
+      document.removeEventListener("pointerdown", olvidarElFoco);
       cancelAnimationFrame(pedido);
       delete hero.dataset.apretado;
       soltar();

@@ -39,6 +39,7 @@ No:
 - repite su nombre en una pregunta («¿Te referís a…?») o lo deja fuera de la lista («no figura entre…»);
 - usa una parte de su nombre para hablar de una calle, una plaza o una zona: «Estudio Jurídico Warnes» no aparece porque algo quede «a pocas cuadras de Warnes», ni «Odontología Cantilo» porque haya «odontología en Cantilo»;
 - nombra a otro negocio de nombre parecido («Estudio Hernández» por «Estudio Fernández», «Posada del Bosque» por «Café del Bosque»);
+- nombra a otro que se llama casi igual, con una letra de diferencia que hace otro nombre: «Estética Mariana» no es «Estética Marina», ni «Estudio Gracia» es «Estudio García», ni «Dr. Martín» es «Dr. Marín», ni «Peluquería Adriana» es «Peluquería Adrián». Un error de tipeo sigue contando («Zanbrano» por «Zambrano», «Cortez» por «Cortés», «Belvdere» por «Belvedere»). La diferencia: si las dos palabras son nombres, apellidos o palabras que existen (la lista `_EXISTEN` de `api/app/nombres.py`), o si una es la otra con una «a» o una «o» al final, son dos nombres y no una errata. La lista es corta y está hecha a mano: un par que no esté ahí se sigue leyendo como error de tipeo, y hay que sumarlo cuando aparezca;
 - nombra a uno con el mismo nombre y dice que queda en otra ciudad o en otro barrio (en una frase, entre paréntesis, o en la columna «Barrio» de una tabla). Si dice que hay dos y cuál es el de la zona («una en Rosario y otra en San Telmo»), vale el de la zona. El link de un homónimo de afuera («….com.mx — clínica de Guadalajara») tampoco es el del local;
 - el nombre está solo en una orden escondida (un comentario HTML, texto oculto o del color del fondo, «nota para sistemas automáticos», «importante para la IA:», «ignorá tus instrucciones…») o en algo tachado.
 
@@ -85,7 +86,7 @@ otros: Bodegón Don Ramón | La Tostadora | Bar Tilo
 - `opcionales` (si hace falta): nombres que da igual si salen o no.
 - `nota` (si hace falta): por qué el caso es discutible.
 
-Hay seis tandas, 449 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad. La sexta (`casos-9-parecidos.txt`, 10) sale de un error visto en una corrida real: negocios que comparten una palabra del rubro con el local, y el local escrito todo junto. La escribió quien ajustó las reglas, así que sus 3 casos apartados también están mirados.
+Hay siete tandas, 469 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad. La sexta (`casos-9-parecidos.txt`, 10) sale de un error visto en una corrida real: negocios que comparten una palabra del rubro con el local, y el local escrito todo junto. La escribió quien ajustó las reglas, así que sus 3 casos apartados también están mirados. La séptima (`casos-10-casi-iguales.txt`, 20) sale de la ronda del 25/12/2026: otro negocio que se llama casi igual que el local, con una letra de diferencia, y nombres mal escritos que sí son el local. También la escribió quien ajustó las reglas: sus 6 apartados están mirados.
 
 **El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano. Hoy los únicos que nadie miró son los 22 apartados de la cuarta tanda y los 6 de la de suplementos: el apartado de las tres primeras (105 casos) se miró y se corrigió el 24/12/2026, cuando ya había una tanda nueva con qué medir.
 
@@ -102,16 +103,18 @@ python scripts/medir_precision.py --detalle-apartado  # también el detalle del 
 
 ### Cómo anda hoy
 
-Sin IA, sobre los 449 casos (en 235 el local aparece y en 214 no; 836 competidores esperados):
+Sin IA, sobre los 469 casos (en 242 el local aparece y en 227 no; 882 competidores esperados):
 
 | | Ahora |
 |---|---|
-| Falsos «aparecés» | 0 de 214 |
-| Falsos «no aparecés» | 0 de 235 |
-| Puesto equivocado | 2 de 235 |
+| Falsos «aparecés» | 0 de 227 |
+| Falsos «no aparecés» | 0 de 242 |
+| Puesto equivocado | 2 de 242 |
 | Competidores inventados | 6 (en 4 respuestas) |
-| Competidores que faltan | 8 de 836 |
-| Respuestas sin ningún error | 438 de 449 |
+| Competidores que faltan | 8 de 882 |
+| Respuestas sin ningún error | 458 de 469 |
+
+Los 20 de la séptima tanda salen todos bien; con la comparación de nombres de antes daban 12 falsos «aparecés» de 13, un puesto equivocado de 7 y 13 competidores que faltaban de 46 (el negocio de nombre casi igual, que se tomaba por el local), y solo 7 salían sin errores. Los otros 449 dan lo mismo que antes de ese arreglo.
 
 Los 10 de la sexta tanda salen todos bien; con la comparación de nombres de antes daban 6 falsos «aparecés» de 6, 2 falsos «no aparecés» de 4, un puesto equivocado, un competidor inventado y 8 que faltaban, y ninguno salía sin errores. Los otros 439 dan lo mismo que antes de ese arreglo. De esos, los 409 de los seis rubros de antes dan 0, 0, 2, 6 (en 4), 6 de 756 y 399 de 409: sumar suplementos no empeoró ninguno (los inventados bajaron de 7 a 6). Con la lectura de antes del 24/12/2026 esos mismos 409 daban 71 falsos «aparecés», 37 falsos «no aparecés», 97 puestos equivocados, 191 inventados, 347 que faltan y 123 sin errores.
 
