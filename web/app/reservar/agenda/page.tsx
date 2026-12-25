@@ -1287,7 +1287,7 @@ type Devolucion = {
   reserva_id: string;
   monto: number;
   texto: string;
-  por_que?: string;
+  por_que: string;
   dia: string;
   hora: string;
   servicio: string;
