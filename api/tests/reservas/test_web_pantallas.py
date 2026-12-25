@@ -512,6 +512,27 @@ def test_la_web_reconoce_que_el_horario_se_acaba_de_ocupar():
     assert reservas._NO_LIBRE.startswith(comienzo)
 
 
+def test_la_web_reconoce_que_el_horario_ya_paso_y_ofrece_elegir_otro():
+    """Con la página abierta un rato, el horario elegido puede haber pasado o quedado muy cerca. La API contesta 409 con
+    un texto para asistentes; la página lo reconoce por el comienzo, lo dice a su modo y muestra «Elegir otro horario»."""
+    import inspect
+
+    from app.reservas import reservas
+    from app.reservas.disponibilidad import HorarioPasado
+
+    api = _codigo(PANTALLAS / "reservar" / "_lib" / "api.ts")
+    comienzos = re.findall(r'"([^"]+)"', re.search(r"HORARIO_PASADO\s*=\s*\[([^\]]+)\]", api).group(1))
+    fuente = inspect.getsource(reservas)
+    textos = re.findall(r'HorarioPasado\(f?"([^"]+)"', fuente)
+    assert len(textos) == 3 == len(comienzos)
+    assert all(any(texto.startswith(c) for c in comienzos) for texto in textos)
+    assert issubclass(HorarioPasado, reservas.DatoInvalido)  # por MCP sigue siendo el mismo error con su texto
+    pagina = _codigo(PANTALLAS / "reservar" / "page.tsx")
+    assert "horarioYaPaso(err.message) ? YA_PASO : err.message" in pagina
+    assert 'YA_PASO = "Ese horario ya pasó o está por empezar. Elegí otro: tus datos quedan escritos."' in pagina
+    assert "if (err.estado === 409 || err.estado === 404) {" in pagina  # con 409 aparece el botón
+
+
 def test_la_web_reconoce_la_sena_simulada_por_el_texto_de_la_api():
     """«Seña simulada» sale solo cuando la API dice que en el demo no se cobra (reservas.SENA_SIMULADA), no por que falte
     link_pago: un demo con Mercado Pago conectado y el link vencido también manda link_pago null (revisión del PR 7)."""

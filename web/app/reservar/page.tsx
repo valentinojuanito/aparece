@@ -23,6 +23,7 @@ import {
   guardarEnLaPestana,
   guardarReserva,
   horarioRecienOcupado,
+  horarioYaPaso,
   leerOferta,
   limpiarGuardado,
   olvidarPedido,
@@ -63,6 +64,7 @@ import {
 } from "./_lib/ui";
 
 const RECIEN_OCUPADO = "Ese horario se acaba de ocupar. Elegí otro: tus datos quedan escritos.";
+const YA_PASO = "Ese horario ya pasó o está por empezar. Elegí otro: tus datos quedan escritos.";
 
 // Página pública de reservas de un negocio: /reservar/?n=ID. Se exporta estática y lee todo de la API desde el
 // navegador. Solo ofrece lo que devuelve la API: servicios, días y horarios.
@@ -410,7 +412,9 @@ function Reservar() {
         return;
       }
       if (err instanceof ErrorApi) {
-        setFallaReserva(horarioRecienOcupado(err.message) ? RECIEN_OCUPADO : err.message);
+        setFallaReserva(
+          horarioRecienOcupado(err.message) ? RECIEN_OCUPADO : horarioYaPaso(err.message) ? YA_PASO : err.message,
+        );
         if (err.estado === 409 || err.estado === 404) {
           olvidarPedido(horario.horario_id);
           setOtroHorario(true);

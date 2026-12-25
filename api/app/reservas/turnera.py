@@ -489,8 +489,10 @@ def poner_semana(negocio_id: object, recurso_id: object, datos: SemanaNueva, *, 
         poner_reglas(s, recurso, tramos, desde, hoy)
         cuando = f", desde el {_fecha(desde)}" if desde > hoy else ""
         resumen = f"{limpiar(recurso.nombre)}: {semana_en_texto(tramos)}{cuando}."
-        _anotar(s, negocio, quien, "semana", resumen, momento, antes=antes,
-                raros=_raros(s, negocio, antes, _foto(s, recurso), momento))
+        despues = _foto(s, recurso)
+        if despues != antes:  # guardar de nuevo lo mismo (se perdió la respuesta) no pisa la foto de «Deshacer»
+            _anotar(s, negocio, quien, "semana", resumen, momento, antes=antes,
+                    raros=_raros(s, negocio, antes, despues, momento))
         respuesta = _mis_horarios(s, negocio, momento, _aviso_de_turnos(_fuera_del_horario(s, recurso, desde, momento)))
         aprobada, nid = negocio.turnera_estado == "aprobada", negocio.id
         s.commit()
@@ -515,8 +517,10 @@ def poner_dia(negocio_id: object, recurso_id: object, dia: date, datos: DiaNuevo
                   for d, h in ratos)
         s.flush()
         resumen = f"{limpiar(recurso.nombre)}: el {_fecha(dia)} atiende {_ratos_en_texto(ratos)}."
-        _anotar(s, negocio, quien, "dia_suelto", resumen, momento, antes=antes,
-                raros=_raros(s, negocio, antes, _foto(s, recurso), momento))
+        despues = _foto(s, recurso)
+        if despues != antes:  # como en poner_semana
+            _anotar(s, negocio, quien, "dia_suelto", resumen, momento, antes=antes,
+                    raros=_raros(s, negocio, antes, despues, momento))
         respuesta = _mis_horarios(s, negocio, momento, _aviso_de_turnos(_fuera_del_dia(s, recurso, dia, momento)))
         aprobada, nid = negocio.turnera_estado == "aprobada", negocio.id
         s.commit()

@@ -173,7 +173,9 @@ def test_turnos_cambia_el_horario_con_el_codigo_y_la_reserva_reemplazada_lleva_a
     assert "{d.reemplaza_a && <p className={texto}>Este turno reemplaza al que tenías antes.</p>}" in turnos
     # La página dice a su modo lo que la API le escribe a un agente cuando el horario se acaba de ocupar.
     assert reservas._NO_LIBRE.startswith(re.search(r'HORARIO_OCUPADO\s*=\s*"([^"]+)"', api).group(1))
-    assert "horarioRecienOcupado(e.message) ? RECIEN_OCUPADO : e.message" in _codigo(OTRO_HORARIO)
+    otro = _codigo(OTRO_HORARIO)
+    assert "horarioRecienOcupado(e.message) ? RECIEN_OCUPADO : horarioYaPaso(e.message) ? YA_PASO : e.message" in otro
+    assert 'YA_PASO = "Ese horario ya pasó o está por empezar: tu turno quedó como estaba. Elegí otro."' in otro
 
 
 def test_los_tipos_de_la_web_son_los_de_la_api():

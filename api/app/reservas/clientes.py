@@ -96,6 +96,13 @@ def normalizar_telefono(texto: object) -> str:
     if numero.country_code != 54:
         raise DatoInvalido("Por ahora solo se puede reservar con un teléfono de Argentina.")
     nacional = phonenumbers.national_significant_number(numero)
+    if len(nacional) > 11 and nacional.startswith("9"):
+        # «+54 9 221 15 555-1234» o «+54 9 0221 555-1234»: el 9 de los celulares y además el 15 o el 0 de marcar desde
+        # acá. Es una forma muy común de escribirlo. Sin el 9, la librería ya sabe sacar el 0 y el 15.
+        try:
+            nacional = phonenumbers.national_significant_number(phonenumbers.parse(nacional[1:], "AR"))
+        except phonenumbers.NumberParseException:
+            raise DatoInvalido(_FALTA_CARACTERISTICA) from None
     if len(nacional) == 11 and nacional.startswith("9"):
         nacional = nacional[1:]
     if len(nacional) != 10:

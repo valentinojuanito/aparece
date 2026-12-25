@@ -40,7 +40,9 @@ from .agendas.base import FaltaConfigurar as FaltaConfigurarLaAgenda
 from .ajustes import LARGO_MINIMO_CLAVE_ADMIN, clave_admin
 from .catalogo import NegociosEncontrados, ServiciosDelNegocio
 from .clientes import nombres_de_mas
-from .disponibilidad import DatoInvalido, ErrorDeConsulta, HorariosLibres, NoExiste, consultar_horarios
+from .disponibilidad import (
+    DatoInvalido, ErrorDeConsulta, HorarioPasado, HorariosLibres, NoExiste, consultar_horarios,
+)
 from .pagos import flujo
 from .pagos.base import ErrorDePago, FaltaConfigurar, SinCobro, Vuelta
 from .pagos.mercadopago import EstadoDeCobro, LinkDeConexion, estado_de_cobro
@@ -155,6 +157,10 @@ def _http(error: ErrorDeConsulta) -> HTTPException:
         return HTTPException(404, str(error))
     if isinstance(error, demo_nueva.NoEsDemo):
         return HTTPException(403, str(error))
+    if isinstance(error, HorarioPasado):
+        # Antes que DatoInvalido: no hay nada mal escrito. Con 409, la página ofrece «Elegir otro horario», como cuando
+        # se ocupó; con 422 la persona quedaba con una lista de horarios vieja y sin salida.
+        return HTTPException(409, str(error))
     if isinstance(error, DatoInvalido):
         return HTTPException(422, str(error))
     if isinstance(error, (HorarioOcupado, TransicionInvalida, LimiteDeRetenidas, LimiteSinSena, SinCobro, alta.IdOcupado,

@@ -1774,7 +1774,7 @@ El pedido decía «el rótulo es opcional y solo lo ve el dueño». Un texto lib
 
 ### «Hoy no llego»
 
-Cierra desde ahora (al múltiplo de 5 minutos) hasta el fin del día, para un profesional o para todos. Tocarlo dos veces no carga dos. No cancela ni avisa nada: devuelve los turnos de hoy por hora, para que el dueño llame primero al que viene antes.
+Cierra desde ahora (al múltiplo de 5 minutos) hasta el fin del día, para un profesional o para todos. Tocarlo dos veces no carga dos. Si el día ya estaba cerrado por otra ausencia (vacaciones, un día cerrado), carga la suya igual: es más nueva que lo que se había elegido para cada turno, y los que estaban en «Lo atiendo igual» vuelven a quedar para mover (ronda del 25/12). No cancela ni avisa nada: devuelve los turnos de hoy por hora, para que el dueño llame primero al que viene antes.
 
 ### La lista de espera
 
@@ -2014,3 +2014,21 @@ No apareció nada de severidad alta. Con la llave de un negocio no se llega a na
 - **El `state` de Google sigue atado al negocio y no a un navegador:** es lo que dice la sección de Google Calendar, y el link lo pide Aparecé con la clave del panel.
 - Lo que el buscador no entendió vuelve a quien buscó (`entendido.palabras`); no se guarda ni se anota en el log.
 
+## Ronda de romper y arreglar (25/12/2026, rama `puente-ronda-25-12`)
+
+Una pasada buscando lo que se rompe con el uso de todos los días: tocar dos veces, dejar una pestaña abierta, feriados, planillas con columnas de más, teléfonos escritos como los escribe la gente. La hicieron un agente que leyó, tres que intentaron romper una copia local y uno que reprodujo cada hallazgo con un test antes de tocar el código. No suma funciones. Ocho arreglos, cada uno con su test (`test_ronda_horarios.py`, `test_ronda_datos.py`, `test_reprogramar.py`, `test_web_pantallas.py`, `web/scripts/probar-csv.mjs`).
+
+### Lo que se arregló
+
+1. **El pedido viejo de cambiar el turno ya no contesta «listo».** Repetir un cambio devuelve el turno nuevo (se perdió la respuesta). Pero si ese turno después se movió otra vez o se canceló, el pedido de antes (una pestaña que quedó abierta) contestaba 200 con un horario que ya no era el del turno. Ahora da 409 y dice qué pasó.
+2. **«Hoy no llego» sobre un día ya cerrado.** Reusaba el cierre que ya estaba, y los turnos marcados «Lo atiendo igual» seguían así: el que no llegaba no los veía para avisar. Ahora solo reusa un «Hoy no llego» anterior (empezó hoy, a la hora en que se cargó). Tocarlo dos veces sigue sin cargar dos, y respeta lo que se eligió entre un toque y el otro.
+3. **Guardar dos veces lo mismo no arruina «Deshacer».** Guardar de nuevo la misma semana o el mismo día suelto (se perdió la respuesta) anotaba otro cambio, y «Deshacer» volvía a lo mismo. Si no cambió nada, no se anota.
+4. **Guardar dos veces la misma ausencia no la duplica.** Con dos iguales, borrar una dejaba el día cerrado por la otra. Si ya hay una igual (mismo profesional, mismo rato, misma repetición) no se crea otra ni otra línea en el historial; lo elegido para cada turno se aplica igual, y el rótulo se actualiza.
+5. **El feriado que un profesional atiende igual.** «Otro horario un día» abre un feriado para ese profesional y el motor ofrece esos turnos, pero la agenda decía «cerrado» y marcaba el turno con «Es feriado». Ahora `atiende` es verdadero si algún profesional activo cargó horario para ese día y no lo tiene cerrado por una ausencia, y `es_feriado` se mira por profesional y día.
+6. **El CSV de turnos ya dados no toma «Hora de fin» ni «Fecha de nacimiento».** Buscando columnas por cómo empieza el nombre, «Hora fin» entraba como la hora del turno: tapaba un horario libre y el de verdad se seguía ofreciendo. Las columnas que hablan del fin, de la fecha de nacimiento, del alta, de la carga o del pago se saltean; sin columna de comienzo, se dice que falta. Se suman «hora de comienzo» y «hora comienzo». El lector tiene su prueba en el CI (`probar-csv.mjs`).
+7. **El celular con «+54 9» y además 15 o 0.** «+54 9 221 15 555-1234» y «+54 9 0221 555-1234» se rechazaban; sin el 9 ya entraban. Ahora quedan como el mismo número.
+8. **El horario que ya pasó da 409 y no 422.** A quien dejó la página abierta, «Reservar» le contestaba 422 con un texto para asistentes y sin el botón «Elegir otro horario». No hay nada mal escrito: es `HorarioPasado`, que por HTTP sale como el horario que se ocupó (409), para «ya pasó», «muy cerca» y «no da el tiempo para pagar la seña». La página lo dice a su modo («Ese horario ya pasó o está por empezar. Elegí otro: tus datos quedan escritos.»). Por MCP el error y el texto son los mismos de antes. «Ese día todavía no se puede reservar» sigue en 422.
+
+### Lo que se probó y anda bien
+
+Cancelar, mover y pasar a otro profesional a la vez sobre el mismo turno (queda un solo turno vivo); doble «Reservar» y doble «Cancelar»; fin de año, medianoche, 29 de febrero, servicios largos y una semana que empieza un miércoles; CSV con punto y coma, con BOM y con varios formatos de fecha.

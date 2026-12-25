@@ -57,6 +57,12 @@ class DatoInvalido(ErrorDeConsulta):
     pass
 
 
+class HorarioPasado(DatoInvalido):
+    """El horario existió y ya no se puede reservar por la hora que es: ya pasó, quedó dentro de la anticipación mínima
+    o empieza tan pronto que no da para pagar la seña. No es un dato mal escrito: como un horario que se ocupó, se
+    arregla eligiendo otro, y por HTTP sale con el mismo código (409)."""
+
+
 class HorarioInvalido(ValueError):
     """El horario_id no salió de ver_horarios: está inventado, cortado o mal copiado."""
 

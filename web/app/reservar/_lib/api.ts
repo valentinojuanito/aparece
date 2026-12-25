@@ -712,6 +712,12 @@ const HORARIO_OCUPADO = "Ese horario ya no está libre";
 
 export const horarioRecienOcupado = (mensaje: string) => mensaje.startsWith(HORARIO_OCUPADO);
 
+// Lo mismo cuando el horario ya pasó o quedó demasiado cerca (disponibilidad.HorarioPasado, también 409): le pasa a
+// quien dejó la página abierta. La API dice «pedí los horarios de nuevo», que es para un asistente.
+const HORARIO_PASADO = ["Ese horario ya pasó", "Ese horario ya quedó muy cerca", "Ese horario empieza muy pronto"];
+
+export const horarioYaPaso = (mensaje: string) => HORARIO_PASADO.some((comienzo) => mensaje.startsWith(comienzo));
+
 // --- Formatos ---
 // La API manda las horas en hora de Argentina con su desfase (2026-12-21T09:00:00-03:00): se muestran tal cual llegan,
 // sin pasarlas por la zona horaria del teléfono.

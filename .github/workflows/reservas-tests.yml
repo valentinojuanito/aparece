@@ -80,6 +80,8 @@ jobs:
         run: npm ci
       - name: Contraste de colores y tamaños de letra (docs/reservas/diseno.md)
         run: node scripts/contraste.mjs
+      - name: Lector del CSV de «turnos que ya tenías dados» (sin navegador)
+        run: node --experimental-strip-types scripts/probar-csv.mjs
       - name: npm run build
         run: npm run build
       - name: Instalar Playwright y Chromium (solo para la prueba; no va en package.json)
