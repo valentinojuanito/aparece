@@ -87,7 +87,7 @@ def arrancar() -> None:
 def controlar_clave(pedido: Request, dada: str | None, clave: str) -> None:
     """Deja pasar solo con la clave correcta: 401 sin clave o con una equivocada, 429 si esa conexión está frenada."""
     if not dada:
-        raise HTTPException(401, "Clave incorrecta")
+        raise HTTPException(401, "Clave incorrecta.")
     correcta = hmac.compare_digest(dada.encode(), clave.encode())
     espera = _actuales.probar(ip_del_pedido(pedido.scope), correcta)
     if espera > 0:
@@ -97,4 +97,4 @@ def controlar_clave(pedido: Request, dada: str | None, clave: str) -> None:
                  f"{minutos} {'minuto' if minutos == 1 else 'minutos'} y probá de nuevo.",
             headers={"Retry-After": str(math.ceil(espera))})
     if not correcta:
-        raise HTTPException(401, "Clave incorrecta")
+        raise HTTPException(401, "Clave incorrecta.")
