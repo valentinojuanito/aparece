@@ -522,6 +522,8 @@ Ejemplo, en un negocio real con Mercado Pago conectado: `{"horario_id": "h1_WyJj
 }
 ```
 
+`cliente` viene en `null` cuando el código con que se pide el turno es el que arma la página del link para cambiarlo (ese link puede salir de la agenda del negocio): el turno se ve, se cambia y se cancela igual, sin los datos de la persona.
+
 (El ejemplo salió de la API con Mercado Pago y el mail simulados: un link real tiene otro `pref_id`.)
 
 En el demo, el mismo pedido con el `horario_id` de `demo-consulta` devuelve `link_pago: null`, `pago_hasta: null` y `proximo_paso` «Reserva de prueba en un negocio inventado: no hay turno real. Falta pagar la seña, pero en este negocio de demostración no se cobra: no hay link de pago. El turno queda retenido 15 minutos, hasta las 10:15 (hora de Argentina) del 15/12. Después vence sola. Guardá el número de reserva: con ese número y tu teléfono se ve hasta que termina. No hace falta cancelarla.».

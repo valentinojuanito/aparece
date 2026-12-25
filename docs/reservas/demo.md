@@ -100,7 +100,7 @@ Después de grabar el pago, para que nadie pague de verdad en una demo:
 1. **Desconectá el Mercado Pago del Consultorio Demo** cuando no haya señas en curso: en `/docs`, **DELETE `/api/reservas/admin/negocios/consultorio-demo/mercadopago`** con la `ADMIN_CLAVE` (deploy.md, paso 5). Si la respuesta dice que quedaron links abiertos, esperá a la hora que dice.
 2. **En Render, sacá `RESERVAS_DEMO_COBRA`** del servicio `aparece-reservas-api` (y `MP_RESERVAS_TOKENS_DE_PRUEBA`, si estaba). *Save and deploy*.
 3. **Si bajaste la seña a $500**, vuelve sola a $5.000 al publicar el paso 2 (lo hace la semilla cuando `RESERVAS_DEMO_COBRA` no está). Si la bajaste a otro monto, en Neon: `UPDATE res_servicios SET sena = 5000 WHERE id = 'demo-consulta';`.
-4. **Comprobalo:** `python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com` tiene que decir «El demo cobra de verdad: no». En la página para reservar, la *Consulta* dice «seña $5.000 (simulada)».
+4. **Comprobalo:** `python scripts/chequeo_render.py --url https://api.reservas.aparece.com.ar --web https://reservas.aparece.com.ar` tiene que decir «El demo cobra de verdad: no». En la página para reservar, la *Consulta* dice «seña $5.000 (simulada)».
 
 La **Estética Demo** no cobra nunca, aunque `RESERVAS_DEMO_COBRA` esté prendida o alguien le conecte un Mercado Pago: sirve para mostrar la seña simulada sin tocar nada.
 

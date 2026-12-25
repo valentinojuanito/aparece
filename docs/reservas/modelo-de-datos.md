@@ -265,7 +265,7 @@ Una fila por cada canal abierto («avisame cuando cambie ese calendario»): `id`
 
 ### res_accesos: los códigos para ver y cancelar (día 4)
 
-Una fila por cada código que vale para una reserva: `reserva_id`, `negocio_id`, `huella`, `origen` y `vence`. **El código no se guarda nunca:** `huella` es un sha256 en hexadecimal de «res_acceso|negocio|reserva|código», así que un código vale solo para esa reserva de ese negocio. `origen` dice quién lo generó: `web` (el navegador de la persona, al reservar) o `mail` (el envío del mail de confirmación; uno por intento). `vence` es el fin del turno: después, el código ya no sirve. Una reserva puede tener varios. Índice por `reserva_id`.
+Una fila por cada código que vale para una reserva: `reserva_id`, `negocio_id`, `huella`, `origen` y `vence`. **El código no se guarda nunca:** `huella` es un sha256 en hexadecimal de «res_acceso|negocio|reserva|código», así que un código vale solo para esa reserva de ese negocio. `origen` dice quién lo generó: `web` (el navegador de la persona, al reservar), `mail` (el envío del mail de confirmación; uno por intento) o `cambio` (la página del link para cambiar el turno, que puede salir de la agenda del negocio: con ese código el turno se ve y se cancela, pero la respuesta no trae el nombre, el teléfono ni el email). `vence` es el fin del turno: después, el código ya no sirve. Una reserva puede tener varios. Índice por `reserva_id`.
 
 ### res_envios: la bandeja de salida de los avisos (día 4)
 
