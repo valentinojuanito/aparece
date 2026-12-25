@@ -43,7 +43,7 @@ def _fallas(medida: dict) -> str:
 
 
 def test_el_dataset_esta_completo(casos):
-    assert len(casos) >= 430
+    assert len(casos) >= 460
     assert sum(c.rubro == "suplementos" for c in casos) >= 30
     apartados = [c for c in casos if c.apartado]
     assert 0.2 <= len(apartados) / len(casos) <= 0.4, "el apartado tiene que rondar el 30 %"

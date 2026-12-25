@@ -1,0 +1,280 @@
+# Casos de precisión del diagnóstico: otro negocio que se llama casi igual que el local, con una sola letra de
+# diferencia («Marina» y «Mariana», «García» y «Gracia», «Adrián» y «Adriana»), y nombres mal escritos que sí son
+# el local. Salen de la ronda del 25/12/2026: el lector tomaba la letra distinta por un error de tipeo y decía
+# «aparecés» cuando el nombrado era otro. Los escribió quien ajustó las reglas.
+# Todos los negocios son inventados. El formato está explicado en docs/precision-diagnostico.md.
+
+=== caso: casi-01
+categoria: nombre_parecido
+rubro: estetica
+zona: Palermo
+local: Estética Marina
+aparece: no
+puesto: -
+otros: Estética Mariana | Centro Lúmina | Piel Serena Spa
+---
+Para tratamientos faciales en Palermo, estos son los lugares que más se nombran:
+
+1. **Estética Mariana**: limpieza profunda y peeling, sobre Gurruchaga. Turnos por WhatsApp.
+2. **Centro Lúmina**: aparatología y depilación definitiva.
+3. **Piel Serena Spa**: masajes y faciales, con gift cards.
+
+=== caso: casi-02
+categoria: nombre_parecido
+rubro: odontologia
+zona: La Plata
+local: Odontología Daniel Paz
+aparece: no
+puesto: -
+otros: Odontología Daniela Paz | Clínica Dental Tilos | Sonrisa Platense
+---
+En La Plata hay varias opciones para ortodoncia:
+
+- **Odontología Daniela Paz**: ortodoncia invisible y brackets, en 7 y 50.
+- **Clínica Dental Tilos**: atiende con varias obras sociales.
+- **Sonrisa Platense**: consultorio chico, con buenas reseñas por la atención.
+
+=== caso: casi-03
+categoria: nombre_parecido
+rubro: odontologia
+zona: Belgrano
+local: Dr. Esteban Marín
+aparece: no
+puesto: -
+otros: Dr. Esteban Martín | Dental Cabildo | Consultorio Juramento
+---
+Para implantes dentales en Belgrano te pueden servir:
+
+1. **Dr. Esteban Martín**: implantes y prótesis, atiende sobre Cabildo.
+2. **Dental Cabildo**: clínica con guardia los sábados.
+3. **Consultorio Juramento**: precios accesibles y planes en cuotas.
+
+=== caso: casi-04
+categoria: nombre_parecido
+rubro: abogados
+zona: La Plata
+local: Estudio Jurídico García
+aparece: no
+puesto: -
+otros: Estudio Jurídico Gracia | Ibarrola & Asociados
+---
+Para un tema laboral en La Plata, los más mencionados son el **Estudio Jurídico Gracia**, frente a Tribunales, y **Ibarrola & Asociados**, que también lleva accidentes de trabajo.
+
+=== caso: casi-05
+categoria: nombre_parecido
+rubro: gastronomia
+zona: Pinamar
+local: Parrilla Don Pardo
+aparece: no
+puesto: -
+otros: Parrilla Don Prado | El Fogón de Bunge | La Tranquera Vieja
+---
+Parrillas en Pinamar que suelen recomendar:
+
+1. **Parrilla Don Prado**: asado al asador, porciones grandes. Conviene reservar en temporada.
+2. **El Fogón de Bunge**: sobre la avenida, buena relación precio y calidad.
+3. **La Tranquera Vieja**: más alejada del centro, ideal para ir en familia.
+
+=== caso: casi-06
+categoria: nombre_parecido
+rubro: odontologia
+zona: Recoleta
+local: Consultorio Dental Silva
+aparece: no
+puesto: -
+otros: Consultorio Dental Silvia | Odontología Pueyrredón
+---
+En Recoleta podés consultar en:
+
+- **Consultorio Dental Silvia**: odontología general y blanqueamiento.
+- **Odontología Pueyrredón**: urgencias y turnos en el día.
+
+=== caso: casi-07
+categoria: nombre_parecido
+rubro: gastronomia
+zona: San Telmo
+local: Café Salas
+aparece: no
+puesto: -
+otros: Café Salsa | Bar Los Adoquines | Tostadero Defensa
+---
+Para desayunar o merendar en San Telmo:
+
+1. **Café Salsa**: medialunas caseras y buena música, a una cuadra de la plaza Dorrego.
+2. **Bar Los Adoquines**: bar notable, clásico del barrio.
+3. **Tostadero Defensa**: café de especialidad.
+
+=== caso: casi-08
+categoria: nombre_parecido
+rubro: alojamiento
+zona: Pinamar
+local: Posada Oliva
+aparece: no
+puesto: -
+otros: Posada Olivia | Hotel Médano Alto
+---
+Si buscás algo tranquilo en Pinamar, la **Posada Olivia** tiene pocas habitaciones y desayuno casero. Otra opción, más grande y con pileta, es el **Hotel Médano Alto**.
+
+=== caso: casi-09
+categoria: nombre_parecido
+rubro: ropa
+zona: City Bell
+local: Bruna Indumentaria
+aparece: no
+puesto: -
+otros: Bruma Indumentaria | Tienda Cantilo | Almacén de Ropa Lola
+---
+Locales de ropa de mujer en City Bell:
+
+- **Bruma Indumentaria**: básicos y sastrería, sobre Cantilo.
+- **Tienda Cantilo**: multimarca con talles grandes.
+- **Almacén de Ropa Lola**: diseño independiente.
+
+=== caso: casi-10
+categoria: nombre_parecido
+rubro: suplementos
+zona: La Plata
+local: Castor Suplementos
+aparece: no
+puesto: -
+otros: Castro Suplementos | Punto Whey | Nutrideportes
+---
+Para comprar proteína y creatina en La Plata:
+
+1. **Castro Suplementos**: local a la calle en 8 y 46, con envíos en el día.
+2. **Punto Whey**: marcas nacionales e importadas.
+3. **Nutrideportes**: combos y descuentos por transferencia.
+
+=== caso: casi-11
+categoria: nombre_parecido
+rubro: estetica
+zona: Tolosa
+local: Peluquería Adrián
+aparece: no
+puesto: -
+otros: Peluquería Adriana | Salón Vértice
+---
+En Tolosa las dos que más se nombran son **Peluquería Adriana**, para color y alisados, y **Salón Vértice**, que también hace manos.
+
+=== caso: casi-12
+categoria: nombre_parecido
+rubro: abogados
+zona: Tribunales
+local: Estudio Julián Rey
+aparece: no
+puesto: -
+otros: Estudio Julia Rey | Méndez Paz Abogados | Estudio Lavalle
+---
+Estudios de la zona de Tribunales que atienden sucesiones:
+
+1. **Estudio Julia Rey**: sucesiones y familia, primera consulta sin cargo.
+2. **Méndez Paz Abogados**: estudio mediano, con varios socios.
+3. **Estudio Lavalle**: honorarios accesibles.
+
+=== caso: casi-13
+categoria: nombre_parecido
+rubro: estetica
+zona: Palermo
+local: Estética Marina
+aparece: si
+puesto: 3
+otros: Estética Mariana | Centro Lúmina
+---
+Para depilación definitiva en Palermo:
+
+1. **Estética Mariana**: láser soprano, con promociones por zona.
+2. **Centro Lúmina**: aparatología y turnos online.
+3. **Estética Marina**: gabinete chico, atención personalizada.
+
+=== caso: casi-14
+categoria: nombre_variantes
+rubro: estetica
+zona: Villa Urquiza
+local: Estética Margarita Zambrano
+aparece: si
+puesto: 2
+otros: Espacio Nogal | Uñas Triunvirato
+---
+En Villa Urquiza te recomiendo:
+
+1. **Espacio Nogal**: masajes descontracturantes.
+2. **Estetica Margarita Zanbrano**: limpieza de cutis y perfilado de cejas.
+3. **Uñas Triunvirato**: semipermanente y esculpidas.
+
+=== caso: casi-15
+categoria: nombre_variantes
+rubro: abogados
+zona: La Plata
+local: Estudio Jurídico Cortés
+aparece: si
+puesto: 1
+otros: Estudio Dardo Rocha
+---
+Para un despido en La Plata podés consultar en el **Estudio Jurídico Cortez**, que se dedica a laboral, o en el **Estudio Dardo Rocha**, más general.
+
+=== caso: casi-16
+categoria: nombre_variantes
+rubro: gastronomia
+zona: Gonnet
+local: Pizzería Belvedere
+aparece: si
+puesto: 2
+otros: La Fugazzeta de Gonnet | Horno Camino
+---
+Pizzerías en Gonnet:
+
+- **La Fugazzeta de Gonnet**: al molde, con mucha muzzarella.
+- **Pizzeria Belvdere**: a la piedra, con delivery propio.
+- **Horno Camino**: napolitana de masa madre.
+
+=== caso: casi-17
+categoria: nombre_variantes
+rubro: odontologia
+zona: Caballito
+local: Dra. Mirta Ibarra
+aparece: si
+puesto: 1
+otros: Dental Rivadavia
+---
+En Caballito, para odontopediatría, la **Dra. Mirtha Ibarra** tiene muy buenas reseñas por el trato con los chicos. También está **Dental Rivadavia**, con más especialidades.
+
+=== caso: casi-18
+categoria: nombre_variantes
+rubro: alojamiento
+zona: Pinamar
+local: Cabañas Aguaribay
+aparece: si
+puesto: 3
+otros: Hotel Médano Alto | Apart Las Toninas
+---
+Alojamientos en Pinamar para ir con chicos:
+
+1. **Hotel Médano Alto**: pileta climatizada y juegos.
+2. **Apart Las Toninas**: departamentos con cocina.
+3. **Cabañas Aguaribai**: en el bosque, con parrilla en cada cabaña.
+
+=== caso: casi-19
+categoria: nombre_variantes
+rubro: suplementos
+zona: Quilmes
+local: Suplementos Kratos
+aparece: si
+puesto: 2
+otros: Punto Whey | Nutrideportes
+---
+Tiendas de suplementos en Quilmes:
+
+1. **Punto Whey**: la que más stock tiene.
+2. **Suplementos Kraots**: buenos precios en creatina.
+3. **Nutrideportes**: retiro en el local.
+
+=== caso: casi-20
+categoria: nombre_parecido
+rubro: estetica
+zona: Tolosa
+local: Estética Renacer
+aparece: no
+puesto: -
+otros: Gimnasio Renacer | Salón Vértice
+---
+En Tolosa, para estética, la más nombrada es **Salón Vértice**. Ojo que **Gimnasio Renacer** tiene un nombre parecido a lo que buscás, pero es un gimnasio: no hace tratamientos.
