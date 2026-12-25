@@ -98,6 +98,44 @@
   gap: 12px;
 }
 
+/* --- Los planes: uno abajo del otro en el celular, de a dos en la tablet (el tercero ocupa el renglón) y de a tres
+   en la compu. De a tres, nombre, titular, bajada, lista y botón quedan a la misma altura en las tres tarjetas. --- */
+
+.p-planes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.p-plan {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+@media (min-width: 768px) {
+  .p-planes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .p-plan-ancho {
+    grid-column: span 2;
+  }
+}
+@media (min-width: 1100px) {
+  .p-planes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .p-plan-ancho {
+    grid-column: auto;
+  }
+  @supports (grid-template-rows: subgrid) {
+    .p-plan {
+      display: grid;
+      grid-row: span 5;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+  }
+}
+
 /* --- El celular de las ilustraciones: todo en em, para que se achique entero en pantallas angostas --- */
 
 .p-celu {

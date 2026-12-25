@@ -18,10 +18,12 @@ import {
   nombreArchivo,
   nombreMotor,
   numeroContacto,
+  PLAN_PERSONALIZADO,
   planes,
   precioPrimerMes,
   quienReserva,
   textoContratar,
+  textoPersonalizado,
   sustantivo,
   textoDatos,
 } from "@/lib/informe";
@@ -451,6 +453,30 @@ function Informe() {
                   )}
                 </div>
               ))}
+              {/* El tercer plan no tiene precio: se arma con cada negocio. */}
+              <div className="flex flex-col rounded-2xl bg-white/10 p-5 sm:col-span-2">
+                <h3 className="titular text-lg font-semibold">Plan {PLAN_PERSONALIZADO.nombre}</h3>
+                <p className="mt-1 text-[22px] leading-tight font-bold">{PLAN_PERSONALIZADO.enLugarDelPrecio}</p>
+                <p className="mt-1 max-w-[70ch] text-sm text-white/85">{PLAN_PERSONALIZADO.paraQuien}</p>
+                <ul className="mt-4 flex-1 space-y-2 text-[15px] leading-snug text-white/90">
+                  {PLAN_PERSONALIZADO.puntos.map((x) => (
+                    <li key={x} className="flex gap-2">
+                      <span aria-hidden className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-white/70" />
+                      {x}
+                    </li>
+                  ))}
+                </ul>
+                {contacto && !esEjemplo && (
+                  <a
+                    href={linkWhatsApp(textoPersonalizado(d.local), contacto)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="no-imprimir mt-5 rounded-full bg-white px-4 py-2.5 text-center text-sm font-semibold text-marca hover:bg-marca-claro sm:self-start sm:px-6"
+                  >
+                    Quiero armar mi plan
+                  </a>
+                )}
+              </div>
             </div>
             <p className="mt-4 max-w-[70ch] text-sm leading-relaxed text-white/85">
               {RESERVAS_BETA.titulo}. {RESERVAS_BETA.detalle}
