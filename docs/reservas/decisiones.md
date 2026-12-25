@@ -2033,6 +2033,8 @@ Una pasada buscando lo que se rompe con el uso de todos los días: tocar dos vec
 
 El quinto agente revisó los ocho arreglos buscando qué rompían. Encontró que el del feriado (5) escondía «Abrir ese día» con dos profesionales, sacaba la marca «Es feriado» de un turno fuera del horario suelto y decía «atendés» con el día suelto tapado por unas horas de ausencia; que «Hoy no llego» (2) seguía reusando unas horas cargadas a mano y, entre las 0:00 y las 0:04, cargaba una ausencia por toque; que al CSV (6) le faltaban columnas comunes; y que el teléfono (7) convertía en argentino un número de afuera escrito con un 9 adelante. Todo eso está corregido arriba, con sus tests.
 
+La revisión de código encontró dos más en el feriado, también corregidos: con «Hoy no llego» a mitad del horario suelto la agenda seguía diciendo que se atendía, y «Ocupar horario» trataba el día como abierto para los profesionales que siguen cerrados (por eso `solo` trae el `recurso_id` de cada uno).
+
 Cinco mejoras chicas de texto, sin cambiar comportamiento: el mensaje del teléfono que no se reconoce («No reconocemos ese teléfono. Escribilo completo, con la característica…»); una ayuda fija debajo del teléfono («El 0 y el 15 no hacen falta»); «Ese horario ya no está libre» en lugar de «se acaba de ocupar» al reservar (también pasa si el negocio cerró ese rato); el ejemplo de una fila en la carga del CSV, que además dice que la primera fila lleva los nombres de las columnas; y el texto del horario que ya pasó.
 
 ### Lo que se probó y anda bien

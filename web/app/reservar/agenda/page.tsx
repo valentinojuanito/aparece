@@ -654,6 +654,14 @@ function Agenda() {
     ...feriados
       .filter((f) => !f.atiende)
       .map((f) => ({ id: null, desde: f.dia, hasta: f.dia, recurso_id: null, profesional: null })),
+    // Y uno que atienden solo algunos es un día cerrado para los demás.
+    ...feriados
+      .filter((f) => f.solo?.length)
+      .flatMap((f) =>
+        (para?.profesionales ?? [])
+          .filter((p) => !f.solo?.some((q) => q.recurso_id === p.id))
+          .map((p) => ({ id: null, desde: f.dia, hasta: f.dia, recurso_id: p.id, profesional: p.nombre })),
+      ),
   ];
   const cerradoEl = (fecha: string) =>
     datos.cierres.some((c) => c.profesional === null && c.desde <= fecha && fecha <= c.hasta);
@@ -936,7 +944,7 @@ function Agenda() {
                   {conMayuscula(diaConNombre(f.dia))}
                   <span className="block text-[15px] font-normal text-(--r-texto-2)">
                     {f.nombre} ·{" "}
-                    {f.solo?.length ? `atiende solo ${f.solo.join(" y ")}` : f.atiende ? "atendés" : "cerrado"}
+                    {f.solo?.length ? `atiende solo ${f.solo.map((q) => q.profesional).join(" y ")}` : f.atiende ? "atendés" : "cerrado"}
                   </span>
                 </span>
                 {/* Si además lo cerró a mano, se abre desde «Días cerrados», arriba. */}

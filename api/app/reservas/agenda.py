@@ -271,7 +271,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
             ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]
-        los_feriados = bloqueos.feriados_proximos(s, negocio, hoy)
+        los_feriados = bloqueos.feriados_proximos(s, negocio, momento)
         para_ocupar = _para_ocupar(s, negocio, hoy) if con_clave else None
         recuperados = espera.recuperados(s, negocio.id, momento) if con_clave else None
         por_mover = ausencias.para_mover(s, negocio, momento) if con_clave else None

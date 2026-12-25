@@ -186,7 +186,8 @@ def test_un_feriado_que_atiende_uno_solo_lo_dice_y_se_puede_abrir_para_todos(n, 
     _dia_suelto(n, NAVIDAD)
     assert _libres(n, NAVIDAD, recurso="dos") == []
     [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
-    assert (navidad["atiende"], navidad["solo"]) == (True, ["Dra. Uno"])
+    assert (navidad["atiende"], navidad["solo"]) == (
+        True, [{"recurso_id": n["uno"], "profesional": "Dra. Uno"}])
     _dia_suelto(n, NAVIDAD, recurso="dos")  # con los dos, ya no hay un «solo»
     [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
     assert (navidad["atiende"], navidad["solo"]) == (True, [])
@@ -219,3 +220,20 @@ def test_un_feriado_con_el_dia_suelto_tapado_por_una_ausencia_de_horas_figura_ce
     [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
     assert navidad["atiende"] is False
 
+
+def test_hoy_no_llego_a_mitad_de_un_feriado_que_atendia_lo_deja_cerrado(n, reloj):
+    """Atendía de 9 a 12 y a las 10:02 toca «Hoy no llego»: lo que queda del día está cerrado, a esa hora y después.
+    Si nadie lo corta, el feriado que ya se atendió no pasa a «cerrado» cuando termina el horario."""
+    def navidad() -> bool:
+        return next(f["atiende"] for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD))
+
+    reloj(bsas(NAVIDAD, "8:00"))
+    _dia_suelto(n, NAVIDAD)
+    for hora in ("10:02", "15:00"):
+        reloj(bsas(NAVIDAD, hora))
+        assert navidad() is True
+    reloj(bsas(NAVIDAD, "10:02"))
+    _pedir(n, "post", "/ausencias/hoy", {"recurso_id": n["uno"]})
+    assert _libres(n, NAVIDAD) == [] and navidad() is False
+    reloj(bsas(NAVIDAD, "15:00"))
+    assert navidad() is False

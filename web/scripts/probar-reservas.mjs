@@ -1837,6 +1837,25 @@ prueba("agenda con el link del dueño: un feriado se abre y se vuelve a cerrar, 
   controlar(pedidos.every((p) => p.llave === LLAVE && p.clave === null), "mandó la clave o le faltó la llave");
 });
 
+prueba("agenda con el link del dueño: un feriado que atiende una sola dice quién, está cerrado para el resto y se puede abrir", async ({ contexto, base }) => {
+  const LLAVE = "Ag5_".repeat(10) + "abc";
+  const agenda = agendaDe({ demo: false, conClave: true, feriados: [{ dia: mananaAr, nombre: "Navidad", atiende: true,
+    solo: [{ recurso_id: "ana", profesional: "Dra. Ana Demo" }] }] });
+  agenda.para_ocupar.profesionales.push({ ...agenda.para_ocupar.profesionales[0], id: "beto", nombre: "Dr. Beto Demo" });
+  await conAgenda(contexto, async () => [200, agenda]);
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${LLAVE}`);
+  const feriados = pagina.getByRole("region", { name: "Feriados", exact: true });
+  await feriados.getByText(/Navidad · atiende solo Dra\. Ana Demo/).waitFor();
+  await feriados.getByRole("button", { name: "Abrir ese día" }).waitFor();
+  await pagina.getByRole("button", { name: "Ocupar horario" }).click();
+  await pagina.getByRole("button", { name: "Mañana" }).click();
+  const cerrado = pagina.getByText("Ese día está cerrado: no se ofrecen turnos.");
+  controlar(!(await cerrado.count()), "dice cerrado para la que atiende");
+  await pagina.getByLabel("¿Con quién?").selectOption("beto");
+  await cerrado.waitFor();
+});
+
 prueba("agenda sin el link del dueño: los feriados se ven y no se pueden abrir", async ({ contexto, base }) => {
   await conAgenda(contexto, async () => [200, agendaDe({ feriados: [{ dia: mananaAr, nombre: "Navidad", atiende: false }] })]);
   const pagina = await contexto.newPage();
