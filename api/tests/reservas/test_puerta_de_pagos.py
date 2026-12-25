@@ -363,7 +363,7 @@ def test_un_proveedor_desconocido_corta_el_arranque(base, monkeypatch, valor):
 
     monkeypatch.setenv("RESERVAS_PAGOS_PROVEEDOR", valor)
     with pytest.raises(proveedores.ProveedorDesconocido, match=f"RESERVAS_PAGOS_PROVEEDOR.*«{valor}».*mercadopago"):
-        registrar(FastAPI())
+        registrar(FastAPI(), lambda *_: None)
 
 
 def test_cambiar_de_proveedor_no_deja_sin_consultar_lo_que_ya_se_cobro(mp, monkeypatch):

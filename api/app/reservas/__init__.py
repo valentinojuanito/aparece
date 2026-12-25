@@ -8,7 +8,10 @@ res_*).
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
+
+from fastapi import Request
 
 from .direccion import VUELTA_GOOGLE, origenes_cors  # noqa: F401  main.py usa origenes_cors para CORS
 
@@ -34,16 +37,21 @@ class SinCodigoEnElLog(logging.Filter):
         return True
 
 
-def registrar(app) -> None:
+def registrar(app, controlar_clave: Callable[[Request, str | None, str], None]) -> None:
     """Suma a la app las rutas /api/reservas (con los avisos de Mercado Pago y el panel) y el servidor MCP en /mcp
     (solo POST: Streamable HTTP, sin SSE). También cambia la página /docs por una que no depende de un archivo que
-    pueda cambiar (documentacion.py): ahí se escribe la clave del panel."""
+    pueda cambiar (documentacion.py): ahí se escribe la clave del panel.
+
+    «controlar_clave(pedido, la que mandaron, la buena)» corta con 401 o 429 si no es la clave del panel. La pasa la app
+    para que los intentos fallidos se cuenten una sola vez en todo Aparecé sin que el módulo importe nada de afuera
+    (regla 6). Es obligatoria: sin ella el panel no abre."""
     from .mcp_server import montaje, presentarse
     from .pagos import proveedores
     from .rutas import admin_router, agendas_router, mp_router, router
 
     from . import documentacion
 
+    app.state.controlar_clave = controlar_clave
     proveedores.comprobar()  # RESERVAS_PAGOS_PROVEEDOR desconocido: la app no arranca
     documentacion.fijar(app)  # /docs con una versión exacta de Swagger UI y su huella; sin /redoc
     presentarse(app.version)

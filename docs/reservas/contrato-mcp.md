@@ -1163,7 +1163,7 @@ Un aviso nunca confirma nada por sí solo: se consulta el pago a Mercado Pago co
 
 ## Panel (con `ADMIN_CLAVE`)
 
-Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. Sin `ADMIN_CLAVE` configurada, o con una de menos de 32 caracteres, responden 503 («El panel de reservas no abre: revisá ADMIN_CLAVE en el servicio…»; ronda 3: la misma clave se prueba sin tope en `/api/acceso`, fuera de este módulo). La respuesta no dice cuál de las dos cosas pasa (revisión de seguridad del 24/12): queda en el log del servicio. Con una clave equivocada, 401. Tienen el mismo límite por IP que los POST de arriba.
+Para Aparecé, no para agentes. Van con el encabezado `X-Clave: <ADMIN_CLAVE>`. Sin `ADMIN_CLAVE` configurada, o con una de menos de 32 caracteres, responden 503 («El panel de reservas no abre: revisá ADMIN_CLAVE en el servicio…»). La respuesta no dice cuál de las dos cosas pasa (revisión de seguridad del 24/12): queda en el log del servicio. Con una clave equivocada, 401; con 10 equivocadas en 15 minutos desde una misma conexión, 429 con `Retry-After` y un texto que dice cuánto esperar (la clave correcta no gasta intentos). Tienen el mismo límite por IP que los POST de arriba.
 
 | Ruta | Qué hace |
 | --- | --- |

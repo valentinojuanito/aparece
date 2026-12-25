@@ -27,7 +27,7 @@ Al terminar vas a tener:
 
 Generalas con el generador de contraseñas de tu navegador o de tu gestor de contraseñas (40 caracteres, letras y números) y guardalas en el gestor:
 
-- **`ADMIN_CLAVE`**: la clave del panel de este servicio. Que sea **distinta** de la de `aparece-api`. **Mínimo 32 caracteres:** con una más corta el panel de reservas responde «ADMIN_CLAVE es corta…» y no abre (la misma clave se puede probar sin tope en `/api/acceso`, y acá decide en qué cuenta se cobran las señas).
+- **`ADMIN_CLAVE`**: la clave del panel de este servicio. Que sea **distinta** de la de `aparece-api`. **Mínimo 32 caracteres:** con una más corta el panel de reservas responde «ADMIN_CLAVE es corta…» y no abre (acá decide en qué cuenta se cobran las señas). Con 10 claves equivocadas en 15 minutos desde una conexión, esa conexión queda frenada: hay que esperar lo que dice el mensaje.
 - **`RESERVAS_CLAVE_CIFRADO`**: cifra los permisos de Mercado Pago de cada negocio. **Mínimo 32 caracteres.** Si la perdés o la cambiás, los negocios conectados quedan sin cobro y tienen que volver a conectar su Mercado Pago.
 
 ## 1. Base de datos aparte, en Neon
