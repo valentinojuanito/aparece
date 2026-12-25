@@ -33,6 +33,7 @@ app.add_middleware(
     allow_origins=config().cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[intentos.FRENADA],
 )
 
 

@@ -25,6 +25,8 @@ registro = logging.getLogger(__name__)
 
 MAXIMO = 10
 MINUTOS = 15
+# Va en el 429 de la clave: así una pantalla lo distingue de otro 429 (el límite de pedidos por minuto).
+FRENADA = "X-Clave-Frenada"
 
 
 class ClavesEquivocadas:
@@ -95,6 +97,6 @@ def controlar_clave(pedido: Request, dada: str | None, clave: str) -> None:
         raise HTTPException(
             429, "Hubo demasiados intentos con una clave equivocada. Esperá "
                  f"{minutos} {'minuto' if minutos == 1 else 'minutos'} y probá de nuevo.",
-            headers={"Retry-After": str(math.ceil(espera))})
+            headers={"Retry-After": str(math.ceil(espera)), FRENADA: "1"})
     if not correcta:
         raise HTTPException(401, "Clave incorrecta.")

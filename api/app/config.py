@@ -55,7 +55,7 @@ def config() -> Config:
         concurrencia=int(os.getenv("CONCURRENCIA", "4")),
         claude_modelo_contenidos=os.getenv("CLAUDE_MODELO_CONTENIDOS", "claude-sonnet-5-5"),
         cors_origins=_lista(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
-        admin_clave=os.getenv("ADMIN_CLAVE", ""),
+        admin_clave=os.getenv("ADMIN_CLAVE", "").strip(),  # el encabezado llega sin los espacios de los costados
         firma=os.getenv("FIRMA", "Valentino, de Aparecé"),
         contacto_whatsapp=os.getenv("CONTACTO_WHATSAPP", ""),
         precio_medicion=os.getenv("PRECIO_MEDICION", "$45.000"),
