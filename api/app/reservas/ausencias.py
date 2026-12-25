@@ -23,6 +23,7 @@ from sqlalchemy import select
 
 from . import disponibilidad, feriados, turnera
 from .agendas import fuentes
+from .bloqueos import con_lugar_para_otro
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste, _instante, es_id
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Excepcion, Negocio, Recurso, Reserva, Servicio
 from .reservas import _compartir_negocio, _tomar, _transaccion, _viva, ocupar_bloques, se_libero
@@ -522,6 +523,7 @@ def cargar(negocio_id: object, datos: AusenciaConTurnos, *, ahora: datetime | No
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         recurso = _recurso(s, negocio, datos.recurso_id) if datos.recurso_id is not None else None
         desde, hasta = _rato(datos)
+        con_lugar_para_otro(s, negocio, momento)
         s.add(Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
                         tipo="vacaciones" if recurso else "cierre", desde=desde, hasta=hasta, creado=momento,
                         rotulo=datos.rotulo or "", repite_cada=datos.repite_cada_dias, repite_hasta=datos.repite_hasta))
@@ -650,6 +652,7 @@ def hoy_no_llego(negocio_id: object, recurso_id: object = None, *, ahora: dateti
             Excepcion.negocio_id == negocio.id, de_quien, Excepcion.repite_cada == 0, Excepcion.desde <= momento,
             Excepcion.hasta >= hasta).order_by(Excepcion.desde, Excepcion.id)).first()
         if excepcion is None:
+            con_lugar_para_otro(s, negocio, momento)
             excepcion = Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
                                   tipo="vacaciones" if recurso else "cierre", desde=desde, hasta=hasta, creado=momento)
             s.add(excepcion)

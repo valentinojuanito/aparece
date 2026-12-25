@@ -664,3 +664,39 @@ def test_la_lista_de_ausencias_no_se_guarda_en_ningun_cache(negocio):
     r = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"])
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert r.json()["ausencias"][0]["rotulo"] == "vacaciones"
+
+
+def test_hay_un_tope_de_ausencias_y_dias_cerrados_por_negocio(negocio):
+    """Cada ausencia se vuelve a abrir en cada consulta de horarios, también las públicas: sin tope, quien tiene la
+    llave de una agenda (la del demo se muestra en las charlas) podría cargar miles."""
+    def guardadas() -> int:
+        with sesion() as s:
+            return s.scalar(select(func.count()).select_from(Excepcion).where(Excepcion.negocio_id == negocio["id"]))
+
+    de_antes = guardadas()
+    with sesion() as s:
+        # Una que ya pasó y una que se repetía y terminó no cuentan: no les queda nada por delante.
+        s.add(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(LUNES - timedelta(days=14), 0),
+                        hasta=ausencias._instante(LUNES - timedelta(days=13), 0)))
+        s.add(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(LUNES - timedelta(days=28), 180),
+                        hasta=ausencias._instante(LUNES - timedelta(days=28), 185), repite_cada=7,
+                        repite_hasta=LUNES - timedelta(days=7)))
+        s.add_all(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(MARTES, 180),
+                            hasta=ausencias._instante(MARTES, 185), repite_cada=7)
+                  for _ in range(bloqueos.TOPE_DE_CIERRES - 1))
+        s.commit()
+    _cargar(negocio, MARTES, hora_desde="03:00", hora_hasta="03:05", repite_cada_dias=7)  # la número 200 entra
+    lleno = guardadas()
+    assert lleno == de_antes + 2 + bloqueos.TOPE_DE_CIERRES
+    otra = negocio["cliente"].post(negocio["base"], headers=negocio["dueno"], json={
+        "desde": MIERCOLES.isoformat(), "hora_desde": "03:00", "hora_hasta": "03:05", "repite_cada_dias": 7})
+    assert otra.status_code == 409 and "máximo" in otra.json()["detail"]
+    hoy = negocio["cliente"].post(f"{negocio['base']}/hoy", json={}, headers=negocio["dueno"])
+    assert hoy.status_code == 409
+    with pytest.raises(reservas.TransicionInvalida):
+        bloqueos.cerrar(negocio["id"], desde=JUEVES, ahora=A.AHORA)
+    assert guardadas() == lleno
+    # Borrando una vuelve a haber lugar.
+    una = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"]).json()["ausencias"][0]["id"]
+    assert negocio["cliente"].post(f"{negocio['base']}/{una}/baja", headers=negocio["dueno"]).status_code == 200
+    _cargar(negocio, MIERCOLES, hora_desde="03:00", hora_hasta="03:05")

@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from . import disponibilidad
 from .disponibilidad import DIAS_SEMANA, DatoInvalido, NoExiste, es_id
@@ -40,6 +40,12 @@ RAROS = {
 }
 DIAS_DEL_HISTORIAL = 30
 DIAS_ADELANTE = 366
+# Cuántos cambios de horario «desde tal día» puede tener cargados un profesional para más adelante. Cada uno es una
+# semana entera que se guarda y se vuelve a leer: sin tope, se podrían apilar cientos.
+SEMANAS_POR_DELANTE = 12
+MUCHAS_SEMANAS = (f"Ese profesional ya tiene {SEMANAS_POR_DELANTE} cambios de horario cargados para más adelante, que es "
+                  "el máximo. Cargá este desde una fecha anterior (reemplaza a los que le siguen) o esperá a que "
+                  "empiece alguno.")
 DIAS_PARA_MIRAR = 30
 _MADRUGADA, _NOCHE = 6 * 60, 22 * 60
 _HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d|24:00")
@@ -417,6 +423,11 @@ def _anotar(s, negocio: Negocio, quien: str, tipo: str, resumen: str, momento: d
     ultimo = s.scalar(select(func.max(CambioDeTurnera.creado)).where(CambioDeTurnera.negocio_id == negocio.id))
     if ultimo is not None and ultimo >= momento:
         momento = ultimo + timedelta(microseconds=1)
+    if antes is not None:
+        # Se deshace solo el último cambio de horarios (_ultimo_de_horarios): la foto de los anteriores ya no sirve
+        # para nada, y guardarlas todas hace crecer el historial con cada cambio (cada foto trae todas las semanas).
+        s.execute(update(CambioDeTurnera).where(CambioDeTurnera.negocio_id == negocio.id,
+                                                CambioDeTurnera.antes.is_not(None)).values(antes=None))
     cambio = CambioDeTurnera(creado=momento, negocio_id=negocio.id, quien=quien, tipo=tipo, resumen=resumen[:400],
                              antes=json.dumps(antes) if antes is not None else None, raro=",".join(raros or ()))
     s.add(cambio)
@@ -442,6 +453,9 @@ def poner_reglas(s, recurso: Recurso, tramos: list[tuple[int, int, int]], desde:
         s.add_all(Regla(recurso_id=recurso.id, dia=dia, desde=d, hasta=h, vale_hasta=hasta) for dia, d, h in tramos)
         s.flush()
         return
+    antes_de_esta = {r.vale_desde for r in reglas if r.vale_desde is not None and hoy < r.vale_desde < desde}
+    if len(antes_de_esta) >= SEMANAS_POR_DELANTE:
+        raise DatoInvalido(MUCHAS_SEMANAS)
     for regla in reglas:
         if regla.vale_hasta is not None and regla.vale_hasta < desde:
             continue

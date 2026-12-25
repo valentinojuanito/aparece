@@ -641,3 +641,33 @@ def test_pegar_turnera_valida_el_json_con_formato_fijo(negocio):
     assert c.post(url, json={"texto": "lunes de 9 a 12", "turnera": pegada}, headers=negocio["dueno"]).status_code == 422
     assert c.post(url, json={"texto": "x" * 2001}, headers=negocio["dueno"]).status_code == 422
 
+
+
+def test_el_historial_guarda_una_sola_foto_y_hay_un_tope_de_semanas_para_mas_adelante(negocio):
+    """Cada cambio guardaba la foto entera del profesional (todas sus semanas) y las semanas «desde tal día» se
+    apilaban sin tope: con la llave de una agenda se hacía crecer el historial, y cada cambio costaba más."""
+    def fotos() -> int:
+        with sesion() as s:
+            return s.scalar(select(func.count()).select_from(CambioDeTurnera).where(CambioDeTurnera.antes.is_not(None)))
+
+    def proximas(recurso: str = "uno") -> int:
+        datos = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"]).json()
+        return len(next(p for p in datos["profesionales"] if p["id"] == negocio[recurso])["proximas"])
+
+    lunes = LUNES + timedelta(days=7)
+    for n in range(turnera.SEMANAS_POR_DELANTE):
+        _poner(negocio, "uno", _semana((0, "14:00", "16:00")) | {"vale_desde": (lunes + timedelta(days=7 * n)).isoformat()})
+    assert fotos() == 1  # solo la del último cambio, que es el único que se deshace
+    assert proximas() == turnera.SEMANAS_POR_DELANTE
+    una_mas = _semana((0, "14:00", "16:00")) | {
+        "vale_desde": (lunes + timedelta(days=7 * turnera.SEMANAS_POR_DELANTE)).isoformat()}
+    r = _poner(negocio, "uno", una_mas, estado=422)
+    assert "máximo" in r["detail"]
+    assert proximas() == turnera.SEMANAS_POR_DELANTE
+    # Lo que dice el mensaje es cierto: desde una fecha anterior entra, porque reemplaza a las que le siguen.
+    _poner(negocio, "uno", _semana((1, "10:00", "11:00")) | {"vale_desde": (lunes + timedelta(days=14)).isoformat()})
+    assert proximas() == 3 and fotos() == 1
+    # Y el otro profesional tiene su propio tope.
+    _poner(negocio, "dos", una_mas)
+    # Deshacer sigue andando con la única foto que queda.
+    assert negocio["cliente"].post(f"{negocio['base']}/deshacer", headers=negocio["dueno"]).status_code == 200
