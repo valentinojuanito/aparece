@@ -872,6 +872,28 @@ prueba("en 280 de ancho (un plegable cerrado) la barra y los precios entran", as
   await contexto.close();
 });
 
+// El número del informe llega en el link y lo puede escribir cualquiera: no tiene que poder llevar el pedido a otra
+// ruta de la API. Navegador aparte: acá los pedidos a la API se atajan y se anotan, no son una falla.
+prueba("el informe pide solo su propio número, aunque el link traiga «../»", async ({ lanzar, base }) => {
+  const navegador = await lanzar([]);
+  try {
+    for (const [id, esperada] of [["abc123def456", "/api/diagnosticos/abc123def456"], ["../../api/locales", "/api/diagnosticos/..%2F..%2Fapi%2Flocales"], ["a?b=c#d", "/api/diagnosticos/a%3Fb%3Dc%23d"]]) {
+      const pagina = await navegador.newPage();
+      const pedidas = [];
+      await pagina.route((url) => !url.href.startsWith(base), (ruta) => {
+        const url = new URL(ruta.request().url());
+        pedidas.push(url.pathname + url.search);
+        return ruta.fulfill({ status: 404, contentType: "application/json", body: '{"detail":"No existe ese diagnóstico"}' });
+      });
+      await pagina.goto(`${base}informe/?id=${encodeURIComponent(id)}`, { waitUntil: "networkidle" });
+      igual(pedidas, [esperada], `lo que pide el informe con ?id=${id}`);
+      await pagina.close();
+    }
+  } finally {
+    await navegador.close();
+  }
+});
+
 // --- Corrida ---
 
 const { chromium } = await cargarPlaywright();
