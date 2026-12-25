@@ -45,7 +45,7 @@ def _leer_csv(texto: str) -> dict:
     codigo = ('import { leerCsvDeTurnos } from "./app/reservar/_lib/csv-turnos.ts";'
               f'console.log(JSON.stringify(leerCsvDeTurnos({json.dumps(texto)}, [{{id: "paz", nombre: "Dra. Paz"}}])));')
     r = subprocess.run(["node", "--experimental-strip-types", "--input-type=module", "-e", codigo], cwd=WEB,
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
