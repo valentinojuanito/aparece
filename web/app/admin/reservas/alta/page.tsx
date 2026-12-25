@@ -44,11 +44,11 @@ export default function Pagina() {
 
   const alFallar = useCallback((e: unknown): string => {
     const f = e as FallaDelPanel;
-    if (f.estado === 401) {
+    if (f.estado === 401 || f.frenada) {
       // La clave no era: se borra y se vuelve a pedir. Lo cargado queda en el borrador.
       guardarClave("");
       setClave("");
-      setAvisoDeClave("La clave no es correcta.");
+      setAvisoDeClave(f.frenada ? f.message : "La clave no es correcta.");
     }
     return f instanceof FallaDelPanel ? f.message : PEDIDO;
   }, []);

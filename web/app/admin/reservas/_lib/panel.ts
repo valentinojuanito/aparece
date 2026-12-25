@@ -1,4 +1,4 @@
-import { API_RESERVAS, nadaSiSeMuda } from "../../../reservar/_lib/api";
+import { API_RESERVAS, claveFrenada, nadaSiSeMuda } from "../../../reservar/_lib/api";
 
 // El cliente del panel de reservas: manda la clave (X-Clave) solo a /api/reservas/admin y la guarda solo en
 // sessionStorage (se borra al cerrar la pestaña). Nunca va en la dirección ni en localStorage.
@@ -10,6 +10,7 @@ export class FallaDelPanel extends Error {
   constructor(
     public estado: number,
     mensaje: string,
+    public frenada = false,
   ) {
     super(mensaje);
   }
@@ -43,7 +44,7 @@ export async function pedir<T>(
     } catch {
       // sin cuerpo legible
     }
-    throw new FallaDelPanel(r.status, mensaje);
+    throw new FallaDelPanel(r.status, mensaje, claveFrenada(r));
   }
   return (await r.json()) as T;
 }

@@ -90,6 +90,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Pantallas de reservas en un celular (API interceptada)
         run: node scripts/probar-reservas.mjs
+      - name: La entrada al panel de siempre (/admin), con la API simulada
+        run: node scripts/probar-acceso.mjs
       # La web compilada con RESERVAS_WEB_URL en un dominio propio: sin el aviso «QR de prueba» y con los links viejos de
       # onrender.com redirigiendo. Después vuelve la compilación de siempre, para lo que sigue.
       - name: Con un dominio propio (otra compilación)

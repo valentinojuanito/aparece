@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { API_RESERVAS, conMayuscula, FORMA_ID, nadaSiSeMuda } from "../../_lib/api";
+import { API_RESERVAS, claveFrenada, conMayuscula, FORMA_ID, nadaSiSeMuda } from "../../_lib/api";
 import type { TurnoParaCargar } from "../../_lib/csv-turnos";
 import { IconoAlerta, IconoVolver } from "../../_lib/iconos";
 import { PasameTuHorario, type Asignado, type Borrador, type Pedido } from "../../_lib/pasame";
@@ -62,6 +62,7 @@ class FallaDeHorarios extends Error {
   constructor(
     public estado: number,
     mensaje: string,
+    public frenada = false,
   ) {
     super(mensaje);
   }
@@ -97,7 +98,7 @@ async function pedir(ruta: string, acceso: Acceso, metodo: "GET" | "POST" | "PUT
     } catch {
       // sin cuerpo legible
     }
-    throw new FallaDeHorarios(r.status, mensaje);
+    throw new FallaDeHorarios(r.status, mensaje, claveFrenada(r));
   }
   return r;
 }
@@ -182,7 +183,7 @@ function MisHorarios() {
   }, []);
 
   // Una llave o una clave que la API no acepta: se deja de usar y se pide entrar de nuevo.
-  const sinPermiso = useCallback(() => {
+  const sinPermiso = useCallback((f: FallaDeHorarios) => {
     setDatos(null);
     setPideClave(true);
     if (llave) {
@@ -191,7 +192,7 @@ function MisHorarios() {
     } else if (clave) {
       guardarClave("");
       setClave("");
-      setAviso("La clave no es correcta.");
+      setAviso(f.frenada ? f.message : "La clave no es correcta.");
     }
   }, [llave, clave]);
 
@@ -208,7 +209,7 @@ function MisHorarios() {
     } catch (e) {
       if (este !== ultimo.current) return;
       const f = e as FallaDeHorarios;
-      if (f.estado === 401) sinPermiso();
+      if (f.estado === 401 || f.frenada) sinPermiso(f);
       else if (f.estado === 404) setFalla("No encontramos ese negocio. Revisá que el link esté completo.");
       else setFalla(f.message);
     }
@@ -252,7 +253,7 @@ function MisHorarios() {
       return null;
     } catch (e) {
       const f = e as FallaDeHorarios;
-      if (f.estado === 401) sinPermiso();
+      if (f.estado === 401 || f.frenada) sinPermiso(f);
       return f.message;
     } finally {
       setOcupado(null);

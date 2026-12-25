@@ -8,6 +8,10 @@ export const API_RESERVAS = (
   "http://localhost:8000"
 ).replace(/\/+$/, "");
 
+/** El 429 de demasiadas claves equivocadas (api/app/intentos.py), y no el de muchos pedidos seguidos: esperar unos
+ * segundos no sirve, y la clave que se mandó quedó sin comprobar. */
+export const claveFrenada = (r: Response) => r.status === 429 && r.headers.has("X-Intentos-Agotados");
+
 // --- Tipos: espejo de lo que devuelve la API (api/app/reservas) ---
 
 export type FichaDelNegocio = {

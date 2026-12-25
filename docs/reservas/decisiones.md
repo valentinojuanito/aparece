@@ -2040,3 +2040,17 @@ Cinco mejoras chicas de texto, sin cambiar comportamiento: el mensaje del teléf
 ### Lo que se probó y anda bien
 
 Cancelar, mover y pasar a otro profesional a la vez sobre el mismo turno (queda un solo turno vivo); doble «Reservar» y doble «Cancelar»; fin de año, medianoche, 29 de febrero, servicios largos y una semana que empieza un miércoles; CSV con punto y coma, con BOM y con varios formatos de fecha.
+
+## Límite de intentos con la clave del panel (25/12/2026, rama `puente-intentos`)
+
+La clave del panel (`X-Clave`) no tenía un tope propio de intentos: la protegían su largo y el límite de pedidos por conexión. Ahora tiene uno, igual al que se sumó en `main`. Reemplaza lo que dicen las secciones de arriba sobre `/api/acceso` sin tope.
+
+- **10 claves equivocadas en 15 minutos por conexión; después, 429** con los minutos que faltan. Vale para todas las rutas con esa clave: el panel de siempre, el de reservas y la agenda abierta con la clave. Es una sola cuenta.
+- **Frenada, tampoco entra la clave correcta.** Si entrara, el límite no serviría.
+- **Por conexión y no entre todas.** Con un tope general, cualquiera podría gastarlo y dejar a Aparecé sin panel. El costo: quien comparte la conexión con Aparecé puede frenarla 15 minutos; se entra desde otra.
+- **La clave correcta y los pedidos sin clave no gastan intentos.** El demo se sigue viendo sin clave.
+- **La llave de la agenda del dueño no lleva este tope:** son 192 bits al azar y ya tiene el límite por conexión.
+- **El módulo recibe el control de la app** (`reservas.registrar(app, controlar_clave)`) porque no importa nada de afuera (regla 6). Por la misma regla, el código que reconoce la conexión está dos veces, en `app/ip_cliente.py` y en `reservas/limites.py`: un test mira que sean iguales.
+- **El 429 de la clave lleva `X-Intentos-Agotados`,** para que las pantallas no lo confundan con el de muchos pedidos seguidos. Vuelven a pedir la clave con el mensaje, no guardan una sin comprobar, y la carga de un CSV corta en el momento en vez de esperar.
+- **`ADMIN_CLAVE` se lee sin los espacios de los costados** también en el panel de siempre, como ya hacía este módulo.
+- La clave de 32 caracteres o más sigue siendo obligatoria.

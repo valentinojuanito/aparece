@@ -22,6 +22,10 @@ export function Acceso({ children }: { children: React.ReactNode }) {
         if (e instanceof ErrorApi && e.estado === 401) {
           guardarClave("");
           setEstado("pedir");
+        } else if (e instanceof ErrorApi && e.estado === 429) {
+          // Frenado por intentos fallidos: la clave guardada no se borra, puede ser la buena.
+          setError(e.message);
+          setEstado("pedir");
         } else {
           setEstado("sin_api");
         }
@@ -36,9 +40,11 @@ export function Acceso({ children }: { children: React.ReactNode }) {
     try {
       await api.acceso();
       setEstado("ok");
-    } catch {
+    } catch (e) {
       guardarClave("");
-      setError("Clave incorrecta.");
+      if (e instanceof ErrorApi && e.estado === 401) setError("Clave incorrecta.");
+      else if (e instanceof ErrorApi && e.estado === 429) setError(e.message);
+      else setError("No se pudo conectar con la API. Probá de nuevo en un minuto.");
     }
   }
 
@@ -62,7 +68,7 @@ export function Acceso({ children }: { children: React.ReactNode }) {
         placeholder="Clave"
         className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-marca focus:outline-none"
       />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <button className="w-full rounded-lg bg-marca px-4 py-2 font-semibold text-white">Entrar</button>
     </form>
   );

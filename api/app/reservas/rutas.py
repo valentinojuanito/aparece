@@ -14,7 +14,6 @@ Además, en routers aparte:
   el link de conexión, alguien podría conectar SU cuenta a un negocio ajeno y quedarse con las señas).
 """
 
-import hmac
 import html
 import logging
 import math
@@ -388,7 +387,7 @@ class ReservaDeLaWeb(ReservaPublica):
 
 
 @router.get("/negocios/{negocio_id}/agenda", response_model=agenda.Agenda, dependencies=[Depends(_limite_lectura)])
-def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "csv", "csv_ar"] = "json",
+def ver_agenda(request: Request, negocio_id: str, response: Response, formato: Literal["json", "csv", "csv_ar"] = "json",
                x_clave: str | None = Header(None, alias="X-Clave"),
                x_agenda: str | None = Header(None, alias="X-Agenda")):
     """Los turnos de hoy y mañana (Argentina) y los números del día, para la página /reservar/agenda (ver agenda.py).
@@ -407,7 +406,7 @@ def ver_agenda(negocio_id: str, response: Response, formato: Literal["json", "cs
         if x_agenda is not None:
             _solo_el_dueno(negocio_id, x_agenda)
         elif not sin_clave_alcanza:
-            _solo_admin(x_clave)
+            _solo_admin(request, x_clave)
             con_clave = True
         with reservas.errores_de_la_base():
             datos = agenda.ver(negocio_id, con_clave=con_clave, del_dueno=x_agenda is not None)
@@ -871,12 +870,12 @@ def cambiar_mi_link(negocio_id: str, response: Response, x_agenda: str | None = 
 # --- «Mis horarios»: la turnera, con la llave del dueño o con la clave del panel (turnera.py) ---
 
 
-def _dueno_o_aparece(negocio_id: str, x_agenda: str | None, x_clave: str | None) -> turnera.Quien:
+def _dueno_o_aparece(request: Request, negocio_id: str, x_agenda: str | None, x_clave: str | None) -> turnera.Quien:
     """Quién pide: el dueño (la llave de su link privado) o Aparecé (la clave del panel). Sin ninguna de las dos, 401."""
     if x_agenda is not None:
         _solo_el_dueno(negocio_id, x_agenda)
         return "dueno"
-    _solo_admin(x_clave)
+    _solo_admin(request, x_clave)
     return "aparece"
 
 
@@ -923,12 +922,12 @@ def _borrador(cuerpo: TextoDelHorario) -> turnera_texto.BorradorDeTurnera:
 
 @router.get("/negocios/{negocio_id}/agenda/horarios", response_model=turnera.MisHorarios,
             dependencies=[Depends(_limite_lectura)])
-def ver_mis_horarios(negocio_id: str, response: Response, x_agenda: str | None = Header(None, alias="X-Agenda"),
+def ver_mis_horarios(request: Request, negocio_id: str, response: Response, x_agenda: str | None = Header(None, alias="X-Agenda"),
                      x_clave: str | None = Header(None, alias="X-Clave")):
     """La turnera del negocio: la semana de cada profesional, lo que está cargado para más adelante, los días sueltos y
     el historial de cambios. Con la llave del dueño o la clave del panel."""
     try:
-        _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         response.headers["Cache-Control"] = "no-store"
         return turnera.ver(negocio_id)
     except reservas.ErrorDeConsulta as falla:
@@ -937,13 +936,13 @@ def ver_mis_horarios(negocio_id: str, response: Response, x_agenda: str | None =
 
 @router.put("/negocios/{negocio_id}/agenda/horarios/profesionales/{recurso_id}/semana", response_model=turnera.MisHorarios,
             dependencies=[Depends(_limite_escritura)])
-def cambiar_la_semana(negocio_id: str, recurso_id: str, datos: turnera.SemanaNueva,
+def cambiar_la_semana(request: Request, negocio_id: str, recurso_id: str, datos: turnera.SemanaNueva,
                       x_agenda: str | None = Header(None, alias="X-Agenda"),
                       x_clave: str | None = Header(None, alias="X-Clave")):
     """Cambia el horario semanal de un profesional, desde hoy o desde «vale_desde». No cancela ni mueve ningún turno ya
     dado: en «avisos» dice cuántos quedaron fuera del horario nuevo."""
     try:
-        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        quien = _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         return turnera.poner_semana(negocio_id, recurso_id, datos, quien=quien)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
@@ -951,13 +950,13 @@ def cambiar_la_semana(negocio_id: str, recurso_id: str, datos: turnera.SemanaNue
 
 @router.put("/negocios/{negocio_id}/agenda/horarios/profesionales/{recurso_id}/dias/{dia}",
             response_model=turnera.MisHorarios, dependencies=[Depends(_limite_escritura)])
-def poner_un_dia_suelto(negocio_id: str, recurso_id: str, dia: date, datos: turnera.DiaNuevo,
+def poner_un_dia_suelto(request: Request, negocio_id: str, recurso_id: str, dia: date, datos: turnera.DiaNuevo,
                         x_agenda: str | None = Header(None, alias="X-Agenda"),
                         x_clave: str | None = Header(None, alias="X-Clave")):
     """Ese día puntual, ese profesional atiende en ese horario: un día con otro horario, o uno que normalmente no
     atiende. Para no atender un día está «cerrar el día»."""
     try:
-        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        quien = _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         return turnera.poner_dia(negocio_id, recurso_id, dia, datos, quien=quien)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
@@ -965,12 +964,12 @@ def poner_un_dia_suelto(negocio_id: str, recurso_id: str, dia: date, datos: turn
 
 @router.post("/negocios/{negocio_id}/agenda/horarios/profesionales/{recurso_id}/dias/{dia}/baja",
              response_model=turnera.MisHorarios, dependencies=[Depends(_limite_escritura)])
-def quitar_un_dia_suelto(negocio_id: str, recurso_id: str, dia: date,
+def quitar_un_dia_suelto(request: Request, negocio_id: str, recurso_id: str, dia: date,
                          x_agenda: str | None = Header(None, alias="X-Agenda"),
                          x_clave: str | None = Header(None, alias="X-Clave")):
     """Saca el horario suelto de ese día: vuelve a valer el de la semana."""
     try:
-        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        quien = _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         return turnera.quitar_dia(negocio_id, recurso_id, dia, quien=quien)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
@@ -978,11 +977,11 @@ def quitar_un_dia_suelto(negocio_id: str, recurso_id: str, dia: date,
 
 @router.post("/negocios/{negocio_id}/agenda/horarios/confirmacion", response_model=turnera.MisHorarios,
              dependencies=[Depends(_limite_escritura)])
-def confirmar_la_turnera(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda"),
+def confirmar_la_turnera(request: Request, negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda"),
                          x_clave: str | None = Header(None, alias="X-Clave")):
     """El dueño confirma su primera turnera: queda «para revisar» y no se ofrece nada hasta que Aparecé la apruebe."""
     try:
-        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        quien = _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         return turnera.dar_por_lista(negocio_id, quien=quien)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
@@ -990,11 +989,11 @@ def confirmar_la_turnera(negocio_id: str, x_agenda: str | None = Header(None, al
 
 @router.post("/negocios/{negocio_id}/agenda/horarios/deshacer", response_model=turnera.MisHorarios,
              dependencies=[Depends(_limite_escritura)])
-def deshacer_el_ultimo_cambio(negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda"),
+def deshacer_el_ultimo_cambio(request: Request, negocio_id: str, x_agenda: str | None = Header(None, alias="X-Agenda"),
                               x_clave: str | None = Header(None, alias="X-Clave")):
     """Deshace el último cambio de horarios. Solo el último y una vez; 422 si no hay nada para deshacer."""
     try:
-        quien = _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        quien = _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         return turnera.deshacer(negocio_id, quien=quien)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
@@ -1002,12 +1001,12 @@ def deshacer_el_ultimo_cambio(negocio_id: str, x_agenda: str | None = Header(Non
 
 @router.post("/negocios/{negocio_id}/agenda/horarios/borrador", response_model=turnera_texto.BorradorDeTurnera,
              dependencies=[Depends(_limite_escritura)])
-def interpretar_un_horario(negocio_id: str, cuerpo: TextoDelHorario, response: Response,
+def interpretar_un_horario(request: Request, negocio_id: str, cuerpo: TextoDelHorario, response: Response,
                            x_agenda: str | None = Header(None, alias="X-Agenda"),
                            x_clave: str | None = Header(None, alias="X-Clave")):
     """«Pasame tu horario»: arma un borrador de turnera con el texto del negocio (o valida el JSON de «Pegar turnera»).
     No guarda nada, ni el texto: el borrador se dibuja y se publica recién al confirmar."""
-    _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+    _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
     response.headers["Cache-Control"] = "no-store"
     return _borrador(cuerpo)
 
@@ -1024,7 +1023,7 @@ def cargar_turnos_ya_dados(negocio_id: str, cuerpo: TurnosYaDados, request: Requ
     no entra no gasta lugares, y la espera que informa es la de la carga entera."""
     _pasar(limites.actuales().rest, request, 1 + (len(cuerpo.turnos) - 1) // FILAS_POR_PEDIDO)
     try:
-        _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        _dueno_o_aparece(request, negocio_id, x_agenda, x_clave)
         return bloqueos.ocupar_varios(negocio_id, [t.model_dump() for t in cuerpo.turnos])
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
@@ -1289,18 +1288,17 @@ PANEL_SIN_CONFIGURAR = ("El panel de reservas no abre: revisá ADMIN_CLAVE en el
                         "docs/reservas/deploy.md).")
 
 
-def _solo_admin(x_clave: str | None = Header(None, alias="X-Clave")) -> None:
+def _solo_admin(request: Request, x_clave: str | None = Header(None, alias="X-Clave")) -> None:
     clave = clave_admin()
-    # La misma clave se prueba sin tope en /api/acceso (el panel de siempre, fuera de este módulo): una clave corta se
-    # podría adivinar ahí y usar acá, donde decide en qué cuenta se cobran las señas. Con una larga al azar, no.
+    # Acá esta clave decide en qué cuenta se cobran las señas: tiene que ser larga y al azar. Los intentos fallidos se
+    # cuentan junto con los del panel de siempre, que usa la misma clave: lo hace quien registra el módulo (main.py).
     # A quien pregunta sin clave no se le dice si falta o si es corta: «es corta» le avisaría que vale la pena probar.
     # Cuál de las dos es queda en el log, para quien configura.
     if not clave or len(clave) < LARGO_MINIMO_CLAVE_ADMIN:
         registro.warning("Reservas: el panel no abre porque ADMIN_CLAVE %s", "falta" if not clave else
                          f"tiene menos de {LARGO_MINIMO_CLAVE_ADMIN} caracteres")
         raise HTTPException(503, PANEL_SIN_CONFIGURAR)
-    if not x_clave or not hmac.compare_digest(x_clave.encode(), clave.encode()):
-        raise HTTPException(401, "Clave incorrecta.")
+    request.app.state.controlar_clave(request, x_clave, clave)
 
 
 admin_router = APIRouter(prefix="/api/reservas/admin", tags=["reservas"], route_class=_Ruta,

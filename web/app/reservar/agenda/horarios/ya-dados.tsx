@@ -63,7 +63,8 @@ export function TurnosYaDados({
       try {
         return await subir(tanda);
       } catch (e) {
-        if ((e as { estado?: number }).estado !== 429 || intento >= ESPERAS_POR_TANDA) throw e;
+        const f = e as { estado?: number; frenada?: boolean };
+        if (f.estado !== 429 || f.frenada || intento >= ESPERAS_POR_TANDA) throw e;
         setSubiendo("Son muchos turnos juntos: esperamos unos segundos y seguimos solos…");
         await new Promise((listo) => setTimeout(listo, SEGUNDOS_DE_ESPERA * 1000));
       }
