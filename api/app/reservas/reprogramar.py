@@ -146,7 +146,10 @@ def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, c
         dia = inicio.astimezone(ZONA_HORARIA).date()
         if dia > hoy + timedelta(days=DIAS_ADELANTE):
             raise DatoInvalido(f"Un turno se cambia a un horario de los próximos {DIAS_ADELANTE} días.")
-        if not reservas._compartir_negocio(s, negocio.id):
+        # Desactivar un servicio toma la fila del negocio: lo que se leyó arriba pudo cambiar en esa espera (como en
+        # reservas.retener).
+        if not reservas._compartir_negocio(s, negocio.id) or \
+                not s.scalar(select(Servicio.activo).where(Servicio.id == servicio.id)):
             raise NoExiste("Ese horario ya no existe: pedí los horarios de nuevo.")
         # Primero se suelta el horario viejo: el nuevo puede pisarlo (el mismo turno, media hora más tarde). Si después
         # algo falla, la transacción se deshace entera y el turno queda como estaba.
@@ -181,7 +184,10 @@ def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, c
         # El código con el que se reservó sigue abriendo el turno, con el número viejo (que dice cuál es el nuevo) y
         # con el nuevo (reservas._con_el_codigo sigue la cadena): vence cuando termina el turno nuevo, no el de antes.
         # Con el link del negocio se suma el que armó la página.
-        accesos.guardar(s, nueva, codigo or codigo_nuevo, "web")
+        # El que armó la página del link no muestra los datos de la persona, y el turno al que se pase después con ese
+        # mismo código, tampoco.
+        con_la_persona = codigo is not None and not accesos.sin_la_persona(s)
+        accesos.guardar(s, nueva, codigo or codigo_nuevo, "web" if con_la_persona else accesos.SIN_LA_PERSONA)
         anteriores, anterior = [], vieja
         while anterior is not None and len(anteriores) < reservas.CADENA_MAXIMA:
             anteriores.append(anterior.id)

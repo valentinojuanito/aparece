@@ -73,6 +73,8 @@ Cada paso dice qué hacer y **qué tenés que ver**. Si algo no da, frená ahí,
 
 21 bis. **Conectar otra vez después de desconectar.** Pedí el link, aceptá y elegí el mismo calendario. **Ves:** en Google sigue habiendo un solo «Turnos de Aparecé», con los turnos de antes, y a los 4 minutos cada turno confirmado por venir está una sola vez. Si aparecen dos calendarios con ese nombre, anotalo (asunción 8).
 
+21 ter. **Dos negocios con la misma cuenta de Google.** Si tenés dos negocios de prueba, conectá los dos con la misma cuenta de Google y desconectá uno. **Ves:** el otro sigue conectado, ofrece horarios y no queda en pausa. Si queda en pausa, anotalo: hay que decidir qué se le dice a un dueño con dos locales.
+
 ### Apagado
 
 22. En Render, borrá `GOOGLE_RESERVAS_CLIENT_SECRET` y *Save and deploy*. **Ves:** el bloque «Conectar su Google Calendar» desaparece del panel y todo lo demás anda igual. Volvé a cargarla.

@@ -768,3 +768,24 @@ def test_un_pedido_para_una_mascota_no_ofrece_una_peluqueria_de_personas(red):
     assert [(o.nombre, o.servicio.nombre) for o in buscar("consulta para mi perro").opciones] == [
         ("Vete", "Consulta veterinaria")]
     assert [o.nombre for o in buscar("peluquería en palermo").opciones] == ["Pelu"]
+
+
+@pytest.mark.parametrize("pedido", [
+    {"que": "dentista el 31/12/9999"},
+    {"que": "dentista 25 de diciembre de 9999"},
+    {"que": "dentista", "desde": "9999-12-31", "hasta": "9999-12-31"},
+])
+def test_una_fecha_del_final_del_calendario_no_rompe_la_busqueda(cliente, monkeypatch, pedido):
+    """«dentista el 31/12/9999» daba 500: ese día no tiene día siguiente para sugerir. Ahora responde como cualquier
+    búsqueda sin turnos."""
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: A.AHORA)
+    with sesion() as s:
+        neg = A.negocio(s, id="uno", nombre="Uno")
+        A.recurso(s, neg, horario=((range(7), "9:00", "12:00"),))
+        A.servicio(s, neg, "Consulta", precio=1000)
+        s.commit()
+    monkeypatch.setattr(cliente._transport, "raise_server_exceptions", False)
+    r = cliente.post("/api/reservas/buscar", json=pedido)
+    assert r.status_code in (200, 422), r.text
+    if r.status_code == 200:
+        assert r.json()["opciones"] == []

@@ -18,14 +18,14 @@ Solo lo llaman las rutas de la agenda (con la llave del dueño) y el alta (con A
 from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 
 from . import disponibilidad, feriados
 from .disponibilidad import DatoInvalido, NoExiste, _instante, es_id
 from .modelos import (
     MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Bloqueo, Excepcion, FeriadoAbierto, Negocio, Recurso, Reserva, Servicio,
 )
-from .reservas import HorarioOcupado, _transaccion, _viva, ocupar_bloques, se_libero
+from .reservas import HorarioOcupado, TransicionInvalida, _transaccion, _viva, ocupar_bloques, se_libero
 from .textos import limpiar
 
 ROTULOS = ("whatsapp", "telefono", "mostrador")
@@ -272,6 +272,31 @@ def liberar(bloqueo_id: object, *, negocio_id: str) -> Hecho:
 # --- Cerrar y volver a abrir días ---
 
 
+# Cuántas ausencias y días cerrados con algo por delante puede tener un negocio. Cada una se vuelve a abrir en cada
+# consulta de horarios (también las públicas): sin tope, quien tiene la llave de una agenda la llenaría hasta frenar a
+# todos. Un consultorio no llega ni cerca.
+TOPE_DE_CIERRES = 200
+SIN_LUGAR_PARA_OTRO = (f"Ya hay {TOPE_DE_CIERRES} ausencias y días cerrados cargados para más adelante, que es el "
+                       "máximo. Borrá los que ya no valgan y cargá este de nuevo.")
+
+
+def con_lugar_para_otro(s, negocio: Negocio, momento: datetime, *, sin: str | None = None) -> None:
+    """TransicionInvalida si el negocio ya llegó al tope. Quien llama tomó la fila del negocio (FOR UPDATE): dos
+    pedidos a la vez no se pasan los dos. «sin»: la que se está editando, que no cuenta contra sí misma.
+
+    Cuenta lo mismo que lee una consulta de horarios de hoy en adelante (disponibilidad.cierres_entre): lo que no se
+    repite y no terminó antes de hoy, y lo que se repite mientras le pueda quedar una vez."""
+    hoy = momento.astimezone(ZONA_HORARIA).date()
+    vigente = or_(and_(Excepcion.repite_cada == 0, Excepcion.hasta > _instante(hoy, 0)),
+                  disponibilidad.repetida_vigente(hoy))
+    cuenta = select(func.count()).select_from(Excepcion).where(
+        Excepcion.negocio_id == negocio.id, Excepcion.tipo != "feriado", vigente)
+    if sin is not None:
+        cuenta = cuenta.where(Excepcion.id != sin)
+    if s.scalar(cuenta) >= TOPE_DE_CIERRES:
+        raise TransicionInvalida(SIN_LUGAR_PARA_OTRO)
+
+
 def anotar_cierre(s, negocio: Negocio, desde: date, hasta: date, momento: datetime,
                   recurso: Recurso | None = None) -> tuple[Excepcion, int]:
     """Anota el cierre de esos días (los dos incluidos) y devuelve también cuántos turnos quedan en pie adentro. Quien
@@ -281,6 +306,7 @@ def anotar_cierre(s, negocio: Negocio, desde: date, hasta: date, momento: dateti
     cierre = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio.id, de_quien, Excepcion.desde == inicio,
                                                Excepcion.hasta == fin, Excepcion.repite_cada == 0)).first()
     if cierre is None:
+        con_lugar_para_otro(s, negocio, momento)
         cierre = Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
                            tipo="vacaciones" if recurso else "cierre", desde=inicio, hasta=fin, creado=momento)
         s.add(cierre)

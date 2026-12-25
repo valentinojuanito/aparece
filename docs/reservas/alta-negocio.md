@@ -4,7 +4,7 @@ Guía para hacer el alta con el dueño al lado, en unos 10 minutos. No hace falt
 
 Vas a usar:
 
-- **La pantalla de alta:** `https://aparece-reservas-web.onrender.com/admin/reservas/alta/` (con el dominio propio, `https://reservas.aparece.com.ar/admin/reservas/alta/`). Pide la clave del panel, `ADMIN_CLAVE`. La clave queda solo en esa pestaña. **Nunca se la des a un negocio ni la escribas en su celular:** abre los datos de todos.
+- **La pantalla de alta:** `https://reservas.aparece.com.ar/admin/reservas/alta/` (la dirección vieja, `https://aparece-reservas-web.onrender.com/admin/reservas/alta/`, pasa sola a esta). Pide la clave del panel, `ADMIN_CLAVE`. La clave queda solo en esa pestaña. **Nunca se la des a un negocio ni la escribas en su celular:** abre los datos de todos.
 - **El celular del dueño**, para conectar su Mercado Pago y guardar su agenda.
 
 ## 1. Antes: qué pedirle al dueño

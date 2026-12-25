@@ -522,7 +522,7 @@ function PantallaDelTurno({
         <Dato nombre="Servicio" valor={`${d.servicio.nombre} (${duracion(d.servicio.duracion_minutos)})`} />
         <Dato nombre={d.reemplazada_por ? "Cuándo era" : "Cuándo"} valor={conMayuscula(cuando(d))} />
         <Dato nombre="Con" valor={d.recurso.nombre} />
-        <Dato nombre="A nombre de" valor={d.cliente.nombre} />
+        {d.cliente && <Dato nombre="A nombre de" valor={d.cliente.nombre} />}
         {d.servicio.precio !== null && <Dato nombre="Precio" valor={pesos(d.servicio.precio)} />}
         {sena > 0 && <Dato nombre="Seña" valor={`${pesos(sena)}${d.sena_pagada ? " (pagada)" : ""}`} />}
       </dl>

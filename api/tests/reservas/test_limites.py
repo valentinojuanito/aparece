@@ -115,6 +115,20 @@ def test_30_por_minuto_y_la_ventana_se_corre_sola():
     assert balde.pasar("a") == 0.0
 
 
+def test_un_pedido_que_pesa_como_varios_entra_entero_o_no_gasta_nada():
+    """La carga de muchas filas pesa como varios pedidos. Si no entra, no se lleva los lugares que quedaban (dejaría
+    sin poder cancelar a quien comparte la IP) y la espera que informa es la de la carga entera, no la de un lugar."""
+    reloj = [1000.0]
+    balde = PorMinuto(30, reloj=lambda: reloj[0])
+    assert [balde.pasar("a") for _ in range(27)] == [0.0] * 27
+    reloj[0] += 10
+    assert balde.pasar("a", 6) == pytest.approx(50)  # faltan 3 lugares: hay que esperar a que salgan 3 de los 27
+    assert [balde.pasar("a") for _ in range(3)] == [0.0] * 3  # los 3 que quedaban siguen ahí
+    reloj[0] += 50
+    assert balde.pasar("a", 6) == 0.0
+    assert PorMinuto(4).pasar("b", 100) == 0.0  # nunca pesa más que el límite entero: si no, no entraría jamás
+
+
 def test_inventar_ips_no_llena_la_memoria():
     balde = PorMinuto(1, tope_claves=100)
     for n in range(1000):

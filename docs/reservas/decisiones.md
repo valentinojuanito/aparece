@@ -1674,7 +1674,7 @@ No hay una tabla de borradores. La turnera vive en las tablas de siempre y `res_
 
 ### El historial y «Deshacer»
 
-`res_cambios_turnera` guarda cada cambio: quién (`dueno` o `aparece`), cuándo, el resumen que arma el código («Dra. Paz: lunes de 9 a 13, desde el jueves 17/12/2026») y una foto en JSON de cómo estaba ese profesional antes. Ningún texto lo escribe una persona.
+`res_cambios_turnera` guarda cada cambio: quién (`dueno` o `aparece`), cuándo, el resumen que arma el código («Dra. Paz: lunes de 9 a 13, desde el jueves 17/12/2026») y una foto en JSON de cómo estaba ese profesional antes. Ningún texto lo escribe una persona. **La foto se guarda solo en el último cambio** (es el único que se deshace); en los anteriores queda el resumen. Ver «Revisión de seguridad 2».
 
 - «Deshacer» es del último cambio de horarios y una sola vez. Deshacer no se deshace: se hace el cambio de nuevo. Un deshacer de varios pasos pedía decidir qué pasa con los cambios del medio, y nadie lo pidió.
 - El alta del panel también anota (como `aparece`) cuando cambia la semana de un profesional que ya existía, y no la pisa si no cambió: antes, guardar cualquier dato del negocio reescribía las reglas.
@@ -1981,3 +1981,36 @@ El recorrido y la tabla están en [`ensayo-enero.md`](ensayo-enero.md). Lo que s
 - **El ✘ de `api.reservas.aparece.com.ar` en `chequeo_render.py` no se da por bueno ni por malo:** la sesión no puede abrir esa dirección. Queda para que Valentino corra el chequeo desde su computadora.
 - **«Ocupar horario» ofrece la hora que ya empezó** (a las 17:52 ofrece 17:30 si el servicio termina después). Se miró y se dejó: es para anotar a quien ya está sentado.
 - **Arreglos:** «de el» → «del» en el WhatsApp de cambio; el cartel «Listo: tu turno pasó a este horario» se va cuando el turno se cancela; el guion con `reservas.aparece.com.ar`. Los dos de código, con su prueba.
+
+## Revisión de seguridad 2 (25/12/2026, rama `puente-seguridad-2`)
+
+Segunda pasada, sobre lo que entró después de la primera: el teléfono fuera del mail, Google Calendar, la turnera, las ausencias, reprogramar, el buscador y el ensayo. No suma funciones. `/security-review` no corre en este repositorio tal cual (compara contra una rama por defecto que acá no está y el cambio es muy grande), así que se revisó por zonas, cada una por separado: los links y códigos nuevos y dos cambios a la vez sobre el mismo turno; la agenda del dueño (ausencias, «Hoy no llego», «Ver teléfono», la turnera); los textos libres y «Avisar por WhatsApp»; y Google Calendar. Cada hallazgo se reprodujo con un test antes de tocar nada.
+
+No apareció nada de severidad alta. Con la llave de un negocio no se llega a nada de otro (19 rutas probadas sin llave y con la llave de otro negocio), todas las rutas nuevas tienen límite de pedidos, y sin las variables de Google el conector no hace ni una consulta a la base ni un pedido a Google.
+
+### Lo que se arregló (severidad media)
+
+- **El código que arma la página del link de cambio ya no muestra a la persona.** El link para cambiar un turno puede salir de la agenda del negocio, y la página que lo abre registra un código propio para ese turno. Con ese código, la consulta del turno devolvía el nombre completo (el teléfono y el email ya salían tapados), y más arriba dice que con la llave de la agenda no sale ningún dato de la persona. Ahora esos códigos se guardan con origen `cambio` y cualquier respuesta que se arme con uno trae `cliente` en `null`: consulta, cambio, cancelación y el pedido repetido de reservar. La marca se pone en `accesos.verificar`, el único lugar donde se acepta un código, para que ningún camino nuevo se la saltee. El código que recibió la persona (el de su navegador y el del mail) sigue mostrando todo, y si la persona misma mueve su turno, el código nuevo también.
+- **Tope de 200 ausencias y días cerrados por delante, por negocio** (`bloqueos.TOPE_DE_CIERRES`). No había tope, y cada una se vuelve a abrir en cada consulta de horarios, que es pública: con 10.000 cargadas, ver los horarios tardaba 0,7 segundos y la agenda del dueño más de 3. Cuentan las mismas que lee una consulta de horarios de hoy en adelante: las que no terminaron antes de hoy y las que se repiten mientras les pueda quedar una vez (hasta 14 días después de su último día); los feriados no cuentan. Las series que ya terminaron dejaron de leerse en cada consulta. Editar también mira el tope, y una ausencia de hoy con las horas ya pasadas no se carga («Ese horario de hoy ya pasó»): antes respondía «quedó cargada» y no aparecía en la lista. 200 es mucho más de lo que carga un consultorio en un año (vacaciones, congresos, un día por semana sin atender es una sola, repetida). Al llegar, se le dice que borre las que ya no usa.
+- **Hasta 12 cambios de horario «desde tal día» por profesional, y una sola foto en el historial** (`turnera.SEMANAS_POR_DELANTE`). Cada cambio guardaba la foto entera del profesional con todas sus semanas, y las semanas a futuro se apilaban sin tope: 180 cambios eran 28 MB y cada cambio nuevo tardaba más. La foto solo sirve para «Deshacer», que es del último cambio: al guardar uno nuevo se borran las fotos de los anteriores (el resumen queda). Un cambio con una fecha anterior reemplaza a los que le siguen, como siempre.
+- **Una agenda externa que no contesta ya no deja a todos esperándola.** Con Google colgado, cada pedido de horarios ocupaba un hilo del servidor hasta 12 segundos, y los horarios los pide cualquiera: con pocos pedidos por segundo se quedaban sin hilos todos los negocios. Después de una lectura que falló, por 15 segundos no se le pregunta de nuevo a esa agenda (`flujo.SEGUNDOS_SIN_MIRAR`); mientras tanto la respuesta es la de siempre cuando no se puede mirar: ningún horario y el aviso. Y hasta que esa primera lectura falla, solo 3 pedidos pueden estar esperando a la vez a la agenda de un mismo negocio (`flujo.LECTURAS_A_LA_VEZ`); el cuarto recibe el aviso sin esperar. Con la agenda sana una lectura tarda menos de un segundo y queda en la caché un minuto, así que un negocio no llega a tener 3 lecturas distintas a la vez. **El costo:** si Google vuelve a los 2 segundos, ese negocio sigue sin ofrecer horarios hasta 15 segundos. Hoy no hay ningún negocio con Google conectado en producción.
+
+### Lo que se arregló (severidad baja)
+
+- Si la persona pagó dos veces y canceló con el link, al anotar la devolución de un pago el otro dejaba de figurar en «Devolver la seña». Ahora queda pendiente.
+- La búsqueda periódica de pagos dejaba de mirar el link de un turno recién pagado que se movió.
+- Al mover un turno se vuelve a mirar que el servicio siga activo después de esperar al negocio, como al reservar.
+- «Desconectar Google Calendar» borra el permiso guardado aunque ya no se pueda descifrar (clave de cifrado cambiada o faltante). Antes respondía «desconectado» y lo dejaba en la base.
+- Una respuesta de Google sin la lista de ocupado de un calendario es una falla, no «todo libre».
+- Una fecha del final del calendario (31/12/9999) en el buscador daba error 500; ahora responde como cualquier búsqueda sin turnos.
+- Los puntos y la barra «anchos» (。 ． ｡ ／) se desarman en los mensajes igual que los comunes: un navegador también los lee como parte de una dirección.
+- La carga de turnos ya dados cuenta para el límite de pedidos según su tamaño: un pedido cada 50 filas (`rutas.FILAS_POR_PEDIDO`). Antes 150 altas pesaban como un pedido. Se cobra todo junto: una carga que no entra no gasta lugares, y la espera que informa es la de la carga entera. Un archivo de 1.000 filas (el máximo de la página, de a 100) gasta 20 de los 30 pedidos por minuto; si igual le toca esperar, la página espera sola y sigue desde donde iba.
+- Una ausencia que ya empezó no se puede correr para atrás al editarla.
+
+### Lo que se miró y se dejó
+
+- **Un pago nuevo sobre el link viejo de un turno que se movió** sigue quedando como «pago sin turno» en la reserva de antes, con su aviso al negocio. Se probó hacerlo seguir al turno nuevo y se volvió atrás: lo decide la sección «Reprogramar» de este archivo, y gana esa decisión.
+- **«Pasame tu horario» sigue con su tope de 2.000 caracteres.** Dentro del tope responde en menos de 100 ms; el análisis crece rápido con el largo, así que el tope no se sube sin medir de nuevo.
+- **El `state` de Google sigue atado al negocio y no a un navegador:** es lo que dice la sección de Google Calendar, y el link lo pide Aparecé con la clave del panel.
+- Lo que el buscador no entendió vuelve a quien buscó (`entendido.palabras`); no se guarda ni se anota en el log.
+

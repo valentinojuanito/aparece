@@ -295,7 +295,7 @@ def test_se_respeta_cuantos_dias_acepta_por_consulta(e):
     assert all(b[0] == a[1] + timedelta(days=1) for a, b in zip(tandas, tandas[1:]))
 
 
-def test_con_la_agenda_caida_ver_horarios_avisa_y_no_inventa(e, caplog):
+def test_con_la_agenda_caida_ver_horarios_avisa_y_no_inventa(e, caplog, monkeypatch):
     e.sim.caida = {"todo"}
     with caplog.at_level(logging.INFO):
         visto = libres(e)
@@ -310,8 +310,12 @@ def test_con_la_agenda_caida_ver_horarios_avisa_y_no_inventa(e, caplog):
     with sesion() as s:
         assert not s.scalars(select(Reserva)).all() and not s.scalars(select(Espera)).all()
     assert "secreto" not in caplog.text and "no contesta" not in caplog.text
-    # El error no queda guardado: cuando vuelve, vuelve.
+    # El error no queda guardado: cuando vuelve, vuelve. Como recién falló, por unos segundos no se le pregunta de
+    # nuevo (una agenda colgada no puede tener a todos los pedidos esperándola): mientras tanto, nada sin chequear.
     e.sim.caida = set()
+    assert horas(e) == []
+    ahora = flujo.time.monotonic()
+    monkeypatch.setattr(flujo.time, "monotonic", lambda: ahora + flujo.SEGUNDOS_SIN_MIRAR + 1)
     assert horas(e) == ["09:00", "09:30"]
     assert ficha.ver_negocio(e.id, ahora=AHORA).servicios[0].primer_horario_manana.inicio == bsas(LUNES, "9:00")
 

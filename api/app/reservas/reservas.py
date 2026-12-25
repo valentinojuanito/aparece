@@ -242,7 +242,9 @@ class ReservaPublica(BaseModel):
     inicio: datetime = Field(description="Cuándo empieza el turno, en hora de Argentina.")
     fin: datetime = Field(description="Cuándo termina el turno, en hora de Argentina.")
     dia_semana: str = Field(description="Día de la semana del inicio (lunes a domingo), ya calculado.")
-    cliente: ClienteDeLaReserva
+    cliente: ClienteDeLaReserva | None = Field(description="null si la reserva se abrió con el código que da el link que "
+                                                           "manda el negocio para mover un turno: con ese código "
+                                                           "no se ven los datos de la persona.")
     vence: datetime | None = Field(description="Hasta cuándo se guarda el lugar si falta pagar la seña, en hora de "
                                                "Argentina. null si no está retenida.")
     falta_pagar_sena: bool
@@ -478,8 +480,8 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     # Cancelada con el link todavía cobrando (Mercado Pago no se entera de la cancelación): se avisa que no lo pague.
     link_vivo = hasta if estado == "cancelada" and hasta is not None and hasta > momento else None
     recibe_codigo = avisos.recibe_codigo(reserva, negocio)
-    codigo_web = s.scalar(select(Acceso.id).where(Acceso.reserva_id == reserva.id, Acceso.origen == "web")
-                          .limit(1)) is not None
+    codigo_web = s.scalar(select(Acceso.id).where(Acceso.reserva_id == reserva.id,
+                                                  Acceso.origen.in_(("web", accesos.SIN_LA_PERSONA))).limit(1)) is not None
     # De la lista de espera (espera.py): mientras no se confirma, es una oferta. Si se tomó sin seña, el turno quedó en
     # otra reserva (la que hizo retener): quien tiene el código de la oferta tiene también el de esa.
     es_oferta = reserva.espera_id is not None and reserva.confirmada_en is None
@@ -497,8 +499,9 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
             duracion_minutos=(reserva.fin - reserva.inicio) // timedelta(minutes=1)),
         recurso=RecursoDelHorario(id=recurso.id, nombre=limpiar(recurso.nombre)),
         inicio=inicio, fin=reserva.fin.astimezone(ZONA_HORARIA), dia_semana=DIAS_SEMANA[inicio.weekday()],
-        cliente=ClienteDeLaReserva(nombre=limpiar(reserva.cliente_nombre), email=enmascarar_email(reserva.cliente_email),
-                                   telefono=enmascarar_telefono(reserva.cliente_telefono)),
+        cliente=None if accesos.sin_la_persona(s) else ClienteDeLaReserva(
+            nombre=limpiar(reserva.cliente_nombre), email=enmascarar_email(reserva.cliente_email),
+            telefono=enmascarar_telefono(reserva.cliente_telefono)),
         vence=vence, link_pago=link,
         falta_pagar_sena=estado == "retenida" and reserva.sena > 0 and reserva.sena_vista is None,
         pago_hasta=pago_hasta, oferta=es_oferta, oferta_tomada_en=tomada_en,
@@ -776,7 +779,9 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
                 if viva.id == oferta:
                     continue  # la oferta que se está tomando no es «la misma reserva»: es la que deja el lugar
                 if accesos.verificar(s, viva, codigo, momento) == "ok":
-                    otro_email = email is not None and email != viva.cliente_email
+                    # Con un código que no muestra a la persona, el aviso sale siempre que venga un email: si saliera
+                    # solo cuando no coincide, serviría para probar direcciones.
+                    otro_email = email is not None and (accesos.sin_la_persona(s) or email != viva.cliente_email)
                     return _publicar(s, viva, momento, ya_existia=True,
                                      aclaraciones=(AVISO_EMAIL_SIN_CAMBIAR,) if otro_email else ())
         recientes = s.scalars(select(Reserva).where(*mismo_horario, Reserva.creado > momento - retencion)
@@ -1677,6 +1682,9 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
                             .order_by(Pago.creado, Pago.id).limit(1))
             if otro is not None:
                 otro.estado = "aprobado"
+                # Si esta seña estaba en «Devolver la seña» (la persona canceló con el link del negocio), la otra, que
+                # el negocio todavía tiene, ocupa su lugar en esa lista.
+                otro.devolver_pedido = otro.devolver_pedido or pago.devolver_pedido
             elif reserva.estado == "confirmada" and reserva.inicio > momento:
                 avisos.anotar(s, reserva.negocio_id, "sena_devuelta", reserva_id=reserva.id,
                               mp_payment_id=mp_payment_id, ahora=momento)

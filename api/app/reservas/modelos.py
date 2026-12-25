@@ -722,7 +722,7 @@ class Acceso(Base):
     negocio_id: Mapped[str] = mapped_column(ForeignKey("res_negocios.id"))
     # sha256 en hexadecimal de «res_acceso|negocio|reserva|código».
     huella: Mapped[str] = mapped_column(String(64))
-    origen: Mapped[str] = mapped_column(String(10))  # web | mail
+    origen: Mapped[str] = mapped_column(String(10))  # web | mail | cambio (ver accesos.ORIGENES)
     vence: Mapped[datetime] = mapped_column(FechaUTC)
 
 

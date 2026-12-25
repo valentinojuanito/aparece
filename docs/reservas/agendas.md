@@ -177,6 +177,8 @@ Con eso, **el puente escribe en un calendario aparte, «Turnos de Aparecé»**, 
 
 - Un evento de todo el día ocupa todo el día, salvo que el dueño lo haya marcado «disponible». Los eventos repetidos y los de otra zona horaria ocupan según lo que dice Google: el puente no calcula repeticiones.
 - **Límite de uso:** si Google dice que se pasó (429 o 403 por cuota), se espera un segundo y se reintenta una vez; si sigue, no se le pregunta nada por 30 segundos y mientras tanto no se ofrece nada. No pone al negocio en pausa.
+- **Si no se pudo leer** (Google no contesta, o cualquier otra falla que no sea el permiso), por 15 segundos no se le vuelve a preguntar por ese negocio al mirar horarios (`flujo.SEGUNDOS_SIN_MIRAR`): los pedidos que lleguen en ese rato responden enseguida «no se pudo mirar» y no ofrecen nada. Es de cualquier agenda externa, no solo de Google. Y mientras una lectura está en curso, solo 3 pedidos esperan a la vez a la agenda de un mismo negocio (`flujo.LECTURAS_A_LA_VEZ`): el que sigue responde «no se pudo mirar» sin esperar. Reservar y confirmar no pasan por este freno: ahí siempre se le pregunta a la agenda.
+- **Una respuesta de ocupado/libre sin la lista de ocupado** de un calendario se toma como falla, no como «todo libre».
 - **Un 403 del proyecto de Aparecé** (la API de Calendar apagada en la consola, la facturación) no es un permiso perdido: se trata como «Google no responde». Cualquier otro 403 sí pone al negocio en pausa por permiso.
 - Cada llamada, con sus reintentos, termina en menos de 20 segundos.
 

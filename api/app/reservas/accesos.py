@@ -27,7 +27,10 @@ from .modelos import Acceso, CodigoDeEspera, Reserva
 
 LARGO = 32
 _FORMA = re.compile(r"[A-Za-z0-9_-]{%d}" % LARGO)
-ORIGENES = ("web", "mail")
+# «cambio» es el código que arma la página del link que manda el negocio para mover un turno (reprogramar.py): ese link
+# sale de la agenda del dueño, así que lo que se abre con ese código va sin los datos de la persona.
+ORIGENES = ("web", "mail", "cambio")
+SIN_LA_PERSONA = "cambio"
 
 MAL_FORMADO = (f"El código para ver y cancelar tiene {LARGO} letras, números, guiones o guiones bajos: copialo tal "
                "cual del link o del mail.")
@@ -92,17 +95,32 @@ def extender(s, reserva_ids: list[str], vence: datetime) -> None:
                   .execution_options(synchronize_session=False))
 
 
+_ABIERTA_SIN_LA_PERSONA = "res_sin_la_persona"  # en Session.info
+
+
 def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:
     """«ok» si el código es de esta reserva y no venció, «vencido» si es de esta reserva pero ya terminó el turno, «no»
-    si no es de esta reserva. Se compara cada huella en tiempo constante."""
+    si no es de esta reserva. Se compara cada huella en tiempo constante.
+
+    Si el código que vale es de los que no muestran a la persona (SIN_LA_PERSONA), la sesión queda marcada: todo lo
+    que se responda en esa transacción va sin el nombre, el teléfono ni el email (sin_la_persona, que mira
+    reservas._publicar). Se marca acá, donde se mira el código, para que ningún camino que lo acepte se lo saltee."""
     buscada = huella(reserva.negocio_id, reserva.id, codigo).encode()
     resultado = "no"
-    for guardada, vence in s.execute(select(Acceso.huella, Acceso.vence).where(Acceso.reserva_id == reserva.id)):
+    for guardada, vence, origen in s.execute(select(Acceso.huella, Acceso.vence, Acceso.origen)
+                                             .where(Acceso.reserva_id == reserva.id)):
         if hmac.compare_digest(guardada.encode(), buscada):
             if vence > momento:
+                if origen == SIN_LA_PERSONA:
+                    s.info[_ABIERTA_SIN_LA_PERSONA] = True
                 return "ok"
             resultado = "vencido"
     return resultado
+
+
+def sin_la_persona(s) -> bool:
+    """¿En esta transacción se aceptó un código de los que no muestran los datos de la persona?"""
+    return bool(s.info.get(_ABIERTA_SIN_LA_PERSONA))
 
 
 # --- El código para confirmar una espera de la lista ---

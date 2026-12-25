@@ -11,7 +11,7 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.db import sesion
 from app.reservas import (
@@ -20,6 +20,7 @@ from app.reservas import (
 )
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id, horarios_libres
 from app.reservas.modelos import Acceso, Bloque, Envio, LinkDeCambio, Negocio, Pago, Recurso, Reserva, Servicio
+from app.reservas.pagos import flujo
 from app.reservas.reservas import HorarioOcupado, TransicionInvalida
 
 from . import ayudas as A
@@ -231,6 +232,52 @@ def test_un_pago_no_confirma_dos_turnos(n):
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(Pago).where(Pago.estado == "aprobado")) == 1
         assert s.scalar(select(func.count()).select_from(Reserva).where(Reserva.estado == "confirmada")) == 1
+
+
+def test_la_busqueda_de_pagos_sigue_mirando_el_link_de_un_turno_recien_pagado_que_se_movio(n, monkeypatch):
+    """El pago pasa a la reserva nueva, pero el link de pago es de la primera y todavía cobra: si alguien lo paga de
+    nuevo y el aviso de Mercado Pago se pierde, la búsqueda periódica es la única que lo encuentra."""
+    miradas = []
+    monkeypatch.setattr(flujo.proveedores.el("mercadopago").__class__, "permiso_para_cobrar", lambda *a, **k: None)
+    monkeypatch.setattr(flujo, "_buscar_pagos_de", lambda reserva_id, *a: miradas.append(reserva_id) or (0, False))
+    vieja = turno(n, pago=None)
+    assert reservas.guardar_link(vieja, preference_id="pref-1", link="https://mp.ejemplo/1")
+    assert reservas.registrar_pago(vieja, "mp-1", monto=5000, pagado=AHORA, ahora=AHORA) == "confirmada"
+    flujo._conciliar(lambda: AHORA)
+    assert miradas == [vieja]
+    miradas.clear()
+    nueva = cambiar(n, vieja, JUEVES, "11:00").reserva_id
+    assert pagos_de(nueva) == [("aprobado", "mp-1")]
+    flujo._conciliar(lambda: AHORA)
+    assert miradas == [vieja]  # con el número de la primera, que es el del link
+
+
+def test_si_pago_dos_veces_y_cancela_con_el_link_devolver_una_deja_la_otra_en_los_pendientes(n):
+    reserva = turno(n, MARTES, "9:00")
+    assert reservas.registrar_pago(reserva, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_doble"
+    assert _cancelar_con_link(n, reserva, _llave_del_aviso(n, reserva)).status_code == 200
+    assert reservas.anotar_devolucion(reserva, "mp-1", ahora=AHORA) is True  # el negocio devolvió una de las dos
+    assert sorted(pagos_de(reserva)) == [("aprobado", "mp-2"), ("devuelto", "mp-1")]  # la otra la tiene todavía
+    pendientes = agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones
+    assert [d.monto for d in pendientes] == [5000]
+    assert reservas.anotar_devolucion(reserva, "mp-2", ahora=AHORA) is True
+    assert agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones == []
+
+
+def test_no_se_pasa_un_turno_a_un_servicio_que_desactivaron_mientras_se_esperaba_al_negocio(n, monkeypatch):
+    """Desactivar un servicio toma la fila del negocio: reprogramar espera esa fila y vuelve a mirar, como retener."""
+    vieja = turno(n, servicio="sin_sena")
+    esperar = reservas._compartir_negocio
+
+    def y_mientras_lo_desactivan(s, negocio_id):
+        s.execute(update(Servicio).where(Servicio.negocio_id == negocio_id).values(activo=False))
+        return esperar(s, negocio_id)
+
+    monkeypatch.setattr(reservas, "_compartir_negocio", y_mientras_lo_desactivan)
+    with pytest.raises(NoExiste):
+        cambiar(n, vieja, JUEVES, "11:00", servicio="sin_sena")
+    monkeypatch.undo()
+    assert en_base(vieja).estado == "confirmada" and en_base(vieja).reemplazada_por is None
 
 
 def test_un_turno_con_sena_que_se_mueve_dos_veces_lleva_el_pago_una_vez_cada_vez(n):
@@ -870,6 +917,50 @@ def test_las_respuestas_del_link_del_negocio_no_traen_ningun_dato_de_la_persona(
         for dato in ("Juana", "Realdeverdad", "Pedro", "Tambienreal", "1234", "5678", "4444"):
             assert dato not in respuesta.text
     assert cambiada.json()["cliente"] is None and cancelada.json()["cliente"] is None
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_el_codigo_que_arma_la_pagina_del_link_abre_el_turno_sin_los_datos_de_la_persona(n, demo):
+    """Quien tiene la llave de la agenda puede armarse ese link y elegir el código: con ese código el turno se ve y se
+    cancela, pero sin el nombre, el teléfono ni el email. El demo importa más: su agenda se muestra en las charlas."""
+    with sesion() as s:
+        s.get(Negocio, n["id"]).demo = demo
+        s.commit()
+    vieja = turno(n, MARTES, "9:00", servicio="sin_sena", nombre="Juana Realdeverdad", telefono="11 4444-1234")
+    nueva = _cambiar_con_link(n, vieja, _llave_del_aviso(n, vieja), JUEVES, "11:00", servicio="sin_sena")
+    nueva = nueva.json()["reserva_id"]
+    for reserva in (vieja, nueva):
+        r = n["cliente"].post(f"/api/reservas/reservas/{reserva}/consulta", json={"codigo": NUEVO_COD})
+        if reserva == vieja:
+            assert r.status_code == 404  # ese código es del turno nuevo
+            continue
+        assert r.status_code == 200 and r.json()["cliente"] is None, r.text
+        for dato in ("Juana", "Realdeverdad", "1234", "4444"):
+            assert dato not in r.text
+    # Tampoco «reservando de nuevo» ese horario con el código: es el pedido repetido, que devuelve la reserva que hay.
+    repetido = n["cliente"].post("/api/reservas/reservas", json={
+        "horario_id": horario(n, JUEVES, "11:00", servicio="sin_sena"), "nombre": "Otro Nombre",
+        "telefono": "11 6666-7777", "codigo": NUEVO_COD})
+    assert repetido.status_code == 200 and repetido.json()["reserva_id"] == nueva and repetido.json()["cliente"] is None
+    assert "Realdeverdad" not in repetido.text and "1234" not in repetido.text
+    # Ni sirve para probar direcciones: con un email en el pedido, el aviso sale igual, sea o no el de la persona.
+    with sesion() as s:
+        s.execute(update(Reserva).where(Reserva.id == nueva).values(cliente_email="juana@ejemplo.com"))
+        s.commit()
+    con_email = [n["cliente"].post("/api/reservas/reservas", json={
+        "horario_id": horario(n, JUEVES, "11:00", servicio="sin_sena"), "nombre": "Otro Nombre",
+        "telefono": "11 6666-7777", "codigo": NUEVO_COD, "email": email}).json()["avisos"]
+        for email in ("juana@ejemplo.com", "otra@ejemplo.com")]
+    assert con_email[0] == con_email[1] != []
+    # El código con el que reservó la persona sigue mostrando sus datos, que son de ella.
+    assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=AHORA).cliente.nombre == "Juana Realdeverdad"
+    # Con el código del link también se puede usar el cambio de la persona: el turno al que pasa sigue sin sus datos.
+    tercera = cambiar(n, nueva, VIERNES, "9:00", servicio="sin_sena", codigo=NUEVO_COD)
+    assert tercera.cliente is None
+    assert reservas.ver_reserva(tercera.reserva_id, None, codigo=NUEVO_COD, ahora=AHORA).cliente is None
+    assert reservas.ver_reserva(tercera.reserva_id, None, codigo=COD, ahora=AHORA).cliente.nombre == "Juana Realdeverdad"
+    cancelada = reservas.cancelar(tercera.reserva_id, codigo=NUEVO_COD, ahora=AHORA)
+    assert cancelada.estado == "cancelada" and cancelada.cliente is None
 
 
 def test_un_turno_que_se_paso_de_horario_cuenta_una_sola_vez_para_el_tope_sin_sena(n, monkeypatch):

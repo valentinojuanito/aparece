@@ -51,8 +51,8 @@ Cerrá con: «Es un consultorio de demostración, con datos inventados. Con un n
 En la compu, cada cosa en su pestaña:
 1. Claude, con un chat nuevo y el conector «Aparecé reservas» prendido (deploy.md, paso 6).
 2. El video del pago real (ver abajo), listo para darle play.
-3. La página para compartir: `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo`.
-4. La agenda: `https://aparece-reservas-web.onrender.com/reservar/agenda/?n=consultorio-demo`.
+3. La página para compartir: `https://reservas.aparece.com.ar/reservar/compartir/?n=consultorio-demo`.
+4. La agenda: `https://reservas.aparece.com.ar/reservar/agenda/?n=consultorio-demo`.
 
 En el celular: la cámara, para el QR.
 
@@ -79,7 +79,7 @@ Para mostrar que la persona no tiene que conocer el negocio: le dice al asistent
 **3. Reservar la que elija (20 s).** *«Reservame en el más barato, en el primer horario. Me llamo Juana Prueba, mi teléfono es 221 555-0101.»* Claude lee la política de cancelación de ese consultorio y reserva.
 > «Y reserva ahí mismo, con el horario real de ese consultorio. Si pide seña, me da el link para pagarla con el Mercado Pago del negocio.»
 
-Lo mismo en la web, sin asistente: `https://aparece-reservas-web.onrender.com/reservar/buscar/`, con «limpieza dental demo» en «¿Qué servicio buscás?».
+Lo mismo en la web, sin asistente: `https://reservas.aparece.com.ar/reservar/buscar/`, con «limpieza dental demo» en «¿Qué servicio buscás?».
 
 - **Claude busca un negocio por el nombre en vez de comparar.** Decile: *«No conozco ninguno: buscame turnos en los que haya»*.
 - **No aparece nada.** Fijate que el pedido diga «demo» y que el día tenga atención: los tres atienden de lunes a viernes; el sábado a la tarde, el domingo y los feriados no hay turnos, y el buscador lo dice y sugiere otro día.
@@ -89,7 +89,7 @@ Lo mismo en la web, sin asistente: `https://aparece-reservas-web.onrender.com/re
 El paso 2 usa un video del pago de verdad, porque en vivo no se paga. Se graba una vez, con el celular grabando la pantalla:
 
 1. Seguí deploy.md, paso 9, «Con un pago real chico»: el Consultorio Demo cobra con una cuenta de Mercado Pago que no sea la de Aparecé, y la seña baja a un monto chico.
-2. Reservá una *Consulta* desde `https://aparece-reservas-web.onrender.com/reservar/?n=consultorio-demo` en el celular, pagá la seña y esperá a que la pantalla diga que la seña está paga. Grabá todo, de la reserva a la confirmación.
+2. Reservá una *Consulta* desde `https://reservas.aparece.com.ar/reservar/?n=consultorio-demo` en el celular, pagá la seña y esperá a que la pantalla diga que la seña está paga. Grabá todo, de la reserva a la confirmación.
 3. Recortalo a 20 o 25 segundos. Devolvé la plata desde la cuenta que cobró.
 4. Volvé el demo a seña simulada (abajo).
 
@@ -100,7 +100,7 @@ Después de grabar el pago, para que nadie pague de verdad en una demo:
 1. **Desconectá el Mercado Pago del Consultorio Demo** cuando no haya señas en curso: en `/docs`, **DELETE `/api/reservas/admin/negocios/consultorio-demo/mercadopago`** con la `ADMIN_CLAVE` (deploy.md, paso 5). Si la respuesta dice que quedaron links abiertos, esperá a la hora que dice.
 2. **En Render, sacá `RESERVAS_DEMO_COBRA`** del servicio `aparece-reservas-api` (y `MP_RESERVAS_TOKENS_DE_PRUEBA`, si estaba). *Save and deploy*.
 3. **Si bajaste la seña a $500**, vuelve sola a $5.000 al publicar el paso 2 (lo hace la semilla cuando `RESERVAS_DEMO_COBRA` no está). Si la bajaste a otro monto, en Neon: `UPDATE res_servicios SET sena = 5000 WHERE id = 'demo-consulta';`.
-4. **Comprobalo:** `python scripts/chequeo_render.py --url https://aparece-reservas-api.onrender.com` tiene que decir «El demo cobra de verdad: no». En la página para reservar, la *Consulta* dice «seña $5.000 (simulada)».
+4. **Comprobalo:** `python scripts/chequeo_render.py --url https://api.reservas.aparece.com.ar --web https://reservas.aparece.com.ar` tiene que decir «El demo cobra de verdad: no». En la página para reservar, la *Consulta* dice «seña $5.000 (simulada)».
 
 La **Estética Demo** no cobra nunca, aunque `RESERVAS_DEMO_COBRA` esté prendida o alguien le conecte un Mercado Pago: sirve para mostrar la seña simulada sin tocar nada.
 
