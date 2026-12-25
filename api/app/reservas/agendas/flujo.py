@@ -91,6 +91,10 @@ PROPIA = Mirada()
 # lectura que falló no se le vuelve a preguntar a esa agenda durante este rato: los que lleguen mientras tanto reciben
 # enseguida «no se pudo mirar» (nunca horarios sin chequear). Reservar y confirmar no pasan por este freno.
 SEGUNDOS_SIN_MIRAR = 15.0
+# Y mientras la primera lectura todavía no falló, cuántos pedidos pueden estar esperando a la vez a la agenda de un
+# mismo negocio: el que sigue recibe «no se pudo mirar» sin esperar. Con la agenda sana una lectura tarda menos de un
+# segundo y lo leído queda en la caché: un negocio no llega a tener tantas lecturas distintas a la vez.
+LECTURAS_A_LA_VEZ = 3
 
 
 class _Cache:
@@ -102,6 +106,7 @@ class _Cache:
         self._dias: dict[str, dict[tuple[str, date], tuple[float, frozenset]]] = {}
         self._versiones: dict[str, int] = {}
         self._frenos: dict[str, float] = {}  # negocio → hasta cuándo no se le pregunta de nuevo a su agenda
+        self._leyendo: dict[str, int] = {}  # negocio → cuántos pedidos le están preguntando ahora
 
     def leer(self, negocio_id: str, servicio_id: str, dias: list[date]) -> dict[date, frozenset]:
         desde = time.monotonic() - SEGUNDOS_DE_CACHE
@@ -135,9 +140,23 @@ class _Cache:
         with self._candado:
             self._frenos[negocio_id] = time.monotonic() + SEGUNDOS_SIN_MIRAR
 
-    def frenada(self, negocio_id: str) -> bool:
+    def entrar(self, negocio_id: str) -> bool:
+        """¿Se le puede preguntar ahora a la agenda de ese negocio? Si sí, queda anotado: después va salir()."""
         with self._candado:
-            return self._frenos.get(negocio_id, 0) > time.monotonic()
+            if self._frenos.get(negocio_id, 0) > time.monotonic():
+                return False
+            if self._leyendo.get(negocio_id, 0) >= LECTURAS_A_LA_VEZ:
+                return False
+            self._leyendo[negocio_id] = self._leyendo.get(negocio_id, 0) + 1
+            return True
+
+    def salir(self, negocio_id: str) -> None:
+        with self._candado:
+            quedan = self._leyendo.get(negocio_id, 0) - 1
+            if quedan > 0:
+                self._leyendo[negocio_id] = quedan
+            else:
+                self._leyendo.pop(negocio_id, None)
 
 
 _cache = _Cache()
@@ -201,12 +220,16 @@ def mirar(negocio: Negocio, servicio: Servicio, desde: date, hasta: date, *, aho
             por_dia = {} if fresco and not provisionales else _cache.leer(negocio.id, servicio.id, dias)
             faltan = [dia for dia in dias if dia not in por_dia]
             if faltan:
-                if not fresco and _cache.frenada(negocio.id):
-                    raise AgendaCaida(_CAIDA)  # recién falló: no se le pregunta de nuevo todavía
-                # Lo que venció hace un rato y sigue anotado afuera taparía un horario que ya está libre.
-                soltar_pendientes(negocio.id, ahora=ahora)
-                preguntando = True
-                por_dia |= _leer(agenda, conexion, negocio, servicio, faltan, ahora)
+                if not fresco and not _cache.entrar(negocio.id):
+                    raise AgendaCaida(_CAIDA)  # recién falló, o ya hay varios esperándola: no se le pregunta ahora
+                try:
+                    # Lo que venció hace un rato y sigue anotado afuera taparía un horario que ya está libre.
+                    soltar_pendientes(negocio.id, ahora=ahora)
+                    preguntando = True
+                    por_dia |= _leer(agenda, conexion, negocio, servicio, faltan, ahora)
+                finally:
+                    if not fresco:
+                        _cache.salir(negocio.id)
     except AgendaCaida as error:
         if preguntando and not isinstance(error, AgendaSinPermiso):
             _cache.frenar(negocio.id)

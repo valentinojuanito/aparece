@@ -280,14 +280,20 @@ SIN_LUGAR_PARA_OTRO = (f"Ya hay {TOPE_DE_CIERRES} ausencias y días cerrados car
                        "máximo. Borrá los que ya no valgan y cargá este de nuevo.")
 
 
-def con_lugar_para_otro(s, negocio: Negocio, momento: datetime) -> None:
+def con_lugar_para_otro(s, negocio: Negocio, momento: datetime, *, sin: str | None = None) -> None:
     """TransicionInvalida si el negocio ya llegó al tope. Quien llama tomó la fila del negocio (FOR UPDATE): dos
-    pedidos a la vez no se pasan los dos."""
+    pedidos a la vez no se pasan los dos. «sin»: la que se está editando, que no cuenta contra sí misma.
+
+    Cuenta lo mismo que lee una consulta de horarios de hoy en adelante (disponibilidad.cierres_entre): lo que no se
+    repite y no terminó antes de hoy, y lo que se repite mientras le pueda quedar una vez."""
     hoy = momento.astimezone(ZONA_HORARIA).date()
-    por_delante = or_(and_(Excepcion.repite_cada == 0, Excepcion.hasta > momento),
-                      and_(Excepcion.repite_cada > 0, or_(Excepcion.repite_hasta.is_(None), Excepcion.repite_hasta >= hoy)))
-    if s.scalar(select(func.count()).select_from(Excepcion).where(
-            Excepcion.negocio_id == negocio.id, Excepcion.tipo != "feriado", por_delante)) >= TOPE_DE_CIERRES:
+    vigente = or_(and_(Excepcion.repite_cada == 0, Excepcion.hasta > _instante(hoy, 0)),
+                  disponibilidad.repetida_vigente(hoy))
+    cuenta = select(func.count()).select_from(Excepcion).where(
+        Excepcion.negocio_id == negocio.id, Excepcion.tipo != "feriado", vigente)
+    if sin is not None:
+        cuenta = cuenta.where(Excepcion.id != sin)
+    if s.scalar(cuenta) >= TOPE_DE_CIERRES:
         raise TransicionInvalida(SIN_LUGAR_PARA_OTRO)
 
 

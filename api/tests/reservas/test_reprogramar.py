@@ -943,6 +943,15 @@ def test_el_codigo_que_arma_la_pagina_del_link_abre_el_turno_sin_los_datos_de_la
         "telefono": "11 6666-7777", "codigo": NUEVO_COD})
     assert repetido.status_code == 200 and repetido.json()["reserva_id"] == nueva and repetido.json()["cliente"] is None
     assert "Realdeverdad" not in repetido.text and "1234" not in repetido.text
+    # Ni sirve para probar direcciones: con un email en el pedido, el aviso sale igual, sea o no el de la persona.
+    with sesion() as s:
+        s.execute(update(Reserva).where(Reserva.id == nueva).values(cliente_email="juana@ejemplo.com"))
+        s.commit()
+    con_email = [n["cliente"].post("/api/reservas/reservas", json={
+        "horario_id": horario(n, JUEVES, "11:00", servicio="sin_sena"), "nombre": "Otro Nombre",
+        "telefono": "11 6666-7777", "codigo": NUEVO_COD, "email": email}).json()["avisos"]
+        for email in ("juana@ejemplo.com", "otra@ejemplo.com")]
+    assert con_email[0] == con_email[1] != []
     # El código con el que reservó la persona sigue mostrando sus datos, que son de ella.
     assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=AHORA).cliente.nombre == "Juana Realdeverdad"
     # Con el código del link también se puede usar el cambio de la persona: el turno al que pasa sigue sin sus datos.

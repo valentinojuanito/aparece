@@ -7,6 +7,7 @@ Ningún test sale a internet: sin el fixture «google», hablarle a Google hace 
 
 import json
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
@@ -761,6 +762,34 @@ def test_si_google_no_contesta_los_pedidos_de_horarios_que_siguen_no_se_quedan_e
     monkeypatch.setattr(flujo.time, "monotonic", lambda: ahora + flujo.SEGUNDOS_SIN_MIRAR + 1)
     assert horas(g) == ["09:00", "09:30"]
     assert en_pausa(g) is None
+
+
+def test_mientras_google_tarda_solo_unos_pocos_pedidos_lo_esperan_a_la_vez(g, monkeypatch):
+    """El freno de después de una falla no alcanza: hasta que la primera lectura falla, cada pedido que llega se
+    quedaría esperando con un hilo ocupado. Solo unos pocos esperan a la vez; el resto recibe «no se pudo mirar»."""
+    conectar(g)
+    flujo.olvidar(g.id)
+    soltar, esperando = threading.Event(), threading.Semaphore(0)
+
+    def lento(pedido: httpx.Request) -> httpx.Response:
+        if pedido.url.path.endswith("/freeBusy"):
+            esperando.release()
+            assert soltar.wait(20)
+        return g.falso.atender(pedido)
+
+    monkeypatch.setattr(google_api, "transporte", httpx.MockTransport(lento))
+    with ThreadPoolExecutor(flujo.LECTURAS_A_LA_VEZ) as hilos:
+        lentos = [hilos.submit(libres, g) for _ in range(flujo.LECTURAS_A_LA_VEZ)]
+        for _ in lentos:
+            assert esperando.acquire(timeout=20)  # los que entraron ya le están preguntando a Google
+        try:
+            de_mas = libres(g)  # el que sigue no espera a nadie
+            assert de_mas.horarios == [] and de_mas.avisos
+            assert not esperando.acquire(blocking=False)  # y no le preguntó nada
+        finally:
+            soltar.set()
+        assert all(f.result(timeout=20).horarios for f in lentos)  # los que esperaron reciben sus horarios
+    assert horas(g) == ["09:00", "09:30"]  # y después se sigue ofreciendo como siempre
 
 
 def test_un_calendario_sin_la_lista_de_ocupado_no_se_toma_como_libre(g, monkeypatch):

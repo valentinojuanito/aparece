@@ -183,8 +183,8 @@ def _limite_lectura(request: Request) -> None:
     _pasar(limites.actuales().lectura, request)
 
 
-def _pasar(balde: limites.PorMinuto, request: Request) -> None:
-    espera = balde.pasar(limites.ip_del_pedido(request.scope))
+def _pasar(balde: limites.PorMinuto, request: Request, cuantos: int = 1) -> None:
+    espera = balde.pasar(limites.ip_del_pedido(request.scope), cuantos)
     if espera:
         segundos = math.ceil(espera)
         raise HTTPException(429, f"Llegaron muchos pedidos seguidos: esperá {segundos} segundos y probá de nuevo.",
@@ -884,7 +884,7 @@ class TurnoYaDado(BaseModel):
     recurso_id: str | None = Field(None, max_length=32, description="De quién es la agenda. Hace falta si atiende más de uno.")
 
 
-FILAS_POR_PEDIDO = 25  # ver cargar_turnos_ya_dados
+FILAS_POR_PEDIDO = 50  # ver cargar_turnos_ya_dados
 
 
 class TurnosYaDados(BaseModel):
@@ -1006,19 +1006,19 @@ def interpretar_un_horario(negocio_id: str, cuerpo: TextoDelHorario, response: R
     return _borrador(cuerpo)
 
 
-@router.post("/negocios/{negocio_id}/agenda/bloqueos/varios", response_model=bloqueos.TurnosCargados,
-             dependencies=[Depends(_limite_escritura)])
+@router.post("/negocios/{negocio_id}/agenda/bloqueos/varios", response_model=bloqueos.TurnosCargados)
 def cargar_turnos_ya_dados(negocio_id: str, cuerpo: TurnosYaDados, request: Request,
                            x_agenda: str | None = Header(None, alias="X-Agenda"),
                            x_clave: str | None = Header(None, alias="X-Clave")):
     """Los turnos que el negocio ya tenía dados, de a varios: entran como horarios ocupados, sin nombre ni teléfono (un
     campo de más se rechaza). Dice fila por fila cuál entró y cuál no.
 
-    Cada fila es un alta: para el límite de pedidos, una carga cuenta como un pedido por cada FILAS_POR_PEDIDO filas."""
+    Cada fila es un alta: para el límite de pedidos, una carga cuenta como un pedido por cada FILAS_POR_PEDIDO filas
+    (un archivo de 1.000 filas, de a 100, entra en un minuto). Se cobra todo junto y antes de mirar nada: una carga que
+    no entra no gasta lugares, y la espera que informa es la de la carga entera."""
+    _pasar(limites.actuales().rest, request, 1 + (len(cuerpo.turnos) - 1) // FILAS_POR_PEDIDO)
     try:
         _dueno_o_aparece(negocio_id, x_agenda, x_clave)
-        for _ in range((len(cuerpo.turnos) - 1) // FILAS_POR_PEDIDO):
-            _limite_escritura(request)
         return bloqueos.ocupar_varios(negocio_id, [t.model_dump() for t in cuerpo.turnos])
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None

@@ -407,6 +407,9 @@ def _rato(datos: AusenciaNueva) -> tuple[datetime, datetime]:
     return _instante(datos.desde, 0), _instante(datos.hasta or datos.desde, 24 * 60)
 
 
+YA_PASO = "Ese horario de hoy ya pasó: no hay nada para cerrar. Fijate la hora."
+
+
 def _validar(datos: AusenciaNueva, hoy: date, *, ya_empezo: bool = False) -> None:
     limite = hoy + timedelta(days=DIAS_ADELANTE)
     if not ya_empezo and datos.desde < hoy:
@@ -439,6 +442,8 @@ def vista_previa(negocio_id: object, datos: AusenciaNueva, *, ausencia_id: objec
     with _transaccion(escribe=False) as s:
         negocio = _negocio(s, negocio_id)
         _validar(datos, hoy, ya_empezo=ausencia_id is not None)
+        if ausencia_id is None and not datos.repite_cada_dias and _rato(datos)[1] <= momento:
+            raise DatoInvalido(YA_PASO)
         recurso = _recurso(s, negocio, datos.recurso_id) if datos.recurso_id is not None else None
         editada = s.get(Excepcion, ausencia_id) if es_id(ausencia_id) else None
         if editada is not None and editada.negocio_id != negocio.id:
@@ -523,6 +528,8 @@ def cargar(negocio_id: object, datos: AusenciaConTurnos, *, ahora: datetime | No
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         recurso = _recurso(s, negocio, datos.recurso_id) if datos.recurso_id is not None else None
         desde, hasta = _rato(datos)
+        if not datos.repite_cada_dias and hasta <= momento:
+            raise DatoInvalido(YA_PASO)
         con_lugar_para_otro(s, negocio, momento)
         s.add(Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,
                         tipo="vacaciones" if recurso else "cierre", desde=desde, hasta=hasta, creado=momento,
@@ -557,6 +564,7 @@ def cambiar(negocio_id: object, ausencia_id: object, datos: AusenciaConTurnos, *
         _validar(datos, hoy, ya_empezo=excepcion.desde <= momento)
         if excepcion.desde <= momento and datos.desde < excepcion.desde.astimezone(ZONA_HORARIA).date():
             raise DatoInvalido("Una ausencia que ya empezó no se puede correr para atrás: dejá el día en que empezó.")
+        con_lugar_para_otro(s, negocio, momento, sin=excepcion.id)
         recurso = _recurso(s, negocio, datos.recurso_id) if datos.recurso_id is not None else None
         desde, hasta = _rato(datos)
         recurso_id = recurso.id if recurso else None

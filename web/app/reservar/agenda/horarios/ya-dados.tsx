@@ -27,6 +27,9 @@ export type Resultado = {
 };
 
 const TANDA = 100;
+// Cuánto se espera, y cuántas veces por tanda, cuando la API pide ir más despacio (su ventana es de un minuto).
+const SEGUNDOS_DE_ESPERA = 15;
+const ESPERAS_POR_TANDA = 5;
 const DURACIONES = [15, 20, 30, 40, 45, 60, 75, 90, 120, 150, 180, 240];
 const A_LA_VISTA = 6;
 
@@ -40,7 +43,7 @@ export function TurnosYaDados({
 }: {
   profesionales: Profesional[];
   hoy: string;
-  // Manda una tanda (hasta 100). Si falla, tira un Error con el texto para mostrar.
+  // Manda una tanda (hasta 100). Si falla, tira un Error con el texto para mostrar y, en `estado`, el código HTTP.
   subir: (turnos: TurnoParaCargar[]) => Promise<Resultado>;
 }) {
   const unico = profesionales.length === 1 ? profesionales[0].id : "";
@@ -53,6 +56,20 @@ export function TurnosYaDados({
   const [subiendo, setSubiendo] = useState<string | null>(null);
   const nombreDe = (id: string) => profesionales.find((p) => p.id === id)?.nombre ?? "";
 
+  // Si la API dice que llegaron muchos pedidos seguidos (429), espera y manda la misma tanda de nuevo: un archivo largo
+  // no se corta por la mitad ni hay que empezarlo de cero. El límite se renueva en un minuto.
+  async function subirConPaciencia(tanda: TurnoParaCargar[]): Promise<Resultado> {
+    for (let intento = 0; ; intento++) {
+      try {
+        return await subir(tanda);
+      } catch (e) {
+        if ((e as { estado?: number }).estado !== 429 || intento >= ESPERAS_POR_TANDA) throw e;
+        setSubiendo("Son muchos turnos juntos: esperamos unos segundos y seguimos solos…");
+        await new Promise((listo) => setTimeout(listo, SEGUNDOS_DE_ESPERA * 1000));
+      }
+    }
+  }
+
   // De a 100. «donde» dice de dónde salió cada turno, para nombrar el que no entró: «Fila 7 del archivo», «Turno 2».
   async function cargar(turnos: TurnoParaCargar[], donde: (i: number) => string): Promise<boolean> {
     const total: Hecho = { cargados: 0, yaEstaban: 0, conProblemas: [] };
@@ -61,7 +78,7 @@ export function TurnosYaDados({
     try {
       for (let desde = 0; desde < turnos.length; desde += TANDA) {
         setSubiendo(turnos.length > TANDA ? `Cargando ${Math.min(desde + TANDA, turnos.length)} de ${turnos.length}…` : "Cargando…");
-        const r = await subir(turnos.slice(desde, desde + TANDA));
+        const r = await subirConPaciencia(turnos.slice(desde, desde + TANDA));
         total.cargados += r.cargados;
         total.yaEstaban += r.ya_estaban;
         for (const f of r.filas) {

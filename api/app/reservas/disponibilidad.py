@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from ..db import _ahora, sesion
 from . import feriados
@@ -163,13 +163,26 @@ def veces(excepcion: Excepcion, desde: datetime, hasta: datetime):
         n += 1
 
 
+# Una vez de una excepción que se repite dura menos que su paso, y el paso más largo es de 14 días: pasados 14 días de
+# su último día, a una serie no le queda nada.
+DIAS_DE_COLA = 14
+
+
+def repetida_vigente(dia: date):
+    """La condición de una excepción que se repite y a la que, desde ese día, le puede quedar alguna vez."""
+    return and_(Excepcion.repite_cada > 0, or_(Excepcion.repite_hasta.is_(None),
+                                               Excepcion.repite_hasta >= dia - timedelta(days=DIAS_DE_COLA)))
+
+
 def cierres_entre(s, negocio_id: str, desde: datetime, hasta: datetime, *, de: tuple = ()) -> list[tuple]:
     """(excepción, inicio, fin) de cada vez que una excepción del negocio toca [desde, hasta), con las que se repiten ya
     abiertas. Es la única lectura de «cuándo no se atiende»: la usan el motor, la agenda y las ausencias. «de» suma
-    condiciones (por ejemplo, de qué recurso)."""
+    condiciones (por ejemplo, de qué recurso). Las series que ya terminaron no se leen: lo que se lee es lo que cuenta
+    para el tope de bloqueos.con_lugar_para_otro."""
     excepciones = s.scalars(select(Excepcion).where(
         Excepcion.negocio_id == negocio_id, Excepcion.desde < hasta,
-        or_(Excepcion.repite_cada > 0, Excepcion.hasta > desde), *de).order_by(Excepcion.desde, Excepcion.id)).all()
+        or_(repetida_vigente(desde.astimezone(ZONA_HORARIA).date()), Excepcion.hasta > desde),
+        *de).order_by(Excepcion.desde, Excepcion.id)).all()
     return [(e, inicio, fin) for e in excepciones for inicio, fin in veces(e, desde, hasta)]
 
 

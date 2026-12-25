@@ -689,3 +689,20 @@ def test_una_carga_de_muchos_turnos_cuenta_como_varios_pedidos_para_el_limite(ne
         grande = web.post(ruta, json={"turnos": [fila] * (rutas.FILAS_POR_PEDIDO * 3)}, headers=negocio["dueno"])
         assert grande.status_code == 200  # gastó tres
         assert web.post(ruta, json={"turnos": [fila]}, headers=negocio["dueno"]).status_code == 429
+
+
+def test_una_carga_que_no_entra_en_el_limite_no_se_lleva_los_lugares_que_quedaban(negocio, monkeypatch):
+    monkeypatch.setenv("RESERVAS_MCP_LLAMADAS_POR_MINUTO", "4")
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.reservas import rutas
+
+    fila = {"recurso_id": negocio["uno"], "dia": LUNES.isoformat(), "hora": "09:00", "duracion_minutos": 30}
+    ruta = f"/api/reservas/negocios/{negocio['id']}/agenda/bloqueos/varios"
+    with TestClient(app) as web:
+        assert web.post(ruta, json={"turnos": [fila] * (rutas.FILAS_POR_PEDIDO * 2)}, headers=negocio["dueno"]).status_code == 200
+        no_entra = web.post(ruta, json={"turnos": [fila] * (rutas.FILAS_POR_PEDIDO * 3)}, headers=negocio["dueno"])
+        assert no_entra.status_code == 429 and int(no_entra.headers["retry-after"]) >= 1
+        # Los dos lugares que quedaban siguen ahí.
+        assert [web.post(ruta, json={"turnos": [fila]}, headers=negocio["dueno"]).status_code for _ in range(3)] == [200, 200, 429]

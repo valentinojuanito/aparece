@@ -779,7 +779,9 @@ def retener(horario_id: object, nombre: object, telefono: object, email: object 
                 if viva.id == oferta:
                     continue  # la oferta que se está tomando no es «la misma reserva»: es la que deja el lugar
                 if accesos.verificar(s, viva, codigo, momento) == "ok":
-                    otro_email = email is not None and email != viva.cliente_email
+                    # Con un código que no muestra a la persona, el aviso sale siempre que venga un email: si saliera
+                    # solo cuando no coincide, serviría para probar direcciones.
+                    otro_email = email is not None and (accesos.sin_la_persona(s) or email != viva.cliente_email)
                     return _publicar(s, viva, momento, ya_existia=True,
                                      aclaraciones=(AVISO_EMAIL_SIN_CAMBIAR,) if otro_email else ())
         recientes = s.scalars(select(Reserva).where(*mismo_horario, Reserva.creado > momento - retencion)

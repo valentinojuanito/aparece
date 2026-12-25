@@ -678,9 +678,9 @@ def test_hay_un_tope_de_ausencias_y_dias_cerrados_por_negocio(negocio):
         # Una que ya pasó y una que se repetía y terminó no cuentan: no les queda nada por delante.
         s.add(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(LUNES - timedelta(days=14), 0),
                         hasta=ausencias._instante(LUNES - timedelta(days=13), 0)))
-        s.add(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(LUNES - timedelta(days=28), 180),
-                        hasta=ausencias._instante(LUNES - timedelta(days=28), 185), repite_cada=7,
-                        repite_hasta=LUNES - timedelta(days=7)))
+        s.add(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(LUNES - timedelta(days=56), 180),
+                        hasta=ausencias._instante(LUNES - timedelta(days=56), 185), repite_cada=7,
+                        repite_hasta=LUNES - timedelta(days=28)))
         s.add_all(Excepcion(negocio_id=negocio["id"], tipo="cierre", desde=ausencias._instante(MARTES, 180),
                             hasta=ausencias._instante(MARTES, 185), repite_cada=7)
                   for _ in range(bloqueos.TOPE_DE_CIERRES - 1))
@@ -696,6 +696,18 @@ def test_hay_un_tope_de_ausencias_y_dias_cerrados_por_negocio(negocio):
     with pytest.raises(reservas.TransicionInvalida):
         bloqueos.cerrar(negocio["id"], desde=JUEVES, ahora=A.AHORA)
     assert guardadas() == lleno
+    # Editar tampoco es una puerta: la que ya pasó no contaba, y no se puede volver una de más adelante.
+    with sesion() as s:
+        vieja = s.scalars(select(Excepcion.id).where(Excepcion.negocio_id == negocio["id"],
+                                                     Excepcion.hasta < A.AHORA, Excepcion.repite_cada == 0)).one()
+    corrida = negocio["cliente"].put(f"{negocio['base']}/{vieja}", headers=negocio["dueno"], json={
+        "desde": JUEVES.isoformat(), "hora_desde": "03:00", "hora_hasta": "03:05", "repite_cada_dias": 7})
+    assert corrida.status_code == 409 and "máximo" in corrida.json()["detail"]
+    # Las que cuentan son las que lee una consulta de horarios: ni una más.
+    with sesion() as s:
+        leidas = {e.id for e, _, _ in disponibilidad.cierres_entre(
+            s, negocio["id"], A.AHORA, A.AHORA + timedelta(days=60))}
+    assert len(leidas) == bloqueos.TOPE_DE_CIERRES
     # Borrando una vuelve a haber lugar.
     una = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"]).json()["ausencias"][0]["id"]
     assert negocio["cliente"].post(f"{negocio['base']}/{una}/baja", headers=negocio["dueno"]).status_code == 200
@@ -713,3 +725,17 @@ def test_una_ausencia_que_ya_empezo_no_se_corre_para_atras(negocio, monkeypatch)
         r = editar(desde)
         assert r.status_code == 422 and "ya empezó" in r.json()["detail"], r.text
     assert editar(LUNES).status_code == 200  # el día en que empezó sí
+
+
+
+def test_una_ausencia_de_hoy_con_las_horas_ya_pasadas_no_se_carga(negocio, monkeypatch):
+    """A las 15 alguien carga «hoy de 8 a 9» (quiso poner 20 a 21): respondía «quedó cargada» y no aparecía en la
+    lista, porque ya no cerraba nada. Tampoco contaba para el tope."""
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: bsas(LUNES, "15:00"))
+    cuerpo = _cuerpo(negocio, LUNES, hora_desde="08:00", hora_hasta="09:00")
+    for ruta in (negocio["base"], f"{negocio['base']}/vista"):
+        r = negocio["cliente"].post(ruta, headers=negocio["dueno"], json=cuerpo)
+        assert r.status_code == 422 and "ya pasó" in r.json()["detail"], r.text
+    # La que todavía no terminó, y la que se repite, sí.
+    _cargar(negocio, LUNES, hora_desde="14:00", hora_hasta="16:00")
+    _cargar(negocio, LUNES, hora_desde="08:00", hora_hasta="09:00", repite_cada_dias=7)

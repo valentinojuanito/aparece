@@ -161,20 +161,24 @@ class PorMinuto:
             ventana.popleft()
         return ventana
 
-    def pasar(self, clave: str) -> float:
-        """Anota el pedido y devuelve 0 si entra; si no entra, cuántos segundos faltan para que entre uno."""
+    def pasar(self, clave: str, cuantos: int = 1) -> float:
+        """Anota el pedido y devuelve 0 si entra; si no entra, cuántos segundos faltan para que entre.
+
+        «cuantos»: un pedido que pesa como varios (una carga de muchas filas). Entran todos o ninguno: uno que no entra
+        no gasta lugares, y la espera que devuelve es la de todos. Nunca pesa más que el límite entero."""
         ahora = self._reloj()
         red = red_de(clave)
+        cuantos = max(1, min(cuantos, self.por_minuto))
         with self._candado:
             ventana = self._ventana(self._ventanas, clave, ahora)
-            if len(ventana) >= self.por_minuto:
-                return max(ventana[0] + 60 - ahora, 0.001)
+            if len(ventana) + cuantos > self.por_minuto:
+                return max(ventana[len(ventana) + cuantos - self.por_minuto - 1] + 60 - ahora, 0.001)
             if red is not None:
-                de_la_red = self._ventana(self._redes, red, ahora)
-                if len(de_la_red) >= self.por_minuto * VECES_POR_RED:
-                    return max(de_la_red[0] + 60 - ahora, 0.001)
-                de_la_red.append(ahora)
-            ventana.append(ahora)
+                de_la_red, tope = self._ventana(self._redes, red, ahora), self.por_minuto * VECES_POR_RED
+                if len(de_la_red) + cuantos > tope:
+                    return max(de_la_red[len(de_la_red) + cuantos - tope - 1] + 60 - ahora, 0.001)
+                de_la_red.extend([ahora] * cuantos)
+            ventana.extend([ahora] * cuantos)
             return 0.0
 
 
