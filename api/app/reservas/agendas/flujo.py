@@ -86,6 +86,13 @@ class Mirada:
 PROPIA = Mirada()
 
 
+# Una agenda que no contesta tiene a cada pedido esperando varios segundos con un hilo del servidor ocupado, y los
+# horarios los puede pedir cualquiera: muchos pedidos juntos dejarían sin hilos a todos los negocios. Después de una
+# lectura que falló no se le vuelve a preguntar a esa agenda durante este rato: los que lleguen mientras tanto reciben
+# enseguida «no se pudo mirar» (nunca horarios sin chequear). Reservar y confirmar no pasan por este freno.
+SEGUNDOS_SIN_MIRAR = 15.0
+
+
 class _Cache:
     """Lo que se leyó de cada agenda externa, por negocio, servicio y día. En memoria: cada proceso tiene la suya. Un
     error nunca se guarda."""
@@ -94,6 +101,7 @@ class _Cache:
         self._candado = threading.Lock()
         self._dias: dict[str, dict[tuple[str, date], tuple[float, frozenset]]] = {}
         self._versiones: dict[str, int] = {}
+        self._frenos: dict[str, float] = {}  # negocio → hasta cuándo no se le pregunta de nuevo a su agenda
 
     def leer(self, negocio_id: str, servicio_id: str, dias: list[date]) -> dict[date, frozenset]:
         desde = time.monotonic() - SEGUNDOS_DE_CACHE
@@ -120,6 +128,16 @@ class _Cache:
         with self._candado:
             self._versiones[negocio_id] = self._versiones.get(negocio_id, 0) + 1
             self._dias.pop(negocio_id, None)
+            self._frenos.pop(negocio_id, None)
+
+    def frenar(self, negocio_id: str) -> None:
+        """La agenda de ese negocio no se pudo leer: por un rato no se le vuelve a preguntar (ver SEGUNDOS_SIN_MIRAR)."""
+        with self._candado:
+            self._frenos[negocio_id] = time.monotonic() + SEGUNDOS_SIN_MIRAR
+
+    def frenada(self, negocio_id: str) -> bool:
+        with self._candado:
+            return self._frenos.get(negocio_id, 0) > time.monotonic()
 
 
 _cache = _Cache()
@@ -171,7 +189,7 @@ def mirar(negocio: Negocio, servicio: Servicio, desde: date, hasta: date, *, aho
     hoy = ahora.astimezone(ZONA_HORARIA).date()
     primero, ultimo = max(desde, hoy), min(hasta, hoy + timedelta(days=ajustes().dias_adelante))
     dias = [primero + timedelta(days=n) for n in range((ultimo - primero).days + 1)]
-    provisionales = True
+    provisionales, preguntando = True, False
     try:
         with _hablando(negocio.id, "leer"):
             agenda, conexion = _abrir(negocio)
@@ -183,10 +201,15 @@ def mirar(negocio: Negocio, servicio: Servicio, desde: date, hasta: date, *, aho
             por_dia = {} if fresco and not provisionales else _cache.leer(negocio.id, servicio.id, dias)
             faltan = [dia for dia in dias if dia not in por_dia]
             if faltan:
+                if not fresco and _cache.frenada(negocio.id):
+                    raise AgendaCaida(_CAIDA)  # recién falló: no se le pregunta de nuevo todavía
                 # Lo que venció hace un rato y sigue anotado afuera taparía un horario que ya está libre.
                 soltar_pendientes(negocio.id, ahora=ahora)
+                preguntando = True
                 por_dia |= _leer(agenda, conexion, negocio, servicio, faltan, ahora)
     except AgendaCaida as error:
+        if preguntando and not isinstance(error, AgendaSinPermiso):
+            _cache.frenar(negocio.id)
         return Mirada(externa=True, provisionales=provisionales, falla=str(error))
     except reservas.BaseOcupada:
         return Mirada(externa=True, provisionales=provisionales, falla=_CAIDA)

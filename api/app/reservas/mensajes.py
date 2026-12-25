@@ -25,8 +25,13 @@ _PUNTO = "\u2024"
 _BARRA = "\u2044"
 
 
+# Los puntos y la barra «anchos» que un navegador también lee como punto o barra en una dirección.
+_COMO_LINK = str.maketrans({".": _PUNTO, "\u3002": _PUNTO, "\uff0e": _PUNTO, "\uff61": _PUNTO, "/": _BARRA,
+                            "\uff0f": _BARRA})
+
+
 def _sin_links(texto: str | None, largo: int = 120) -> str:
-    return limpiar(texto, largo).replace(".", _PUNTO).replace("/", _BARRA)
+    return limpiar(texto, largo).translate(_COMO_LINK)
 
 
 def pesos(monto: int) -> str:

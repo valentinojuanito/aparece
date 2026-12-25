@@ -770,3 +770,10 @@ def test_por_mcp_reservar_dice_si_le_llega_el_codigo_por_mail(c):
     # El agente nunca ve el código: le llega solo a la persona.
     codigo = codigo_del_mail(a_ella)
     assert codigo not in con_email.content[0].text and codigo not in str(reserva)
+
+
+@pytest.mark.parametrize("feo", ["evil\u3002com", "evil\uff0ecom", "evil\uff61com", "http:\uff0f\uff0fevil.com", "wa.me/123"])
+def test_los_puntos_y_barras_anchos_tampoco_arman_un_link(feo):
+    """Un navegador lee «。», «．», «｡» y «／» como punto y barra en una dirección: se desarman igual que los comunes."""
+    limpio = mensajes._sin_links(feo)
+    assert not any(c in limpio for c in "./\u3002\uff0e\uff61\uff0f")

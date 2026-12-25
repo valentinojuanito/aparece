@@ -582,8 +582,11 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
                        f"{_cuando(min(con_horarios))}.")))
 
     reservable_hasta = b.hoy + timedelta(days=ajustes().dias_adelante)
-    primero, ultimo = max(b.hasta, b.hoy - timedelta(days=1)) + timedelta(days=1), \
-        min(b.hasta + timedelta(days=DIAS_DE_SUGERENCIA), reservable_hasta)
+    # Con el último día que se puede reservar como tope antes de sumar: una fecha del final del calendario (31/12/9999)
+    # no tiene día siguiente.
+    hasta = min(b.hasta, reservable_hasta)
+    primero, ultimo = max(hasta, b.hoy - timedelta(days=1)) + timedelta(days=1), \
+        min(hasta + timedelta(days=DIAS_DE_SUGERENCIA), reservable_hasta)
     if primero <= ultimo and reservables:
         grupos, _ = _por_negocio(b, reservables, TOPE_POR_SUGERENCIA)
         otros_dias = [_Candidato(c.negocio, c.servicio, c.distancia) for grupo in grupos for c in grupo]

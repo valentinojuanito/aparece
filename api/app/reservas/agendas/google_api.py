@@ -344,7 +344,9 @@ class Sesion:
                         raise PermisoPerdido(404, motivo)
                     raise ErrorGoogle(200, motivo)
                 tramos = []
-                for tramo in suyo.get("busy") or []:
+                if not isinstance(suyo.get("busy"), list):
+                    raise ErrorGoogle(200, "calendario_sin_ocupado")  # sin la lista no se sabe: no es «todo libre»
+                for tramo in suyo["busy"]:
                     a, b = instante(tramo.get("start")), instante(tramo.get("end"))
                     if a is None or b is None:
                         raise ErrorGoogle(200, "tramo_ilegible")

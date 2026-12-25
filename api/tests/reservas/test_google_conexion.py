@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -740,6 +741,50 @@ def test_si_google_avisa_que_se_paso_el_limite_tampoco_se_inventa_nada(g):
     flujo.olvidar(g.id)
     assert libres(g).horarios == [] and g.falso.cuantas("freebusy") == pedidos  # frenado: ni se le pregunta
     assert en_pausa(g) is None  # es pasajero: no pone al negocio en pausa por un rato de límite
+
+
+def test_si_google_no_contesta_los_pedidos_de_horarios_que_siguen_no_se_quedan_esperandolo(g, monkeypatch):
+    """Cada pedido a un Google colgado ocupa un hilo del servidor varios segundos, y los horarios los pide cualquiera:
+    después de una lectura que falló, por un rato no se le vuelve a preguntar. Nunca se ofrece sin chequear."""
+    conectar(g)
+    g.falso.fallar("freebusy", "red")
+    assert libres(g).horarios == [] and libres(g).avisos
+    pedidos = g.falso.cuantas("freebusy")
+    assert pedidos == 2  # el pedido y su reintento
+    for _ in range(5):
+        assert libres(g).horarios == [] and libres(g).avisos
+    assert g.falso.cuantas("freebusy") == pedidos
+    # Google vuelve: pasado el rato, se le pregunta de nuevo y se ofrece lo que diga.
+    g.falso.volver()
+    assert libres(g).horarios == []
+    ahora = flujo.time.monotonic()
+    monkeypatch.setattr(flujo.time, "monotonic", lambda: ahora + flujo.SEGUNDOS_SIN_MIRAR + 1)
+    assert horas(g) == ["09:00", "09:30"]
+    assert en_pausa(g) is None
+
+
+def test_un_calendario_sin_la_lista_de_ocupado_no_se_toma_como_libre(g, monkeypatch):
+    """Si Google contesta 200 con el calendario pero sin «busy», no se sabe qué hay: no es «todo libre»."""
+    conectar(g)
+    flujo.olvidar(g.id)
+
+    def a_medias(pedido: httpx.Request) -> httpx.Response:
+        if pedido.url.path.endswith("/freeBusy"):
+            return httpx.Response(200, json={"calendars": {PRINCIPAL: {}}})
+        return g.falso.atender(pedido)
+
+    monkeypatch.setattr(google_api, "transporte", httpx.MockTransport(a_medias))
+    assert libres(g).horarios == [] and libres(g).avisos
+
+
+def test_desconectar_borra_el_permiso_guardado_aunque_ya_no_se_pueda_descifrar(g, monkeypatch):
+    """El dueño dio el permiso y falta elegir calendario. Si RESERVAS_CLAVE_CIFRADO cambió, «Desconectar» no puede leer
+    lo guardado, pero igual lo borra: si no, respondería «desconectado» con el permiso todavía en la base."""
+    assert dar_permiso(g).estado_http == 200
+    assert negocio(g).agenda_conexion_cifrada is not None
+    monkeypatch.setenv("RESERVAS_CLAVE_CIFRADO", "otra-clave-larga-de-prueba-que-no-es-la-de-antes-0123")
+    assert google_conexion.desconectar(g.id, ahora=AHORA).conectado is False
+    assert negocio(g).agenda_conexion_cifrada is None and negocio(g).fuente_agenda == "propia"
 
 
 def test_con_el_permiso_revocado_el_negocio_queda_en_pausa_y_se_le_avisa_al_dueno(g):

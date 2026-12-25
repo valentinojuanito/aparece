@@ -448,6 +448,17 @@ def elegir(negocio_id: object, datos: Eleccion, *, ahora: datetime | None = None
     return estado(negocio.id, ahora=momento)
 
 
+def _ilegible(s, negocio: Negocio) -> bool:
+    """¿Hay una conexión guardada, sin otra agenda en uso, que no se puede descifrar?"""
+    if not negocio.agenda_conexion_cifrada or negocio.fuente_agenda != fuentes.POR_DEFECTO:
+        return False
+    try:
+        conexiones.leer(s, negocio)
+    except (SinClave, ClaveDistinta, ValueError):
+        return True
+    return False
+
+
 def desconectar(negocio_id: object, *, ahora: datetime | None = None) -> EstadoDeGoogle:
     """El negocio vuelve a la agenda propia y se borra el permiso guardado. Después, a Google se le pide que corte los
     avisos y anule el permiso: si no contesta, igual quedó desconectado (sin el permiso guardado nadie puede entrar).
@@ -460,7 +471,9 @@ def desconectar(negocio_id: object, *, ahora: datetime | None = None) -> EstadoD
         canales = [(c.id, c.recurso) for c in s.scalars(select(CanalDeAgenda).where(
             CanalDeAgenda.negocio_id == negocio.id, CanalDeAgenda.fuente == NOMBRE))]
         _anular_links_sin_usar(s, negocio.id, momento)
-        if permiso is not None or negocio.fuente_agenda == NOMBRE:
+        # Lo guardado que ya no se puede descifrar (falta la clave, o cambió) también se borra: «desconectado» tiene
+        # que querer decir que no queda ningún permiso guardado, aunque esta vez no se le pueda avisar a Google.
+        if permiso is not None or negocio.fuente_agenda == NOMBRE or _ilegible(s, negocio):
             panel.aplicar(s, negocio, fuente=fuentes.POR_DEFECTO, cifrada=None, vinculos=[], momento=momento)
             s.execute(delete(CanalDeAgenda).where(CanalDeAgenda.negocio_id == negocio.id))
         s.commit()
