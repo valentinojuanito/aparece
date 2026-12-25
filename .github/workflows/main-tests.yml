@@ -51,6 +51,8 @@ jobs:
         run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Sin la dirección de las reservas (no salen el QR ni «Probalo como paciente»)
         run: npm run build && node --experimental-strip-types scripts/probar-portada.mjs
+      - name: La entrada al panel, con la API simulada
+        run: node scripts/probar-acceso.mjs
       - name: Con la dirección de las reservas (inventada)
         env:
           RESERVAS_WEB_URL: https://reservas.example.com

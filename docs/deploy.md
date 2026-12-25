@@ -73,4 +73,5 @@ Los links de informes ya mandados siguen andando en la dirección vieja de Rende
 
 - **La web dice que no se pudo conectar con la API:** revisá `NEXT_PUBLIC_API_URL` (y redeployá la web) y que `CORS_ORIGINS` tenga la dirección exacta de la web, con `https://` y sin barra al final.
 - **El panel no acepta la clave:** es la `ADMIN_CLAVE` de la API, tal cual. Si la cambiás, Render reinicia la API solo.
+- **El panel dice que hubo demasiados intentos:** desde esa conexión se escribió mal la clave 10 veces en 15 minutos. Esperá lo que dice el mensaje o entrá desde otra conexión (por ejemplo, los datos del celular). La clave correcta no gasta intentos.
 - **Respuestas con error en un motor:** casi siempre es la clave o el nombre del modelo. El script `scripts/primer_caso.py` muestra el error completo.

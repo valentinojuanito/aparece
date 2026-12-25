@@ -1,18 +1,18 @@
 """API de Aparecé: diagnósticos de visibilidad en respuestas de IA."""
 
-import hmac
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from . import db
 from . import gestion as G
+from . import intentos
 from . import motores as M
 from .config import config
 from .consultas import RUBROS, consultas_para
@@ -23,6 +23,7 @@ from .servicio import cerrar, ejecutar
 @asynccontextmanager
 async def ciclo(app: FastAPI):
     db.iniciar()
+    intentos.arrancar()
     yield
 
 
@@ -35,11 +36,11 @@ app.add_middleware(
 )
 
 
-def requiere_clave(x_clave: str | None = Header(default=None)) -> None:
+def requiere_clave(pedido: Request, x_clave: str | None = Header(default=None)) -> None:
     """En producción, el panel pide ADMIN_CLAVE. Los informes quedan públicos por su link."""
     clave = config().admin_clave
-    if clave and not hmac.compare_digest(x_clave or "", clave):
-        raise HTTPException(401, "Clave incorrecta")
+    if clave:
+        intentos.controlar_clave(pedido, x_clave, clave)
 
 
 class NuevoDiagnostico(BaseModel):
