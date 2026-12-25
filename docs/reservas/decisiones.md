@@ -1980,4 +1980,4 @@ El recorrido y la tabla están en [`ensayo-enero.md`](ensayo-enero.md). Lo que s
 - **El lado del dueño se ensayó en una copia local con el mismo código.** La sesión no tiene el link privado ni la `ADMIN_CLAVE`, y no se pidieron.
 - **El ✘ de `api.reservas.aparece.com.ar` en `chequeo_render.py` no se da por bueno ni por malo:** la sesión no puede abrir esa dirección. Queda para que Valentino corra el chequeo desde su computadora.
 - **«Ocupar horario» ofrece la hora que ya empezó** (a las 17:52 ofrece 17:30 si el servicio termina después). Se miró y se dejó: es para anotar a quien ya está sentado.
-- **Arreglos:** «de el» → «del» en el WhatsApp de cambio; el cartel «Listo: tu turno pasó a este horario» se va cuando el turno se cancela; el guion con `reservas.aparece.com.ar`. Cada uno con su test.
+- **Arreglos:** «de el» → «del» en el WhatsApp de cambio; el cartel «Listo: tu turno pasó a este horario» se va cuando el turno se cancela; el guion con `reservas.aparece.com.ar`. Los dos de código, con su prueba.

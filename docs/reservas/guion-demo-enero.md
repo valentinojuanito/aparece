@@ -74,7 +74,7 @@ La seña simulada guarda el turno 15 minutos y después se borra solo de la agen
 
 Cerrá con: «Todo esto es de demostración, con datos inventados. ¿Lo armamos con los tuyos?»
 
-**El aviso rojo de «dirección de prueba» ya no sale:** desde el 24/12/2026 la web está en `reservas.aparece.com.ar`, y el QR y los links de «Compartí tu link» salen con esa dirección. Si volviera a salir, `RESERVAS_WEB_URL` cambió en Render: corré `chequeo_render.py` antes de la charla (deploy.md, paso 17).
+**El aviso rojo de «dirección de prueba» no debería salir más ahí:** desde el 24/12/2026 la web está en `reservas.aparece.com.ar`, y el QR y los links de «Compartí tu link» salen con esa dirección. Miralo una vez antes de la primera charla. Si sale, decí «es la dirección de prueba; la tuya va a ser la definitiva» y después corré `chequeo_render.py`: `RESERVAS_WEB_URL` cambió en Render (deploy.md, paso 17).
 
 ## Al terminar: la demo como nueva
 
