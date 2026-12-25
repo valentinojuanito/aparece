@@ -1870,7 +1870,7 @@ Se mantuvo la forma que ya decía el CLAUDE.md del módulo («cancelar + reserva
 No se toca Mercado Pago ni se crea otro pago: el pago aprobado cambia de `reserva_id` dentro de la misma transacción y recuerda en `movido_de` la reserva para la que se pagó (la que Mercado Pago va a seguir nombrando). Lo que se cuidó:
 
 - Un aviso repetido de ese pago da «ya registrado», llegue con el número viejo o con el nuevo.
-- Un pago nuevo sobre el link viejo no revive la reserva de antes: queda «pago sin turno» y se avisa al negocio, como siempre.
+- Un pago nuevo sobre el link viejo no revive la reserva de antes. Desde el 25/12/2026 queda en el turno movido y a la vista del dueño (ver «Cuatro arreglos con decisión de Valentino»); antes quedaba «pago sin turno» en la reserva de antes.
 - Una devolución o un contracargo que Mercado Pago avisa con el número viejo se anota en el turno que hoy tiene ese pago.
 - Sigue valiendo que solo un pago verificado confirma un turno con seña: una reserva que todavía espera la seña no se reprograma.
 
@@ -1898,7 +1898,7 @@ Cuando el que no puede es el negocio, el dueño toca «Avisar por WhatsApp» en 
 
 ### «Devolver la seña de $X»
 
-Si la persona cancela con ese link y la seña estaba paga, el pago queda con `devolver_pedido` y la agenda del dueño lo muestra hasta que él marca «hecha». Aparecé no devuelve plata ni comprueba que se devolvió (regla 1). Si Mercado Pago avisa la devolución, deja de estar pendiente sola. Si la persona cancela por su cuenta, sin el link, no hay pendiente: ahí vale la política de cancelación.
+Si la persona cancela con ese link y la seña estaba paga, el pago queda con `devolver_pedido` y la agenda del dueño lo muestra hasta que él marca «hecha». Aparecé no devuelve plata ni comprueba que se devolvió (regla 1). Si Mercado Pago avisa la devolución, deja de estar pendiente sola. Si la persona cancela por su cuenta, sin el link, no hay pendiente: ahí vale la política de cancelación. Si cancela el negocio, sí (desde el 25/12/2026, ver «Cuatro arreglos con decisión de Valentino»).
 
 ### Las pantallas (web) (24/12/2026)
 
@@ -2009,7 +2009,7 @@ No apareció nada de severidad alta. Con la llave de un negocio no se llega a na
 
 ### Lo que se miró y se dejó
 
-- **Un pago nuevo sobre el link viejo de un turno que se movió** sigue quedando como «pago sin turno» en la reserva de antes, con su aviso al negocio. Se probó hacerlo seguir al turno nuevo y se volvió atrás: lo decide la sección «Reprogramar» de este archivo, y gana esa decisión.
+- **(Cambió el 25/12/2026, ver «Cuatro arreglos con decisión de Valentino».) Un pago nuevo sobre el link viejo de un turno que se movió** sigue quedando como «pago sin turno» en la reserva de antes, con su aviso al negocio. Se probó hacerlo seguir al turno nuevo y se volvió atrás: lo decide la sección «Reprogramar» de este archivo, y gana esa decisión.
 - **«Pasame tu horario» sigue con su tope de 2.000 caracteres.** Dentro del tope responde en menos de 100 ms; el análisis crece rápido con el largo, así que el tope no se sube sin medir de nuevo.
 - **El `state` de Google sigue atado al negocio y no a un navegador:** es lo que dice la sección de Google Calendar, y el link lo pide Aparecé con la clave del panel.
 - Lo que el buscador no entendió vuelve a quien buscó (`entendido.palabras`); no se guarda ni se anota en el log.
@@ -2054,3 +2054,15 @@ La clave del panel (`X-Clave`) no tenía un tope propio de intentos: la protegí
 - **El 429 de la clave lleva `X-Intentos-Agotados`,** para que las pantallas no lo confundan con el de muchos pedidos seguidos. Vuelven a pedir la clave con el mensaje, no guardan una sin comprobar, y la carga de un CSV corta en el momento en vez de esperar.
 - **`ADMIN_CLAVE` se lee sin los espacios de los costados** también en el panel de siempre, como ya hacía este módulo.
 - La clave de 32 caracteres o más sigue siendo obligatoria.
+
+## Cuatro arreglos con decisión de Valentino (25/12/2026, rama `puente-cuatro-fallas`)
+
+Salieron de la ronda del 25/12 y necesitaban una decisión de producto. Valentino aprobó los cuatro. En los dos primeros solo se avisa: Aparecé no devuelve ni mueve plata (regla 1).
+
+1. **Si cancela el negocio, la seña paga queda en «Devolver la seña».** Antes solo quedaba si la persona cancelaba con el link del negocio. Vale para la agenda del dueño y para el panel, y si la persona había pagado dos veces quedan las dos (`reservas.pedir_devolucion`). Si cancela la persona por su cuenta, sigue valiendo la política: no hay pendiente. El sistema no sabe por qué cancela el negocio: si fue a pedido de la persona y por la política no corresponde devolver, el pendiente aparece igual.
+2. **Un pago por el link de antes de mover el turno es del turno de hoy.** Se sigue la cadena de cambios con cada fila tomada (`reservas._la_de_hoy`), igual que al anotar una devolución. Si el turno ya tiene su seña, queda como segundo pago (`pago_doble`); si está en pie y sin seña (se la habían devuelto), pasa a ser la seña; si ya no hay turno, queda `pago_sin_turno`. En el primer caso y en el último sale en «Devolver la seña», además del mail de siempre. La reserva de antes no revive. Reemplaza lo que decía «Reprogramar».
+   - Un segundo pago de un turno que nunca se movió sigue como estaba: con su mail al negocio y sin pendiente en la agenda, salvo que después cancele el negocio.
+   - Cada pendiente dice por qué (`por_que`): «El turno se canceló.», «Pagó dos veces…» o «Pagó cuando ya no había turno.».
+   - Da lo mismo cuál de los dos pagos se devuelva: cuando Mercado Pago avisa la devolución del que valía, el otro toma su lugar y deja de estar pendiente si el turno sigue en pie.
+3. **Editar o acortar una ausencia con una pantalla vieja avisa y no pisa.** Cada ausencia trae una `huella` de lo que dice, y el cambio la manda de vuelta: si ya no coincide, o no viene, 409 y no se guarda nada. La página vuelve a leer y muestra cómo quedó. Borrar no la pide: borra lo mismo que se ve, haya cambiado o no.
+4. **La agenda trae hasta 2.000 horarios ocupados y dice si hay más.** Traía los primeros 200 sin avisar, y una carga de turnos ya dados llega a 1.000: el resto no se veía ni se podía liberar, y «Ocupar horario» los mostraba libres. Con `hay_mas` la página lo dice; vale también para los turnos de después de mañana, que siguen en 200.

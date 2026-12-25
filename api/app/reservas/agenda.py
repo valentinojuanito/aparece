@@ -147,6 +147,8 @@ class Agenda(BaseModel):
     recuperados: Recuperados | None = Field(None, description="Los turnos que recuperó la lista de espera en los "
                                             "últimos días, y cuánta gente espera hoy. null sin clave.")
     bloqueos: list[BloqueoDeLaAgenda] = Field(description="Horarios que ocupó el negocio, desde hoy.")
+    hay_mas: bool = Field(False, description="true si hay más turnos u horarios ocupados más adelante que los que vienen "
+                                             "acá: se muestran los primeros, por fecha. La página lo dice.")
     cierres: list[CierreDeLaAgenda] = Field(description="Días enteros cerrados, desde hoy.")
     feriados: list[FeriadoDeLaAgenda] = Field(description="Los feriados nacionales que vienen y si el negocio atiende.")
     para_ocupar: ParaOcupar | None = Field(description="null sin clave.")
@@ -156,8 +158,9 @@ class Agenda(BaseModel):
     cambios_avisados: list[str] | None = Field(None, description="Los turnos a los que el negocio ya les mandó el "
                                                "link para cambiar de horario y todavía no lo usaron. null sin clave.")
     devoluciones: list[reprogramar.Devolucion] | None = Field(
-        None, description="Señas para devolver: la persona canceló un turno que el negocio no podía atender. La "
-                          "devuelve el dueño desde su Mercado Pago y la marca hecha. null sin clave.")
+        None, description="Señas para devolver: canceló el negocio, la persona canceló un turno que el negocio no podía "
+                          "atender, o entró un pago de más por el link de antes de mover el turno. La devuelve el dueño "
+                          "desde su Mercado Pago y la marca hecha. null sin clave.")
     hoy: NumerosDelDia
     avisos: list[str]
 
@@ -239,6 +242,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
         por_dia: dict[date, list[TurnoDeLaAgenda]] = {hoy: [], manana: []}
         despues: list[TurnoDeLaAgenda] = []
         anteriores: list[TurnoDeLaAgenda] = []
+        hay_mas = False
         for reserva, servicio, recurso in filas:
             estado = _estado_visible(reserva, momento)
             if estado in SIN_MOSTRAR:
@@ -246,7 +250,10 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
             inicio = reserva.inicio.astimezone(ZONA_HORARIA)
             fin = reserva.fin.astimezone(ZONA_HORARIA)
             dia = inicio.date()
-            if dia > manana and (estado == "cancelada" or len(despues) >= TOPE_DESPUES):
+            if dia > manana and estado == "cancelada":
+                continue
+            if dia > manana and len(despues) >= TOPE_DESPUES:
+                hay_mas = True
                 continue
             deshacer = con_clave and se_puede_deshacer(reserva, momento)
             if dia < hoy and not deshacer and not (estado == "confirmada" and reserva.fin <= momento):
@@ -269,6 +276,8 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
                             and estado in ("retenida", "confirmada")),
                 ejemplo_de_recordatorio=recordar.ejemplo(reserva, reserva.nombre_del(servicio), negocio, momento)))
         ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)
+        hay_mas = con_clave and (hay_mas or len(ocupados) > bloqueos.TOPE_DE_LA_AGENDA)
+        del ocupados[bloqueos.TOPE_DE_LA_AGENDA:]
         if not con_clave:  # como los turnos: sin clave, solo hoy y mañana
             ocupados = [b for b in ocupados if b.dia <= manana.isoformat()]
         los_feriados = bloqueos.feriados_proximos(s, negocio, momento)
@@ -292,7 +301,7 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
                             turnos=por_dia[dia]) for titulo, dia in (("Hoy", hoy), ("Mañana", manana))],
         despues=despues, anteriores=anteriores, faltas=next(iter(datos.faltas), None), recuperados=recuperados,
         ayer_sin_marcar=sum(t.dia == ayer and t.estado == "confirmada" for t in anteriores) if con_clave else None,
-        bloqueos=ocupados, cierres=cierres, feriados=los_feriados, para_ocupar=para_ocupar, por_mover=por_mover,
+        bloqueos=ocupados, hay_mas=hay_mas, cierres=cierres, feriados=los_feriados, para_ocupar=para_ocupar, por_mover=por_mover,
         cambios_avisados=cambios_avisados, devoluciones=devoluciones,
         hoy=NumerosDelDia(visitas=total.visitas, busquedas=total.busquedas, reservas=total.reservas,
                           confirmadas=total.confirmadas, canceladas=total.canceladas,

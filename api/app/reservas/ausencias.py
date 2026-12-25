@@ -15,6 +15,7 @@ caen adentro. Todo con la llave del dueño.
   pública, ni en el historial que ve Aparecé. Al agente se le dice que no hay horarios, nunca por qué.
 """
 
+import hashlib
 from datetime import date, datetime, timedelta
 from typing import Literal, Self
 
@@ -26,7 +27,7 @@ from .agendas import fuentes
 from .bloqueos import con_lugar_para_otro
 from .disponibilidad import DatoInvalido, ErrorDeConsulta, NoExiste, _instante, es_id
 from .modelos import MINUTOS_BLOQUE, ZONA_HORARIA, Bloque, Excepcion, Negocio, Recurso, Reserva, Servicio
-from .reservas import _compartir_negocio, _tomar, _transaccion, _viva, ocupar_bloques, se_libero
+from .reservas import TransicionInvalida, _compartir_negocio, _tomar, _transaccion, _viva, ocupar_bloques, se_libero
 from .textos import inicial, limpiar
 from .turnera import _Datos, _hhmm, _hora_valida, _minutos
 
@@ -39,6 +40,8 @@ MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
 DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 _NO_EXISTE = "No existe ese negocio."
 _NO_ESTA = "Esa ausencia ya no está: actualizá la página."
+LA_CAMBIARON = ("Esa ausencia cambió desde que abriste esta pantalla, así que no guardamos nada. Fijate cómo quedó y, si "
+                "hace falta, cambiala de nuevo.")
 
 
 # --- Lo que se carga ---
@@ -104,8 +107,15 @@ class AusenciaConTurnos(AusenciaNueva):
                                                "queda como estaba: para mover, salvo que ya se atendiera igual.")
 
 
+class AusenciaCambiada(AusenciaConTurnos):
+    huella: str | None = Field(None, max_length=32, description="La «huella» de la ausencia que se veía al editarla. Si "
+                                                                "ya no es esa (la cambiaron en otro lado), o no viene, "
+                                                                "409 y no cambia nada.")
+
+
 class HastaCuando(_Datos):
     hasta: date = Field(description="El nuevo último día (o, si se repite, el último día de la repetición).")
+    huella: str | None = Field(None, max_length=32, description="Como al editar: la «huella» que se veía.")
 
 
 class QuienNoLlega(_Datos):
@@ -148,6 +158,8 @@ class Ausencia(BaseModel):
     rotulo: str | None = Field(description="El código del rótulo (los nombres van en «rotulos»). Solo para el dueño.")
     resumen: str = Field(description="«Dr. Luis no atiende del 11 al 22 de enero.»")
     se_puede_acortar: bool = Field(description="true si es de varios días o se repite.")
+    huella: str = Field(description="Cambia si cambia la ausencia. Se manda al editarla o acortarla, para no pisar lo que "
+                                    "cambió otra persona.")
 
 
 class Rotulo(BaseModel):
@@ -253,6 +265,20 @@ def _partes(excepcion: Excepcion) -> tuple[date, date, str | None, str | None]:
     return desde.date(), ultimo, f"{desde:%H:%M}", "24:00" if medianoche else f"{hasta:%H:%M}"
 
 
+def _huella(excepcion: Excepcion) -> str:
+    """Un resumen de lo que dice la ausencia hoy: dos pantallas con la misma huella ven lo mismo."""
+    partes = (excepcion.id, excepcion.recurso_id, excepcion.desde.astimezone(ZONA_HORARIA).isoformat(),
+              excepcion.hasta.astimezone(ZONA_HORARIA).isoformat(), excepcion.repite_cada or 0, excepcion.repite_hasta,
+              excepcion.rotulo or "")
+    return hashlib.sha256("|".join(str(p) for p in partes).encode()).hexdigest()[:16]
+
+
+def _que_sea_la_misma(excepcion: Excepcion, huella: str | None) -> None:
+    """TransicionInvalida si la ausencia ya no es la que se veía en la pantalla. Con la fila del negocio tomada."""
+    if huella != _huella(excepcion):
+        raise TransicionInvalida(LA_CAMBIARON)
+
+
 def _de_la(excepcion: Excepcion, nombres: dict[str, str], hoy: date) -> Ausencia:
     desde, hasta, hora_desde, hora_hasta = _partes(excepcion)
     profesional = nombres.get(excepcion.recurso_id) if excepcion.recurso_id else None
@@ -263,7 +289,8 @@ def _de_la(excepcion: Excepcion, nombres: dict[str, str], hoy: date) -> Ausencia
         rotulo=excepcion.rotulo or None,
         resumen=resumir(profesional, desde, hasta, hora_desde, hora_hasta, excepcion.repite_cada or 0,
                         excepcion.repite_hasta, hoy),
-        se_puede_acortar=bool(excepcion.repite_cada) or (hora_desde is None and desde != hasta))
+        se_puede_acortar=bool(excepcion.repite_cada) or (hora_desde is None and desde != hasta),
+        huella=_huella(excepcion))
 
 
 def _sigue(excepcion: Excepcion, momento: datetime) -> bool:
@@ -566,15 +593,16 @@ def _la_ausencia(s, negocio: Negocio, ausencia_id: object) -> Excepcion:
     return excepcion
 
 
-def cambiar(negocio_id: object, ausencia_id: object, datos: AusenciaConTurnos, *,
+def cambiar(negocio_id: object, ausencia_id: object, datos: AusenciaCambiada, *,
             ahora: datetime | None = None) -> Ausencias:
     """Edita una ausencia: valen los datos nuevos enteros. Lo que deja de estar cerrado se le ofrece a la lista de
-    espera."""
+    espera. Si la ausencia ya no es la que se veía en la pantalla, TransicionInvalida y queda como está."""
     momento = ahora or disponibilidad._ahora()
     hoy = momento.astimezone(ZONA_HORARIA).date()
     with _transaccion() as s:
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         excepcion = _la_ausencia(s, negocio, ausencia_id)
+        _que_sea_la_misma(excepcion, datos.huella)
         _validar(datos, hoy, ya_empezo=excepcion.desde <= momento)
         if excepcion.desde <= momento and datos.desde < excepcion.desde.astimezone(ZONA_HORARIA).date():
             raise DatoInvalido("Una ausencia que ya empezó no se puede correr para atrás: dejá el día en que empezó.")
@@ -607,14 +635,16 @@ def cambiar(negocio_id: object, ausencia_id: object, datos: AusenciaConTurnos, *
         return Ausencias(**_todo(s, _negocio(s, nid), momento, avisos))
 
 
-def acortar(negocio_id: object, ausencia_id: object, hasta: date, *, ahora: datetime | None = None) -> Ausencias:
+def acortar(negocio_id: object, ausencia_id: object, hasta: date, huella: str | None, *,
+            ahora: datetime | None = None) -> Ausencias:
     """«Vuelvo antes»: el nuevo último día de una ausencia de varios días o, si se repite, de la repetición. Lo que se
-    abre se le ofrece a la lista de espera."""
+    abre se le ofrece a la lista de espera. Como cambiar: solo si sigue siendo la que se veía."""
     momento = ahora or disponibilidad._ahora()
     hoy = momento.astimezone(ZONA_HORARIA).date()
     with _transaccion() as s:
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         excepcion = _la_ausencia(s, negocio, ausencia_id)
+        _que_sea_la_misma(excepcion, huella)
         desde, ultimo, hora_desde, hora_hasta = _partes(excepcion)
         if excepcion.repite_cada:
             if hasta < desde or (excepcion.repite_hasta is not None and hasta >= excepcion.repite_hasta):

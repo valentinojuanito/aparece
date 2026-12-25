@@ -230,7 +230,7 @@ Reprogramar (rama `puente-reprogramar`) suma tres columnas, y ninguna toca Merca
 | Columna | Para qué |
 | --- | --- |
 | `movido_de` | Si la seña pasó a otro turno, el número de la reserva para la que se pagó (la que sigue nombrando Mercado Pago). El pago cambia de `reserva_id` en la misma transacción que cancela la anterior: un pago es de un solo turno a la vez. |
-| `devolver_pedido` | Cuándo la persona canceló, con el link del negocio, un turno con la seña paga que el negocio no podía atender. Mientras no esté hecha, la agenda muestra «Devolver la seña de $X». |
+| `devolver_pedido` | Desde cuándo el negocio tiene que devolver ese pago: canceló él, la persona canceló con su link un turno que él no podía atender, o entró de más por el link de antes de mover el turno. Mientras no esté hecha, la agenda muestra «Devolver la seña de $X». |
 | `devolucion_hecha` | Cuándo el dueño marcó que ya la devolvió desde su Mercado Pago. Aparecé no la devuelve ni lo comprueba; si Mercado Pago avisa la devolución, el pago pasa a `devuelto` y deja de estar pendiente solo. |
 
 ### res_links_de_cambio: el link que manda el negocio para cambiar un turno

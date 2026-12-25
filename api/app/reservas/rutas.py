@@ -767,9 +767,10 @@ def hoy_no_llego(negocio_id: str, cuerpo: ausencias.QuienNoLlega,
 
 @router.put("/negocios/{negocio_id}/agenda/ausencias/{ausencia_id}", response_model=ausencias.Ausencias,
             dependencies=[Depends(_limite_escritura)])
-def cambiar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo: ausencias.AusenciaConTurnos,
+def cambiar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo: ausencias.AusenciaCambiada,
                          x_agenda: str | None = Header(None, alias="X-Agenda")):
-    """Editar una ausencia: valen los datos nuevos enteros."""
+    """Editar una ausencia: valen los datos nuevos enteros. Con la «huella» que se veía: si otra persona la cambió en el
+    medio, 409 y no se pisa nada."""
     try:
         _solo_el_dueno(negocio_id, x_agenda)
         return ausencias.cambiar(negocio_id, ausencia_id, cuerpo)
@@ -793,10 +794,11 @@ def ver_antes_de_cambiar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo:
              dependencies=[Depends(_limite_escritura)])
 def acortar_una_ausencia(negocio_id: str, ausencia_id: str, cuerpo: ausencias.HastaCuando,
                          x_agenda: str | None = Header(None, alias="X-Agenda")):
-    """«Vuelvo antes»: el nuevo último día. Lo que se abre se le ofrece a la lista de espera."""
+    """«Vuelvo antes»: el nuevo último día. Lo que se abre se le ofrece a la lista de espera. Con la «huella» que se
+    veía, como al editar."""
     try:
         _solo_el_dueno(negocio_id, x_agenda)
-        return ausencias.acortar(negocio_id, ausencia_id, cuerpo.hasta)
+        return ausencias.acortar(negocio_id, ausencia_id, cuerpo.hasta, cuerpo.huella)
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None
 

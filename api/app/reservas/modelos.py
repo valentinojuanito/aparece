@@ -626,7 +626,8 @@ class Pago(Base):
     # Al reprogramar, la seña pagada pasa al turno nuevo: cambia reserva_id y acá queda el número de la reserva para la
     # que se pagó. No se toca Mercado Pago ni se crea otro pago: un pago es de un solo turno a la vez.
     movido_de: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    # «Devolver la seña de $X»: la persona canceló desde el link que le mandó el negocio por una ausencia. La devuelve
+    # «Devolver la seña de $X»: canceló el negocio, o la persona desde el link que él le mandó por una ausencia, o entró un
+    # pago de más por el link de antes de mover el turno. La devuelve
     # el dueño desde su Mercado Pago y la marca hecha (Aparecé no mueve plata: regla 1).
     devolver_pedido: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
     devolucion_hecha: Mapped[datetime | None] = mapped_column(FechaUTC, nullable=True)
