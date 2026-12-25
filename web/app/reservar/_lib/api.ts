@@ -252,7 +252,8 @@ export type ReservaPublica = {
   inicio: string;
   fin: string;
   dia_semana: string;
-  cliente: { nombre: string; telefono: string; email: string | null };
+  // null si se abrió con el código del link que manda el negocio para mover un turno.
+  cliente: { nombre: string; telefono: string; email: string | null } | null;
   vence: string | null;
   falta_pagar_sena: boolean;
   link_pago: string | null;

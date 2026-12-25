@@ -242,7 +242,9 @@ class ReservaPublica(BaseModel):
     inicio: datetime = Field(description="Cuándo empieza el turno, en hora de Argentina.")
     fin: datetime = Field(description="Cuándo termina el turno, en hora de Argentina.")
     dia_semana: str = Field(description="Día de la semana del inicio (lunes a domingo), ya calculado.")
-    cliente: ClienteDeLaReserva
+    cliente: ClienteDeLaReserva | None = Field(description="null si la reserva se abrió con el código que da el link que "
+                                                           "manda el negocio para mover un turno: con ese código "
+                                                           "no se ven los datos de la persona.")
     vence: datetime | None = Field(description="Hasta cuándo se guarda el lugar si falta pagar la seña, en hora de "
                                                "Argentina. null si no está retenida.")
     falta_pagar_sena: bool
@@ -478,8 +480,8 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
     # Cancelada con el link todavía cobrando (Mercado Pago no se entera de la cancelación): se avisa que no lo pague.
     link_vivo = hasta if estado == "cancelada" and hasta is not None and hasta > momento else None
     recibe_codigo = avisos.recibe_codigo(reserva, negocio)
-    codigo_web = s.scalar(select(Acceso.id).where(Acceso.reserva_id == reserva.id, Acceso.origen == "web")
-                          .limit(1)) is not None
+    codigo_web = s.scalar(select(Acceso.id).where(Acceso.reserva_id == reserva.id,
+                                                  Acceso.origen.in_(("web", accesos.SIN_LA_PERSONA))).limit(1)) is not None
     # De la lista de espera (espera.py): mientras no se confirma, es una oferta. Si se tomó sin seña, el turno quedó en
     # otra reserva (la que hizo retener): quien tiene el código de la oferta tiene también el de esa.
     es_oferta = reserva.espera_id is not None and reserva.confirmada_en is None
@@ -497,8 +499,9 @@ def _publicar(s, reserva: Reserva, momento: datetime, *, ya_existia: bool,
             duracion_minutos=(reserva.fin - reserva.inicio) // timedelta(minutes=1)),
         recurso=RecursoDelHorario(id=recurso.id, nombre=limpiar(recurso.nombre)),
         inicio=inicio, fin=reserva.fin.astimezone(ZONA_HORARIA), dia_semana=DIAS_SEMANA[inicio.weekday()],
-        cliente=ClienteDeLaReserva(nombre=limpiar(reserva.cliente_nombre), email=enmascarar_email(reserva.cliente_email),
-                                   telefono=enmascarar_telefono(reserva.cliente_telefono)),
+        cliente=None if abierta_sin_la_persona(s) else ClienteDeLaReserva(
+            nombre=limpiar(reserva.cliente_nombre), email=enmascarar_email(reserva.cliente_email),
+            telefono=enmascarar_telefono(reserva.cliente_telefono)),
         vence=vence, link_pago=link,
         falta_pagar_sena=estado == "retenida" and reserva.sena > 0 and reserva.sena_vista is None,
         pago_hasta=pago_hasta, oferta=es_oferta, oferta_tomada_en=tomada_en,
@@ -1404,6 +1407,14 @@ _NUMERO_EN_VEZ_DEL_CODIGO = ("Eso es el número de reserva, no el código para v
                              "en el mail de confirmación, debajo del número.")
 
 
+_SIN_LA_PERSONA = "res_sin_la_persona"  # en Session.info: esta transacción se abrió con un código del link del negocio
+
+
+def abierta_sin_la_persona(s) -> bool:
+    """¿El código con el que se abrió esta transacción es de los que no muestran los datos de la persona?"""
+    return bool(s.info.get(_SIN_LA_PERSONA))
+
+
 CADENA_MAXIMA = 50  # cuántas veces se sigue un turno que se pasó de horario (cada persona lo cambia una sola vez)
 
 
@@ -1426,7 +1437,7 @@ def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, 
     si no, la respuesta diría si existe."""
     if codigo == reserva_id:
         raise DatoInvalido(_NUMERO_EN_VEZ_DEL_CODIGO)
-    resultado = accesos.verificar(s, reserva, codigo, momento) if reserva is not None else "no"
+    resultado, origen = accesos.verificar_con_origen(s, reserva, codigo, momento) if reserva is not None else ("no", None)
     # Un turno que se pasó de horario (reprogramar.py) se sigue abriendo con el código de la reserva de la que viene:
     # es el que la persona tiene en su mail y en su link, lo haya movido ella o con el link que le mandó el negocio.
     anterior, vueltas = (reserva.reprograma_de if reserva is not None else None), 0
@@ -1434,12 +1445,16 @@ def _con_el_codigo(s, reserva_id: object, reserva: Reserva | None, codigo: str, 
         vieja = s.get(Reserva, anterior)
         if vieja is None or vieja.negocio_id != reserva.negocio_id or vieja.reemplazada_por is None:
             break
-        resultado = accesos.verificar(s, vieja, codigo, momento)
+        resultado, origen = accesos.verificar_con_origen(s, vieja, codigo, momento)
         anterior, vueltas = vieja.reprograma_de, vueltas + 1
     if resultado == "vencido":
         raise CodigoVencido(_CODIGO_VENCIDO)
     if resultado != "ok":
         raise NoExiste(_NO_ENCONTRADA_CON_CODIGO)
+    if origen == accesos.SIN_LA_PERSONA:
+        # El código lo armó la página del link que manda el negocio, y ese link sale de la agenda del dueño: lo que se
+        # responda en esta transacción va sin el nombre, el teléfono ni el email (ver _publicar).
+        s.info[_SIN_LA_PERSONA] = True
     return reserva
 
 

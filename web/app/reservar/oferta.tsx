@@ -202,7 +202,7 @@ export function Oferta({
   const sena = d.servicio.sena;
   // Lo simulado se dice: en el negocio de demostración no se paga nada.
   const pagaAhora = sena > 0 && !d.negocio.demo;
-  const faltaTelefono = !d.cliente.telefono;
+  const faltaTelefono = !d.cliente?.telefono;
   return (
     <Marco>
       <Avisos demo={d.negocio.demo} avisos={d.avisos} />

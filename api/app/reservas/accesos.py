@@ -27,7 +27,10 @@ from .modelos import Acceso, CodigoDeEspera, Reserva
 
 LARGO = 32
 _FORMA = re.compile(r"[A-Za-z0-9_-]{%d}" % LARGO)
-ORIGENES = ("web", "mail")
+# «cambio» es el código que arma la página del link que manda el negocio para mover un turno (reprogramar.py): ese link
+# sale de la agenda del dueño, así que lo que se abre con ese código va sin los datos de la persona.
+ORIGENES = ("web", "mail", "cambio")
+SIN_LA_PERSONA = "cambio"
 
 MAL_FORMADO = (f"El código para ver y cancelar tiene {LARGO} letras, números, guiones o guiones bajos: copialo tal "
                "cual del link o del mail.")
@@ -92,17 +95,24 @@ def extender(s, reserva_ids: list[str], vence: datetime) -> None:
                   .execution_options(synchronize_session=False))
 
 
-def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:
+def verificar_con_origen(s, reserva: Reserva, codigo: str, momento: datetime) -> tuple[str, str | None]:
     """«ok» si el código es de esta reserva y no venció, «vencido» si es de esta reserva pero ya terminó el turno, «no»
-    si no es de esta reserva. Se compara cada huella en tiempo constante."""
+    si no es de esta reserva; y, con «ok», de dónde salió ese código (ORIGENES). Se compara cada huella en tiempo
+    constante."""
     buscada = huella(reserva.negocio_id, reserva.id, codigo).encode()
     resultado = "no"
-    for guardada, vence in s.execute(select(Acceso.huella, Acceso.vence).where(Acceso.reserva_id == reserva.id)):
+    for guardada, vence, origen in s.execute(select(Acceso.huella, Acceso.vence, Acceso.origen)
+                                             .where(Acceso.reserva_id == reserva.id)):
         if hmac.compare_digest(guardada.encode(), buscada):
             if vence > momento:
-                return "ok"
+                return "ok", origen
             resultado = "vencido"
-    return resultado
+    return resultado, None
+
+
+def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:
+    """Como verificar_con_origen, sin el origen."""
+    return verificar_con_origen(s, reserva, codigo, momento)[0]
 
 
 # --- El código para confirmar una espera de la lista ---

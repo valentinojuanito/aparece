@@ -872,6 +872,35 @@ def test_las_respuestas_del_link_del_negocio_no_traen_ningun_dato_de_la_persona(
     assert cambiada.json()["cliente"] is None and cancelada.json()["cliente"] is None
 
 
+@pytest.mark.parametrize("demo", [True, False])
+def test_el_codigo_que_arma_la_pagina_del_link_abre_el_turno_sin_los_datos_de_la_persona(n, demo):
+    """Quien tiene la llave de la agenda puede armarse ese link y elegir el código: con ese código el turno se ve y se
+    cancela, pero sin el nombre, el teléfono ni el email. El demo importa más: su agenda se muestra en las charlas."""
+    with sesion() as s:
+        s.get(Negocio, n["id"]).demo = demo
+        s.commit()
+    vieja = turno(n, MARTES, "9:00", servicio="sin_sena", nombre="Juana Realdeverdad", telefono="11 4444-1234")
+    nueva = _cambiar_con_link(n, vieja, _llave_del_aviso(n, vieja), JUEVES, "11:00", servicio="sin_sena")
+    nueva = nueva.json()["reserva_id"]
+    for reserva in (vieja, nueva):
+        r = n["cliente"].post(f"/api/reservas/reservas/{reserva}/consulta", json={"codigo": NUEVO_COD})
+        if reserva == vieja:
+            assert r.status_code == 404  # ese código es del turno nuevo
+            continue
+        assert r.status_code == 200 and r.json()["cliente"] is None, r.text
+        for dato in ("Juana", "Realdeverdad", "1234", "4444"):
+            assert dato not in r.text
+    # El código con el que reservó la persona sigue mostrando sus datos, que son de ella.
+    assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=AHORA).cliente.nombre == "Juana Realdeverdad"
+    # Con el código del link también se puede usar el cambio de la persona: el turno al que pasa sigue sin sus datos.
+    tercera = cambiar(n, nueva, VIERNES, "9:00", servicio="sin_sena", codigo=NUEVO_COD)
+    assert tercera.cliente is None
+    assert reservas.ver_reserva(tercera.reserva_id, None, codigo=NUEVO_COD, ahora=AHORA).cliente is None
+    assert reservas.ver_reserva(tercera.reserva_id, None, codigo=COD, ahora=AHORA).cliente.nombre == "Juana Realdeverdad"
+    cancelada = reservas.cancelar(tercera.reserva_id, codigo=NUEVO_COD, ahora=AHORA)
+    assert cancelada.estado == "cancelada" and cancelada.cliente is None
+
+
 def test_un_turno_que_se_paso_de_horario_cuenta_una_sola_vez_para_el_tope_sin_sena(n, monkeypatch):
     monkeypatch.setenv("RESERVAS_SIN_SENA_POR_HORA", "2")
     sin = turno(n, servicio="sin_sena")
