@@ -175,7 +175,7 @@ def test_turnos_cambia_el_horario_con_el_codigo_y_la_reserva_reemplazada_lleva_a
     assert reservas._NO_LIBRE.startswith(re.search(r'HORARIO_OCUPADO\s*=\s*"([^"]+)"', api).group(1))
     otro = _codigo(OTRO_HORARIO)
     assert "horarioRecienOcupado(e.message) ? RECIEN_OCUPADO : horarioYaPaso(e.message) ? YA_PASO : e.message" in otro
-    assert 'YA_PASO = "Ese horario ya pasó o está por empezar: tu turno quedó como estaba. Elegí otro."' in otro
+    assert 'YA_PASO = "Ese horario ya pasó o quedó muy cerca: tu turno quedó como estaba. Elegí otro."' in otro
 
 
 def test_los_tipos_de_la_web_son_los_de_la_api():

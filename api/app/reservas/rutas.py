@@ -1037,8 +1037,9 @@ def reservar(pedido: PedidoDeReserva, response: Response):
     """Reserva un horario, como la tool reservar. 201 si la creó; 200 si ya estaba (mismo pedido repetido enseguida).
 
     Con seña queda retenida hasta «vence» y trae link_pago (Mercado Pago del negocio); sin seña, confirmada. Errores:
-    404, 409 (ocupado, tope de 3 retenidas por teléfono, tope de 5 turnos sin seña a ese nombre y ese teléfono o el
-    negocio no toma señas), 422 (datos), 429 (muchos pedidos), 503 (probá de nuevo: la base o Mercado Pago).
+    404, 409 (ocupado, el horario ya pasó o quedó muy cerca, tope de 3 retenidas por teléfono, tope de 5 turnos sin
+    seña a ese nombre y ese teléfono o el negocio no toma señas), 422 (datos), 429 (muchos pedidos), 503 (probá de
+    nuevo: la base o Mercado Pago).
     """
     _sin_campos_de_mas(pedido)
     try:

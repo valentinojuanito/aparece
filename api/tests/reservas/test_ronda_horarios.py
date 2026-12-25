@@ -159,3 +159,63 @@ def test_tocar_dos_veces_hoy_no_llego_respeta_lo_que_se_eligio_en_el_medio(n, re
     reloj(bsas(LUNES, "8:20"))
     hecho = _pedir(n, "post", "/ausencias/hoy", {"recurso_id": n["uno"]})
     assert len(hecho["ausencias"]) == 1 and hecho["pendientes"] == []
+
+
+def test_hoy_no_llego_no_reusa_unas_horas_cargadas_a_mano(n, reloj):
+    """A las 8:10 cargó «de 8 a 24» y dejó un turno en «Lo atiendo igual»; a las 9 toca «Hoy no llego». No es un toque
+    repetido: es una ausencia nueva, y ese turno vuelve a quedar para mover."""
+    turno = _turno(n, LUNES, "11:00")
+    reloj(bsas(LUNES, "8:10"))
+    _ausencia(n, LUNES, hora_desde="08:00", hora_hasta="24:00", turnos=[{"reserva_id": turno, "eleccion": "atiendo"}])
+    reloj(bsas(LUNES, "9:00"))
+    hecho = _pedir(n, "post", "/ausencias/hoy", {"recurso_id": n["uno"]})
+    assert [t["reserva_id"] for t in hecho["pendientes"]] == [turno]
+
+
+def test_dos_toques_de_hoy_no_llego_apenas_pasada_la_medianoche_cargan_una_sola(n, reloj):
+    """A las 0:02 la ausencia empieza justo a las 0:00: el segundo toque la tiene que reconocer igual."""
+    reloj(bsas(LUNES, "0:02"))
+    _pedir(n, "post", "/ausencias/hoy", {"recurso_id": n["uno"]})
+    assert len(_pedir(n, "post", "/ausencias/hoy", {"recurso_id": n["uno"]})["ausencias"]) == 1
+
+
+def test_un_feriado_que_atiende_uno_solo_lo_dice_y_se_puede_abrir_para_todos(n, reloj):
+    """El día suelto es de la Dra. Uno: el Dr. Dos sigue cerrado por el feriado, y la agenda tiene que decir quién
+    atiende para que el dueño pueda abrirlo para todos."""
+    reloj(bsas(date(2026, 12, 23), "10:00"))
+    _dia_suelto(n, NAVIDAD)
+    assert _libres(n, NAVIDAD, recurso="dos") == []
+    [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
+    assert (navidad["atiende"], navidad["solo"]) == (True, ["Dra. Uno"])
+    _dia_suelto(n, NAVIDAD, recurso="dos")  # con los dos, ya no hay un «solo»
+    [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
+    assert (navidad["atiende"], navidad["solo"]) == (True, [])
+    _pedir(n, "post", f"/feriados/{NAVIDAD}/apertura")
+    [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
+    assert (navidad["atiende"], navidad["solo"]) == (True, [])
+
+
+def test_un_turno_fuera_del_horario_del_dia_suelto_sigue_marcado_como_feriado(n, reloj):
+    """El día suelto es de 9 a 12: el turno de las 17 que ya estaba dado sigue en un rato en que nadie atiende."""
+    reloj(bsas(date(2026, 12, 23), "10:00"))
+    _turno(n, NAVIDAD, "17:00")
+    _dia_suelto(n, NAVIDAD, "09:00", "12:00")
+    adentro = _turno(n, NAVIDAD, "9:30")
+    marcas = {t["reserva_id"]: t["es_feriado"] for t in _pedir(n, "get", "")["despues"]}
+    assert marcas.pop(adentro) is False and list(marcas.values()) == [True]
+
+
+@pytest.mark.parametrize("como", ["unas_horas", "hoy_no_llego"])
+def test_un_feriado_con_el_dia_suelto_tapado_por_una_ausencia_de_horas_figura_cerrado(n, reloj, como):
+    if como == "unas_horas":
+        reloj(bsas(date(2026, 12, 23), "10:00"))
+        _dia_suelto(n, NAVIDAD)
+        _ausencia(n, NAVIDAD, hora_desde="09:00", hora_hasta="12:00")
+    else:
+        reloj(bsas(NAVIDAD, "8:00"))
+        _dia_suelto(n, NAVIDAD)
+        _pedir(n, "post", "/ausencias/hoy", {"recurso_id": n["uno"]})
+    assert _libres(n, NAVIDAD) == []
+    [navidad] = [f for f in _pedir(n, "get", "")["feriados"] if f["dia"] == str(NAVIDAD)]
+    assert navidad["atiende"] is False
+

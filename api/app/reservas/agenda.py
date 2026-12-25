@@ -263,7 +263,9 @@ def ver(negocio_id: object, *, con_clave: bool, del_dueno: bool = False, ahora: 
                 recordatorio_abierto=_fecha_y_hora(reserva.recordatorio_abierto) if con_clave else None,
                 de_la_lista_de_espera=reserva.espera_id is not None,
                 para_revisar=estado == "confirmada" and reserva.agenda_revisar is not None and reserva.fin > momento,
-                es_feriado=(dia in no_atiende and reserva.recurso_id not in sueltos.get(dia, ())
+                es_feriado=(dia in no_atiende and not any(
+                                desde_ <= reserva.inicio and reserva.fin <= hasta_
+                                for desde_, hasta_ in sueltos.get(dia, {}).get(reserva.recurso_id, ()))
                             and estado in ("retenida", "confirmada")),
                 ejemplo_de_recordatorio=recordar.ejemplo(reserva, reserva.nombre_del(servicio), negocio, momento)))
         ocupados, cierres = bloqueos.proximos(s, negocio, desde, con_clave=con_clave)

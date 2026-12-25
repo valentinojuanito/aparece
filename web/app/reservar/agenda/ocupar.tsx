@@ -26,8 +26,9 @@ export type ParaOcupar = {
   profesionales: { id: string; nombre: string; atencion: { dia: number; desde: number; hasta: number }[] }[];
   servicios: { id: string; nombre: string; duracion_minutos: number }[];
 };
-// Un feriado nacional que viene y si el negocio atiende ese día.
-export type Feriado = { dia: string; nombre: string; atiende: boolean };
+// Un feriado nacional que viene y si el negocio atiende ese día. «solo»: si atienden algunos y no todos (cargaron
+// «otro horario un día»), quiénes; los demás siguen cerrados por el feriado.
+export type Feriado = { dia: string; nombre: string; atiende: boolean; solo?: string[] };
 // Un rato ya tomado en la agenda de alguien, por un turno o por un bloqueo.
 export type Tomado = { dia: string; hora: string; hora_fin: string; profesional: string };
 

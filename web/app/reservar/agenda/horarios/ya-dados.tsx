@@ -229,8 +229,9 @@ export function TurnosYaDados({
               }}
             />
             <span className={AYUDA}>
-              Una planilla guardada como CSV, con una fila por turno y columnas para la fecha, la hora, la duración en
-              minutos y el profesional. Se lee acá, en tu celular.
+              Una planilla guardada como CSV, con una fila por turno. La primera fila dice qué es cada columna: fecha,
+              hora, duración y profesional. Por ejemplo, un turno: 28/12/2026, 9:30, 30, Dra. Paz. Se lee acá, en tu
+              celular.
             </span>
           </label>
           {leido?.falla && <Falla texto={leido.falla} />}

@@ -28,7 +28,7 @@ import { AvisoLento, bajarA, BOTON_PRINCIPAL, BOTON_SECUNDARIO, Falla } from "..
 // horario a cuál. No conoce el código ni la llave: el cambio lo pide la página, en alConfirmar.
 
 const RECIEN_OCUPADO = "Ese horario se acaba de ocupar: tu turno quedó como estaba. Elegí otro.";
-const YA_PASO = "Ese horario ya pasó o está por empezar: tu turno quedó como estaba. Elegí otro.";
+const YA_PASO = "Ese horario ya pasó o quedó muy cerca: tu turno quedó como estaba. Elegí otro.";
 const SIN_RESPUESTA =
   "No sabemos si se cambió: tocá «Sí, cambiar el turno» de nuevo. Si ya se había cambiado, te mostramos el turno nuevo: " +
   "no se cambia dos veces.";

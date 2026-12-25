@@ -68,8 +68,8 @@ LARGO_TELEFONO = 40
 # Lo que se puede escribir en un teléfono además de los números. Cualquier otra cosa (letras, «int», «llamame al…») se
 # rechaza antes de dárselo a phonenumbers, que sacaría el número de adentro de un texto.
 _SIGNOS_TELEFONO = set(" -.()/+")
-_FALTA_CARACTERISTICA = ("Ese teléfono no parece un celular de Argentina con su característica. Escribilo con la "
-                         "característica, por ejemplo 11 1234-5678 o 351 512-3456.")
+_FALTA_CARACTERISTICA = ("No reconocemos ese teléfono. Escribilo completo, con la característica: por ejemplo, "
+                         "11 1234-5678 o 221 555-1234.")
 
 
 def normalizar_telefono(texto: object) -> str:
@@ -100,9 +100,12 @@ def normalizar_telefono(texto: object) -> str:
         # «+54 9 221 15 555-1234» o «+54 9 0221 555-1234»: el 9 de los celulares y además el 15 o el 0 de marcar desde
         # acá. Es una forma muy común de escribirlo. Sin el 9, la librería ya sabe sacar el 0 y el 15.
         try:
-            nacional = phonenumbers.national_significant_number(phonenumbers.parse(nacional[1:], "AR"))
+            sin_el_9 = phonenumbers.parse(nacional[1:], "AR")
         except phonenumbers.NumberParseException:
             raise DatoInvalido(_FALTA_CARACTERISTICA) from None
+        if sin_el_9.country_code != 54:  # «9 00 1 …»: el 00 es la salida internacional, y el número es de otro país
+            raise DatoInvalido(_FALTA_CARACTERISTICA)
+        nacional = phonenumbers.national_significant_number(sin_el_9)
     if len(nacional) == 11 and nacional.startswith("9"):
         nacional = nacional[1:]
     if len(nacional) != 10:

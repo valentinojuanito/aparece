@@ -529,8 +529,10 @@ def test_la_web_reconoce_que_el_horario_ya_paso_y_ofrece_elegir_otro():
     assert issubclass(HorarioPasado, reservas.DatoInvalido)  # por MCP sigue siendo el mismo error con su texto
     pagina = _codigo(PANTALLAS / "reservar" / "page.tsx")
     assert "horarioYaPaso(err.message) ? YA_PASO : err.message" in pagina
-    assert 'YA_PASO = "Ese horario ya pasó o está por empezar. Elegí otro: tus datos quedan escritos."' in pagina
-    assert "if (err.estado === 409 || err.estado === 404) {" in pagina  # con 409 aparece el botón
+    assert 'YA_PASO = "Ese horario ya pasó o quedó muy cerca. Elegí otro: tus datos quedan escritos."' in pagina
+    assert "if (err.estado === 409 || err.estado === 404) {" in pagina  # con 409 aparece «Elegir otro horario»…
+    # …y es el único botón: «Reservar» ese horario ya no sirve.
+    assert "otroHorario && (fallaReserva === RECIEN_OCUPADO || fallaReserva === YA_PASO)" in pagina
 
 
 def test_la_web_reconoce_la_sena_simulada_por_el_texto_de_la_api():

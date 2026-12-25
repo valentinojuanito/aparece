@@ -673,13 +673,15 @@ def hoy_no_llego(negocio_id: object, recurso_id: object = None, *, ahora: dateti
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         recurso = _recurso(s, negocio, recurso_id) if recurso_id is not None else None
         de_quien = Excepcion.recurso_id == recurso.id if recurso else Excepcion.recurso_id.is_(None)
-        # Solo se reusa la de un «Hoy no llego» anterior (empezó hoy, en el momento en que se cargó). Un cierre que ya
-        # estaba (vacaciones, el día cerrado) no: con ese, los turnos marcados «Lo atiendo igual» seguirían así, y el
-        # que no llega no los vería para avisar.
-        excepcion = s.scalars(select(Excepcion).where(
+        # Solo se reusa la de un «Hoy no llego» anterior: empezó hoy y se cargó en ese mismo momento («desde» es la hora
+        # del toque, redondeada para abajo al bloque). Un cierre que ya estaba (vacaciones, el día cerrado, unas horas
+        # cargadas a mano) no: con ese, los turnos marcados «Lo atiendo igual» seguirían así, y el que no llega no los
+        # vería para avisar. Se mira acá y no en la consulta para restar las dos horas igual en SQLite y en Postgres.
+        candidatas = s.scalars(select(Excepcion).where(
             Excepcion.negocio_id == negocio.id, de_quien, Excepcion.repite_cada == 0, Excepcion.desde <= momento,
-            Excepcion.hasta >= hasta, Excepcion.desde > _instante(hoy, 0),
-            Excepcion.creado >= Excepcion.desde).order_by(Excepcion.desde, Excepcion.id)).first()
+            Excepcion.hasta >= hasta, Excepcion.desde >= _instante(hoy, 0)).order_by(Excepcion.desde, Excepcion.id))
+        excepcion = next((e for e in candidatas if e.creado is not None
+                          and timedelta(0) <= e.creado - e.desde < timedelta(minutes=MINUTOS_BLOQUE)), None)
         if excepcion is None:
             con_lugar_para_otro(s, negocio, momento)
             excepcion = Excepcion(negocio_id=negocio.id, recurso_id=recurso.id if recurso else None,

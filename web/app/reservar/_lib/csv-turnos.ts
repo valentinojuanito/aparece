@@ -24,8 +24,8 @@ export const TOPE_DE_BYTES = 1024 * 1024;
 type Campo = "fecha" | "hora" | "duracion" | "profesional";
 // Cómo se puede llamar cada columna, ya en minúscula y sin tildes. Va primero la más común.
 const NOMBRES: Record<Campo, string[]> = {
-  fecha: ["fecha", "dia", "date", "fecha del turno", "dia del turno"],
-  hora: ["hora", "inicio", "hora de inicio", "hora inicio", "hora de comienzo", "hora comienzo", "horario", "desde",
+  fecha: ["fecha", "dia", "date", "fecha del turno", "dia del turno", "fecha turno", "dia turno"],
+  hora: ["hora", "inicio", "hora de inicio", "hora inicio", "hora del turno", "hora turno", "hora de comienzo", "hora comienzo", "horario", "desde",
     "comienzo", "empieza", "time"],
   duracion: ["duracion", "minutos", "duracion minutos", "duracion en minutos", "duracion min", "min", "dura", "tiempo"],
   profesional: ["profesional", "quien", "quien atiende", "doctor", "doctora", "dr", "dra", "medico", "medica", "odontologo",
@@ -97,7 +97,8 @@ function separadorDe(texto: string): string {
 
 // Columnas que empiezan como la fecha o la hora del turno y son otra cosa: «Hora de fin» cargaría el turno a la hora en
 // que termina (y la hora de verdad se seguiría ofreciendo), y «Fecha de nacimiento» es un dato de la persona.
-const NO_ES_DEL_COMIENZO = /\b(fin|final|finaliza|hasta|termina|salida|nacimiento|alta|carga|pago)\b/;
+const NO_ES_DEL_COMIENZO =
+  /\b(fin|final|finaliza|finalizacion|hasta|termina|termino|cierre|salida|egreso|nac|nacimiento|alta|carga|creacion|registro|emision|aviso|pago)\b/;
 
 // En qué columna está cada cosa. Primero el nombre exacto; si no, una columna que empiece con ese nombre.
 function columnas(encabezado: string[]): Record<Campo, number> {

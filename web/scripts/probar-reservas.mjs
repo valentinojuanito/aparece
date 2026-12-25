@@ -437,7 +437,7 @@ prueba("si el horario se ocupa, se elige otro sin perder lo escrito", async ({ c
   await pagina.getByLabel("Teléfono (con característica)").fill("221 555-1234");
   await pagina.getByLabel("Email (opcional)").fill("ana@ejemplo.com");
   await pagina.getByRole("button", { name: "Reservar y pagar la seña" }).click();
-  await pagina.getByText("Ese horario se acaba de ocupar").waitFor();
+  await pagina.getByText("Ese horario ya no está libre. Elegí otro").waitFor();
   controlar(!(await pagina.getByRole("button", { name: /^Reservar/ }).count()), "sigue ofreciendo reservar el horario ocupado");
   // El error y su acción quedan a la vista, al lado del botón que se tocó (no abajo del formulario, tapados).
   const otro = pagina.getByRole("button", { name: "Elegir otro horario" });
