@@ -700,3 +700,16 @@ def test_hay_un_tope_de_ausencias_y_dias_cerrados_por_negocio(negocio):
     una = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"]).json()["ausencias"][0]["id"]
     assert negocio["cliente"].post(f"{negocio['base']}/{una}/baja", headers=negocio["dueno"]).status_code == 200
     _cargar(negocio, MIERCOLES, hora_desde="03:00", hora_hasta="03:05")
+
+
+def test_una_ausencia_que_ya_empezo_no_se_corre_para_atras(negocio, monkeypatch):
+    """Al editar una ausencia en curso se aceptaba cualquier «desde» pasado, hasta el año 1."""
+    ausencia = _cargar(negocio, LUNES, MIERCOLES)["ausencias"][0]["id"]
+    monkeypatch.setattr(disponibilidad, "_ahora", lambda: bsas(MARTES, "10:00"))
+    editar = lambda desde: negocio["cliente"].put(  # noqa: E731
+        f"{negocio['base']}/{ausencia}", headers=negocio["dueno"],
+        json=_cuerpo(negocio, desde, MIERCOLES, recurso=None))
+    for desde in (date(1, 1, 1), LUNES - timedelta(days=1)):
+        r = editar(desde)
+        assert r.status_code == 422 and "ya empezó" in r.json()["detail"], r.text
+    assert editar(LUNES).status_code == 200  # el día en que empezó sí

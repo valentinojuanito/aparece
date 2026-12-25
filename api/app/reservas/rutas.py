@@ -884,6 +884,9 @@ class TurnoYaDado(BaseModel):
     recurso_id: str | None = Field(None, max_length=32, description="De quién es la agenda. Hace falta si atiende más de uno.")
 
 
+FILAS_POR_PEDIDO = 25  # ver cargar_turnos_ya_dados
+
+
 class TurnosYaDados(BaseModel):
     model_config = ConfigDict(extra="forbid")
     turnos: list[TurnoYaDado] = Field(min_length=1, max_length=bloqueos.TOPE_DE_UNA_CARGA)
@@ -1005,13 +1008,17 @@ def interpretar_un_horario(negocio_id: str, cuerpo: TextoDelHorario, response: R
 
 @router.post("/negocios/{negocio_id}/agenda/bloqueos/varios", response_model=bloqueos.TurnosCargados,
              dependencies=[Depends(_limite_escritura)])
-def cargar_turnos_ya_dados(negocio_id: str, cuerpo: TurnosYaDados,
+def cargar_turnos_ya_dados(negocio_id: str, cuerpo: TurnosYaDados, request: Request,
                            x_agenda: str | None = Header(None, alias="X-Agenda"),
                            x_clave: str | None = Header(None, alias="X-Clave")):
     """Los turnos que el negocio ya tenía dados, de a varios: entran como horarios ocupados, sin nombre ni teléfono (un
-    campo de más se rechaza). Dice fila por fila cuál entró y cuál no."""
+    campo de más se rechaza). Dice fila por fila cuál entró y cuál no.
+
+    Cada fila es un alta: para el límite de pedidos, una carga cuenta como un pedido por cada FILAS_POR_PEDIDO filas."""
     try:
         _dueno_o_aparece(negocio_id, x_agenda, x_clave)
+        for _ in range((len(cuerpo.turnos) - 1) // FILAS_POR_PEDIDO):
+            _limite_escritura(request)
         return bloqueos.ocupar_varios(negocio_id, [t.model_dump() for t in cuerpo.turnos])
     except reservas.ErrorDeConsulta as falla:
         raise _http(falla) from None

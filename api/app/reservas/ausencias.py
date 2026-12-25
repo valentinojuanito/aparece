@@ -555,6 +555,8 @@ def cambiar(negocio_id: object, ausencia_id: object, datos: AusenciaConTurnos, *
         negocio = _negocio(s, negocio_id, para_cambiar=True)
         excepcion = _la_ausencia(s, negocio, ausencia_id)
         _validar(datos, hoy, ya_empezo=excepcion.desde <= momento)
+        if excepcion.desde <= momento and datos.desde < excepcion.desde.astimezone(ZONA_HORARIA).date():
+            raise DatoInvalido("Una ausencia que ya empezó no se puede correr para atrás: dejá el día en que empezó.")
         recurso = _recurso(s, negocio, datos.recurso_id) if datos.recurso_id is not None else None
         desde, hasta = _rato(datos)
         recurso_id = recurso.id if recurso else None
