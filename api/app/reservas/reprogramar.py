@@ -186,7 +186,7 @@ def _reprogramar(reserva_id: object, horario_id: object, momento: datetime, *, c
         # Con el link del negocio se suma el que armó la página.
         # El que armó la página del link no muestra los datos de la persona, y el turno al que se pase después con ese
         # mismo código, tampoco.
-        con_la_persona = codigo is not None and not reservas.abierta_sin_la_persona(s)
+        con_la_persona = codigo is not None and not accesos.sin_la_persona(s)
         accesos.guardar(s, nueva, codigo or codigo_nuevo, "web" if con_la_persona else accesos.SIN_LA_PERSONA)
         anteriores, anterior = [], vieja
         while anterior is not None and len(anteriores) < reservas.CADENA_MAXIMA:

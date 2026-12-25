@@ -95,24 +95,32 @@ def extender(s, reserva_ids: list[str], vence: datetime) -> None:
                   .execution_options(synchronize_session=False))
 
 
-def verificar_con_origen(s, reserva: Reserva, codigo: str, momento: datetime) -> tuple[str, str | None]:
+_ABIERTA_SIN_LA_PERSONA = "res_sin_la_persona"  # en Session.info
+
+
+def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:
     """«ok» si el código es de esta reserva y no venció, «vencido» si es de esta reserva pero ya terminó el turno, «no»
-    si no es de esta reserva; y, con «ok», de dónde salió ese código (ORIGENES). Se compara cada huella en tiempo
-    constante."""
+    si no es de esta reserva. Se compara cada huella en tiempo constante.
+
+    Si el código que vale es de los que no muestran a la persona (SIN_LA_PERSONA), la sesión queda marcada: todo lo
+    que se responda en esa transacción va sin el nombre, el teléfono ni el email (sin_la_persona, que mira
+    reservas._publicar). Se marca acá, donde se mira el código, para que ningún camino que lo acepte se lo saltee."""
     buscada = huella(reserva.negocio_id, reserva.id, codigo).encode()
     resultado = "no"
     for guardada, vence, origen in s.execute(select(Acceso.huella, Acceso.vence, Acceso.origen)
                                              .where(Acceso.reserva_id == reserva.id)):
         if hmac.compare_digest(guardada.encode(), buscada):
             if vence > momento:
-                return "ok", origen
+                if origen == SIN_LA_PERSONA:
+                    s.info[_ABIERTA_SIN_LA_PERSONA] = True
+                return "ok"
             resultado = "vencido"
-    return resultado, None
+    return resultado
 
 
-def verificar(s, reserva: Reserva, codigo: str, momento: datetime) -> str:
-    """Como verificar_con_origen, sin el origen."""
-    return verificar_con_origen(s, reserva, codigo, momento)[0]
+def sin_la_persona(s) -> bool:
+    """¿En esta transacción se aceptó un código de los que no muestran los datos de la persona?"""
+    return bool(s.info.get(_ABIERTA_SIN_LA_PERSONA))
 
 
 # --- El código para confirmar una espera de la lista ---

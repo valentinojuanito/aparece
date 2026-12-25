@@ -937,6 +937,12 @@ def test_el_codigo_que_arma_la_pagina_del_link_abre_el_turno_sin_los_datos_de_la
         assert r.status_code == 200 and r.json()["cliente"] is None, r.text
         for dato in ("Juana", "Realdeverdad", "1234", "4444"):
             assert dato not in r.text
+    # Tampoco «reservando de nuevo» ese horario con el código: es el pedido repetido, que devuelve la reserva que hay.
+    repetido = n["cliente"].post("/api/reservas/reservas", json={
+        "horario_id": horario(n, JUEVES, "11:00", servicio="sin_sena"), "nombre": "Otro Nombre",
+        "telefono": "11 6666-7777", "codigo": NUEVO_COD})
+    assert repetido.status_code == 200 and repetido.json()["reserva_id"] == nueva and repetido.json()["cliente"] is None
+    assert "Realdeverdad" not in repetido.text and "1234" not in repetido.text
     # El código con el que reservó la persona sigue mostrando sus datos, que son de ella.
     assert reservas.ver_reserva(nueva, None, codigo=COD, ahora=AHORA).cliente.nombre == "Juana Realdeverdad"
     # Con el código del link también se puede usar el cambio de la persona: el turno al que pasa sigue sin sus datos.
