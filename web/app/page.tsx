@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { LinkWhatsApp } from "@/components/LinkWhatsApp";
 import { LogoAparece } from "@/components/Logo";
-import { Escena } from "@/components/portada/Escena";
 import { Formas } from "@/components/portada/Formas";
+import { Inicio } from "@/components/portada/Inicio";
 import { TuDia } from "@/components/portada/TuDia";
 import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
 import {
@@ -143,58 +143,55 @@ export default function Portada() {
         Saltar al contenido
       </a>
 
-      <header className="p-oscuro overflow-hidden bg-marca text-white">
-        <div className="p-contenedor">
-          <div className="flex items-center gap-[34px] py-[22px] text-[16px] font-[550]">
+      <Inicio
+        barra={
+          <div className="p-ini-barra">
             <Link href="/" aria-label="Aparecé, inicio" className="mr-auto flex min-h-11 items-center">
-              <LogoAparece blanco alto={36} />
+              <LogoAparece blanco alto={34} />
             </Link>
             <nav className="p-menu flex gap-[30px]" aria-label="Principal">
               {MENU.map((m) => (
-                <a key={m.ancla} href={m.ancla} className="py-2.5 text-white no-underline hover:underline hover:underline-offset-4">
+                <a
+                  key={m.ancla}
+                  href={m.ancla}
+                  className="flex min-h-11 items-center whitespace-nowrap text-[16px] font-[650] text-white no-underline hover:underline hover:underline-offset-4"
+                >
                   {m.texto}
                 </a>
               ))}
             </nav>
             <LinkWhatsApp
               mensaje={MENSAJES.escribir}
-              className="flex min-h-11 items-center rounded-[13px] bg-white px-[18px] font-bold text-marca no-underline"
+              className="flex min-h-11 items-center rounded-xl bg-white px-[18px] text-[16px] font-bold text-marca no-underline"
             >
               Escribinos
             </LinkWhatsApp>
           </div>
-
-          <div className="pt-[clamp(30px,4.5vw,62px)]">
-            <h1 className="p-h1">
-              Piden turno.
-              <br />
-              Aparece en tu agenda.
-            </h1>
-            <div className="mt-[30px] flex flex-wrap items-end justify-between gap-x-14 gap-y-7">
-              <p className="m-0 max-w-[32em] flex-[1_1_340px] text-[clamp(18px,1.6vw,21px)] leading-normal text-marca-claro">
-                Tus pacientes reservan desde un link, un QR o hablando con su IA, a cualquier hora. Vos lo ves en el
-                celular.
-              </p>
-              <div className="p-botones max-w-full flex-[0_1_auto]">
-                <LinkWhatsApp mensaje={MENSAJES.demo} className="p-boton">
-                  Pedí una demo de 10 minutos
-                </LinkWhatsApp>
-                {LINK_CONSULTORIO_DEMO && (
-                  <a href={LINK_CONSULTORIO_DEMO} className="p-boton p-boton-contorno">
-                    Probalo como paciente
-                  </a>
-                )}
-              </div>
-            </div>
-            <Escena />
+        }
+      >
+        <p className="p-ini-cuando">Miércoles, 23:47. Consultorio cerrado.</p>
+        <h1 className="p-ini-h1">
+          Piden turno.
+          <br />
+          Aparece en tu agenda.
+        </h1>
+        <div className="p-ini-fila">
+          <p className="p-ini-bajada">
+            Tus pacientes reservan desde un link, un QR o hablando con su IA, a cualquier hora. Vos lo ves en el celular.
+          </p>
+          <div className="p-ini-botones">
+            <LinkWhatsApp mensaje={MENSAJES.demo} className="p-boton">
+              Pedí una demo de 10 minutos
+            </LinkWhatsApp>
+            {LINK_CONSULTORIO_DEMO && (
+              <a href={LINK_CONSULTORIO_DEMO} className="p-boton p-boton-contorno">
+                Probalo como paciente
+              </a>
+            )}
           </div>
         </div>
-        <div className="bg-tinta text-[15px] leading-[1.45] text-[#d6cee8]">
-          <p className="p-contenedor m-0 py-4">
-            Tocá otro horario en el chat y mirá cómo cambia la agenda. Los datos son de un consultorio de demostración.
-          </p>
-        </div>
-      </header>
+        <p className="p-ini-aviso">Agenda de ejemplo, con datos inventados.</p>
+      </Inicio>
 
       <main>
         <AnclaVieja id="como-funciona" />
@@ -207,7 +204,7 @@ export default function Portada() {
           </div>
         </section>
 
-        <section id="agenda" aria-labelledby="agenda-titulo" className="p-seccion bg-marca-claro">
+        <section id="agenda" aria-labelledby="agenda-titulo" className="p-seccion bg-papel">
           <div className="p-contenedor">
             <TuDia />
           </div>
