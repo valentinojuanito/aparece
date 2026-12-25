@@ -121,7 +121,7 @@ function NoAtiendo() {
     setVencido(true);
   }, []);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (): Promise<Datos | undefined> => {
     if (!FORMA_ID.test(negocioId) || !llave) return;
     const este = ++ultimo.current;
     try {
@@ -130,6 +130,7 @@ function NoAtiendo() {
       if (este !== ultimo.current) return;
       setDatos(leidos);
       setFalla(null);
+      return leidos;
     } catch (e) {
       if (este !== ultimo.current) return;
       const f = e as FallaDeAusencias;
@@ -156,13 +157,22 @@ function NoAtiendo() {
 
   const ruta = `/negocios/${encodeURIComponent(negocioId)}/agenda`;
 
-  // Un cambio: la API responde cómo quedó todo. Devuelve la falla, o null si salió bien.
+  // Lo que se estaba editando de esa ausencia ya no vale. Lo escrito para otra, o para una nueva, queda.
+  const dejarDeEditar = (id: string) => {
+    if (editando?.id !== id) return;
+    setEditando(null);
+    setVuelta((v) => v + 1);
+  };
+
+  // Un cambio: la API responde cómo quedó todo. Devuelve la falla, o null si salió bien o si ya se dijo arriba.
   async function cambiar(
     marca: string,
     listo: (quedo: Datos) => string,
     donde: string,
     metodo: "POST" | "PUT",
     cuerpo?: unknown,
+    // La ausencia que se estaba viendo, si es un cambio sobre una.
+    vista?: Ausencia,
   ): Promise<string | null> {
     setOcupado(marca);
     setAviso(null);
@@ -179,6 +189,16 @@ function NoAtiendo() {
     } catch (e) {
       const f = e as FallaDeAusencias;
       if (f.estado === 401) sinPermiso();
+      if (vista && (f.estado === 409 || f.estado === 404)) {
+        // Puede que la hayan cambiado o borrado en otro lado: se vuelve a leer y se muestra cómo quedó.
+        const hoy = await cargar();
+        if (hoy && hoy.ausencias.find((a) => a.id === vista.id)?.huella !== vista.huella) {
+          dejarDeEditar(vista.id);
+          setFalla(f.message);
+          window.setTimeout(() => bajarA(resultado.current), 0);
+          return null; // ya se dijo arriba
+        }
+      }
       return f.message;
     } finally {
       setOcupado(null);
@@ -203,7 +223,7 @@ function NoAtiendo() {
 
   async function guardar(cuerpo: DatosDeAusencia, turnos: Eleccion[]): Promise<string | null> {
     const noSalio = editando
-      ? await cambiar("guardar", (q) => `Listo: quedó cambiada.${paraMover(q)}`, `${ruta}/ausencias/${encodeURIComponent(editando.id)}`, "PUT", { ...cuerpo, turnos })
+      ? await cambiar("guardar", (q) => `Listo: quedó cambiada.${paraMover(q)}`, `${ruta}/ausencias/${encodeURIComponent(editando.id)}`, "PUT", { ...cuerpo, turnos, huella: editando.huella }, editando)
       : await cambiar("guardar", (q) => `Listo: quedó cargada. Esos horarios ya no se ofrecen.${paraMover(q)}`, `${ruta}/ausencias`, "POST", { ...cuerpo, turnos });
     if (!noSalio) {
       setEditando(null);
@@ -268,8 +288,8 @@ function NoAtiendo() {
         </a>
       </header>
 
-      <Falla texto={falla} />
       <div ref={resultado} className={datos.demo ? "scroll-mt-28" : "scroll-mt-4"}>
+        <Falla texto={falla} />
         {aviso && (
           <p role="status" className="r-aviso r-aparecer mb-4 bg-(--r-ok-fondo) text-(--r-ok)">
             {aviso}
@@ -312,15 +332,14 @@ function NoAtiendo() {
           setEditando(a);
           window.setTimeout(() => bajarA(formulario.current), 0);
         }}
-        acortar={(a, hasta) =>
-          cambiar(a.id, () => "Listo: quedó más corta. Lo que se abrió vuelve a ofrecerse.", `${ruta}/ausencias/${encodeURIComponent(a.id)}/acortar`, "POST", { hasta })
-        }
+        acortar={async (a, hasta) => {
+          const noSalio = await cambiar(a.id, () => "Listo: quedó más corta. Lo que se abrió vuelve a ofrecerse.", `${ruta}/ausencias/${encodeURIComponent(a.id)}/acortar`, "POST", { hasta, huella: a.huella }, a);
+          if (!noSalio) dejarDeEditar(a.id);
+          return noSalio;
+        }}
         borrar={async (a) => {
           const noSalio = await cambiar(a.id, () => "Listo: la borraste. Esos horarios vuelven a ofrecerse.", `${ruta}/ausencias/${encodeURIComponent(a.id)}/baja`, "POST");
-          if (!noSalio && editando?.id === a.id) {
-            setEditando(null);
-            setVuelta((v) => v + 1);
-          }
+          if (!noSalio) dejarDeEditar(a.id);
           return noSalio;
         }}
       />

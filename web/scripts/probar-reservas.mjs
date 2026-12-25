@@ -22,6 +22,7 @@
 // Con CAPTURAS_AUSENCIAS=/carpeta, lo mismo las de «No atiendo» y «Hoy no llego» (docs/reservas/capturas-ausencias/).
 // Con CAPTURAS_REPROGRAMAR=/carpeta, lo mismo con las de reprogramar (docs/reservas/capturas-reprogramar/).
 
+import { createHash } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -3600,11 +3601,14 @@ function resumenDe(a) {
   const repite = !a.repite_cada_dias ? "" : `, y se repite ${a.repite_cada_dias === 7 ? "todas las semanas" : "semana por medio"}${a.repite_hasta ? ` hasta el ${diaEnTexto(a.repite_hasta)}` : ", sin fecha de fin"}`;
   return `${a.profesional ? `${a.profesional} no atiende` : "No se atiende"} ${cuando}${repite}.`;
 }
+// Cambia si cambia la ausencia, como la de la API.
+const huellaDe = (a) => createHash("sha256").update(JSON.stringify([a.recurso_id, a.desde, a.hasta, a.hora_desde, a.hora_hasta, a.repite_cada_dias, a.repite_hasta, a.rotulo])).digest("hex").slice(0, 16);
+const LA_CAMBIARON = "Esa ausencia cambió desde que abriste esta pantalla, así que no guardamos nada. Fijate cómo quedó y, si hace falta, cambiala de nuevo.";
 const ausenciaDe = (c, id, profesionales = [LUIS, ANA_DEMO]) => {
   const a = { id, recurso_id: c.recurso_id ?? null, profesional: profesionales.find((p) => p.recurso_id === c.recurso_id)?.nombre ?? null,
     desde: c.desde, hasta: c.hasta ?? c.desde, hora_desde: c.hora_desde ?? null, hora_hasta: c.hora_hasta ?? null,
     repite_cada_dias: c.repite_cada_dias ?? 0, repite_hasta: c.repite_hasta ?? null, rotulo: c.rotulo ?? null };
-  return { ...a, resumen: resumenDe(a), se_puede_acortar: !!a.repite_cada_dias || (!a.hora_desde && a.desde !== a.hasta) };
+  return { ...a, resumen: resumenDe(a), se_puede_acortar: !!a.repite_cada_dias || (!a.hora_desde && a.desde !== a.hasta), huella: huellaDe(a) };
 };
 // «Hoy no llego» cierra desde ahora, redondeado para abajo a los 5 minutos, como la API.
 const HORA_DE_CIERRE = iso(ahora).slice(11, 15) + (Number(iso(ahora).slice(15, 16)) < 5 ? "0" : "5");
@@ -3672,6 +3676,7 @@ async function conAusencias(contexto, { dados = [], ausencias = [], profesionale
       return [200, { ...todo(), ausencia: a, turnos_de_hoy: afectados(a) }];
     }
     if (una && !guardada) return [404, { detail: "Esa ausencia ya no está: actualizá la página." }];
+    if (una && (!una[2] || una[2] === "/acortar") && p.cuerpo.huella !== guardada.huella) return [409, { detail: LA_CAMBIARON }];
     if (una && !una[2] && p.metodo === "PUT") {
       const { turnos, ...datos } = p.cuerpo;
       Object.assign(guardada, ausenciaDe(datos, guardada.id, profesionales));
@@ -3816,8 +3821,51 @@ prueba("no atiendo, el recorrido con el Consultorio Demo: vacaciones de un profe
   controlar(await pagina.evaluate((k) => !JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]).includes(k), LLAVE_AUSENCIAS), "la llave quedó guardada");
 });
 
+prueba("no atiendo: si otra persona cambió la ausencia, editar o acortar avisa, no pisa nada y muestra cómo quedó", async ({ contexto, base }) => {
+  const id = "b".repeat(32);
+  const deLuis = (hasta) => ausenciaDe({ recurso_id: LUIS.recurso_id, desde: enDias(20), hasta: enDias(hasta) }, id);
+  const { pedidos, estado } = await conAusencias(contexto, { ausencias: [deLuis(30)] });
+  const pagina = await contexto.newPage();
+  await pagina.goto(noAtiendoCon(base));
+  const lista = pagina.getByRole("region", { name: "Las que vienen" });
+  const editar = pagina.getByRole("region", { name: "Cambiar esta ausencia" });
+  await lista.getByRole("button", { name: `Editar: ${deLuis(30).resumen}`, exact: true }).click();
+  await editar.getByLabel(/^Hasta/).fill(enDias(28));
+  await pagina.getByRole("button", { name: "Ver el resumen" }).click();
+  await editar.getByRole("status").getByText("Va a quedar así").waitFor();
+  estado.ausencias = [deLuis(24)]; // en el celular la acortaron
+  await pagina.getByRole("button", { name: "Guardar", exact: true }).click();
+  await pagina.getByRole("alert").getByText(LA_CAMBIARON).waitFor();
+  await lista.getByText(deLuis(24).resumen, { exact: true }).waitFor();
+  controlar(!(await editar.count()) && estado.ausencias[0].hasta === enDias(24), "siguió editando la de antes o la pisó");
+  // Acortar con la lista vieja, lo mismo. Después, con la lista al día, anda.
+  const fila = lista.getByRole("listitem");
+  const acortar = async (de, hasta) => {
+    await fila.getByRole("button", { name: `Acortar: ${de.resumen}`, exact: true }).click();
+    await fila.getByLabel("¿Cuál es el último día que no atendés?").fill(enDias(hasta));
+    await fila.getByRole("button", { name: "Acortar", exact: true }).click();
+  };
+  estado.ausencias = [deLuis(26)];
+  const nueva = pagina.getByRole("region", { name: "Cargar una ausencia" });
+  await nueva.getByLabel("Desde", { exact: true }).fill(enDias(50));
+  await acortar(deLuis(24), 22);
+  await pagina.getByRole("alert").getByText(LA_CAMBIARON).waitFor();
+  await lista.getByText(deLuis(26).resumen, { exact: true }).waitFor();
+  controlar(await pagina.getByText(LA_CAMBIARON).count() === 1, "lo dice dos veces");
+  controlar(await nueva.getByLabel("Desde", { exact: true }).inputValue() === enDias(50), "borró lo escrito para otra ausencia");
+  // Acortar la que está abierta para editar cierra ese formulario: tenía la de antes.
+  await lista.getByRole("button", { name: `Editar: ${deLuis(26).resumen}`, exact: true }).click();
+  await editar.waitFor();
+  await acortar(deLuis(26), 22);
+  await pagina.getByText("Listo: quedó más corta.", { exact: false }).waitFor();
+  await editar.waitFor({ state: "detached" });
+  controlar(estado.ausencias[0].hasta === enDias(22) && !(await pagina.getByText(LA_CAMBIARON).count()), "no la acortó o sigue el aviso");
+  controlar(cambiosDe(pedidos).filter(([, r]) => !r.endsWith("/vista")).every(([, , c]) => typeof c.huella === "string"), "mandó un cambio sin la huella");
+});
+
 prueba("no atiendo: unas horas que se repiten, lo mal cargado no viaja, y editar, acortar y borrar", async ({ contexto, base }) => {
   const vacaciones = ausenciaDe({ recurso_id: LUIS.recurso_id, desde: enDias(20), hasta: enDias(30), rotulo: "vacaciones" }, "b".repeat(32));
+  const huellaVista = vacaciones.huella;
   const unDia = ausenciaDe({ desde: enDias(45) }, "c".repeat(32));
   let vale = true;
   const { pedidos } = await conAusencias(contexto, { ausencias: [vacaciones, unDia],
@@ -3894,7 +3942,7 @@ prueba("no atiendo: unas horas que se repiten, lo mal cargado no viaja, y editar
   controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/ausencias/${vacaciones.id}/vista`, cambiada]), `la vista de editar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
   await boton("Guardar").click();
   await pagina.getByText("Listo: quedó cambiada.", { exact: true }).waitFor();
-  controlar(igual(cambiosDe(pedidos).at(-1), ["PUT", `/ausencias/${vacaciones.id}`, { ...cambiada, turnos: [] }]), `editar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  controlar(igual(cambiosDe(pedidos).at(-1), ["PUT", `/ausencias/${vacaciones.id}`, { ...cambiada, turnos: [], huella: huellaVista }]), `editar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
   const nueva = resumenDe({ ...cambiada, profesional: LUIS.nombre });
   await lista.getByText(nueva, { exact: true }).waitFor();
   controlar(!(await pagina.getByRole("region", { name: "Cambiar esta ausencia" }).count()), "después de guardar sigue editando");
@@ -3910,7 +3958,7 @@ prueba("no atiendo: unas horas que se repiten, lo mal cargado no viaja, y editar
   await capturarAusencias(pagina, "no-atiendo-lista-acortar.png");
   await fila.getByRole("button", { name: "Acortar", exact: true }).click();
   await pagina.getByText("Listo: quedó más corta. Lo que se abrió vuelve a ofrecerse.").waitFor();
-  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/ausencias/${vacaciones.id}/acortar`, { hasta: enDias(24) }]), `acortar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
+  controlar(igual(cambiosDe(pedidos).at(-1), ["POST", `/ausencias/${vacaciones.id}/acortar`, { hasta: enDias(24), huella: ausenciaDe(cambiada, vacaciones.id).huella }]), `acortar mandó ${JSON.stringify(cambiosDe(pedidos).at(-1))}`);
   const corta = resumenDe({ ...cambiada, hasta: enDias(24), profesional: LUIS.nombre });
   await lista.getByText(corta, { exact: true }).waitFor();
 
@@ -4559,7 +4607,8 @@ prueba("reprogramar, el dueño: avisa por WhatsApp de a un turno sin ver el tel�
     profesional: "Dra. Ana Demo", inicial: "J.", estado: "confirmada", eleccion: "mover", otros: [], ...cambios });
   let avisados = [];
   let devoluciones = [{ pago_id: "9f8e7d6c5b4a39281706f5e4d3c2b1a0", reserva_id: id.replace("a1", "b2"), monto: 5000,
-    texto: "Devolver la seña de $5.000", dia: mananaAr, hora: "11:00", servicio: "Limpieza", inicial: "M." }];
+    texto: "Devolver la seña de $5.000", por_que: "Pagó dos veces: devolvé una sola.", dia: mananaAr, hora: "11:00",
+    servicio: "Limpieza", inicial: "M." }];
   const agenda = (conLlave) => ({
     ...agendaDe({ demo: false, conClave: true, turnos: [turnoDe({ reserva_id: id })] }),
     por_mover: [porMover(), porMover({ reserva_id: id.replace("a1", "c3"), hora: "10:00", hora_fin: "10:45", estado: "retenida" })],
@@ -4588,6 +4637,7 @@ prueba("reprogramar, el dueño: avisa por WhatsApp de a un turno sin ver el tel�
   controlar(await boton.count() === 1, `botones de avisar: ${await boton.count()}`);
   await pagina.getByText("Una seña para devolver").waitFor();
   await pagina.getByText("Devolver la seña de $5.000").waitFor();
+  await pagina.getByText("Pagó dos veces: devolvé una sola.").waitFor();
   await capturarReprogramar(pagina, "dueno-1-avisar-y-devolver.png");
   const [otra] = await Promise.all([contexto.waitForEvent("page"), boton.click()]);
   await otra.waitForLoadState();
@@ -4618,6 +4668,44 @@ prueba("reprogramar, el dueño: avisa por WhatsApp de a un turno sin ver el tel�
   await panel.goto(`${base}/reservar/agenda/?n=estetica-real`);
   await panel.getByText("Devolver la seña de $5.000").waitFor();
   controlar(!(await panel.getByRole("button", { name: /Avisar|Ya la devolví/ }).count()), "con la clave del panel deja avisar o marcar");
+});
+
+prueba("la agenda del dueño: cancelar un turno con la seña paga deja anotado que la tiene que devolver, y dice si no entra todo", async ({ contexto, base }) => {
+  const id = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+  const turno = turnoDe({ reserva_id: id, sena: 5000, sena_pagada: true });
+  const bloqueo = { id: "d".repeat(32), dia: enDias(5), hora: "10:00", hora_fin: "10:30", profesional: "Dra. Ana Demo", rotulo: null };
+  let cancelado = false;
+  let hayMas = true;
+  let politica = true; // la canceló antes la persona: la pantalla todavía no se enteró, y no hay nada que devolver
+  await conAgenda(contexto, async (p) => {
+    if (p.metodo === "POST" && p.ruta.endsWith("/cancelacion")) {
+      cancelado = true;
+      return [200, { ...turno, estado: "cancelada" }];
+    }
+    return [200, { ...agendaDe({ demo: false, conClave: true, turnos: [cancelado ? { ...turno, estado: "cancelada" } : turno], bloqueos: [bloqueo] }),
+      hay_mas: hayMas, devoluciones: cancelado && !politica ? [{ pago_id: "e".repeat(32), reserva_id: id, monto: 5000, texto: "Devolver la seña de $5.000",
+        por_que: "El turno se canceló.", dia: mananaAr, hora: "09:00", servicio: "Limpieza", inicial: "J." }] : [] }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/agenda/?n=estetica-real#k=${"Rp7-_".repeat(8)}abc`);
+  await pagina.getByRole("region", { name: "Más adelante" }).getByText("Tenés más de lo que entra en esta lista", { exact: false }).waitFor();
+  controlar(!(await pagina.getByText("para devolver", { exact: false }).count()), "pide devolver una seña de un turno en pie");
+  hayMas = false;
+  await pagina.getByText("Más opciones").click();
+  pagina.once("dialog", (d) => d.accept());
+  await pagina.getByRole("button", { name: "Cancelar" }).click();
+  await pagina.getByText("Turno cancelado.", { exact: true }).waitFor();
+  controlar(!(await pagina.getByText("devolver", { exact: false }).count()), "pide devolver una seña que no quedó anotada");
+  cancelado = politica = false;
+  await pagina.reload();
+  await pagina.getByText("Más opciones").click();
+  pagina.once("dialog", (d) => d.accept());
+  await pagina.getByRole("button", { name: "Cancelar" }).click();
+  await pagina.getByText("Turno cancelado. Falta devolver la seña: quedó anotada arriba.").waitFor();
+  const senas = pagina.getByRole("region", { name: "Una seña para devolver" });
+  await senas.getByText("El turno se canceló.").waitFor();
+  await senas.getByRole("button", { name: "Ya la devolví" }).waitFor();
+  controlar(!(await pagina.getByText("Tenés más de lo que entra", { exact: false }).count()), "entra todo y dice que hay más");
 });
 
 // El recorrido completo con el Consultorio Demo, contra la API de verdad (sin interceptar nada): las vacaciones de un

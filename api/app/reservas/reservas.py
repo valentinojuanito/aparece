@@ -1045,7 +1045,7 @@ def registrar_conflicto(reserva_id: str, mp_payment_id: str, *, monto: int, paga
             negocio_id = reserva.negocio_id
             _guardar_pago(s)
         if not en_conflicto:  # la cancelaron mientras se hablaba con la agenda
-            return _anotar_sin_turno(reserva_id, mp_payment_id, monto, pagado)
+            return _anotar_sin_turno(reserva_id, mp_payment_id, monto, pagado, ahora)
     except _PagoRepetido:
         return "ya_registrado"
     se_libero(negocio_id, ahora=ahora)
@@ -1234,6 +1234,15 @@ def cancelar_por_el_negocio(reserva_id: object, *, negocio_id: str | None = None
     return _cancelar(reserva_id, None, ahora or _ahora(), negocio_id=negocio_id)
 
 
+def pedir_devolucion(s, reserva_id: str, momento: datetime) -> None:
+    """Lo que se pagó por esa reserva queda en «Devolver la seña» de la agenda del dueño (reprogramar.devoluciones): el
+    turno se canceló por el negocio. También un segundo pago. Aparecé no mueve plata: solo lo anota. Con la fila de la
+    reserva tomada; el commit lo hace quien llama."""
+    for pago in s.scalars(select(Pago).where(Pago.reserva_id == reserva_id, Pago.estado.in_(("aprobado", "pago_doble")))
+                          .with_for_update()).all():
+        pago.devolver_pedido = pago.devolver_pedido or momento
+
+
 def _de_otro_negocio(reserva: Reserva | None, negocio_id: str | None) -> bool:
     return reserva is not None and negocio_id is not None and reserva.negocio_id != negocio_id
 
@@ -1265,6 +1274,8 @@ def _cancelar(reserva_id: object, codigo: str | None, momento: datetime, *,
                                      "otra persona. No hay nada que cancelar.")
         if estado in ("asistio", "ausente") or reserva.inicio <= momento:
             raise TransicionInvalida("El turno ya empezó o ya pasó: no se puede cancelar.")
+        if codigo is None:
+            pedir_devolucion(s, reserva.id, momento)  # canceló el negocio: la seña paga le queda para devolver
         if reserva.estado == "confirmada":
             # Una retenida que se cancela no tenía turno todavía: ni el negocio ni la persona recibieron nada.
             avisos.anotar_reserva(s, reserva, "reserva_cancelada", ahora=momento)
@@ -1576,6 +1587,9 @@ def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: d
     - «pago_doble»: la reserva ya tenía un pago aprobado. Vale el primero; este se anota para que el negocio lo devuelva.
     - «ya_registrado»: ese pago ya estaba anotado (el mismo aviso dos veces). No cambia nada.
 
+    Si el turno se pasó a otro horario, el pago es del turno de hoy: el link viejo nombra la reserva de antes, que ya no
+    vale. Lo que haya que devolver queda además en «Devolver la seña» de la agenda del dueño.
+
     Aparecé nunca devuelve plata: solo anota y avisa. Todo en una transacción, con la fila de la reserva tomada. Si la
     persona tenía guardado además otro turno de la lista de espera, se suelta en esa misma transacción
     (_espera_cumplida) y después del commit se le ofrece a la siguiente.
@@ -1585,12 +1599,23 @@ def registrar_pago(reserva_id: str, mp_payment_id: str, *, monto: int, pagado: d
     try:
         resultado = _registrar(reserva_id, mp_payment_id, monto, pagado, momento, con_turno_libre)
         if resultado == "sin_lugar":
-            resultado = _anotar_sin_turno(reserva_id, mp_payment_id, monto, pagado)
+            resultado = _anotar_sin_turno(reserva_id, mp_payment_id, monto, pagado, momento)
     except _PagoRepetido:
         return "ya_registrado"
     for negocio_id in con_turno_libre:
         se_libero(negocio_id, ahora=ahora)
     return resultado
+
+
+def _la_de_hoy(s, reserva: Reserva) -> Reserva:
+    """La reserva que hoy tiene ese turno: si se pasó de horario, la última de la cadena. Con cada fila tomada, de la
+    vieja a la nueva (el orden de reprogramar y de anotar_devolucion)."""
+    for _ in range(CADENA_MAXIMA):
+        nueva = _tomar(s, reserva.reemplazada_por) if reserva.reemplazada_por is not None else None
+        if nueva is None:
+            break
+        reserva = nueva
+    return reserva
 
 
 def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime, momento: datetime,
@@ -1603,10 +1628,13 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             raise NoExiste(_NO_EXISTE)
         if s.scalar(select(Pago.id).where(Pago.mp_payment_id == mp_payment_id)) is not None:
             return "ya_registrado"
+        reserva = _la_de_hoy(s, reserva)
+        movido_de = reserva_id if reserva.id != reserva_id else None
         pagos = s.scalars(select(Pago).where(Pago.reserva_id == reserva.id).order_by(Pago.creado, Pago.id)).all()
         if any(p.estado == "aprobado" for p in pagos):
             s.add(Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id, monto=monto, estado="pago_doble",
-                       mp_payment_id=mp_payment_id, pagado=pagado))
+                       mp_payment_id=mp_payment_id, pagado=pagado, movido_de=movido_de,
+                       devolver_pedido=momento if movido_de else None))
             avisos.anotar(s, reserva.negocio_id, "pago_doble", reserva_id=reserva.id, mp_payment_id=mp_payment_id,
                           ahora=momento)
             _guardar_pago(s)
@@ -1634,6 +1662,7 @@ def _registrar(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime
             pago = Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id)
             s.add(pago)
         pago.estado, pago.mp_payment_id, pago.monto, pago.pagado = "aprobado", mp_payment_id, monto, pagado
+        pago.movido_de = pago.movido_de or movido_de
         _guardar_pago(s)
     if solto_otra:
         con_turno_libre.append(negocio_id)
@@ -1677,14 +1706,23 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
                 reserva.sena_vista = None
                 s.commit()
             return False
+        if pago.devolucion_hecha is None:
+            # El dueño devolvió este y en su agenda marcó otro del mismo turno (se ven iguales): la marca era de este, y
+            # el otro sigue sin devolver.
+            marcado = s.scalar(select(Pago).where(
+                Pago.reserva_id == reserva.id, Pago.id != pago.id, Pago.devolucion_hecha.is_not(None),
+                Pago.estado.in_(("aprobado", "pago_doble", "pago_sin_turno")))
+                .order_by(Pago.creado, Pago.id).limit(1))
+            if marcado is not None:
+                marcado.devolucion_hecha = None
         if pago.estado == "aprobado":
             otro = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "pago_doble")
                             .order_by(Pago.creado, Pago.id).limit(1))
             if otro is not None:
                 otro.estado = "aprobado"
-                # Si esta seña estaba en «Devolver la seña» (la persona canceló con el link del negocio), la otra, que
-                # el negocio todavía tiene, ocupa su lugar en esa lista.
-                otro.devolver_pedido = otro.devolver_pedido or pago.devolver_pedido
+                # La otra, que el negocio todavía tiene, ocupa el lugar de esta en «Devolver la seña»: si esta estaba
+                # para devolver (se canceló el turno), la otra también; si era la que valía, la otra ya no está de más.
+                otro.devolver_pedido = pago.devolver_pedido
             elif reserva.estado == "confirmada" and reserva.inicio > momento:
                 avisos.anotar(s, reserva.negocio_id, "sena_devuelta", reserva_id=reserva.id,
                               mp_payment_id=mp_payment_id, ahora=momento)
@@ -1693,8 +1731,10 @@ def anotar_devolucion(reserva_id: str, mp_payment_id: str, *, ahora: datetime | 
     return True
 
 
-def _pagar_sin_turno(s, reserva: Reserva, mp_payment_id: str, monto: int, pagado: datetime) -> bool:
-    """El pago queda como una seña sin turno, con la fila de la reserva tomada. False si ya estaba anotado."""
+def _pagar_sin_turno(s, reserva: Reserva, mp_payment_id: str, monto: int, pagado: datetime, *,
+                     de_antes: tuple[str, datetime] | None = None) -> bool:
+    """El pago queda como una seña sin turno, con la fila de la reserva tomada. False si ya estaba anotado. «de_antes»: se
+    pagó con el link de esa reserva, de antes de mover el turno; queda además en «Devolver la seña»."""
     if s.scalar(select(Pago.id).where(Pago.mp_payment_id == mp_payment_id)) is not None:
         return False
     pago = s.scalar(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "pendiente",
@@ -1703,17 +1743,21 @@ def _pagar_sin_turno(s, reserva: Reserva, mp_payment_id: str, monto: int, pagado
         pago = Pago(reserva_id=reserva.id, negocio_id=reserva.negocio_id)
         s.add(pago)
     pago.estado, pago.mp_payment_id, pago.monto, pago.pagado = "pago_sin_turno", mp_payment_id, monto, pagado
+    if de_antes is not None:
+        pago.movido_de, pago.devolver_pedido = de_antes
     reserva.sena_vista = None  # ya no espera a la agenda del negocio: no va a haber turno
     _volcar_pago(s)
     return True
 
 
-def _anotar_sin_turno(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime) -> str:
+def _anotar_sin_turno(reserva_id: str, mp_payment_id: str, monto: int, pagado: datetime, momento: datetime) -> str:
     with _transaccion() as s:
         reserva = _tomar(s, reserva_id)
         if reserva is None:
             raise NoExiste(_NO_EXISTE)
-        if not _pagar_sin_turno(s, reserva, mp_payment_id, monto, pagado):
+        reserva = _la_de_hoy(s, reserva)
+        if not _pagar_sin_turno(s, reserva, mp_payment_id, monto, pagado,
+                                de_antes=(reserva_id, momento) if reserva.id != reserva_id else None):
             return "ya_registrado"
         avisos.anotar(s, reserva.negocio_id, "pago_sin_turno", reserva_id=reserva.id, mp_payment_id=mp_payment_id)
         _guardar_pago(s)

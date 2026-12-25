@@ -357,9 +357,7 @@ def cancelar_con_el_link(negocio_id: object, reserva_id: object, llave: object, 
             raise LinkInvalido(_LINK_VIEJO)
         if reserva.estado != "confirmada" or reserva.inicio <= momento:
             raise TransicionInvalida(_NO_ES_UN_TURNO)
-        for pago in s.scalars(select(Pago).where(Pago.reserva_id == reserva.id, Pago.estado == "aprobado")
-                              .with_for_update()).all():
-            pago.devolver_pedido = pago.devolver_pedido or momento
+        reservas.pedir_devolucion(s, reserva.id, momento)
         link.usado = momento
         avisos.anotar_reserva(s, reserva, "reserva_cancelada", ahora=momento)
         reserva.estado = "cancelada"
@@ -379,6 +377,7 @@ class Devolucion(BaseModel):
     reserva_id: str
     monto: int
     texto: str = Field(description="«Devolver la seña de $ 5.000».")
+    por_que: str = Field(description="Por qué hay que devolverla, en una frase.")
     dia: str
     hora: str
     servicio: str
@@ -396,17 +395,28 @@ def avisados(s, negocio_id: str, momento: datetime) -> list[str]:
         .order_by(LinkDeCambio.reserva_id)))
 
 
+def _por_que(pago: Pago, reserva: Reserva) -> str:
+    if pago.estado == "pago_sin_turno":
+        return "Pagó cuando ya no había turno."
+    if pago.estado == "pago_doble":
+        return "Pagó dos veces." if reserva.estado == "cancelada" else "Pagó dos veces: devolvé una sola."
+    return "El turno se canceló."
+
+
 def devoluciones(s, negocio: Negocio) -> list[Devolucion]:
-    """Las señas que el dueño tiene que devolver porque la persona canceló un turno que él no podía atender. Salen de la
-    lista cuando las marca hechas, o cuando Mercado Pago avisa que el pago se devolvió."""
+    """Las señas que el dueño tiene que devolver: canceló él un turno con la seña paga, la persona canceló uno que él no
+    podía atender, o entró un pago de más por el link de antes de mover el turno. Salen de la lista cuando las marca
+    hechas, o cuando Mercado Pago avisa que el pago se devolvió."""
     filas = s.execute(select(Pago, Reserva).join(Reserva, Reserva.id == Pago.reserva_id).where(
-        Pago.negocio_id == negocio.id, Pago.estado == "aprobado", Pago.devolver_pedido.is_not(None),
+        Pago.negocio_id == negocio.id, Pago.estado.in_(("aprobado", "pago_doble", "pago_sin_turno")),
+        Pago.devolver_pedido.is_not(None),
         Pago.devolucion_hecha.is_(None)).order_by(Pago.devolver_pedido, Pago.id)).all()
     salida = []
     for pago, reserva in filas:
         inicio = reserva.inicio.astimezone(ZONA_HORARIA)
         salida.append(Devolucion(
             pago_id=pago.id, reserva_id=reserva.id, monto=pago.monto, texto=f"Devolver la seña de {pesos(pago.monto)}",
+            por_que=_por_que(pago, reserva),
             dia=inicio.date().isoformat(), hora=f"{inicio:%H:%M}",
             servicio=limpiar(reserva.nombre_del(s.get(Servicio, reserva.servicio_id))),
             inicial="A." if negocio.demo else inicial(reserva.cliente_nombre)))

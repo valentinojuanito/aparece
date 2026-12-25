@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import sesion
-from app.reservas import bloqueos, disponibilidad, llave_agenda, metricas, reservas, semilla
+from app.reservas import agenda, bloqueos, disponibilidad, llave_agenda, metricas, reservas, semilla
 from app.reservas.disponibilidad import DatoInvalido, armar_horario_id, consultar_horarios
 from app.reservas.modelos import Bloque, Bloqueo, Contador, Excepcion, Negocio, Recurso, Reserva, Servicio
 from app.reservas.reservas import HorarioOcupado
@@ -459,3 +459,37 @@ def test_un_negocio_desactivado_deja_de_ofrecerse_y_su_agenda_sigue(base):
     assert r.status_code == 200
     assert base.get(f"/api/reservas/negocios/{REAL}/servicios").status_code == 404
     assert [t["hora"] for t in _agenda(base, llave)["despues"]] == ["12:00"]
+
+
+def test_con_mas_de_200_horarios_ocupados_la_agenda_los_trae_y_si_no_entran_todos_lo_dice(base, monkeypatch):
+    """Traía los primeros 200 sin avisar, y una carga de turnos ya dados llega a 1.000: el resto no se veía ni se podía
+    liberar."""
+    llave = _llave()
+    with sesion() as s:
+        s.add_all([Bloqueo(negocio_id=REAL, recurso_id=f"{REAL}-rec", inicio=bsas(MIERCOLES + timedelta(days=i), "9:00"),
+                           fin=bsas(MIERCOLES + timedelta(days=i), "9:30")) for i in range(230)])
+        s.commit()
+    vista = _agenda(base, llave)
+    assert len(vista["bloqueos"]) == 230 and vista["hay_mas"] is False
+    ultimo = vista["bloqueos"][-1]
+    assert ultimo["dia"] == (MIERCOLES + timedelta(days=229)).isoformat()
+    assert _post(base, f"bloqueos/{ultimo['id']}/liberacion", llave).status_code == 200
+    # Justo los que entran no es «hay más»; uno de más, sí, y vienen los primeros por fecha.
+    monkeypatch.setattr(bloqueos, "TOPE_DE_LA_AGENDA", 229)
+    assert _agenda(base, llave)["hay_mas"] is False
+    monkeypatch.setattr(bloqueos, "TOPE_DE_LA_AGENDA", 100)
+    vista = _agenda(base, llave)
+    assert vista["hay_mas"] is True and len(vista["bloqueos"]) == 100
+    assert vista["bloqueos"][-1]["dia"] == (MIERCOLES + timedelta(days=99)).isoformat()
+
+
+def test_si_hay_mas_turnos_de_los_que_trae_la_agenda_tambien_lo_dice(base, monkeypatch):
+    llave = _llave()
+    for i, hora in enumerate(("9:00", "10:00", "11:00")):
+        p = _pedido(VIERNES, hora)
+        reservas.retener(p["horario_id"], "Juana Prueba", f"11 5555-000{i}", canal="web")
+    monkeypatch.setattr(agenda, "TOPE_DESPUES", 3)
+    assert _agenda(base, llave)["hay_mas"] is False
+    monkeypatch.setattr(agenda, "TOPE_DESPUES", 2)
+    vista = _agenda(base, llave)
+    assert vista["hay_mas"] is True and [t["hora"] for t in vista["despues"]] == ["09:00", "10:00"]

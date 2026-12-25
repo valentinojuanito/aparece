@@ -19,7 +19,7 @@ from app.reservas import (
     reservas,
 )
 from app.reservas.disponibilidad import DatoInvalido, NoExiste, armar_horario_id, horarios_libres
-from app.reservas.modelos import Acceso, Bloque, Envio, LinkDeCambio, Negocio, Pago, Recurso, Reserva, Servicio
+from app.reservas.modelos import Acceso, Aviso, Bloque, Envio, LinkDeCambio, Negocio, Pago, Recurso, Reserva, Servicio
 from app.reservas.pagos import flujo
 from app.reservas.reservas import HorarioOcupado, TransicionInvalida
 
@@ -225,10 +225,11 @@ def test_un_pago_no_confirma_dos_turnos(n):
     assert reservas.registrar_pago(vieja, "mp-1", monto=5000, pagado=AHORA, ahora=AHORA) == "ya_registrado"
     assert reservas.registrar_pago(nueva, "mp-1", monto=5000, pagado=AHORA, ahora=AHORA) == "ya_registrado"
     assert (en_base(vieja).estado, en_base(nueva).estado) == ("cancelada", "confirmada")
-    # Alguien paga de nuevo el link viejo: ese pago no revive la reserva de antes ni confirma otro turno.
-    assert reservas.registrar_pago(vieja, "mp-9", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_sin_turno"
-    assert en_base(vieja).estado == "cancelada" and bloques_de(vieja) == 0
-    assert pagos_de(nueva) == [("aprobado", "mp-1")]
+    # Alguien paga de nuevo el link viejo: ese pago no revive la reserva de antes ni confirma otro turno. Queda en el
+    # turno nuevo, de más.
+    assert reservas.registrar_pago(vieja, "mp-9", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_doble"
+    assert en_base(vieja).estado == "cancelada" and bloques_de(vieja) == 0 and pagos_de(vieja) == []
+    assert sorted(pagos_de(nueva)) == [("aprobado", "mp-1"), ("pago_doble", "mp-9")]
     with sesion() as s:
         assert s.scalar(select(func.count()).select_from(Pago).where(Pago.estado == "aprobado")) == 1
         assert s.scalar(select(func.count()).select_from(Reserva).where(Reserva.estado == "confirmada")) == 1
@@ -616,6 +617,106 @@ def test_si_mercado_pago_avisa_la_devolucion_deja_de_estar_pendiente_sola(n):
     assert len(agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones) == 1
     assert reservas.anotar_devolucion(reserva, "mp-1", ahora=AHORA) is True
     assert agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones == []
+
+
+def _para_devolver(n) -> list[tuple[str, int, str]]:
+    return [(d.reserva_id, d.monto, d.por_que)
+            for d in agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones]
+
+
+@pytest.mark.parametrize("quien", ["dueno", "panel"])
+def test_si_cancela_el_negocio_un_turno_con_la_sena_paga_le_queda_devolver_la_sena(n, monkeypatch, quien):
+    c, clave = n["cliente"], "clave-larga-del-panel-de-reservas-0001"
+    monkeypatch.setenv("ADMIN_CLAVE", clave)
+    reserva, sin_sena = turno(n, MARTES, "9:00"), turno(n, MARTES, "10:00", servicio="sin_sena", codigo=OTRO_COD)
+    for cual in (reserva, sin_sena, reserva):  # la segunda vez es un reintento: no cambia nada
+        r = c.post(f"/api/reservas/negocios/{n['id']}/agenda/reservas/{cual}/cancelacion",
+                   headers={"X-Agenda": n["llave"]}) if quien == "dueno" else \
+            c.post(f"/api/reservas/admin/reservas/{cual}/cancelacion", headers={"X-Clave": clave})
+        assert r.status_code == 200, r.text
+    assert _para_devolver(n) == [(reserva, 5000, "El turno se canceló.")]
+    assert pagos_de(reserva) == [("aprobado", "mp-1")]  # Aparecé no mueve plata
+    [pendiente] = agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones
+    assert c.post(f"/api/reservas/negocios/{n['id']}/agenda/devoluciones/{pendiente.pago_id}/hecha",
+                  headers={"X-Agenda": n["llave"]}).json() == {"devoluciones": []}
+
+
+def test_si_pago_dos_veces_y_cancela_el_negocio_tiene_que_devolver_las_dos(n):
+    reserva = turno(n, MARTES, "9:00")
+    assert reservas.registrar_pago(reserva, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_doble"
+    reservas.cancelar_por_el_negocio(reserva, negocio_id=n["id"], ahora=AHORA)
+    assert sorted(_para_devolver(n)) == [(reserva, 5000, "El turno se canceló."), (reserva, 5000, "Pagó dos veces.")]
+    # Devuelve la primera y la marca; después Mercado Pago avisa esa misma devolución. La otra sigue pendiente.
+    with sesion() as s:
+        primera = s.scalars(select(Pago.id).where(Pago.mp_payment_id == "mp-1")).one()
+    assert len(reprogramar.devolucion_hecha(n["id"], primera, ahora=AHORA).devoluciones) == 1
+    assert reservas.anotar_devolucion(reserva, "mp-1", ahora=AHORA) is True
+    assert _para_devolver(n) == [(reserva, 5000, "El turno se canceló.")]
+    with sesion() as s:
+        segunda = s.scalars(select(Pago.id).where(Pago.mp_payment_id == "mp-2")).one()
+    assert reprogramar.devolucion_hecha(n["id"], segunda, ahora=AHORA).devoluciones == []
+    assert reservas.anotar_devolucion(reserva, "mp-2", ahora=AHORA) is True and _para_devolver(n) == []
+
+
+@pytest.mark.parametrize("devolvio, marco", [("mp-1", "mp-2"), ("mp-2", "mp-1")])
+def test_si_marca_la_que_no_devolvio_la_otra_sigue_para_devolver(n, devolvio, marco):
+    """Las dos se ven iguales en la agenda: lo que cuenta es cuál se devolvió en Mercado Pago."""
+    reserva = turno(n, MARTES, "9:00")
+    reservas.registrar_pago(reserva, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA)
+    reservas.cancelar_por_el_negocio(reserva, negocio_id=n["id"], ahora=AHORA)
+    with sesion() as s:
+        marcada = s.scalars(select(Pago.id).where(Pago.mp_payment_id == marco)).one()
+    reprogramar.devolucion_hecha(n["id"], marcada, ahora=AHORA)
+    assert reservas.anotar_devolucion(reserva, devolvio, ahora=AHORA) is True
+    [queda] = agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones
+    assert queda.pago_id == marcada
+    assert reservas.anotar_devolucion(reserva, marco, ahora=AHORA) is True and _para_devolver(n) == []
+
+
+def test_si_marco_las_dos_como_devueltas_el_aviso_de_una_no_vuelve_a_pedir_la_otra(n):
+    reserva = turno(n, MARTES, "9:00")
+    reservas.registrar_pago(reserva, "mp-2", monto=5000, pagado=AHORA, ahora=AHORA)
+    reservas.cancelar_por_el_negocio(reserva, negocio_id=n["id"], ahora=AHORA)
+    for d in agenda.ver(n["id"], con_clave=True, del_dueno=True, ahora=AHORA).devoluciones:
+        reprogramar.devolucion_hecha(n["id"], d.pago_id, ahora=AHORA)
+    assert reservas.anotar_devolucion(reserva, "mp-1", ahora=AHORA) is True and _para_devolver(n) == []
+
+
+def test_un_segundo_pago_despues_de_mover_el_turno_queda_en_el_turno_movido_y_a_la_vista_del_dueno(n):
+    primera = turno(n)
+    segunda = cambiar(n, primera, JUEVES, "11:00").reserva_id
+    tercera = _cambiar_con_link(n, segunda, _llave_del_aviso(n, segunda), VIERNES, "9:00").json()["reserva_id"]
+    # El link de pago sigue nombrando la primera reserva.
+    assert reservas.registrar_pago(primera, "mp-9", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_doble"
+    assert reservas.registrar_pago(primera, "mp-9", monto=5000, pagado=AHORA, ahora=AHORA) == "ya_registrado"
+    assert pagos_de(primera) == pagos_de(segunda) == []
+    assert sorted(pagos_de(tercera)) == [("aprobado", "mp-1"), ("pago_doble", "mp-9")]
+    assert _para_devolver(n) == [(tercera, 5000, "Pagó dos veces: devolvé una sola.")]
+    with sesion() as s:
+        assert s.scalars(select(Pago.movido_de).where(Pago.mp_payment_id == "mp-9")).one() == primera
+        assert s.scalars(select(Aviso.reserva_id).where(Aviso.tipo == "pago_doble")).all() == [tercera]
+    vista = reservas.ver_reserva(tercera, None, codigo=NUEVO_COD, ahora=AHORA)
+    assert vista.estado == "confirmada" and vista.sena_pagada and not vista.pago_sin_turno
+    # Da lo mismo cuál devuelva: si devuelve la primera, la segunda es la seña y ya no hay nada pendiente.
+    assert reservas.anotar_devolucion(primera, "mp-1", ahora=AHORA) is True
+    assert sorted(pagos_de(tercera)) == [("aprobado", "mp-9"), ("devuelto", "mp-1")] and _para_devolver(n) == []
+
+
+def test_un_pago_por_el_link_viejo_de_un_turno_movido_y_cancelado_queda_para_devolver(n):
+    vieja = turno(n)
+    nueva = cambiar(n, vieja, JUEVES, "11:00").reserva_id
+    reservas.cancelar(nueva, codigo=COD, ahora=AHORA)  # canceló la persona: por la primera seña vale la política
+    assert _para_devolver(n) == []
+    assert reservas.registrar_pago(vieja, "mp-9", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_doble"
+    assert _para_devolver(n) == [(nueva, 5000, "Pagó dos veces.")]
+    # Y si la primera seña ya se había devuelto, la que entra no tiene turno: también queda a la vista, en el nuevo.
+    otra = turno(n, MARTES, "9:00", codigo=OTRO_COD, telefono="11 5555-0002", pago="mp-3")
+    movida = cambiar(n, otra, JUEVES, "9:00", codigo=OTRO_COD).reserva_id
+    assert reservas.anotar_devolucion(otra, "mp-3", ahora=AHORA) is True
+    reservas.cancelar(movida, codigo=OTRO_COD, ahora=AHORA)
+    assert reservas.registrar_pago(otra, "mp-10", monto=5000, pagado=AHORA, ahora=AHORA) == "pago_sin_turno"
+    assert pagos_de(otra) == [] and (movida, 5000, "Pagó cuando ya no había turno.") in _para_devolver(n)
+    assert reservas.anotar_devolucion(otra, "mp-10", ahora=AHORA) is True and len(_para_devolver(n)) == 1
 
 
 def test_cancelar_por_su_cuenta_no_deja_una_devolucion_pendiente(n):

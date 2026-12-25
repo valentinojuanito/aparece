@@ -1126,7 +1126,8 @@
         "repite_hasta": null,
         "rotulo": "vacaciones",
         "resumen": "Dr. Luis Demo no atiende del 11 al 22 de enero de 2027.",
-        "se_puede_acortar": true
+        "se_puede_acortar": true,
+        "huella": "a1b2c3d4e5f60718"
       }
     ],
     "pendientes": [
@@ -1225,7 +1226,8 @@
         "repite_hasta": null,
         "rotulo": null,
         "resumen": "Dr. Luis Demo no atiende el lunes 28 de diciembre, desde las 14:35.",
-        "se_puede_acortar": false
+        "se_puede_acortar": false,
+        "huella": "c1b2c3d4e5f60718"
       },
       {
         "id": "a9b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
@@ -1239,7 +1241,8 @@
         "repite_hasta": null,
         "rotulo": "vacaciones",
         "resumen": "Dr. Luis Demo no atiende del 11 al 22 de enero de 2027.",
-        "se_puede_acortar": true
+        "se_puede_acortar": true,
+        "huella": "a1b2c3d4e5f60718"
       }
     ],
     "pendientes": [
@@ -1286,7 +1289,8 @@
       "repite_hasta": null,
       "rotulo": null,
       "resumen": "Dr. Luis Demo no atiende el lunes 28 de diciembre, desde las 14:35.",
-      "se_puede_acortar": false
+      "se_puede_acortar": false,
+      "huella": "c1b2c3d4e5f60718"
     },
     "turnos_de_hoy": [
       {

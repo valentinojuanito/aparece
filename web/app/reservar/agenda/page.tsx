@@ -83,6 +83,8 @@ type DatosDeLaAgenda = {
   faltas?: Faltas | null;
   recuperados?: Recuperados | null;
   bloqueos: Bloqueo[];
+  // Hay más turnos u horarios ocupados más adelante que los que vinieron.
+  hay_mas?: boolean;
   cierres: Cierre[];
   // Falta en una API que todavía no publicó la versión nueva.
   feriados?: Feriado[];
@@ -282,13 +284,13 @@ function Agenda() {
     return () => window.removeEventListener("hashchange", alCambiar);
   }, []);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (): Promise<DatosDeLaAgenda | undefined> => {
     if (!FORMA_ID.test(negocioId) || cambiandoLink.current) return;
     const este = ++ultimo.current;
     try {
       const r = await pedir(`/negocios/${encodeURIComponent(negocioId)}/agenda`, { llave, clave });
       const leidos = (await r.json()) as DatosDeLaAgenda;
-      if (este !== ultimo.current) return;
+      if (este !== ultimo.current) return leidos;
       const ahora = new Set(leidos.dias.flatMap((d) => d.turnos.map(claveDelTurno)));
       if (vistos.current) {
         const antes = vistos.current;
@@ -302,6 +304,7 @@ function Agenda() {
       setDatos(leidos);
       setFalla(null);
       setPideClave(false);
+      return leidos;
     } catch (e) {
       if (este !== ultimo.current) return;
       const f = e as FallaDeLaAgenda;
@@ -372,7 +375,8 @@ function Agenda() {
   const rutaAgenda = `/negocios/${encodeURIComponent(negocioId)}/agenda`;
 
   // Con «vuelta», el aviso ofrece deshacer lo que se acaba de hacer.
-  async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) {
+  // «alLeer» dice qué más contar según cómo quedó la agenda, y no según lo que había en la pantalla.
+  async function actuar(marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta, alLeer?: (quedo: DatosDeLaAgenda) => string) {
     setOcupado(marca);
     setAviso(null);
     setDeshacer(null);
@@ -380,7 +384,8 @@ function Agenda() {
       await pedir(ruta, { llave, clave }, "POST", cuerpo ?? {});
       setAviso(texto);
       if (vuelta) setDeshacer(vuelta);
-      await cargar();
+      const quedo = await cargar();
+      if (quedo && alLeer) setAviso(texto + alLeer(quedo));
     } catch (e) {
       setAviso((e as Error).message);
     } finally {
@@ -868,6 +873,12 @@ function Agenda() {
       {masAdelante.length > 0 && (
         <section className="mt-7" aria-label="Más adelante">
           <h2 className="text-[18px] font-bold">Más adelante</h2>
+          {datos.hay_mas && (
+            <p className="r-aviso mt-3 border border-[#f3d27a] bg-(--r-sena-fondo) text-(--r-sena)">
+              Tenés más de lo que entra en esta lista: se ven los primeros, por fecha. Los demás siguen guardados y van
+              apareciendo a medida que pasan los días.
+            </p>
+          )}
           <div className="mt-3 grid gap-2">
             {masAdelante.map((fecha) => {
               const turnos = datos.despues.filter((t) => t.dia === fecha);
@@ -1110,7 +1121,7 @@ function FilaDeTurno({
   rutas: string;
   llave: string;
   ocupado: string | null;
-  actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta) => Promise<void>;
+  actuar: (marca: string, texto: string, ruta: string, cuerpo?: unknown, vuelta?: Vuelta, alLeer?: (quedo: DatosDeLaAgenda) => string) => Promise<void>;
 }) {
   const delEstado = ESTADOS[t.estado] ?? { texto: t.estado, clase: "r-estado-neutro", punto: "bg-(--r-neutro)" };
   // Un turno que se le ofreció a la lista de espera y todavía nadie tomó: no es una reserva que espera la seña.
@@ -1213,7 +1224,9 @@ function FilaDeTurno({
                   className={`${BOTON_SECUNDARIO} w-auto flex-1 border-(--r-error) text-(--r-error)`}
                   onClick={() => {
                     if (window.confirm(`¿Cancelar el turno de las ${t.hora} (${t.servicio})?`))
-                      void actuar(`${id}-cancelar`, "Turno cancelado.", `${ruta}/cancelacion`);
+                      void actuar(`${id}-cancelar`, "Turno cancelado.", `${ruta}/cancelacion`, undefined, undefined, (quedo) =>
+                        quedo.devoluciones?.some((d) => d.reserva_id === id) ? " Falta devolver la seña: quedó anotada arriba." : "",
+                      );
                   }}
                 >
                   Cancelar
@@ -1267,13 +1280,14 @@ function AvisarElCambio({ ruta, llave, avisado }: { ruta: string; llave: string;
   );
 }
 
-// Las señas para devolver: la persona canceló, con el link del aviso, un turno que el negocio no podía atender. Aparecé
-// no mueve plata: el dueño la devuelve desde su Mercado Pago y acá la marca.
+// Las señas para devolver: canceló el negocio, la persona canceló con el link del aviso, o entró un pago de más por el
+// link de antes de mover el turno. Aparecé no mueve plata: el dueño la devuelve desde su Mercado Pago y acá la marca.
 type Devolucion = {
   pago_id: string;
   reserva_id: string;
   monto: number;
   texto: string;
+  por_que: string;
   dia: string;
   hora: string;
   servicio: string;
@@ -1296,8 +1310,7 @@ function SenasParaDevolver({
         {devoluciones.length === 1 ? "Una seña para devolver" : `${devoluciones.length} señas para devolver`}
       </h2>
       <p className="mt-1 text-[15px] leading-snug text-(--r-sena)">
-        {devoluciones.length === 1 ? "La persona canceló un turno" : "Cancelaron turnos"} que no podías atender. La devolución la hacés vos, desde tu
-        Mercado Pago; acá solo la marcás.
+        La devolución la hacés vos, desde tu Mercado Pago; acá solo la marcás.
       </p>
       <ul className="mt-3 grid gap-2">
         {devoluciones.map((d) => (
@@ -1307,6 +1320,7 @@ function SenasParaDevolver({
               {d.servicio} · {conMayuscula(diaConNombre(d.dia))}, {d.hora}
               {d.inicial && ` · ${d.inicial}`}
             </p>
+            {d.por_que && <p className="mt-0.5 text-[15px] leading-snug">{d.por_que}</p>}
             {alMarcar && (
               <button type="button" className={`${BOTON_SECUNDARIO} mt-2.5`} disabled={ocupado !== null} onClick={() => alMarcar(d)}>
                 {ocupado === `${d.pago_id}-devuelta` ? "Marcando…" : "Ya la devolví"}

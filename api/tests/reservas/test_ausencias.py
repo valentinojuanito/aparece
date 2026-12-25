@@ -45,6 +45,12 @@ def negocio(cliente, monkeypatch):
     return datos
 
 
+def _huella(negocio, ausencia: str) -> str:
+    """La huella de esa ausencia hoy: la que tiene una pantalla recién abierta."""
+    leidas = negocio["cliente"].get(negocio["base"], headers=negocio["dueno"]).json()["ausencias"]
+    return next(a["huella"] for a in leidas if a["id"] == ausencia)
+
+
 def _libres(negocio, dia: date, hasta: date | None = None, *, recurso: str | None = None, ahora=AHORA) -> list[str]:
     with sesion() as s:
         libres = horarios_libres(s, s.get(Servicio, negocio["servicio"]), dia, hasta or dia, ahora=ahora)
@@ -392,7 +398,8 @@ def test_hoy_no_llega_nadie(negocio, monkeypatch):
 
 def test_editar_una_ausencia_vale_entera_y_abre_lo_que_deja(negocio):
     ausencia = _cargar(negocio, MARTES, JUEVES)["ausencias"][0]["id"]
-    r = negocio["cliente"].put(f"{negocio['base']}/{ausencia}", json=_cuerpo(negocio, MIERCOLES, recurso="dos"),
+    r = negocio["cliente"].put(f"{negocio['base']}/{ausencia}",
+                               json=_cuerpo(negocio, MIERCOLES, recurso="dos", huella=_huella(negocio, ausencia)),
                                headers=negocio["dueno"])
     assert r.status_code == 200, r.text
     [editada] = r.json()["ausencias"]
@@ -406,23 +413,54 @@ def test_acortar_vuelvo_antes(negocio):
     ausencia = _cargar(negocio, MARTES, VIERNES)["ausencias"][0]
     assert ausencia["se_puede_acortar"] is True
     ruta = f"{negocio['base']}/{ausencia['id']}/acortar"
-    r = negocio["cliente"].post(ruta, json={"hasta": MIERCOLES.isoformat()}, headers=negocio["dueno"])
+    r = negocio["cliente"].post(ruta, json={"hasta": MIERCOLES.isoformat(), "huella": ausencia["huella"]},
+                                headers=negocio["dueno"])
     assert r.status_code == 200 and r.json()["ausencias"][0]["hasta"] == MIERCOLES.isoformat()
     assert _dias_con_horarios(negocio, LUNES, VIERNES, "uno") == {LUNES, JUEVES, VIERNES}
     # No se «acorta» para más tarde ni para antes de empezar.
     for dia in (JUEVES, LUNES):
-        r = negocio["cliente"].post(ruta, json={"hasta": dia.isoformat()}, headers=negocio["dueno"])
+        r = negocio["cliente"].post(ruta, json={"hasta": dia.isoformat(), "huella": _huella(negocio, ausencia["id"])},
+                                    headers=negocio["dueno"])
         assert r.status_code == 422, r.text
+
+
+def test_editar_o_acortar_con_una_pantalla_vieja_avisa_y_no_pisa_lo_que_cambio_otra_persona(negocio):
+    vieja = _cargar(negocio, MARTES, VIERNES, rotulo="curso")["ausencias"][0]
+    ruta, dueno = f"{negocio['base']}/{vieja['id']}", negocio["dueno"]
+    # En el celular la acortan; la computadora sigue con la pantalla de antes.
+    r = negocio["cliente"].post(f"{ruta}/acortar", headers=dueno, json={"hasta": MIERCOLES.isoformat(),
+                                                                        "huella": vieja["huella"]})
+    [hoy] = r.json()["ausencias"]
+    assert r.status_code == 200 and hoy["huella"] != vieja["huella"]
+    editada = _cuerpo(negocio, MARTES, VIERNES, rotulo="tramite")
+    # Tampoco vale sin huella: es una pantalla abierta desde antes de este cambio.
+    for huella in ({"huella": vieja["huella"]}, {}):
+        for r in (negocio["cliente"].put(ruta, json=editada | huella, headers=dueno),
+                  negocio["cliente"].post(f"{ruta}/acortar", json={"hasta": MARTES.isoformat()} | huella, headers=dueno)):
+            assert r.status_code == 409 and r.json()["detail"] == ausencias.LA_CAMBIARON
+    assert negocio["cliente"].get(negocio["base"], headers=dueno).json()["ausencias"] == [hoy]
+    assert _dias_con_horarios(negocio, LUNES, VIERNES, "uno") == {LUNES, JUEVES, VIERNES}
+    # Con la pantalla al día, sí. Y cada dato que se ve cambia la huella.
+    huellas = {vieja["huella"], hoy["huella"]}
+    for cambio in ({}, {"rotulo": "personal"}, {"recurso": "dos"}, {"repite_cada_dias": 7},
+                   {"repite_cada_dias": 7, "repite_hasta": VIERNES + timedelta(days=30)}):
+        r = negocio["cliente"].put(ruta, headers=dueno, json=_cuerpo(
+            negocio, MARTES, JUEVES, huella=_huella(negocio, vieja["id"]), **cambio))
+        assert r.status_code == 200, r.text
+        huellas.add(r.json()["ausencias"][0]["huella"])
+    assert len(huellas) == 7
 
 
 def test_acortar_una_que_se_repite_le_pone_fin_y_una_de_un_dia_no_se_acorta(negocio):
     repetida = _cargar(negocio, MIERCOLES, repite_cada_dias=7)["ausencias"][0]["id"]
-    r = negocio["cliente"].post(f"{negocio['base']}/{repetida}/acortar", json={"hasta": MIERCOLES.isoformat()},
+    r = negocio["cliente"].post(f"{negocio['base']}/{repetida}/acortar",
+                                json={"hasta": MIERCOLES.isoformat(), "huella": _huella(negocio, repetida)},
                                 headers=negocio["dueno"])
     assert r.status_code == 200 and r.json()["ausencias"][0]["repite_hasta"] == MIERCOLES.isoformat()
     assert MIERCOLES + timedelta(days=7) in _dias_con_horarios(negocio, LUNES, LUNES + timedelta(days=13), "uno")
     de_un_dia = [a for a in _cargar(negocio, VIERNES)["ausencias"] if a["desde"] == VIERNES.isoformat()][0]
-    r = negocio["cliente"].post(f"{negocio['base']}/{de_un_dia['id']}/acortar", json={"hasta": VIERNES.isoformat()},
+    r = negocio["cliente"].post(f"{negocio['base']}/{de_un_dia['id']}/acortar",
+                                json={"hasta": VIERNES.isoformat(), "huella": de_un_dia["huella"]},
                                 headers=negocio["dueno"])
     assert r.status_code == 422
 
@@ -570,10 +608,10 @@ def test_una_ausencia_no_le_ofrece_sus_huecos_a_la_lista_de_espera_y_al_borrarla
 
 
 def test_acortar_una_ausencia_le_ofrece_a_la_lista_lo_que_se_abre(c):  # noqa: F811
-    ausencia = ausencias.cargar(c.id, ausencias.AusenciaConTurnos(desde=LUNES, hasta=MARTES), ahora=AHORA).ausencias[0].id
+    ausencia = ausencias.cargar(c.id, ausencias.AusenciaConTurnos(desde=LUNES, hasta=MARTES), ahora=AHORA).ausencias[0]
     bea = anotar(c, ("Bea Gómez", "bea.gomez@correo.com.ar", None), desde=MARTES, hasta=MARTES)  # el martes no hay nada
     assert ofertas() == []
-    ausencias.acortar(c.id, ausencia, LUNES, ahora=AHORA + timedelta(minutes=5))
+    ausencias.acortar(c.id, ausencia.id, LUNES, ausencia.huella, ahora=AHORA + timedelta(minutes=5))
     [oferta] = ofertas()
     assert oferta.espera_id == bea.espera_id and oferta.inicio == bsas(MARTES, "9:00")
 
@@ -645,9 +683,9 @@ def test_las_elecciones_se_anotan_con_la_ausencia_ya_guardada_y_sin_el_negocio_t
     _cargar(negocio, MARTES, turnos=[{"reserva_id": turno, "eleccion": "atiendo"}])
     assert vistas == [(1, None)] and _reserva(turno).se_atiende_igual is not None
     # Lo mismo al editarla y desde los pendientes de la agenda.
-    ausencia = ausencias.ver(negocio["id"], ahora=AHORA).ausencias[0].id
-    r = negocio["cliente"].put(f"{negocio['base']}/{ausencia}", headers=negocio["dueno"],
-                               json=_cuerpo(negocio, MARTES) | {"turnos": [{"reserva_id": turno, "eleccion": "mover"}]})
+    ausencia = ausencias.ver(negocio["id"], ahora=AHORA).ausencias[0]
+    r = negocio["cliente"].put(f"{negocio['base']}/{ausencia.id}", headers=negocio["dueno"],
+                               json=_cuerpo(negocio, MARTES, huella=ausencia.huella) | {"turnos": [{"reserva_id": turno, "eleccion": "mover"}]})
     assert r.status_code == 200 and [t["reserva_id"] for t in r.json()["pendientes"]] == [turno]
     r = negocio["cliente"].post(f"/api/reservas/negocios/{negocio['id']}/agenda/reservas/{turno}/ausencia",
                                 json={"reserva_id": turno, "eleccion": "atiendo"}, headers=negocio["dueno"])
@@ -698,10 +736,12 @@ def test_hay_un_tope_de_ausencias_y_dias_cerrados_por_negocio(negocio):
     assert guardadas() == lleno
     # Editar tampoco es una puerta: la que ya pasó no contaba, y no se puede volver una de más adelante.
     with sesion() as s:
-        vieja = s.scalars(select(Excepcion.id).where(Excepcion.negocio_id == negocio["id"],
-                                                     Excepcion.hasta < A.AHORA, Excepcion.repite_cada == 0)).one()
+        pasada = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio["id"],
+                                                   Excepcion.hasta < A.AHORA, Excepcion.repite_cada == 0)).one()
+        vieja, huella = pasada.id, ausencias._huella(pasada)
     corrida = negocio["cliente"].put(f"{negocio['base']}/{vieja}", headers=negocio["dueno"], json={
-        "desde": JUEVES.isoformat(), "hora_desde": "03:00", "hora_hasta": "03:05", "repite_cada_dias": 7})
+        "desde": JUEVES.isoformat(), "hora_desde": "03:00", "hora_hasta": "03:05", "repite_cada_dias": 7,
+        "huella": huella})
     assert corrida.status_code == 409 and "máximo" in corrida.json()["detail"]
     # Las que cuentan son las que lee una consulta de horarios: ni una más.
     with sesion() as s:
@@ -716,11 +756,11 @@ def test_hay_un_tope_de_ausencias_y_dias_cerrados_por_negocio(negocio):
 
 def test_una_ausencia_que_ya_empezo_no_se_corre_para_atras(negocio, monkeypatch):
     """Al editar una ausencia en curso se aceptaba cualquier «desde» pasado, hasta el año 1."""
-    ausencia = _cargar(negocio, LUNES, MIERCOLES)["ausencias"][0]["id"]
+    ausencia = _cargar(negocio, LUNES, MIERCOLES)["ausencias"][0]
     monkeypatch.setattr(disponibilidad, "_ahora", lambda: bsas(MARTES, "10:00"))
     editar = lambda desde: negocio["cliente"].put(  # noqa: E731
-        f"{negocio['base']}/{ausencia}", headers=negocio["dueno"],
-        json=_cuerpo(negocio, desde, MIERCOLES, recurso=None))
+        f"{negocio['base']}/{ausencia['id']}", headers=negocio["dueno"],
+        json=_cuerpo(negocio, desde, MIERCOLES, recurso=None, huella=ausencia["huella"]))
     for desde in (date(1, 1, 1), LUNES - timedelta(days=1)):
         r = editar(desde)
         assert r.status_code == 422 and "ya empezó" in r.json()["detail"], r.text

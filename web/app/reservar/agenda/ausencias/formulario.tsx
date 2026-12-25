@@ -22,6 +22,8 @@ export type Ausencia = {
   rotulo: string | null;
   resumen: string;
   se_puede_acortar: boolean;
+  // Cambia si cambia la ausencia: se manda al editarla o acortarla, para no pisar lo que cambió otra persona.
+  huella: string;
 };
 
 // AusenciaNueva, en la API: lo que no va, no viaja.

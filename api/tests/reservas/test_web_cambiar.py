@@ -252,7 +252,8 @@ def test_la_sena_para_devolver_solo_se_marca_y_solo_con_el_link_del_dueno():
     seccion = codigo[codigo.index("function SenasParaDevolver"):]
     seccion = seccion[:seccion.index("\n}\n")]
     # La agenda muestra el texto que arma la API y un botón para marcarla: no hay ningún pedido de plata desde acá.
-    assert "{d.texto}" in seccion and "Ya la devolví" in seccion and "desde tu\n        Mercado Pago" in seccion
+    assert "{d.texto}" in seccion and "{d.por_que}" in seccion and "Ya la devolví" in seccion
+    assert "La devolución la hacés vos, desde tu Mercado Pago; acá solo la marcás." in " ".join(seccion.split())
     assert "fetch(" not in seccion and "mercadopago" not in seccion.lower().replace("mercado pago", "")
     assert "`${rutaAgenda}/devoluciones/${encodeURIComponent(d.pago_id)}/hecha`" in codigo
     # Con la clave del panel (Aparecé) se ven, pero sin botón: marcarla es del dueño.

@@ -285,6 +285,9 @@ def liberar(bloqueo_id: object, *, negocio_id: str) -> Hecho:
 # consulta de horarios (también las públicas): sin tope, quien tiene la llave de una agenda la llenaría hasta frenar a
 # todos. Un consultorio no llega ni cerca.
 TOPE_DE_CIERRES = 200
+# Cuántos horarios ocupados trae la agenda, por fecha. Una carga de turnos ya dados llega a 1.000 filas: entran dos. Si
+# hay más, la agenda lo dice (Agenda.hay_mas).
+TOPE_DE_LA_AGENDA = 2000
 SIN_LUGAR_PARA_OTRO = (f"Ya hay {TOPE_DE_CIERRES} ausencias y días cerrados cargados para más adelante, que es el "
                        "máximo. Borrá los que ya no valgan y cargá este de nuevo.")
 
@@ -437,16 +440,17 @@ def feriados_proximos(s, negocio: Negocio, momento: datetime) -> list[FeriadoDeL
     return salida
 
 
-def proximos(s, negocio: Negocio, desde: datetime, *, con_clave: bool, tope: int = 200):
-    """(bloqueos, cierres) del negocio que no terminaron antes de «desde», en orden, para la agenda."""
+def proximos(s, negocio: Negocio, desde: datetime, *, con_clave: bool):
+    """(bloqueos, cierres) del negocio que no terminaron antes de «desde», en orden, para la agenda. De los bloqueos trae
+    uno más que TOPE_DE_LA_AGENDA si no entran todos: así quien llama lo sabe y lo dice."""
     nombres = dict(s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.negocio_id == negocio.id)).all())
     bloqueos = s.scalars(select(Bloqueo).where(Bloqueo.negocio_id == negocio.id, Bloqueo.fin > desde)
-                         .order_by(Bloqueo.inicio, Bloqueo.id).limit(tope)).all()
+                         .order_by(Bloqueo.inicio, Bloqueo.id).limit(TOPE_DE_LA_AGENDA + 1)).all()
     # Los días cerrados de siempre: enteros y de una sola vez. Las ausencias de unas horas o que se repiten se ven en
     # «No atiendo» (ausencias.py), que las muestra todas.
     excepciones = s.scalars(select(Excepcion).where(Excepcion.negocio_id == negocio.id, Excepcion.hasta > desde,
                                                     Excepcion.repite_cada == 0)
-                            .order_by(Excepcion.desde, Excepcion.id).limit(tope)).all()
+                            .order_by(Excepcion.desde, Excepcion.id).limit(TOPE_DE_CIERRES)).all()
     return ([del_bloqueo(b, nombres.get(b.recurso_id, ""), con_clave=con_clave, demo=negocio.demo) for b in bloqueos],
             [c for e in excepciones
              if (c := del_cierre(e, nombres.get(e.recurso_id) if e.recurso_id else None, con_clave=con_clave))])
