@@ -176,15 +176,18 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       };
       fach.style.transformOrigin = `${x}px ${y}px`;
 
-      // ...y el de la capa se corre hasta que los dos renglones terminan y apoyan en el mismo punto (la marca
-      // «p-ini-renglon», al final de cada uno).
-      num.style.fontSize = `${parseFloat(getComputedStyle(meta).fontSize) * escala}px`;
-      num.style.transform = "";
+      // ...y el de la capa es esa misma letra chica, agrandada con la misma escala: no una letra grande. Así las dos
+      // se arman igual en cualquier navegador (con la letra chica, algunos redondean el ancho de cada número, y una
+      // letra grande aparte quedaba hasta 13 px corrida). Después se corre hasta que los dos renglones terminan y
+      // apoyan en el mismo punto (la marca «p-ini-renglon», al final de cada uno).
+      const agrandar = `translateY(-50%) scale(${escala})`;
+      num.style.fontSize = getComputedStyle(meta).fontSize;
+      num.style.transform = agrandar;
       const lienzo = ov.getBoundingClientRect();
       const grande = renglon(num);
       const corrX = (chico.left - ventana.left - ventana.width / 2) * escala - (grande.left - lienzo.left - lienzo.width / 2);
       const corrY = (chico.bottom - ventana.top - ventana.height / 2) * escala - (grande.bottom - lienzo.top - lienzo.height / 2);
-      num.style.transform = `translate(${corrX}px, calc(-50% + ${corrY}px))`;
+      num.style.transform = `translate(${corrX}px, ${corrY}px) ${agrandar}`;
       cuadro();
     };
 

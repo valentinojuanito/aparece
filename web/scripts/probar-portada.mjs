@@ -186,6 +186,22 @@ async function centroDeLaTinta(pagina) {
   }, captura);
 }
 
+/** Con la ventana ya agrandada del todo, compara el 10:00 que se ve sin la capa coral (borroso) y con la capa (nítido):
+ * cuántos píxeles se corre uno del otro. */
+async function saltoDeLaCapa(pagina) {
+  await bajar(pagina, 0.76);
+  const sinCapa = await pagina.addStyleTag({ content: ".p-ini-ov { opacity: 0 !important }" });
+  const borroso = await centroDeLaTinta(pagina);
+  await sinCapa.evaluate((e) => e.remove());
+  const conCapa = await pagina.addStyleTag({ content: ".p-ini-ov { opacity: 1 !important } .p-ini-ov p { visibility: hidden }" });
+  const nitido = await centroDeLaTinta(pagina);
+  await conCapa.evaluate((e) => e.remove());
+  return {
+    x: Math.abs(borroso.x - nitido.x), y: Math.abs(borroso.y - nitido.y),
+    dice: `de (${borroso.x.toFixed(1)}, ${borroso.y.toFixed(1)}) a (${nitido.x.toFixed(1)}, ${nitido.y.toFixed(1)})`,
+  };
+}
+
 const VISTAS = [
   { nombre: "compu", opciones: { viewport: { width: 1280, height: 800 } } },
   { nombre: "celular", opciones: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
@@ -250,14 +266,8 @@ prueba("al bajar, la ventana de las 10:00 crece hasta llenar la pantalla y la ca
     // Y coincide con el de la ventana agrandada: por las medidas...
     cierto(Math.abs(fin.finChico[0] - fin.finGrande[0]) < 1 && Math.abs(fin.finChico[1] - fin.finGrande[1]) < 1, `${en}, los dos 10:00 no coinciden: ${fin.finChico} y ${fin.finGrande}`);
     // ...y por lo que se ve: con la ventana ya agrandada del todo, se compara el dibujo sin la capa y con la capa.
-    await bajar(pagina, 0.76);
-    const sinCapa = await pagina.addStyleTag({ content: ".p-ini-ov { opacity: 0 !important }" });
-    const borroso = await centroDeLaTinta(pagina);
-    await sinCapa.evaluate((e) => e.remove());
-    const conCapa = await pagina.addStyleTag({ content: ".p-ini-ov { opacity: 1 !important } .p-ini-ov p { visibility: hidden }" });
-    const nitido = await centroDeLaTinta(pagina);
-    await conCapa.evaluate((e) => e.remove());
-    cierto(Math.abs(borroso.x - nitido.x) < 1.5 && Math.abs(borroso.y - nitido.y) < 1.5, `${en}, hay un salto cuando entra la capa coral: de (${borroso.x.toFixed(1)}, ${borroso.y.toFixed(1)}) a (${nitido.x.toFixed(1)}, ${nitido.y.toFixed(1)})`);
+    const salto = await saltoDeLaCapa(pagina);
+    cierto(salto.x < 1.5 && salto.y < 1.5, `${en}, hay un salto cuando entra la capa coral: ${salto.dice}`);
 
     // Subir de nuevo deja el inicio como al principio, con los botones andando.
     await bajar(pagina, 0);
@@ -268,6 +278,28 @@ prueba("al bajar, la ventana de las 10:00 crece hasta llenar la pantalla y la ca
     cierto(await boton.evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; }), `${en}, después de subir el botón de la demo quedó tapado`);
     cierto((await boton.getAttribute("href")).startsWith("https://wa.me/"), `${en}, el botón de la demo perdió su link`);
     await contexto.close();
+  }
+});
+
+// La letra chica no se dibuja igual en todos lados: según el sistema, el navegador redondea o no el ancho de cada
+// número («hinting»). Agrandado doce veces, eso corría el 10:00 hasta 13 px. Se prueba de las dos formas, sea cual sea
+// la de la máquina donde corre.
+prueba("la capa coral cae justo encima con cualquier forma de dibujar la letra", async ({ lanzar, base }) => {
+  for (const forma of ["none", "full"]) {
+    const navegador = await lanzar([`--font-render-hinting=${forma}`]);
+    try {
+      for (const { nombre, opciones } of [...VISTAS, { nombre: "notebook", opciones: { viewport: { width: 1366, height: 650 } } }]) {
+        const contexto = await navegador.newContext(opciones);
+        const pagina = await contexto.newPage();
+        await pagina.goto(base, { waitUntil: "networkidle" });
+        await pagina.evaluate(() => document.fonts.ready);
+        const salto = await saltoDeLaCapa(pagina);
+        cierto(salto.x < 1.5 && salto.y < 1.5, `con hinting «${forma}», en ${nombre}, hay un salto cuando entra la capa coral: ${salto.dice}`);
+        await contexto.close();
+      }
+    } finally {
+      await navegador.close();
+    }
   }
 });
 
@@ -737,7 +769,10 @@ prueba("el foco se ve en el menú y en los botones del inicio", async ({ navegad
 const { chromium } = await cargarPlaywright();
 const servidor = await servir();
 const base = `http://127.0.0.1:${servidor.address().port}/`;
-const navegador = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const ejecutable = process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {};
+const navegador = await chromium.launch(ejecutable);
+/** Otro navegador, con las opciones que pida la prueba. Lo cierra ella. */
+const lanzar = (args) => chromium.launch({ ...ejecutable, args });
 let fallaron = 0;
 
 for (const { nombre, hacer } of pruebas) {
@@ -761,7 +796,7 @@ for (const { nombre, hacer } of pruebas) {
   const vigilado = { newContext: async (opciones) => { const c = await navegador.newContext(opciones); await vigilar(c); return c; } };
   try {
     await pagina.goto(base, { waitUntil: "networkidle" });
-    await hacer({ pagina, base, navegador: vigilado });
+    await hacer({ pagina, base, navegador: vigilado, lanzar });
     cierto(problemas.length === 0, `errores en la consola o pedidos de más: ${problemas.join(" | ")}`);
     console.log(`✔ ${nombre}`);
   } catch (error) {
