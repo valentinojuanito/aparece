@@ -32,16 +32,6 @@
   padding-bottom: clamp(68px, 9vw, 128px);
 }
 
-.p-h1 {
-  margin: 0;
-  font-size: clamp(44px, 7vw, 92px);
-  line-height: 0.98;
-  font-weight: 770;
-  font-variation-settings: "wdth" 114;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
 .p-h2 {
   margin: 0;
   font-size: clamp(33px, 4.7vw, 60px);
@@ -136,158 +126,7 @@
   }
 }
 
-/* --- El celular de las ilustraciones: todo en em, para que se achique entero en pantallas angostas --- */
-
-.p-celu {
-  position: relative;
-  box-sizing: border-box;
-  flex: none;
-  width: 23em;
-  max-width: 100%;
-  height: 43em;
-  /* En menos de 385 px de ancho, el celular entra justo entre los márgenes de la página. */
-  font-size: min(15px, calc((100vw - 40px) / 23));
-  line-height: 1.35;
-  color: var(--color-tinta);
-  border-radius: 3.2em;
-  background: #17102a;
-  padding: 0.5em;
-  box-shadow:
-    inset 0 0 0 0.12em #6b5f86,
-    0 2.4em 4.5em -1.2em rgba(18, 10, 40, 0.75);
-}
-.p-celu-pantalla {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 2.7em;
-  background: var(--color-papel);
-}
-.p-celu-camara {
-  position: absolute;
-  top: 0.85em;
-  left: 50%;
-  width: 0.85em;
-  height: 0.85em;
-  margin-left: -0.42em;
-  border-radius: 50%;
-  background: #17102a;
-}
-
-.p-etiqueta {
-  display: inline-block;
-  border-radius: 2em;
-  padding: 0.2em 0.75em;
-  font-size: 0.82em;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-/* La agenda del dueño */
-.p-agenda {
-  box-sizing: border-box;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.7em;
-  padding: 2.7em 1.1em 1.3em;
-}
-.p-agenda-dia {
-  font-size: 1.36em;
-  font-weight: 750;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-}
-.p-chico {
-  font-size: 0.9em;
-  color: var(--color-tinta-2);
-}
-.p-fila {
-  display: grid;
-  grid-template-columns: 3em minmax(0, 1fr);
-  gap: 0.55em;
-}
-.p-fila-hora {
-  padding-top: 0.6em;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.p-turno {
-  border: 1px solid var(--color-borde);
-  border-radius: 1em;
-  padding: 0.6em 0.85em;
-  background: #ffffff;
-}
-.p-turno-nuevo {
-  border-color: var(--color-marca);
-  background: var(--color-marca);
-  color: #ffffff;
-  box-shadow: 0 0 0 0.26em var(--color-coral);
-}
-.p-turno-nuevo .p-chico {
-  color: var(--color-marca-claro);
-}
-.p-turno-ocupado {
-  border-color: #cfc4e4;
-  background: #ece6f7;
-}
-.p-turno-rayado {
-  border: 1px dashed #b9add2;
-  background: repeating-linear-gradient(135deg, #ece6f7 0, #ece6f7 0.5em, var(--color-papel) 0.5em, var(--color-papel) 1em);
-  color: var(--color-tinta-2);
-}
-.p-turno-arriba {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6em;
-  font-weight: 700;
-}
-
-/* La hoja que sube desde abajo (ocupar un horario, recordar) */
-.p-velo {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  background: rgba(28, 21, 48, 0.55);
-}
-.p-hoja {
-  box-sizing: border-box;
-  display: grid;
-  gap: 0.8em;
-  width: 100%;
-  border-radius: 1.6em 1.6em 0 0;
-  padding: 1.3em 1.1em 1.6em;
-  background: #ffffff;
-}
-.p-opcion {
-  box-sizing: border-box;
-  border: 1px solid #a79dbd;
-  border-radius: 0.8em;
-  padding: 0.66em 0;
-  background: #ffffff;
-  font-weight: 650;
-  text-align: center;
-}
-.p-opcion-elegida,
-.p-accion {
-  border-color: var(--color-marca);
-  background: var(--color-marca);
-  color: #ffffff;
-}
-.p-accion {
-  box-sizing: border-box;
-  border: 1px solid var(--color-marca);
-  border-radius: 0.95em;
-  padding: 0.85em 0.6em;
-  font-weight: 700;
-  text-align: center;
-}
-
-/* El chat con el asistente */
+/* --- Los globos del chat con el asistente («Tres formas de reservar») --- */
 .p-globo {
   border-radius: 1.25em 1.25em 1.25em 0.35em;
   border: 1px solid var(--color-borde);
@@ -307,111 +146,713 @@
   color: #ffffff;
   display: block;
 }
-.p-hora {
-  min-height: 44px;
-  border: 1px solid #a79dbd;
-  border-radius: 0.8em;
-  padding: 0;
-  background: #ffffff;
-  color: var(--color-tinta);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-}
-.p-hora[aria-pressed="true"] {
-  border-color: var(--color-marca);
-  background: var(--color-marca);
+/* --- El inicio: la agenda de la semana como fachada de un edificio de noche. Lo mueve components/portada/Inicio.tsx.
+   Mide casi tres pantallas: la parte fija queda quieta mientras, al bajar, la ventana del miércoles a las 10:00 crece
+   hasta llenarla. Cada medida en lvh o svh lleva antes su respaldo en vh. Ningún contenedor de arriba puede tener
+   overflow hidden: rompe la parte fija. --- */
+
+.p-ini {
+  --noche: #0d0820;
+  position: relative;
+  height: 270vh;
+  height: 270lvh;
+  background: var(--noche);
   color: #ffffff;
 }
+.p-ini-fija {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+}
+.p-ini-vista {
+  position: absolute;
+  inset: 0;
+}
 
-/* --- La escena del encabezado: chat, tarjeta coral y agenda --- */
+/* La barra del menú */
+.p-ini-barra {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  left: max(5vw, 20px);
+  right: max(5vw, 20px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  height: 64px;
+  border-radius: 20px;
+  padding: 0 10px 0 16px;
+  background: var(--color-tinta);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
 
-.p-escena {
+/* La fachada: seis días por ocho horarios. Se pasa un poco del borde de abajo, donde la tapa el texto. */
+.p-ini-fach {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 84px;
+  bottom: -60px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: 34px repeat(8, minmax(0, 1fr));
+  transform-origin: 0 0;
+}
+.p-ini-dia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 650;
+  color: #a99dcb;
+}
+.p-ini-v {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 640px;
-  margin-top: 52px;
+  min-width: 0;
+  min-height: 0;
+  margin: 9px 10px;
+  border-radius: 7px;
+  font-size: clamp(12.5px, min(2.4vw, 4.2vh), 44px);
+  font-size: clamp(12.5px, min(2.4vw, 4.2svh), 44px);
+  line-height: 1;
+  font-weight: 750;
+  font-variation-settings: "wdth" 112;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  transition:
+    background-color 0.5s,
+    color 0.3s;
 }
-.p-escena-celu {
-  align-self: flex-start;
-  max-width: 100%;
+/* Apagada, y los tres colores de las prendidas. La 4 es la del miércoles a las 10:00. */
+.p-ini-v0 {
+  background: #191036;
+  color: #8d80bd;
+  box-shadow: inset 0 0 0 1px #2c2056;
 }
-.p-ticket {
-  position: relative;
-  z-index: 2;
-  flex: none;
-  width: 250px;
-  margin: 0 -10px;
-  transform: rotate(-3deg);
+.p-ini-v1 {
+  background: #ffe3c2;
+  color: var(--color-tinta);
 }
-.p-ticket-tarjeta {
-  border-radius: 26px;
-  padding: 20px 22px 22px;
+.p-ini-v2 {
+  background: #7c3aed;
+  color: #ffffff;
+}
+.p-ini-v3 {
+  background: #d9c8fb;
+  color: var(--color-tinta);
+}
+.p-ini-v4 {
   background: var(--color-coral);
   color: var(--color-tinta);
-  box-shadow: 0 26px 54px -10px rgba(18, 10, 40, 0.7);
-  animation: p-cae 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
-@keyframes p-cae {
-  from {
-    transform: translateY(-26px) rotate(-9deg);
+.p-ini-s {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9%;
+  font-size: 13px;
+  line-height: 1.1;
+  font-weight: 600;
+  font-variation-settings: "wdth" 100;
+  letter-spacing: 0;
+  text-align: center;
+}
+.p-ini-letra {
+  position: relative;
+}
+/* Una marca sin tamaño al final del 10:00: dice dónde termina y dónde apoya el renglón (ver Inicio.tsx). */
+.p-ini-renglon {
+  display: inline-block;
+  width: 0;
+  height: 0;
+}
+.p-ini-fach[data-lejos] .p-ini-s {
+  visibility: hidden;
+}
+.p-ini-nueva {
+  animation: p-prende 0.7s linear;
+}
+@keyframes p-prende {
+  0% {
+    opacity: 0.15;
+  }
+  18% {
+    opacity: 1;
+  }
+  30% {
     opacity: 0.3;
   }
+  46% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 0.6;
+  }
 }
 
-@media (max-width: 1020px) {
-  .p-escena {
+/* El texto, abajo. Con la barra del navegador a la vista, en el celular se ve menos pantalla que la que mide la parte
+   fija: el texto se apoya en el borde de lo que se ve. */
+.p-ini-txt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  bottom: calc(100lvh - 100svh);
+  box-sizing: border-box;
+  padding: 92px max(5vw, 20px) 22px;
+  /* El texto se apoya en noche lisa: la fachada se pierde en un degradé que termina antes del primer renglón. */
+  --p-velo: 80px;
+  background: linear-gradient(to top, var(--noche) 0%, var(--noche) calc(100% - var(--p-velo)), rgba(13, 8, 32, 0) 100%);
+}
+.p-ini-txt::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 0;
+  height: calc(100lvh - 100svh);
+  background: var(--noche);
+}
+.p-ini-cuando {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  color: #d9c8fb;
+}
+.p-ini-h1 {
+  margin: 12px 0 0;
+  font-size: clamp(50px, min(7.6vw, 14.5vh), 150px);
+  font-size: clamp(50px, min(7.6vw, 14.5svh), 150px);
+  line-height: 0.98;
+  font-weight: 760;
+  font-variation-settings: "wdth" 115;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.p-ini-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 48px;
+  margin-top: 26px;
+}
+.p-ini-bajada {
+  flex: 1 1 340px;
+  max-width: 30em;
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+  color: #e4ddf5;
+}
+.p-ini-botones {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  max-width: 100%;
+}
+.p-ini-botones .p-boton {
+  white-space: nowrap;
+}
+.p-ini-aviso {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: #b3a7d3;
+}
+
+/* La capa coral: tapa la ventana agrandada al final del recorrido. El tamaño del 10:00 lo pone Inicio.tsx, para que
+   coincida con el de la ventana. */
+.p-ini-ov {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 100px max(5vw, 20px) 5vh;
+  padding-bottom: calc(100lvh - 95svh);
+  background: var(--color-coral);
+  color: var(--color-tinta);
+  opacity: 0;
+  pointer-events: none;
+}
+.p-ini-ov-arriba {
+  max-width: 30em;
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 650;
+}
+.p-ini-num {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 30vw;
+  line-height: 1;
+  font-weight: 750;
+  font-variation-settings: "wdth" 112;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  text-align: center;
+}
+.p-ini-frase {
+  max-width: 14em;
+  margin: 0;
+  font-size: clamp(34px, 5vw, 84px);
+  line-height: 1.02;
+  font-weight: 750;
+  font-variation-settings: "wdth" 112;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* En una notebook baja, el texto se achica y la fachada no se pasa del borde: la ventana coral se tiene que ver. */
+@media (min-width: 761px) and (max-height: 770px) {
+  .p-ini-s {
+    display: none;
+  }
+  .p-ini-fach {
+    bottom: 0;
+  }
+  .p-ini-h1 {
+    font-size: clamp(50px, min(7.6vw, 12vh), 150px);
+    font-size: clamp(50px, min(7.6vw, 12svh), 150px);
+  }
+  .p-ini-fila {
+    margin-top: 18px;
+  }
+  .p-ini-aviso {
+    margin-top: 10px;
+  }
+}
+@media (min-width: 761px) and (max-height: 640px) {
+  .p-ini-h1 {
+    font-size: clamp(50px, min(7.6vw, 10.5vh), 150px);
+    font-size: clamp(50px, min(7.6vw, 10.5svh), 150px);
+  }
+}
+
+/* En el celular: tres días (martes, miércoles y jueves) y los horarios desde las 10:00, para que la ventana coral
+   quede arriba, a la vista. Las medidas dependen del alto de la pantalla con la barra del navegador puesta (svh), que
+   no cambia al bajar: una regla por alto (max-height) saltaría cuando esa barra se esconde. */
+@media (max-width: 760px) {
+  .p-menu,
+  .p-ini-compu,
+  .p-ini-s {
+    display: none;
+  }
+  .p-ini-fach {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: clamp(24px, 4.4vh, 34px) repeat(7, clamp(56px, 20vh - 46px, 118px));
+    grid-template-rows: clamp(24px, 4.4svh, 34px) repeat(7, clamp(56px, 20svh - 46px, 118px));
+    top: 76px;
+    bottom: auto;
+  }
+  .p-ini-v {
+    margin: 6px;
+  }
+  .p-ini-txt {
+    --p-velo: 30px;
+    padding-top: 44px;
+    padding-bottom: clamp(10px, 2.4vh, 16px);
+    padding-bottom: clamp(10px, 2.4svh, 16px);
+  }
+  .p-ini-cuando {
+    font-size: clamp(14px, 4.4vw, 17px);
+  }
+  .p-ini-h1 {
+    margin-top: clamp(6px, 1.5vh, 10px);
+    margin-top: clamp(6px, 1.5svh, 10px);
+    font-size: clamp(30px, 7.5vh - 10px, 50px);
+    font-size: clamp(30px, 7.5svh - 10px, 50px);
+  }
+  .p-ini-fila {
+    gap: clamp(10px, 2.2vh, 16px);
+    gap: clamp(10px, 2.2svh, 16px);
+    margin-top: clamp(10px, 4vh - 8px, 26px);
+    margin-top: clamp(10px, 4svh - 8px, 26px);
+  }
+  .p-ini-bajada {
+    font-size: clamp(16px, 2.5vh, 20px);
+    font-size: clamp(16px, 2.5svh, 20px);
+  }
+  .p-ini-botones {
     flex-direction: column;
+    gap: 10px;
+    width: 100%;
+  }
+  .p-ini-botones .p-boton {
+    width: 100%;
+    min-height: clamp(44px, 7.2vh, 56px);
+    min-height: clamp(44px, 7.2svh, 56px);
+    white-space: normal;
+  }
+  .p-ini-aviso {
+    margin-top: clamp(6px, 1.8vh, 12px);
+    margin-top: clamp(6px, 1.8svh, 12px);
+  }
+}
+
+/* Sin zoom: con «reducir movimiento», sin JavaScript y en un celular acostado (no tiene alto para la parte fija), el
+   inicio mide una pantalla y la capa coral queda como un bloque quieto debajo. Las dos condiciones que no son la de
+   JavaScript están también en Inicio.tsx (SIN_ZOOM). */
+@media (prefers-reduced-motion: reduce), (max-height: 599px) and (orientation: landscape), (scripting: none) {
+  .p-ini {
     height: auto;
   }
-  .p-escena-celu {
-    align-self: center;
+  .p-ini-fija {
+    position: relative;
+    height: auto;
+    overflow: visible;
   }
-  .p-ticket {
-    margin: -96px 0 34px;
-  }
-  /* De la agenda se ven las seis filas, hasta el turno de las 17:15: lo que sigue lo tapa el borde del encabezado. */
-  .p-escena-corte {
-    height: 34.6em;
+  .p-ini-vista {
+    position: relative;
+    inset: auto;
+    height: 100vh;
+    height: 100lvh;
+    min-height: 600px;
     overflow: hidden;
-    font-size: min(15px, calc((100vw - 40px) / 23));
+  }
+  .p-ini-ov {
+    position: relative;
+    inset: auto;
+    justify-content: flex-start;
+    gap: clamp(18px, 3vw, 34px);
+    padding: clamp(44px, 6vw, 80px) max(5vw, 20px);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .p-ini-num {
+    position: static;
+    transform: none;
+    font-size: clamp(88px, 22vw, 280px);
+    text-align: left;
   }
 }
+/* Lo mismo cuando el texto no entra debajo de la barra (una pantalla muy chica, o la letra agrandada en el celular):
+   lo marca Inicio.tsx al medir. Son las reglas de arriba, repetidas: una consulta de medios y un atributo no se pueden
+   juntar en un solo selector. */
+.p-ini[data-apretado] {
+  height: auto;
+}
+.p-ini[data-apretado] .p-ini-fija {
+  position: relative;
+  height: auto;
+  overflow: visible;
+}
+.p-ini[data-apretado] .p-ini-vista {
+  position: relative;
+  inset: auto;
+  height: 100vh;
+  height: 100lvh;
+  min-height: 600px;
+  overflow: hidden;
+}
+.p-ini[data-apretado] .p-ini-ov {
+  position: relative;
+  inset: auto;
+  justify-content: flex-start;
+  gap: clamp(18px, 3vw, 34px);
+  padding: clamp(44px, 6vw, 80px) max(5vw, 20px);
+  opacity: 1;
+  pointer-events: auto;
+}
+.p-ini[data-apretado] .p-ini-num {
+  position: static;
+  transform: none;
+  font-size: clamp(88px, 22vw, 280px);
+  text-align: left;
+}
 
-/* --- Tu día: los cuatro botones --- */
+/* --- Tu día: los cuatro pasos, la agenda grande y la ficha del turno. La mueve components/portada/TuDia.tsx --- */
 
+.p-ag-h2 {
+  max-width: 11em;
+  margin: 0;
+  font-size: clamp(42px, 7vw, 132px);
+  line-height: 0.98;
+  font-weight: 760;
+  font-variation-settings: "wdth" 115;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.p-ag-pasos {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: clamp(28px, 4vw, 48px) 0 16px;
+}
 .p-paso {
-  display: block;
-  width: 100%;
+  min-height: 76px;
   border: 0;
-  border-radius: 22px;
-  padding: 18px 22px;
-  background: transparent;
+  border-radius: 18px;
+  padding: 16px 18px;
+  background: #ffffff;
   color: var(--color-tinta);
   font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.p-paso[aria-pressed="true"] {
-  background: #ffffff;
-}
-.p-paso-titulo {
-  display: block;
-  font-size: 21px;
+  font-size: 18px;
   line-height: 1.25;
   font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.3s,
+    color 0.3s;
 }
-.p-paso[aria-pressed="true"] .p-paso-titulo {
-  color: var(--color-marca);
+.p-paso[aria-pressed="true"] {
+  background: var(--color-marca);
+  color: #ffffff;
 }
-.p-paso-detalle {
-  display: block;
-  margin-top: 4px;
-  font-size: 17px;
-  line-height: 1.45;
+
+.p-ag {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr);
+  overflow: hidden;
+  border-radius: 34px;
+  background: #ffffff;
+  box-shadow: 0 40px 90px -40px rgba(28, 21, 48, 0.45);
+}
+.p-ag-dia {
+  padding: clamp(18px, 2.4vw, 34px);
+}
+.p-ag-cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+  margin-bottom: 20px;
+}
+.p-ag-fecha {
+  margin: 0;
+  font-size: clamp(24px, 2.5vw, 34px);
+  line-height: 1.1;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.p-ag-cuenta {
+  margin: 0;
+  font-size: 16px;
   color: var(--color-tinta-2);
+}
+.p-ag-fila {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.p-ag-quienes {
+  margin-bottom: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-tinta-2);
+}
+.p-ag-hora {
+  padding-top: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Un horario: libre, con turno u ocupado por teléfono. El elegido es el de la ficha. */
+.p-ag-c {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 62px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.3s,
+    color 0.3s,
+    box-shadow 0.3s;
+}
+.p-ag-c b {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.p-ag-c small {
+  display: block;
+  font-size: 14px;
+}
+.p-ag-e {
+  flex: none;
+  border-radius: 20px;
+  padding: 4px 11px;
+  background: #ffffff;
+  color: var(--color-marca);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.p-ag-libre {
+  border: 1px dashed #a79dbd;
+  background: #ffffff;
+  color: var(--color-tinta-2);
+}
+.p-ag-libre:hover {
+  background: #f1ebfe;
+}
+.p-ag-libre[aria-pressed="true"] {
+  border: 1px solid var(--color-marca);
+  box-shadow: inset 0 0 0 1px var(--color-marca);
+}
+.p-ag-turno {
+  background: #f1ebfe;
+  color: var(--color-tinta);
+}
+.p-ag-turno small {
+  color: var(--color-tinta-2);
+}
+.p-ag-ocupado {
+  border-color: #cfc4e4;
+  background: #ece6f7;
+  color: var(--color-tinta-2);
+}
+.p-ag-turno[aria-pressed="true"],
+.p-ag-ocupado[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--color-marca);
+  color: #ffffff;
+  box-shadow: 0 0 0 4px var(--color-coral);
+}
+.p-ag-c[aria-pressed="true"] small {
+  color: #e4d8fd;
+}
+.p-ag-libre[aria-pressed="true"] small {
+  color: inherit;
+}
+
+/* La ficha del horario elegido */
+.p-ag-ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 30px 28px;
+  background: var(--color-tinta);
+  color: #ffffff;
+}
+.p-ag-ficha-hora {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: #d9c8fb;
+}
+.p-ag-ficha-titulo {
+  margin: 6px 0 0;
+  font-size: 34px;
+  line-height: 1.05;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+.p-ag-ficha-detalle {
+  min-height: 2.8em;
+  margin: 8px 0 0;
+  font-size: 17px;
+  line-height: 1.4;
+  color: #e4ddf5;
+}
+/* Siempre el alto de los tres botones, estén o no: la ficha no cambia de tamaño. */
+.p-ag-acciones {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-height: 124px;
+}
+.p-ag-b {
+  min-height: 54px;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 16px;
+  background: #ffffff;
+  color: var(--color-marca);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.p-ag-b-contorno {
+  background: transparent;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+}
+.p-ag-b[aria-pressed="true"] {
+  background: #d9c8fb;
+  color: var(--color-tinta);
+  box-shadow: none;
+}
+.p-ag-pie {
+  display: grid;
+  margin-top: auto;
+}
+.p-ag-pie > div {
+  grid-area: 1 / 1;
+}
+.p-ag-mensaje {
+  margin: 0;
+  border-radius: 18px 18px 6px 18px;
+  padding: 14px 16px;
+  background: #e2f7d5;
+  color: var(--color-tinta);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.p-ag-nota {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #c9bfe0;
+}
+.p-ag-nota:first-child {
+  margin-top: 0;
+}
+
+@media (max-width: 760px) {
+  .p-ag-pasos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .p-paso {
+    min-height: 70px;
+    padding: 12px 14px;
+    font-size: 16px;
+  }
+  .p-ag {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 26px;
+  }
+  .p-ag-fila {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 7px;
+  }
+  .p-ag-quienes,
+  .p-ag-hora {
+    font-size: 14.5px;
+  }
+  .p-ag-c {
+    min-height: 60px;
+    padding: 8px 10px;
+    font-size: 15px;
+  }
+  .p-ag-e {
+    display: none;
+  }
 }
 
 /* --- Preguntas --- */
@@ -451,9 +892,6 @@
 /* --- En el celular: una columna y botones de ancho completo --- */
 
 @media (max-width: 700px) {
-  .p-menu {
-    display: none;
-  }
   .p-boton {
     width: 100%;
   }
