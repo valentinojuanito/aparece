@@ -764,6 +764,114 @@ prueba("el foco se ve en el menú y en los botones del inicio", async ({ navegad
   await contexto.close();
 });
 
+prueba("lo que deja de verse en el inicio no agarra el foco, y al volver a verse lo recupera", async ({ navegador, base }) => {
+  const contexto = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
+  const pagina = await contexto.newPage();
+  await pagina.goto(base, { waitUntil: "networkidle" });
+  const foco = () => pagina.evaluate(() => {
+    const e = document.activeElement;
+    return { que: (e.textContent || "").trim().slice(0, 27), cuerpo: e === document.body, seVe: e.matches(":focus-visible") };
+  });
+  // Con Tab hasta «Pedí una demo» y a bajar con la rueda: el texto se desvanece y suelta el foco.
+  for (let i = 0; i < 7; i++) await pagina.keyboard.press("Tab");
+  igual((await foco()).que, "Pedí una demo de 10 minutos", "el foco antes de bajar");
+  await bajar(pagina, 0.5);
+  cierto((await foco()).cuerpo, "con el texto del inicio desvanecido, un botón que no se ve sigue con el foco");
+  await bajar(pagina, 0.95);
+  cierto(await pagina.evaluate(() => document.querySelector(".p-ini-vista").inert), "con la capa coral puesta, el menú que queda tapado sigue agarrando el foco");
+  await bajar(pagina, 0);
+  igual(await foco(), { que: "Pedí una demo de 10 minutos", cuerpo: false, seVe: true }, "al subir, el foco vuelve al botón donde estaba");
+
+  // Lo mismo con el menú, que se tapa más abajo que el texto.
+  await pagina.locator(".p-ini-barra nav a").first().focus();
+  await bajar(pagina, 0.5);
+  igual((await foco()).que, "Cómo funciona", "a mitad del recorrido el menú se ve y conserva el foco");
+  await bajar(pagina, 0.95);
+  cierto((await foco()).cuerpo, "el menú tapado por la capa coral sigue con el foco");
+  await bajar(pagina, 0);
+  igual((await foco()).que, "Cómo funciona", "al subir, el foco vuelve al menú");
+
+  // Si mientras tanto la persona siguió con Tab, el foco es suyo: al subir no se lo saca nadie.
+  await pagina.locator(".p-ini-txt a").first().focus();
+  await bajar(pagina, 0.95);
+  await pagina.keyboard.press("Tab");
+  const siguio = (await foco()).que;
+  cierto(siguio && siguio !== "Pedí una demo de 10 minutos", "con el inicio tapado, Tab no sigue hacia la agenda");
+  await pagina.evaluate(() => window.scrollTo(0, 0));
+  await pagina.waitForFunction(() => !document.querySelector(".p-ini-txt").inert);
+  igual((await foco()).que, siguio, "al subir se le sacó el foco a quien ya lo había movido");
+  await contexto.close();
+});
+
+prueba("en alto contraste el texto no se pisa con la fachada y los botones se distinguen", async ({ navegador, base }) => {
+  for (const [ancho, alto] of [[1280, 800], [390, 844]]) {
+    const contexto = await navegador.newContext({ viewport: { width: ancho, height: alto }, forcedColors: "active" });
+    const pagina = await contexto.newPage();
+    await pagina.goto(base, { waitUntil: "networkidle" });
+    const r = await pagina.evaluate(() => {
+      const estilo = (s) => getComputedStyle(document.querySelector(s));
+      const borde = (s) => parseFloat(estilo(s).borderTopWidth);
+      return {
+        activo: matchMedia("(forced-colors: active)").matches,
+        fondoDelTexto: estilo(".p-ini-txt").backgroundColor,
+        fondoDeLaPagina: getComputedStyle(document.documentElement).backgroundColor,
+        bordes: { boton: borde(".p-boton"), paso: borde(".p-paso"), horario: borde(".p-ag-c"), ficha: borde(".p-ag-b") },
+        elegido: estilo('.p-paso[aria-pressed="true"]').backgroundColor,
+        sinElegir: estilo('.p-paso[aria-pressed="false"]').backgroundColor,
+        barra: estilo(".p-ini-barra").backgroundColor,
+      };
+    });
+    const en = `en alto contraste, a ${ancho} de ancho,`;
+    cierto(r.activo, "el navegador de la prueba no emula el alto contraste");
+    cierto(!/rgba\(.*, 0\)|transparent/.test(r.fondoDelTexto), `${en} el texto del inicio no tiene fondo propio y se pisa con las ventanas`);
+    for (const [que, grosor] of Object.entries(r.bordes)) cierto(grosor >= 1, `${en} «${que}» queda sin borde: no se distingue de un texto`);
+    cierto(r.elegido !== r.sinElegir, `${en} el paso elegido se ve igual que los demás`);
+    // La barra conserva su fondo oscuro: el logo es un dibujo blanco.
+    igual(r.barra, "rgb(28, 21, 48)", `${en} el fondo de la barra del menú`);
+    await contexto.close();
+  }
+});
+
+prueba("con la letra mínima del navegador agrandada, las horas de la agenda no se cortan", async ({ lanzar, base }) => {
+  const navegador = await lanzar(["--blink-settings=minimumFontSize=24,minimumLogicalFontSize=24"]);
+  try {
+    for (const ancho of [390, 1280]) {
+      const contexto = await navegador.newContext({ viewport: { width: ancho, height: 800 } });
+      const pagina = await contexto.newPage();
+      await pagina.goto(base, { waitUntil: "networkidle" });
+      const horas = await pagina.evaluate(() => [...document.querySelectorAll(".p-ag-hora")].map((e) => {
+        const texto = document.createRange();
+        texto.selectNodeContents(e);
+        return { letra: parseFloat(getComputedStyle(e).fontSize), caja: e.getBoundingClientRect().width, texto: texto.getBoundingClientRect().width };
+      }));
+      cierto(horas.length >= 5, "no encontré las horas de la agenda");
+      for (const h of horas) cierto(h.texto <= h.caja + 0.5, `a ${ancho} de ancho, la hora mide ${h.texto.toFixed(0)} px y su columna ${h.caja.toFixed(0)}: se corta`);
+      await contexto.close();
+    }
+  } finally {
+    await navegador.close();
+  }
+});
+
+prueba("en 280 de ancho (un plegable cerrado) la barra y los precios entran", async ({ navegador, base }) => {
+  const contexto = await navegador.newContext({ viewport: { width: 280, height: 653 } });
+  const pagina = await contexto.newPage();
+  await pagina.goto(base, { waitUntil: "networkidle" });
+  const r = await pagina.evaluate(() => {
+    const caja = (e) => e.getBoundingClientRect();
+    const barra = caja(document.querySelector(".p-ini-barra"));
+    return {
+      sobra: document.documentElement.scrollWidth - window.innerWidth,
+      barra: [...document.querySelectorAll(".p-ini-barra > a")].map((a) => caja(a)).every((c) => c.left >= barra.left && c.right <= barra.right && c.width > 40),
+      precios: [...document.querySelectorAll("#precios span")].filter((s) => /^\$\d/.test(s.textContent.trim())).map((s) => caja(s).right),
+    };
+  });
+  cierto(r.sobra <= 0, `hay scroll horizontal de ${r.sobra} px`);
+  cierto(r.barra, "el logo o «Escribinos» se salen de la barra del menú");
+  cierto(r.precios.length >= 2 && r.precios.every((x) => x <= 280), `un precio se sale de la pantalla: termina en ${r.precios.map((x) => x.toFixed(0)).join(", ")}`);
+  await contexto.close();
+});
+
 // --- Corrida ---
 
 const { chromium } = await cargarPlaywright();

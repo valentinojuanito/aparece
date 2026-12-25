@@ -647,7 +647,8 @@
 }
 .p-ag-fila {
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  /* La columna de la hora crece si la hora no entra: con la letra mínima del navegador agrandada, «09:00» no se corta. */
+  grid-template-columns: minmax(62px, max-content) minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 .p-ag-quienes {
@@ -838,7 +839,7 @@
     border-radius: 26px;
   }
   .p-ag-fila {
-    grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) minmax(0, 1fr);
     gap: 7px;
   }
   .p-ag-quienes,
@@ -894,6 +895,74 @@
 @media (max-width: 700px) {
   .p-boton {
     width: 100%;
+  }
+}
+
+/* Pantallas muy angostas (un plegable cerrado mide 280): el logo y «Escribinos» entran en la barra. */
+@media (max-width: 330px) {
+  .p-ini-barra {
+    left: 10px;
+    right: 10px;
+    gap: 8px;
+    padding: 0 8px 0 10px;
+  }
+  .p-ini-barra > a:first-child > * {
+    width: auto;
+    height: 28px;
+  }
+  .p-ini-barra > a:last-child {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+/* Alto contraste de Windows («forced colors»): el navegador saca los fondos de color, los degradés y las sombras.
+   Lo que se distinguía solo por el fondo lleva borde, lo elegido se marca con el color de selección del sistema y
+   el texto del inicio se apoya en un fondo liso, sin pisarse con la fachada. */
+@media (forced-colors: active) {
+  .p-ini-txt {
+    background-color: Canvas;
+  }
+  /* La barra del menú queda como es, oscura con letra blanca: el logo es un dibujo blanco y sobre otro fondo se pierde. */
+  .p-ini-barra {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .p-ag,
+  .p-ag-ficha {
+    border: 1px solid CanvasText;
+  }
+  .p-ini-v {
+    outline: 1px dotted CanvasText;
+    outline-offset: -2px;
+  }
+  .p-ini-v:not(.p-ini-v0) {
+    outline-style: solid;
+  }
+  .p-ini-v4 {
+    outline: 4px solid Highlight;
+    outline-offset: -4px;
+  }
+  .p-boton,
+  .p-paso,
+  .p-ag-c,
+  .p-ag-b {
+    border: 2px solid ButtonText;
+  }
+  .p-ag-libre {
+    border-style: dashed;
+  }
+  .p-paso[aria-pressed="true"],
+  .p-ag-c[aria-pressed="true"],
+  .p-ag-b[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .p-ag-c[aria-pressed="true"] * {
+    background: transparent;
+    color: HighlightText;
   }
 }
 

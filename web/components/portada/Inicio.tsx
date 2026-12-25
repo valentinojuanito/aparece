@@ -83,7 +83,8 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
     const meta = fach?.querySelector<HTMLElement>("[data-meta]");
     const letra = meta?.querySelector<HTMLElement>(".p-ini-letra");
     const barraDelMenu = marco?.querySelector(".p-ini-barra");
-    if (!hero || !marco || !fach || !txt || !ov || !num || !meta) return;
+    const vista = txt?.parentElement;
+    if (!hero || !marco || !fach || !txt || !ov || !num || !meta || !vista) return;
 
     let medidas: { arriba: number; largo: number; dx: number; dy: number; escala: number } | null = null;
     let pedido = 0;
@@ -92,6 +93,25 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
     let medido = "";
     const tamano = () => `${marco.offsetWidth}x${marco.offsetHeight}`;
 
+    // Lo que deja de verse (el texto cuando se desvanece; el menú cuando lo tapa la capa coral) tampoco agarra el
+    // foco. Si el foco estaba ahí, se pierde: se anota dónde estaba y, al volver a verse, se le devuelve, salvo que
+    // la persona ya lo haya llevado a otro lado.
+    let conFoco: HTMLElement | null = null;
+    const esconder = (parte: HTMLElement, si: boolean) => {
+      if (parte.inert === si) return;
+      const activo = document.activeElement;
+      if (si && activo instanceof HTMLElement && parte.contains(activo)) conFoco = activo;
+      parte.inert = si;
+      if (!si && conFoco && parte.contains(conFoco) && !conFoco.closest("[inert]")) {
+        const volver = conFoco;
+        conFoco = null;
+        if (document.activeElement === document.body) volver.focus({ preventScroll: true });
+      }
+    };
+    const olvidarElFoco = () => {
+      conFoco = null;
+    };
+
     const soltar = () => {
       medidas = null;
       medido = "";
@@ -99,7 +119,8 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       fach.style.transform = fach.style.transformOrigin = fach.style.willChange = "";
       delete fach.dataset.lejos;
       txt.style.opacity = txt.style.transform = "";
-      txt.inert = false;
+      txt.inert = vista.inert = false;
+      conFoco = null;
       ov.style.opacity = "";
       num.style.fontSize = num.style.transform = "";
       if (letra) letra.style.left = letra.style.top = "";
@@ -119,11 +140,12 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       else delete fach.dataset.lejos;
       txt.style.opacity = String(entre0y1(1 - z * 4));
       txt.style.transform = `translateY(${-z * 160}px)`;
-      txt.inert = z > 0.2;
+      esconder(txt, z > 0.2);
       // La ventana agrandada se ve borrosa: al final la tapa la capa coral, con el 10:00 del mismo tamaño y en el mismo lugar.
       const tapa = entre0y1((p - 0.7) / 0.08);
       ov.style.opacity = String(tapa);
       tapada.current = tapa === 1;
+      esconder(vista, tapa >= 0.5);
     };
 
     const medir = () => {
@@ -201,6 +223,8 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       if (sinZoom || tamano() !== medido) medir();
     };
     window.addEventListener("resize", alCambiarElTamano);
+    document.addEventListener("focusin", olvidarElFoco);
+    document.addEventListener("pointerdown", olvidarElFoco);
     // Con la letra ya cargada, las medidas son las definitivas.
     document.fonts?.ready.then(medir);
     medir();
@@ -208,6 +232,8 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
       vivo = false;
       window.removeEventListener("scroll", alBajar);
       window.removeEventListener("resize", alCambiarElTamano);
+      document.removeEventListener("focusin", olvidarElFoco);
+      document.removeEventListener("pointerdown", olvidarElFoco);
       cancelAnimationFrame(pedido);
       delete hero.dataset.apretado;
       soltar();
