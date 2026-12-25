@@ -7,7 +7,7 @@ Lo que no se dice nunca: que la IA va a nombrar o recomendar al consultorio. Se 
 ## Una sola vez, antes del lunes 4/1
 
 1. **Tu link privado de la agenda del Consultorio Demo.** En `https://aparece-reservas-api.onrender.com/docs`, **POST `/api/reservas/admin/negocios/consultorio-demo/agenda/link`** con `consultorio-demo` y tu `ADMIN_CLAVE`. Copiá `link` y guardalo en la pantalla de inicio del celular. Sale una sola vez; si lo perdés, sacás otro y el anterior deja de andar.
-2. **Un alta de muestra, para el paso 5.** En `https://aparece-reservas-web.onrender.com/admin/reservas/alta/`, un consultorio inventado con **«Es un negocio de prueba»** marcado. Usá tu mail, no el de un cliente. Dejá abierta esa pestaña en «Listo».
+2. **Un alta de muestra, para el paso 5.** En `https://reservas.aparece.com.ar/admin/reservas/alta/`, un consultorio inventado con **«Es un negocio de prueba»** marcado. Usá tu mail, no el de un cliente. Dejá abierta esa pestaña en «Listo».
 3. **El conector «Aparecé reservas»** prendido en Claude, en el celular (deploy.md, paso 6).
 
 ## El día anterior
@@ -17,7 +17,7 @@ Reservá una *Limpieza* en el Consultorio Demo para la primera hora de la mañan
 ## Dos minutos antes de entrar
 
 - Abrí tu link privado de la agenda y esperá a que cargue: eso despierta el servidor. Si dice «Estamos abriendo la agenda», tarda hasta un minuto.
-- Dejá listas cuatro pestañas: Claude en un chat nuevo, la agenda, `https://aparece-reservas-web.onrender.com/reservar/compartir/?n=consultorio-demo` y «Listo».
+- Dejá listas cuatro pestañas: Claude en un chat nuevo, la agenda, `https://reservas.aparece.com.ar/reservar/compartir/?n=consultorio-demo` y «Listo».
 - Mirá que mañana se atienda: de lunes a viernes de 9 a 18 y sábados de 9 a 13. Si mañana es domingo o feriado, pedí el turno para el día hábil que sigue.
 
 ## La demo
@@ -74,7 +74,7 @@ La seña simulada guarda el turno 15 minutos y después se borra solo de la agen
 
 Cerrá con: «Todo esto es de demostración, con datos inventados. ¿Lo armamos con los tuyos?»
 
-**El aviso rojo de «dirección de prueba» que sale ahí** es porque la web todavía no está en su dominio. Decí: «Es la dirección de prueba; la tuya va a ser la definitiva».
+**El aviso rojo de «dirección de prueba» ya no sale:** desde el 24/12/2026 la web está en `reservas.aparece.com.ar`, y el QR y los links de «Compartí tu link» salen con esa dirección. Si volviera a salir, `RESERVAS_WEB_URL` cambió en Render: corré `chequeo_render.py` antes de la charla (deploy.md, paso 17).
 
 ## Al terminar: la demo como nueva
 
@@ -89,5 +89,5 @@ En la agenda del Consultorio Demo, abierta con tu link privado, bajá hasta **«
 
 - **La pantalla dice «Estamos abriendo la agenda, tarda unos segundos».** Está bien: prueba sola durante poco más de un minuto. Decí «es un servidor de prueba, se está despertando» y seguí hablando de la política o de la seña.
 - **Dice «No pudimos abrir la agenda».** Tocá «Probar de nuevo» una vez. Si no abre, seguí con las capturas de esta carpeta, en el orden del guion: tenelas en el celular desde antes.
-- **Claude no encuentra nada.** Fijate que el pedido diga «demo» y que ese día se atienda. Lo mismo está en la web: `https://aparece-reservas-web.onrender.com/reservar/buscar/`.
+- **Claude no encuentra nada.** Fijate que el pedido diga «demo» y que ese día se atienda. Lo mismo está en la web: `https://reservas.aparece.com.ar/reservar/buscar/`.
 - **El QR no abre.** Pasale el link por WhatsApp desde la misma página: es el mismo.
