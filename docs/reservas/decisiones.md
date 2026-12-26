@@ -2066,3 +2066,21 @@ Salieron de la ronda del 25/12 y necesitaban una decisión de producto. Valentin
    - Da lo mismo cuál de los dos pagos se devuelva: cuando Mercado Pago avisa la devolución del que valía, el otro toma su lugar y deja de estar pendiente si el turno sigue en pie. Y si el dueño marcó uno y devolvió el otro (se ven iguales), manda lo que dice Mercado Pago: el que falta vuelve a la lista.
 3. **Editar o acortar una ausencia con una pantalla vieja avisa y no pisa.** Cada ausencia trae una `huella` de lo que dice, y el cambio la manda de vuelta: si ya no coincide, o no viene, 409 y no se guarda nada. La página vuelve a leer y muestra cómo quedó. Borrar no la pide: borra lo mismo que se ve, haya cambiado o no.
 4. **La agenda trae hasta 2.000 horarios ocupados y dice si hay más.** Traía los primeros 200 sin avisar, y una carga de turnos ya dados llega a 1.000: el resto no se veía ni se podía liberar, y «Ocupar horario» los mostraba libres. Con `hay_mas` la página lo dice; vale también para los turnos de después de mañana, que siguen en 200.
+
+## Ronda del buscador y del conector (26/12/2026, rama `puente-ronda-26-12`)
+
+Un agente revisó el código, otro atacó el buscador y otro el conector MCP. Cada falla se reprodujo con un test antes de tocar nada. Cinco arreglos:
+
+1. **Los rangos y las excepciones de días se leen como se dicen.** Antes valían solo los días nombrados.
+   - «De lunes a viernes» y «entre semana» son esos días dentro de los próximos 7, sin el fin de semana. «Entre el lunes y el miércoles» y «del lunes al miércoles» son los próximos, de corrido.
+   - «A partir del viernes» y «desde mañana» son 7 días desde ahí; «después del viernes» no lo cuenta. «Hasta el viernes» es de hoy al viernes y «antes del viernes» no lo cuenta.
+   - «Menos el lunes», «que no sea el lunes», «el lunes no puedo» y «salvo el 20» sacan ese día. «No a la mañana» es desde las 12.
+   - «El jueves de la semana que viene» es ese jueves, no el primero que llegue.
+   - Si lo dicho se contradice y no queda ningún día, valen los que se nombraron.
+   - Con días salteados, la lista de espera se ofrece solo si tampoco hay lugar en los del medio: `anotar_espera` toma un rango de corrido y ahí no anotaría.
+2. **La hora pegada al día es la hora.** «El lunes 18 hs», «jueves 7 pm», «mañana 10:30» y «20/1 10 hs» se leían como fecha o se perdían. Lo que decide es lo que sigue al número: «el lunes 18», solo, sigue siendo el día 18.
+3. **Los 2 servicios de cada negocio se eligen después de mirar los horarios.** Se cortaba en los 2 primeros que cargó el negocio, y si justo esos no tenían lugar o pedían una seña que no se puede cobrar, el negocio desaparecía. Ahora se miran hasta 6 y salen los 2 que mejor quedan, como ya decía «Orden». A una agenda de afuera se le deja de preguntar en cuanto hay 2 con lugar.
+4. **`buscar_negocios` no confunde ciudades.** La ciudad se compara entera y además del barrio (ver el contrato), el barrio de la ficha también cuenta, y una coma o unas comillas no esconden a un negocio que existe.
+5. **El número de reserva mal copiado vale igual** en las tools del MCP si solo cambian espacios de los costados o mayúsculas. Se corrige antes de buscar, así que no abre ninguna puerta: hacen falta el código o el teléfono, como siempre.
+
+La medición de precisión quedó igual. Aguantó sin fallas: 1.000 llamadas al azar a las 10 tools, cuatro cambios de horario a la vez sobre el mismo turno, 2.000 negocios en una búsqueda, medianoche, feriados y nombres de negocios con instrucciones adentro.

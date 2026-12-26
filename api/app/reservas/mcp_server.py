@@ -4,6 +4,7 @@ Se monta en /mcp con Streamable HTTP, sin estado y respondiendo JSON (nada de SS
 """
 
 import math
+import re
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -11,7 +12,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 from starlette.responses import PlainTextResponse
 
@@ -459,6 +460,16 @@ def ver_negocio(
 
 _TELEFONO = Field(description="Teléfono de Argentina de la persona, con característica, por ejemplo "
                               "«11 5555-1234» o «+54 9 221 555-1234».")
+_FORMA_DEL_NUMERO = re.compile(r"[0-9a-f]{32}")
+
+
+def _numero_copiado(valor: object) -> object:
+    """El número de reserva, aunque se haya copiado con un espacio, un salto de línea o en mayúsculas: sin esto se
+    contestaría que la reserva no existe. Solo si queda un número con su forma; lo demás pasa como vino."""
+    limpio = valor.strip().lower() if isinstance(valor, str) else ""
+    return limpio if _FORMA_DEL_NUMERO.fullmatch(limpio) else valor
+
+
 _NUMERO = Field(description="El número de reserva (reserva_id) que devolvió reservar, tal cual. Si la persona tiene "
                             "el link para ver y cancelar (…/turnos/#r=NUMERO&c=CODIGO), es lo que sigue a «r=».")
 _CODIGO = ("El código para ver y cancelar: 32 letras, números, guiones o guiones bajos. Le llega a la persona por mail "
@@ -675,7 +686,7 @@ def anotar_espera(
 )
 def ver_reserva(
     ctx: Context,
-    reserva_id: Annotated[str, _NUMERO],
+    reserva_id: Annotated[str, BeforeValidator(_numero_copiado), _NUMERO],
     codigo: Annotated[str | None, Field(description=_CODIGO + " Si no lo tiene, mandá el teléfono.")] = None,
     telefono: Annotated[str | None, Field(description="Teléfono con el que se reservó, si la persona no tiene el "
                                                       "código. Con el teléfono solo se ve, no se cancela.")] = None,
@@ -710,7 +721,7 @@ def ver_reserva(
 )
 def cancelar_reserva(
     ctx: Context,
-    reserva_id: Annotated[str, _NUMERO],
+    reserva_id: Annotated[str, BeforeValidator(_numero_copiado), _NUMERO],
     codigo: Annotated[str, Field(description=_CODIGO)],
 ) -> Annotated[CallToolResult, ReservaPublica]:
     return _atender(ctx, ("reserva_id", "codigo"), lambda: _cancelar_por_mcp(reserva_id, codigo))
@@ -747,7 +758,7 @@ def _cancelar_por_mcp(reserva_id: str, codigo: str) -> ReservaPublica:
 )
 def reprogramar_reserva(
     ctx: Context,
-    reserva_id: Annotated[str, _NUMERO],
+    reserva_id: Annotated[str, BeforeValidator(_numero_copiado), _NUMERO],
     codigo: Annotated[str, Field(description=_CODIGO)],
     horario_id: Annotated[str, Field(description="El horario nuevo: un horario_id de ver_horarios o de buscar_turnos, "
                                                  "del mismo servicio que la reserva.", max_length=200)],

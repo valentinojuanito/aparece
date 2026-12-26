@@ -1,0 +1,123 @@
+"""Ronda del 26/12/2026: fallas del buscador que le llegaban a la persona.
+
+El reloj está quieto el domingo 13/12/2026 a las 20:00 (la fixture «red» de test_buscador.py).
+"""
+
+import pytest
+
+from app.db import sesion
+from app.reservas import buscador
+from app.reservas.modelos import Servicio
+
+from .ayudas import JUE, JUEVES, LUN, LUNES, MAR, MARTES, MIE, MIERCOLES, VIE, VIERNES
+from .test_buscador import buscar, consultorio, red  # noqa: F401  («red» es una fixture)
+
+TODA_LA_SEMANA = (LUN, MAR, MIE, JUE, VIE)
+
+
+def _dias_ofrecidos(que):
+    """En qué días de la semana del 14/12 hay turnos para ese texto: un consultorio por día, así salen todos.
+
+    «A partir del miércoles» también trae el lunes siguiente: acá se mira solo esa semana."""
+    with sesion() as s:
+        for dia in TODA_LA_SEMANA:
+            consultorio(s, f"Abre el {dia}", horario=((dia, "9:00", "20:00"),))
+        s.commit()
+    r = buscador.buscar_turnos(que, limite=10)
+    return sorted({h.inicio.date() for o in r.opciones for h in o.horarios if h.inicio.date() <= VIERNES})
+
+
+# --- 1. Un rango o una excepción de días se lee como «solo esos días» ---
+
+
+@pytest.mark.parametrize("que, esperados", [
+    ("limpieza dental de lunes a viernes", [LUNES, MARTES, MIERCOLES, JUEVES, VIERNES]),
+    ("limpieza dental a partir del miércoles", [MIERCOLES, JUEVES, VIERNES]),
+    ("limpieza dental cualquier día menos el lunes", [MARTES, MIERCOLES, JUEVES, VIERNES]),
+])
+def test_un_rango_o_una_excepcion_de_dias_no_es_solo_esos_dias(red, que, esperados):
+    assert _dias_ofrecidos(que) == esperados
+
+
+# --- 2. La hora pegada al día se lee como el número del día ---
+
+
+@pytest.mark.parametrize("que, dia, hora", [
+    ("limpieza dental el lunes 18hs", LUNES, 18),
+    ("limpieza dental martes 10 hs", MARTES, 10),
+])
+def test_la_hora_despues_del_dia_no_es_una_fecha(red, que, dia, hora):
+    with sesion() as s:
+        consultorio(s, "Toda la semana", horario=((TODA_LA_SEMANA, "9:00", "20:00"),))
+        s.commit()
+    r = buscador.buscar_turnos(que)
+    assert (r.desde, r.hasta) == (dia, dia)
+    assert [h.inicio.hour for o in r.opciones for h in o.horarios][:1] == [hora]
+
+
+# --- 3. El tope de dos servicios por negocio corta antes de mirar si se pueden reservar ---
+
+
+def _en_ese_orden(s, neg):
+    """El orden en que el negocio los cargó, como lo deja el alta (si no, decide el id, que es al azar)."""
+    for n, id_ in enumerate(neg.servicios):
+        s.get(Servicio, id_).orden = n
+    s.commit()
+
+
+def test_el_tope_de_dos_servicios_no_esconde_el_que_si_se_puede_reservar(red):
+    """Los dos primeros piden seña y el negocio no tiene Mercado Pago; el tercero no pide y tiene lugar."""
+    with sesion() as s:
+        neg = consultorio(s, "Tres limpiezas", servicios=(
+            ("Limpieza con ultrasonido", 45, 50000, 5000), ("Limpieza profunda", 45, 45000, 5000),
+            ("Limpieza dental", 45, 30000, 0)))
+        _en_ese_orden(s, neg)
+    r = buscar()
+    assert not r.sin_resultados
+    assert r.opciones[0].servicio.id == neg.servicios[2]
+
+
+def test_el_tope_de_dos_servicios_no_esconde_el_que_tiene_lugar(red):
+    """Los dos primeros no entran en el rato que atiende ese día; el tercero, de 30 minutos, sí."""
+    with sesion() as s:
+        neg = consultorio(s, "Atiende una hora", horario=((JUE, "9:00", "10:00"),), servicios=(
+            ("Limpieza y blanqueamiento", 90, 50000, 0), ("Limpieza profunda", 90, 45000, 0),
+            ("Limpieza dental", 30, 30000, 0)))
+        _en_ese_orden(s, neg)
+    r = buscar()
+    assert [o.servicio.id for o in r.opciones] == [neg.servicios[2]]
+
+
+def test_a_una_agenda_de_afuera_no_se_le_pregunta_por_mas_servicios_de_los_que_salen(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Con cuatro", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(4)))
+        s.commit()
+    preguntados, leidos = [], {}
+    horarios = buscador._horarios
+
+    def contar(candidato, *cuando):
+        preguntados.append(candidato.servicio.nombre)
+        if candidato.servicio.id not in leidos:
+            leidos[candidato.servicio.id] = horarios(candidato, *cuando)
+        return leidos[candidato.servicio.id]
+
+    monkeypatch.setattr(buscador, "_horarios", contar)
+    assert len(buscar().opciones) == 2 and len(preguntados) == 4  # la propia: los mira a todos y salen los 2 mejores
+    preguntados.clear()
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)  # con los horarios que ya se leyeron
+    assert len(buscar().opciones) == 2 and len(preguntados) == 2
+
+
+# --- 4. Con días salteados, la lista de espera que se ofrece es una que se puede usar ---
+
+
+def test_no_ofrece_lista_de_espera_si_hay_lugar_en_un_dia_del_medio(red, monkeypatch):
+    """anotar_espera toma un rango de corrido y no anota si hay algún horario libre adentro."""
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Abre el miércoles", horario=((MIE, "9:00", "20:00"),))
+        s.commit()
+    entre_medio = buscador.buscar_turnos("limpieza dental el lunes o el viernes")
+    assert entre_medio.sin_resultados and entre_medio.lista_de_espera == []
+    sin_lugar = buscador.buscar_turnos("limpieza dental el lunes o el martes")
+    assert sin_lugar.sin_resultados and [e.nombre for e in sin_lugar.lista_de_espera] == ["Abre el miércoles"]

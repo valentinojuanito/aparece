@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db import sesion
-from . import cifrado, disponibilidad, politica
+from . import cifrado, disponibilidad, listas, politica
 from .ajustes import ajustes, ajustes_mp, faltan_para_cobrar, solo_demo
 from .clientes import _sin_tildes
 from .disponibilidad import AVISO_DEMO, DatoInvalido, NegocioDeLaConsulta, NoExiste, es_id
@@ -36,7 +36,8 @@ RUBROS = {
     "gastronomia": ("gastronom", "restaurant", "resto", "comida", "parrilla"),
 }
 ZONAS = {
-    "caba": ("caba", "capital federal", "ciudad de buenos aires", "ciudad autonoma de buenos aires"),
+    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "capital federal", "caba"),
+    "la plata": ("la plata",),
 }
 
 
@@ -124,13 +125,35 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
     return filtro
 
 
-def _zona_coincide(zona: str, campo_zona: str, campo_direccion: str) -> bool:
-    """La zona se busca en la zona y en la dirección: «Palermo» encuentra «Av. Santa Fe 3500, Palermo»."""
-    donde = f"{campo_zona} {campo_direccion}"
-    if _canonico(zona, ZONAS) in campo_zona or zona in donde:
+def _sin_signos(texto: str) -> str:
+    """«Dental Centro, La Plata» y «dental centro la plata» son lo mismo: una coma o unas comillas no separan nada."""
+    return " ".join(re.findall(r"\w+", texto))
+
+
+def _esta(palabras: str, donde: str) -> bool:
+    """¿Están esas palabras, seguidas y desde el comienzo de una palabra? «plata» no está en «chapaplata»."""
+    return re.search(rf"\b{re.escape(palabras)}", donde) is not None
+
+
+def _zona_coincide(zona: str, negocio: Negocio) -> bool:
+    """La zona se busca en la zona, el barrio y la dirección: «Palermo» encuentra «Av. Santa Fe 3500, Palermo».
+
+    La ciudad se mira entera («La Plata» no es «Mar del Plata») y además de lo otro, no en su lugar: «Belgrano, CABA»
+    no es toda la ciudad."""
+    donde = _sin_signos(_normal(limpiar(" | ".join(filter(None, (
+        negocio.zona, listas.nombre_del_barrio(negocio.localidad, negocio.barrio),
+        listas.nombre_de_la_localidad(negocio.localidad), negocio.direccion_visible))), 400)))
+    zona = _sin_signos(zona)
+    if _esta(zona, donde):
         return True
-    palabras = [p for p in re.split(r"[\s,.;/-]+", zona) if len(p) > 2]
-    return bool(palabras) and all(_canonico(p, ZONAS) in donde for p in palabras)
+    for guardada, maneras in ZONAS.items():
+        for manera in maneras:
+            if re.search(rf"\b{manera}\b", zona):
+                if not any(re.search(rf"\b{otra}\b", donde) for otra in maneras):
+                    return False
+                zona = re.sub(rf"\b{manera}\b", " ", zona)
+                break
+    return all(_esta(palabra, donde) for palabra in zona.split() if len(palabra) > 2)
 
 
 def buscar_negocios(rubro: object = None, zona: object = None, texto: object = None) -> NegociosEncontrados:
@@ -142,7 +165,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
     así nunca se mezclan con negocios de verdad (tampoco buscando «consultorio», que es parte del nombre del demo).
     """
     rubro, zona = _canonico(_filtro(rubro, "rubro", 60), RUBROS), _filtro(zona, "zona", 60)
-    palabras = _filtro(texto, "texto", 100).split()
+    palabras = _sin_signos(_filtro(texto, "texto", 100)).split()
     with sesion() as s:
         activos = s.scalars(select(Negocio).where(Negocio.activo.is_(True))).all()
     pide_demo = "demo" in palabras
@@ -154,9 +177,9 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
                                                       negocio.direccion_visible)]
         if rubro and rubro not in campos[1]:
             continue
-        if zona and not _zona_coincide(zona, campos[2], campos[3]):
+        if zona and not _zona_coincide(zona, negocio):
             continue
-        if any(palabra not in " ".join(campos) for palabra in palabras):
+        if any(palabra not in _sin_signos(" ".join(campos)) for palabra in palabras):
             continue
         if pide_demo and not negocio.demo:  # «demo» adentro de un nombre real (Demonte) no lo vuelve de prueba
             continue

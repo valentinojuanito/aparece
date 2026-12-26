@@ -326,3 +326,71 @@ def test_un_texto_que_no_suena_a_nada_no_rompe():
     assert leer("hhhhhh").que == "hhhhhh"
     with pytest.raises(Rechazo):  # después de «en», algo que no es de ninguna lista: un lugar que no conocemos
         leer("dentista en hhhhhhhh")
+
+
+# --- Rangos, excepciones y horas pegadas al día (ronda del 26/12/2026) ---
+
+
+def _del(primero, ultimo):
+    return [date(2027, 1, d) for d in range(primero, ultimo + 1)]
+
+
+def _que_dias(texto):
+    leido = leer(texto)
+    if leido.dias:
+        return list(leido.dias)
+    return [date.fromordinal(n) for n in range(leido.desde.toordinal(), leido.hasta.toordinal() + 1)]
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte de lunes a viernes", _del(13, 15) + _del(18, 19)),  # en los próximos 7 días, sin el finde
+    ("corte entre semana", _del(13, 15) + _del(18, 19)),
+    ("corte la semana que viene de lunes a miércoles", _del(18, 20)),
+    ("corte de lunes a viernes la semana que viene", _del(18, 22)),
+    ("corte entre el martes y el viernes", _del(19, 22)),
+    ("corte desde el lunes hasta el jueves", _del(18, 21)),
+    ("corte del 18 al 22", _del(18, 22)),
+    ("corte entre el 18 y el 22 de enero", _del(18, 22)),
+    ("corte el jueves de la semana que viene", _del(21, 21)),  # y no mañana, que también es jueves
+    ("corte el jueves o la semana que viene", _del(14, 14) + _del(18, 24)),
+    ("corte a partir del viernes", _del(15, 21)),
+    ("corte desde hoy", _del(13, 19)),
+    ("corte del 20 en adelante", _del(20, 26)),
+    ("corte después del viernes", _del(16, 22)),
+    ("corte hasta el viernes", _del(13, 15)),
+    ("corte antes del viernes", _del(13, 14)),
+    ("corte desde mañana hasta el viernes", _del(14, 15)),
+])
+def test_los_rangos_de_dias_traen_los_del_medio(texto, esperados):
+    assert _que_dias(texto) == esperados
+    assert leer(texto).que.split()[0] == "corte"
+
+
+@pytest.mark.parametrize("texto, sin", [
+    ("corte cualquier día menos el lunes", (18,)), ("corte que no sea el lunes", (18,)),
+    ("corte el lunes no puedo", (18,)), ("corte pero no el lunes", (18,)), ("corte salvo lunes y martes", (18, 19)),
+    ("corte menos el lunes 18", (18,)), ("corte no puedo los viernes", (15,)),
+])
+def test_el_dia_que_no_se_puede_queda_afuera(texto, sin):
+    assert _que_dias(texto) == [d for d in _del(13, 19) if d.day not in sin]
+
+
+@pytest.mark.parametrize("texto, dia, rango", [
+    ("corte el lunes 18hs", 18, (h(18), h(19))),
+    ("corte el jueves 7pm", 14, (h(19), h(20))),
+    ("corte mañana 10:30", 14, (h(10, 30), h(11, 30))),
+    ("corte lunes 18 a 20 hs", 18, (h(18), h(20))),
+    ("corte el lunes 18 10 hs", 18, (h(10), h(11))),
+    ("corte el 20 de enero 15 hs", 20, (h(15), h(16))),
+    ("corte 20/1 10 hs", 20, (h(10), h(11))),
+    ("corte el lunes 18", 18, (None, None)),  # sin «hs» sigue siendo la fecha
+    ("corte el martes 19 a la tarde", 19, (h(12), h(18))),
+])
+def test_la_hora_pegada_al_dia_no_es_el_dia_del_mes(texto, dia, rango):
+    assert dias(texto) == (date(2027, 1, dia), date(2027, 1, dia)) and horas(texto) == rango
+
+
+def test_no_a_la_manana_es_despues_del_mediodia():
+    assert horas("corte no a la mañana") == (h(12), None)
+    # «10 cuotas» y «40 pesos» no son el día 10 ni el 40.
+    assert dias("ortodoncia hasta 10 cuotas") == (None, None) and dias("masaje de 2 horas") == (None, None)
