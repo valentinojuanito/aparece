@@ -471,3 +471,37 @@ def test_una_fecha_del_final_del_calendario_no_rompe_ni_tarda():
     for texto in ("corte a partir del 31/12/9999", "corte después del 31/12/9999", "corte hasta el 31/12/9999"):
         leido = leer(texto)
         assert (leido.hasta - leido.desde).days < 14
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte desde el 18 al 22 de enero", _del(18, 22)), ("corte desde el 18 al 22", _del(18, 22)),
+    ("corte desde mañana al viernes", _del(14, 15)), ("corte desde lunes a viernes", _del(13, 15) + _del(18, 19)),
+    ("corte la semana que viene hasta el jueves", _del(18, 21)),
+    ("corte la semana que viene antes del jueves", _del(18, 20)),
+    ("corte la semana que viene a partir del miércoles", _del(20, 24)),
+    ("corte hasta el jueves de la semana que viene", _del(13, 21)),
+    ("corte hoy o de lunes a viernes", _del(13, 15) + _del(18, 19)),
+    ("corte el finde o de lunes a viernes", _del(13, 19)),
+    ("corte no puedo a partir del viernes", _del(13, 14)), ("corte no puedo desde mañana", _del(13, 13)),
+    ("corte después de mañana", _del(15, 21)),
+])
+def test_los_rangos_no_se_achican_ni_cambian_de_semana(texto, esperados):
+    assert _que_dias(texto) == esperados and horas(texto) == (None, None)
+
+
+@pytest.mark.parametrize("texto", [
+    "corte lunes no puedo martes si", "corte hoy no mañana si", "corte entre el lunes y el viernes no puedo",
+    "corte no puedo el lunes de noche", "corte no los sábados de mañana", "corte no puedo el lunes, a la mañana",
+    "corte no puedo el 14, 15 ni 16", "corte los sábados no trabajo", "corte no este viernes",
+])
+def test_ante_la_duda_no_se_filtra(texto):
+    leido = leer(texto)
+    assert leido.dudoso and leido.desde is None and leido.hora_desde is None and leido.hora_hasta is None
+
+
+@pytest.mark.parametrize("texto, dia", [
+    ("limpieza dental el lunes no muy cara", 18), ("corte mañana no tengo preferencia de horario", 14),
+    ("corte no más de $15.000 el lunes", 18), ("depilación mañana que no sea con cera", 14), ("corte al menos el lunes", 18),
+])
+def test_un_no_que_habla_de_otra_cosa_no_borra_el_dia(texto, dia):
+    assert _que_dias(texto) == [date(2027, 1, dia)] and not leer(texto).dudoso

@@ -56,6 +56,16 @@ def test_un_barrio_con_su_ciudad_no_es_toda_la_ciudad(base, zona, esperados):
     assert sorted(negocios(zona=zona)) == sorted(esperados)
 
 
+def test_la_avenida_la_plata_no_es_la_ciudad(base):
+    with sesion() as s:
+        A.negocio(s, "Dental Boedo", zona="Boedo, CABA", direccion="Av. La Plata 1500", id="boedo")
+        A.negocio(s, "Dental Centro", zona="La Plata", direccion="Calle 7 1234", id="platense")
+        s.commit()
+    for zona in ("La Plata", "La Plata, Buenos Aires", "La Plata, Provincia de Buenos Aires"):
+        assert negocios(zona=zona) == ["platense"], zona
+    assert negocios(zona="Av. La Plata") == ["boedo"]
+
+
 def test_un_texto_con_solo_signos_no_trae_a_todos(base):
     with sesion() as s:
         A.negocio(s, "T&T Peluquería", zona="La Plata", id="tyt")

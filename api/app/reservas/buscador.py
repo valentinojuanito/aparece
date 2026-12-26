@@ -170,6 +170,8 @@ class Entendido(BaseModel):
                                                      "19:00.")
     dias: list[date] | None = Field(None, description="Si el pedido nombró días salteados («el lunes o el jueves», "
                                                       "«de lunes a viernes», «menos el lunes»), cuáles: se buscó solo en esos, no en los del medio.")
+    sin_filtrar: bool = Field(False, description="true: el pedido dice que algún día u hora no le sirve y no se "
+                                                 "entendió cuál. Se buscó sin filtrar por eso: mirá «avisos».")
     demo: bool = Field(description="true: se buscó solo entre los negocios de demostración.")
 
 
@@ -634,8 +636,8 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
         min(hasta + timedelta(days=DIAS_DE_SUGERENCIA), reservable_hasta)
     if primero <= ultimo and reservables:
         grupos, _ = _por_negocio(b, reservables, TOPE_POR_SUGERENCIA)
-        otros_dias = [_Candidato(c.negocio, c.servicio, c.distancia) for grupo in grupos for c in grupo]
-        inicios = [c.en_franja[0].inicio for c in _mirar(b, [[c] for c in otros_dias], primero, ultimo) if c.en_franja]
+        otros_dias = [[_Candidato(c.negocio, c.servicio, c.distancia) for c in grupo] for grupo in grupos]
+        inicios = [c.en_franja[0].inicio for c in _mirar(b, otros_dias, primero, ultimo) if c.en_franja]
         if inicios:
             dia = min(inicios).astimezone(ZONA_HORARIA).date()
             sugerencias.append(Sugerencia(filtro="fechas", texto=f"Hay turnos {_el_dia(dia)}{franja}.",
@@ -818,7 +820,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                             # 12:00 a 14:00, y «antes de las 6» no es ninguna franja pero corta a las 18:00.
                             hora_desde=_hhmm(b.horas[0]) if a_medida and b.horas[0] > 0 else None,
                             hora_hasta=_hhmm(b.horas[1]) if a_medida and b.horas[1] < 24 * 60 else None,
-                            dias=sorted(b.dias) if b.dias else None, demo=b.pedido.demo),
+                            dias=sorted(b.dias) if b.dias else None, sin_filtrar=b.dudoso, demo=b.pedido.demo),
         opciones=opciones, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),
                                           servicio_id=c.servicio.id, servicio=limpiar(c.servicio.nombre),

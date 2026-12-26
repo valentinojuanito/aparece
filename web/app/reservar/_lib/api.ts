@@ -201,6 +201,8 @@ export type TurnosEncontrados = {
     hora_hasta?: string | null;
     // Días salteados que nombró el pedido («el lunes o el jueves»): se buscó solo en esos.
     dias?: string[] | null;
+    // El pedido dice que algún día u hora no le sirve y no se entendió cuál: se buscó sin filtrar por eso.
+    sin_filtrar?: boolean;
     demo: boolean;
   };
   opciones: OpcionDeTurno[];

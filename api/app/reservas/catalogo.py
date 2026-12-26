@@ -130,6 +130,9 @@ _NO_DICEN_DONDE = frozenset(("argentina", "barrio", "zona", "cerca", "toda", "to
                              "las", "del"))
 
 
+_LA_AVENIDA = r"\b(?:avenida|avda|av|calle) la plata\b"  # está en CABA: no es la ciudad
+
+
 def _sin_signos(texto: str) -> str:
     """«Dental Centro, La Plata» y «dental centro la plata» son lo mismo: una coma o unas comillas no separan nada."""
     return " ".join(re.findall(r"\w+", texto))
@@ -149,6 +152,13 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
         negocio.zona, listas.nombre_del_barrio(negocio.localidad, negocio.barrio),
         listas.nombre_de_la_localidad(negocio.localidad), negocio.direccion_visible))), 400)))
     zona = _sin_signos(zona)
+    if re.search(_LA_AVENIDA, zona):
+        if not re.search(_LA_AVENIDA, donde):
+            return False
+        zona = re.sub(_LA_AVENIDA, " ", zona).strip()
+        if not zona:
+            return True
+    donde = re.sub(_LA_AVENIDA, " ", donde)
     if zona and _esta(zona, donde):
         return True
     ciudades = []  # por cada una que se nombró, si el negocio está ahí
@@ -159,6 +169,8 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
             ciudades.append(re.search(cualquiera, donde) is not None)
     if ciudades and not any(ciudades):
         return False
+    if ciudades:  # «La Plata, Buenos Aires»: la provincia
+        zona = re.sub(r"\bbuenos aires\b", " ", zona)
     palabras = [palabra for palabra in zona.split() if len(palabra) > 2 and palabra not in _NO_DICEN_DONDE]
     if not palabras and not ciudades:  # «7 y 50», «...»: así, sueltas, no dicen dónde
         return False

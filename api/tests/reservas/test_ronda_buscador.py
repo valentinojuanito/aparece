@@ -112,6 +112,32 @@ def test_a_una_agenda_de_afuera_no_se_le_pregunta_por_mas_servicios_de_los_que_s
     assert [o.servicio.id for o in buscar().opciones] == [list(leidos)[2]] and len(preguntados) == 1
 
 
+def test_para_sugerir_otra_fecha_tampoco_se_le_pregunta_de_mas(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Con seis", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(6)))
+        s.commit()
+    pedidos = []
+    horarios = buscador._horarios
+
+    def contar(candidato, desde, hasta, momento):
+        pedidos.append(desde)
+        with monkeypatch.context() as m:  # los de verdad, sin salir a ninguna agenda de afuera
+            m.setattr(buscador.fuentes, "externa", lambda negocio: False)
+            return horarios(candidato, desde, hasta, momento)
+
+    monkeypatch.setattr(buscador, "_horarios", contar)
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
+    r = buscador.buscar_turnos("limpieza dental", desde="2026-12-15", hasta="2026-12-15")  # martes: atiende los lunes
+    assert r.sin_resultados and [g.filtro for g in r.sugerencias] == ["fechas"]
+    assert len([d for d in pedidos if d.isoformat() == "2026-12-15"]) == 6 and len(pedidos) == 8
+
+
+class Todos(set):
+    def __contains__(self, _):
+        return True
+
+
 def test_un_rango_muy_largo_busca_los_primeros_14_dias_y_avisa(red):
     r = buscador.buscar_turnos("limpieza dental hasta el 5 de enero")
     assert (r.hasta - r.desde).days == 13 and any("hasta 14 días por vez" in aviso for aviso in r.avisos)
@@ -152,9 +178,9 @@ def test_un_no_que_no_se_entiende_se_avisa(red):
         consultorio(s, "Toda la semana", horario=((TODA_LA_SEMANA, "9:00", "20:00"),))
         s.commit()
     r = buscador.buscar_turnos("limpieza dental, no puedo el lunes a la mañana")
-    assert r.opciones and buscador.NO_SE_ENTENDIO in r.avisos
+    assert r.opciones and buscador.NO_SE_ENTENDIO in r.avisos and r.entendido.sin_filtrar
     r = buscador.buscar_turnos("limpieza dental, no puedo el lunes a la mañana", desde="2026-12-15", franja="tarde")
-    assert buscador.NO_SE_ENTENDIO not in r.avisos  # los campos ya lo dicen
+    assert buscador.NO_SE_ENTENDIO not in r.avisos and not r.entendido.sin_filtrar  # los campos ya lo dicen
 
 
 def test_si_la_base_no_contesta_por_una_agenda_de_afuera_se_omite_solo_ese_negocio(red, monkeypatch):
