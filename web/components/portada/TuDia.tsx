@@ -211,7 +211,7 @@ export function TuDia() {
               {!elegida
                 ? "Este horario se está ofreciendo."
                 : esTurno
-                  ? `Paciente: ${elegida.paciente} Reservó por ${elegida.origen}.`
+                  ? `A nombre de ${elegida.paciente} Reservó por ${elegida.origen}.`
                   : "Lo diste por teléfono. Ya no se ofrece en ningún lado."}
             </p>
           </div>
@@ -253,7 +253,7 @@ export function TuDia() {
       </div>
 
       <p className="mt-[18px] mb-0 text-[16px] text-tinta-2">
-        Es una demostración con datos inventados. Tocá un horario libre para ocuparlo, o un turno para ver qué podés hacer.
+        Es la agenda de un consultorio de ejemplo, con datos inventados: en la tuya van tus servicios y tus horarios. Tocá un horario libre para ocuparlo, o un turno para ver qué podés hacer.
       </p>
     </div>
   );

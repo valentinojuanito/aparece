@@ -7,7 +7,7 @@
 // Playwright no está en package.json: se usa el que haya instalado (npm i --no-save playwright, o PLAYWRIGHT=/ruta).
 // Chromium: el de Playwright, o el de CHROMIUM=/ruta/al/ejecutable.
 //
-// Con RESERVAS_WEB_URL (la de la compilación) controla el botón «Probalo como paciente», el QR y «Privacidad». Sin ella,
+// Con RESERVAS_WEB_URL (la de la compilación) controla el botón «Probalo como cliente», el QR y «Privacidad». Sin ella,
 // controla que no salgan: un botón o un QR que no lleva a ningún lado es peor que ninguno.
 // Con CAPTURAS=/carpeta guarda capturas de la portada en 390 y 1280.
 // Con DETALLE=1, cada falla sale con el error entero.
@@ -78,17 +78,19 @@ const MENSAJES = {
   "Elegir Gestión": "quiero arrancar con el plan Gestión",
   "Armar mi plan": "quiero armar un plan Personalizado para mi negocio",
   "Escribinos por WhatsApp": "quiero saber más de Aparecé",
+  "Contanos qué hacés": "quiero saber si Aparecé sirve para mi negocio",
 };
 // Los tamaños en los que no puede haber scroll horizontal ni nada cortado. El último es una notebook baja.
 // y los dos anteúltimos, lo que se ve de verdad en un celular con las barras del navegador puestas.
 const TAMANOS = [[360, 844], [390, 844], [768, 800], [1280, 800], [1920, 800], [360, 640], [390, 664], [375, 548], [360, 560], [1366, 650]];
 // Lo que la portada no dice: el nombre viejo del plan, promesas, clientes que todavía no hay, funciones que no están
-// publicadas, datos de salud y otros motores en las reservas.
+// publicadas, datos de salud y otros motores en las reservas. Tampoco «paciente»: le habla a cualquier negocio.
 const PROHIBIDO = [/Medición/, /te llen|agenda llena/i, /testimonio|nuestros clientes|casos de éxito/i, /\d ?% más|duplic|triplic/i,
-  /mover (un|el) turno|no atiendo/i, /funciona con (ChatGPT|Gemini)/i];
-const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con Claude", "Miércoles, 23:47. Consultorio cerrado.", "Agenda de ejemplo, con datos inventados.",
-  "Turno nuevo, miércoles 6 de enero. Limpieza con la Dra. Ana.", "Entró a las 23:47, con el consultorio cerrado.",
-  "Tu día entero en una pantalla.", "Es una demostración con datos inventados.",
+  /mover (un|el) turno|no atiendo/i, /funciona con (ChatGPT|Gemini)/i, /paciente|dentista|tu consultorio/i];
+const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con Claude", "Miércoles, 23:47. Tu negocio, cerrado.", "Agenda de ejemplo, con datos inventados.",
+  "Turno nuevo, miércoles 6 de enero. Limpieza con la Dra. Ana.", "Entró a las 23:47, con tu negocio cerrado.",
+  "Tu día entero en una pantalla.", "Es la agenda de un consultorio de ejemplo, con datos inventados", "¿Para qué negocios sirve?", "Escribanías", "Suplementos", "Tiendas de ropa y accesorios",
+  "¿No das turnos?", "Tu negocio no está en la respuesta",
   "Las señas a tu Mercado Pago todavía no están activas en la beta", "gratis hasta el 31 de marzo de 2027",
   "No prometemos que la IA te nombre", "$45.000", "$22.500", "$150.000", "$75.000", "$450.000", "$1.500.000", "$15.000",
   "US$29", "US$99", "€27", "€92", "US$290", "US$990", "Mes a mes, sin permanencia", "te devolvemos el primer mes",
@@ -213,9 +215,9 @@ prueba("el HTML sin JavaScript ya trae el inicio y la agenda dibujados", async (
   const pagina = await contexto.newPage();
   await pagina.goto(base);
   igual(await pagina.locator("h1").innerText().then((t) => t.replace(/\s+/g, " ")), "Piden turno. Aparece en tu agenda.", "el título");
-  cierto((await pagina.locator(".p-ini-bajada").innerText()).startsWith("Tus pacientes reservan desde un link, un QR o hablando con su IA"), "falta la bajada");
+  cierto((await pagina.locator(".p-ini-bajada").innerText()).startsWith("Tus clientes reservan por link, por QR o con su IA. ¿No das turnos?"), "falta la bajada");
   cierto(await pagina.getByRole("link", { name: "Pedí una demo de 10 minutos" }).isVisible(), "no se ve el botón de la demo");
-  igual(await pagina.getByRole("link", { name: "Probalo como paciente" }).count(), WEB ? 1 : 0, "los botones «Probalo como paciente»");
+  igual(await pagina.getByRole("link", { name: "Probalo como cliente" }).count(), WEB ? 1 : 0, "los botones «Probalo como cliente»");
   // La fachada: 48 ventanas, 17 prendidas, y la del miércoles a las 10:00 en coral.
   igual(await pagina.locator(".p-ini-v").count(), 48, "las ventanas");
   igual(await pagina.locator(".p-ini-v:not(.p-ini-v0)").count(), 17, "las ventanas prendidas");
@@ -228,7 +230,7 @@ prueba("el HTML sin JavaScript ya trae el inicio y la agenda dibujados", async (
   igual(await pagina.locator(".p-ag-c").count(), 10, "los horarios de la agenda");
   igual(await pagina.locator(".p-ag-c[aria-pressed=true]").evaluateAll((cs) => cs.map((c) => c.textContent)), ["10:00, Dra. Ana: LimpiezaL.Link"], "el horario elegido");
   const ficha = (await pagina.locator(".p-ag-ficha").innerText()).replace(/\s+/g, " ");
-  for (const dice of ["10:00, Dra. Ana", "Limpieza", "Paciente: L. Reservó por Link.", "Recordar por WhatsApp", "Vino", "Faltó"]) cierto(ficha.includes(dice), `la ficha no dice «${dice}»`);
+  for (const dice of ["10:00, Dra. Ana", "Limpieza", "A nombre de L. Reservó por Link.", "Recordar por WhatsApp", "Vino", "Faltó"]) cierto(ficha.includes(dice), `la ficha no dice «${dice}»`);
   cierto((await pagina.locator(".p-ag-cuenta").innerText()) === "5 turnos y 1 horario ocupado", "la cuenta de turnos");
   await contexto.close();
 });
@@ -452,7 +454,7 @@ prueba("la agenda se demuestra sola, frena al primer toque y después manda la p
 
   // Tocar un turno abre su ficha, con Recordar por WhatsApp, Vino y Faltó. Recordar muestra el mensaje: no abre nada.
   await horario(pagina, "10:00", "Dr. Luis").tap();
-  igual(await fichaDice(pagina), "10:00, Dr. Luis Consulta Paciente: P. Reservó por Claude. Recordar por WhatsApp Vino Faltó Instagram, QR, WhatsApp o una IA. Los turnos nuevos entran solos.", "la ficha del turno");
+  igual(await fichaDice(pagina), "10:00, Dr. Luis Consulta A nombre de P. Reservó por Claude. Recordar por WhatsApp Vino Faltó Instagram, QR, WhatsApp o una IA. Los turnos nuevos entran solos.", "la ficha del turno");
   igual(await pagina.locator(".p-ag-c[aria-pressed=true]").count(), 1, "los horarios elegidos");
   await pagina.getByRole("button", { name: "Recordar por WhatsApp" }).tap();
   igual(await pagina.locator(".p-ag-pie > div:last-child").innerText().then((t) => t.replace(/\s+/g, " ")), "Hola. Te recordamos tu turno en Consultorio Demo: miércoles 6 de enero, 10:00, con el Dr. Luis. Se abre tu WhatsApp con el mensaje escrito. Lo mandás vos, desde tu número.", "el recordatorio");
@@ -578,7 +580,7 @@ prueba("cada botón apunta a donde debe", async ({ pagina, base }) => {
   controlarWhatsApp(links);
   const destino = (texto) => links.filter((l) => l.texto === texto).map((l) => l.href);
   igual(destino("Ver un informe de ejemplo"), ["/informe/?id=ejemplo"], "«Ver un informe de ejemplo»");
-  igual(destino("Probalo como paciente"), LINK_DEMO ? [LINK_DEMO] : [], "«Probalo como paciente»");
+  igual(destino("Probalo como cliente"), LINK_DEMO ? [LINK_DEMO] : [], "«Probalo como cliente»");
   igual(destino("Privacidad"), LINK_PRIVACIDAD ? [LINK_PRIVACIDAD] : [], "«Privacidad»");
   igual(destino("Cómo funciona"), ["#como"], "«Cómo funciona»");
   igual(destino("Tu agenda"), ["#agenda"], "«Tu agenda»");
@@ -587,11 +589,11 @@ prueba("cada botón apunta a donde debe", async ({ pagina, base }) => {
   cierto(destino("TikTok")[0].startsWith("https://www.tiktok.com/@"), "TikTok no va a TikTok");
   cierto(destino("YouTube")[0].startsWith("https://www.youtube.com/"), "YouTube no va a YouTube");
   // Las tres últimas son las anclas de la portada anterior: los links ya compartidos siguen cayendo en su sección.
-  for (const ancla of ["como", "agenda", "diagnostico", "precios", "preguntas", "contacto", "como-funciona", "pedi", "planes"]) {
+  for (const ancla of ["negocios", "como", "agenda", "diagnostico", "precios", "preguntas", "contacto", "como-funciona", "pedi", "planes"]) {
     igual(await pagina.locator(`#${ancla}`).count(), 1, `las secciones con id «${ancla}»`);
   }
   // Ningún link queda vacío ni apunta a otro lado que los de arriba.
-  const conocidos = new Set([...Object.keys(MENSAJES), "Ver un informe de ejemplo", "Probalo como paciente", "Privacidad", "Cómo funciona",
+  const conocidos = new Set([...Object.keys(MENSAJES), "Ver un informe de ejemplo", "Probalo como cliente", "Privacidad", "Cómo funciona",
     "Tu agenda", "Precios", "TikTok", "YouTube", "Saltar al contenido", "Aparecé, inicio"]);
   igual(links.filter((l) => !conocidos.has(l.texto) || !l.href).map((l) => l.texto), [], "los links sin controlar");
 
@@ -651,9 +653,11 @@ prueba("dice lo que tiene que decir y nada de lo que no puede", async ({ pagina,
   cierto(tarjetas[2].includes("Lo armamos con vos") && tarjetas[2].includes("Armar mi plan"), "a la tarjeta de Personalizado le falta el titular o el botón");
   const lineas = llms.split("\n").filter((l) => l.includes("Personalizado"));
   cierto(lineas.length >= 2 && llms.includes("sin precio de lista"), "/llms.txt no cuenta el plan Personalizado");
+  // Hay lugar para quien no da turnos, sin dar a entender que las reservas venden productos.
+  for (const [donde, contenido] of [["la portada", html], ["/llms.txt", llms]]) cierto(contenido.includes("no es una tienda online"), `${donde} no aclara que no es una tienda online`);
   for (const linea of lineas.filter((l) => !l.includes("Aparecer"))) cierto(!CON_IMPORTE.test(linea), `/llms.txt le pone un importe a Personalizado: ${linea}`);
   igual(await pagina.locator("h1").count(), 1, "los h1");
-  igual(await pagina.locator("#preguntas details").count(), 6, "las preguntas");
+  igual(await pagina.locator("#preguntas details").count(), 7, "las preguntas");
 });
 
 prueba("no pierde lo de los buscadores: título, descripción, Open Graph, JSON-LD y sitemap", async ({ pagina, base }) => {
@@ -668,7 +672,7 @@ prueba("no pierde lo de los buscadores: título, descripción, Open Graph, JSON-
   igual(await pagina.locator('link[rel="canonical"]').count(), 1, "los canonical");
   const datos = await pagina.locator('script[type="application/ld+json"]').allTextContents().then((t) => t.map((x) => JSON.parse(x)));
   igual(datos.map((d) => d["@type"]), ["ProfessionalService", "FAQPage"], "los datos estructurados");
-  igual(datos[1].mainEntity.length, 6, "las preguntas en los datos estructurados");
+  igual(datos[1].mainEntity.length, 7, "las preguntas en los datos estructurados");
   igual(datos[1].mainEntity.map((p) => p.name), await pagina.locator("#preguntas summary > span:first-child").allInnerTexts(), "las preguntas, en la página y en los datos");
   cierto(/^USD \d+ a \d+$/.test(datos[0].priceRange ?? ""), "falta el rango de precios");
   for (const archivo of ["sitemap.xml", "robots.txt", "llms.txt", "compartir.png"]) {
@@ -760,7 +764,7 @@ prueba("el foco se ve en el menú y en los botones del inicio", async ({ navegad
     cierto(foco.contorno !== "none" && foco.grosor >= 2, `«${foco.que}» no muestra el foco`);
     orden.push(foco.que);
   }
-  igual(orden, ["Saltar al contenido", "Aparecé, inicio", "Cómo funciona", "Tu agenda", "Precios", "Escribinos", "Pedí una demo de 10 minutos", ...(WEB ? ["Probalo como paciente"] : [])], "el orden del foco");
+  igual(orden, ["Saltar al contenido", "Aparecé, inicio", "Cómo funciona", "Tu agenda", "Precios", "Escribinos", "Pedí una demo de 10 minutos", ...(WEB ? ["Probalo como cliente"] : [])], "el orden del foco");
   await contexto.close();
 });
 

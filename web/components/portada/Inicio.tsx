@@ -303,7 +303,7 @@ export function Inicio({ barra, children }: { barra: ReactNode; children: ReactN
             10:00
             <i className="p-ini-renglon" />
           </span>
-          <p className="p-ini-frase">Entró a las 23:47, con el consultorio cerrado.</p>
+          <p className="p-ini-frase">Entró a las 23:47, con tu negocio cerrado.</p>
         </div>
       </div>
     </header>

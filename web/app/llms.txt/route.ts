@@ -6,6 +6,7 @@ import {
   NOTA_FICHA,
   NOTA_PRECIOS,
   OFERTA_PUBLICA,
+  PARA_QUIENES,
   PRECIO_PROFESIONAL_EXTRA,
   PRECIOS_AFUERA,
   REDES,
@@ -52,7 +53,7 @@ function texto(): string {
 
   return `# Aparecé
 
-> Aparecé es para negocios locales con turnos, como consultorios y centros de estética. Sus clientes reservan desde un link, un QR o hablando con su asistente de IA, y el negocio lo ve en su agenda. Además mide si ChatGPT, Gemini y Claude nombran al negocio cuando la gente busca su rubro en su zona. Es un producto de Oblicua Labs. Se contrata 100% online, por WhatsApp.
+> Aparecé es para negocios locales de cualquier rubro, den turnos o no. Mide si ChatGPT, Gemini y Claude nombran al negocio cuando la gente busca su rubro en su zona. A los que dan turnos les suma las reservas: sus clientes reservan desde un link, un QR o hablando con su asistente de IA, y el negocio lo ve en su agenda. Es un producto de Oblicua Labs. Se contrata 100% online, por WhatsApp.
 
 ## Qué hace
 
@@ -64,9 +65,13 @@ function texto(): string {
 - ${NOTA_FICHA}
 - Para el diagnóstico pedimos solo el nombre del negocio y su zona. Nunca pedimos contraseñas: para la ficha de Google se pide acceso de administrador.
 
-## Zonas
+## Para qué negocios
 
-Negocios locales de habla hispana de cualquier país: gastronomía, odontología, estética y otros rubros que la gente busca cerca.
+Negocios locales de habla hispana de cualquier país, de los rubros que la gente busca cerca. Por ejemplo:
+
+${PARA_QUIENES.map((g) => `- ${g.titulo}: ${g.rubros.join(", ").toLowerCase()}.`).join("\n")}
+
+Las reservas son para turnos: Aparecé no es una tienda online ni cobra los productos del negocio.
 
 ## Planes y precios
 

@@ -183,8 +183,8 @@ export function quienReserva(rubro: string): "paciente" | "cliente" {
 /** En Aparecer la ficha de Google se ordena una sola vez, el primer mes; en Gestión se mantiene todos los meses. */
 const FICHA_PRIMER_MES = "El primer mes te ordenamos la ficha de Google";
 
-/** `quien`: a quién nombran los textos de las reservas. La portada habla de pacientes; el informe, según el rubro. */
-export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): Plan[] {
+/** `quien`: a quién nombran los textos de las reservas. La portada habla de clientes; el informe, según el rubro. */
+export function planes(o: Oferta, quien: "paciente" | "cliente" = "cliente"): Plan[] {
   return [
     {
       clave: "Medición",

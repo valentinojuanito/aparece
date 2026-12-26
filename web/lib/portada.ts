@@ -41,7 +41,26 @@ export const MENSAJES = {
   elegir: (plan: string) => `Hola Valentino, quiero arrancar con el plan ${plan}`,
   /** «Armar mi plan», el botón del plan Personalizado. */
   personalizado: "Hola Valentino, quiero armar un plan Personalizado para mi negocio",
+  /** «Contanos qué hacés», debajo de los rubros de ejemplo. */
+  rubro: "Hola Valentino, quiero saber si Aparecé sirve para mi negocio",
 };
+
+/** «¿Para qué negocios sirve?»: los que dan turnos y los que no. Son rubros de ejemplo, no clientes. Las reservas son
+ * de turnos: nada puede dar a entender que Aparecé vende productos o que tiene carrito. */
+export const PARA_QUIENES: { titulo: string; detalle: string; rubros: string[] }[] = [
+  {
+    titulo: "Si das turnos",
+    detalle:
+      "Tus clientes reservan solos y vos ves todo en tu agenda. También medimos si la IA te nombra cuando buscan en tu zona.",
+    rubros: ["Consultorios", "Centros de estética", "Estudios jurídicos", "Escribanías"],
+  },
+  {
+    titulo: "Si no das turnos",
+    detalle:
+      "Medimos si ChatGPT, Gemini y Claude te nombran cuando alguien busca lo que vendés en tu zona, y te decimos qué mejorar.",
+    rubros: ["Tiendas de ropa y accesorios", "Suplementos", "Gastronomía", "Alojamientos"],
+  },
+];
 
 /** El mismo mensaje con la red de origen, si se conoce: «Hola Valentino, vengo de TikTok y quiero…». */
 export function mensajeConOrigen(mensaje: string, red?: string): string {
@@ -108,9 +127,14 @@ export const NOTA_PLANES = `Mes a mes, sin permanencia. Pagando el año, 12 mese
 /** Preguntas de la portada. Las mismas van en el JSON-LD FAQPage: si cambian, cambian juntas. */
 export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
   {
-    pregunta: "¿Mis pacientes tienen que usar inteligencia artificial?",
+    pregunta: "¿Mis clientes tienen que usar inteligencia artificial?",
     respuesta:
       "No. Con el link o el QR reservan desde cualquier celular, sin bajar nada ni crear una cuenta. La IA es una puerta más.",
+  },
+  {
+    pregunta: "¿Sirve si no doy turnos?",
+    respuesta:
+      "Sí. Medimos si la IA te nombra cuando buscan lo que vendés en tu zona y te decimos qué mejorar. Las reservas son para turnos: Aparecé no es una tienda online ni cobra tus productos.",
   },
   {
     pregunta: "¿Qué hago con los turnos que doy por teléfono?",
@@ -128,7 +152,7 @@ export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
       "La seña va directo a tu cuenta de Mercado Pago. Durante la beta, ese cobro todavía no está activo para negocios.",
   },
   {
-    pregunta: "¿Qué datos guardan de mis pacientes?",
+    pregunta: "¿Qué datos guardan de mis clientes?",
     respuesta: "Nombre, teléfono y, si lo quiere dejar, mail. Nunca preguntamos el motivo de la consulta.",
   },
   {
