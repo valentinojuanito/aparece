@@ -52,8 +52,8 @@ Busca negocios activos que toman turnos con Aparecé. Solo lee (`readOnlyHint`, 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
 | `rubro` | no | Tipo de negocio: `odontologia`, `estetica`, `peluqueria`, `kinesiologia` o `gastronomia`. Entiende sinónimos: «dentista», «odontólogo», «consultorio odontológico» → `odontologia`; «cosmetóloga» → `estetica`. |
-| `zona` | no | Barrio o ciudad. Se busca en la zona y en la dirección del negocio. «Capital Federal» y «Ciudad de Buenos Aires» son `CABA`. |
-| `texto` | no | Palabras que tienen que aparecer, todas, en el nombre, el rubro, la zona o la dirección. |
+| `zona` | no | Barrio o ciudad. Se busca en la zona, el barrio y la dirección del negocio. «Capital Federal» y «Ciudad de Buenos Aires» son `CABA`. La ciudad se mira entera («La Plata» no trae «Mar del Plata») y además del barrio: «Belgrano, CABA» no trae toda la ciudad *(26/12/2026)*. |
+| `texto` | no | Palabras que tienen que aparecer, todas, en el nombre, el rubro, la zona o la dirección. Las comas, los puntos y las comillas no cuentan. |
 
 Ninguno distingue tildes ni mayúsculas. Sin filtros, devuelve todos los negocios activos (como mucho 20, por nombre).
 
@@ -95,7 +95,7 @@ Errores: «rubro» o «zona» de más de 60 caracteres, o «texto» de más de 1
 
 **El pedido entero en `que`** *(24/12/2026, rama `puente-precision`; cómo se midió, en [`precision.md`](precision.md))*. `pedido.py` separa del texto la zona (los barrios de las listas, con cómo les dice la gente y mal escritos), los días («mañana», «el finde», «el 20», «la semana que viene», contados desde hoy en Buenos Aires) y las horas («a la tarde», «después de las 6», «a las 15», «de 14 a 16»), y lo que queda es el servicio. Sin IA: todo sale de listas fijas. `entendido`, `desde` y `hasta` dicen qué se leyó. Tres textos **no buscan nada** y devuelven un error que lo dice: el que cuenta un síntoma («me duele una muela»: no se interpreta, no se traduce a un servicio y no se guarda), el que nombra un lugar que no está en las listas («en Rosario»: no se cambia por otro) y el que trae una indicación para el sistema. Sin resultados en un barrio, una sugerencia puede decir «Hay turnos en barrios vecinos de Palermo: Belgrano.», con `probar_con` para repetir la búsqueda ahí; un barrio vecino nunca viene entre las opciones del barrio pedido.
 
-**Qué dice `entendido` de las horas y los días** *(revisión del PR 38)*. `hora_desde` y `hora_hasta` vienen siempre que lo buscado no sea justo una franja entera: «al mediodía» vuelve con `franja: "tarde"`, `hora_desde: "12:00"` y `hora_hasta: "14:00"`; «antes de las 6», con `franja: null` y `hora_hasta: "18:00"`. Si viene una de las dos horas, lo que se buscó es lo que dicen ellas. `dias` trae los días cuando el pedido nombró días salteados («el lunes o el jueves»): se buscó solo en esos y `desde`/`hasta` son el primero y el último; con días de corrido vale `null`. Días salteados a más de 14 días uno del otro («el 15 o el 30») dan un error que pide buscar de a uno. Si `barrio` o `lat`/`lng` llegan en su campo, el texto de `que` no se rechaza por nombrar un lugar que no está en las listas: el lugar ya vino aparte.
+**Qué dice `entendido` de las horas y los días** *(revisión del PR 38)*. `hora_desde` y `hora_hasta` vienen siempre que lo buscado no sea justo una franja entera: «al mediodía» vuelve con `franja: "tarde"`, `hora_desde: "12:00"` y `hora_hasta: "14:00"`; «antes de las 6», con `franja: null` y `hora_hasta: "18:00"`. Si viene una de las dos horas, lo que se buscó es lo que dicen ellas. `dias` trae los días cuando el pedido nombró días salteados («el lunes o el jueves», «de lunes a viernes», «menos el lunes»): se buscó solo en esos y `desde`/`hasta` son el primero y el último; con días de corrido vale `null`. Días salteados a más de 14 días uno del otro («el 15 o el 30») dan un error que pide buscar de a uno. Un rango de más de 14 días en el texto («hasta el 5 de febrero») se busca en los primeros 14, y si el texto dice que algo no le sirve y no se entiende qué («no puedo el lunes a la mañana») se busca sin filtrar por día ni por hora y `sin_filtrar` viene en `true`: las dos cosas se dicen en `avisos`. Si `barrio` o `lat`/`lng` llegan en su campo, el texto de `que` no se rechaza por nombrar un lugar que no está en las listas: el lugar ya vino aparte.
 
 **Cómo entiende `que`.** Hay una tabla fija de sinónimos (`api/app/reservas/categorias.py`), que el negocio no puede tocar: «limpieza», «limpieza de dientes» y «profilaxis» son una limpieza dental; «blanqueamiento», «depilación láser», «corte», y así. Cada fila dice de qué categoría es y qué palabras tiene que tener el nombre del servicio; algunas valen en más de una categoría («corte de pelo» trae peluquerías y barberías; «barba», barberías y peluquerías; «masajes», estéticas y kinesiología). Con `categoria` pasada a mano se busca solo en esa. «uñas», con eñe, es una palabra del servicio; «unas», sin eñe, es el artículo y no se busca. Lo que no está en la tabla se busca por palabras en el nombre del servicio, todas, sin tildes ni mayúsculas. La categoría de un servicio es la que cargó el negocio o, si no cargó ninguna, el rubro del negocio. La respuesta dice en `entendido` qué se entendió.
 
@@ -106,7 +106,7 @@ Ejemplo: `{"que": "limpieza dental demo", "lat": -34.581, "lng": -58.421, "desde
   "zona_horaria": "America/Argentina/Buenos_Aires",
   "hoy": "2026-12-23", "desde": "2026-12-24", "hasta": "2026-12-24",
   "entendido": {"categoria": "odontologia", "servicio": "limpieza-dental", "palabras": [], "localidad": null,
-                "barrio": null, "franja": "tarde", "hora_desde": null, "hora_hasta": null, "dias": null, "demo": true},
+                "barrio": null, "franja": "tarde", "hora_desde": null, "hora_hasta": null, "dias": null, "sin_filtrar": false, "demo": true},
   "opciones": [
     {"negocio_id": "consultorio-demo", "nombre": "Consultorio Demo", "demo": true,
      "localidad": "Ciudad de Buenos Aires", "barrio": "Palermo", "distancia_km": 0.4,
@@ -709,7 +709,7 @@ Errores:
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
-| `reserva_id` | sí | El número de la reserva que se quiere cambiar. |
+| `reserva_id` | sí | El número de la reserva que se quiere cambiar. En las tres tools vale igual si se copió con un espacio, un salto de línea o en mayúsculas. |
 | `codigo` | sí | El código para ver y cancelar, el mismo de `cancelar_reserva`. **El teléfono no alcanza.** |
 | `horario_id` | sí | El horario nuevo, de `ver_horarios` o `buscar_turnos`, del mismo servicio. |
 

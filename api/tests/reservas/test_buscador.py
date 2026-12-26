@@ -216,7 +216,7 @@ def test_la_categoria_y_los_sinonimos(red):
     assert {o.servicio.categoria for o in por_categoria.opciones} == {"odontologia"}
     assert buscar("blanqueamiento").entendido.model_dump() == {
         "categoria": "odontologia", "servicio": "blanqueamiento", "palabras": [], "localidad": None, "barrio": None,
-        "franja": None, "hora_desde": None, "hora_hasta": None, "dias": None, "demo": False}
+        "franja": None, "hora_desde": None, "hora_hasta": None, "dias": None, "sin_filtrar": False, "demo": False}
     with pytest.raises(DatoInvalido, match="no es una categoría"):
         buscar(None, categoria="ferretería")
 

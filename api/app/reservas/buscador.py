@@ -40,6 +40,9 @@ from .textos import limpiar
 
 TOPE_NEGOCIOS = 40  # negocios a los que se les calculan horarios en una búsqueda
 SERVICIOS_POR_NEGOCIO = 2  # un negocio no llena la lista con todos sus servicios
+NO_SE_ENTENDIO = ("No se entendió qué días u horas no le sirven a la persona: se buscó sin filtrar por día ni por hora. "
+                  "Fijate que el horario le sirva antes de ofrecerlo, o buscá con «desde», «hasta» y «franja».")
+SERVICIOS_QUE_SE_MIRAN = 6  # de cada negocio, para quedarse con los 2 que mejor quedan
 TOPE_POR_SUGERENCIA = 15  # negocios que se miran para cada sugerencia, cuando no hubo resultados
 LIMITE_POR_DEFECTO = 5
 LIMITE_MAXIMO = 10
@@ -165,8 +168,10 @@ class Entendido(BaseModel):
     hora_hasta: str | None = Field(None, description="«10:00»: solo horarios que empiezan antes de esa hora. «A las "
                                                      "15» se busca de 15:00 a 16:00; «a eso de las 18», de 17:00 a "
                                                      "19:00.")
-    dias: list[date] | None = Field(None, description="Si el pedido nombró días salteados («el lunes o el jueves»), "
-                                                      "cuáles: se buscó solo en esos, no en los del medio.")
+    dias: list[date] | None = Field(None, description="Si el pedido nombró días salteados («el lunes o el jueves», "
+                                                      "«de lunes a viernes», «menos el lunes»), cuáles: se buscó solo en esos, no en los del medio.")
+    sin_filtrar: bool = Field(False, description="true: el pedido dice que algún día u hora no le sirve y no se "
+                                                 "entendió cuál. Se buscó sin filtrar por eso: mirá «avisos».")
     demo: bool = Field(description="true: se buscó solo entre los negocios de demostración.")
 
 
@@ -213,6 +218,11 @@ class _Busqueda:
     horas: tuple[int, int] | None = None  # minutos del día [desde, hasta): la franja o lo que dijo el texto
     horas_del_texto: bool = False  # la hora salió de «que», no del campo «franja»
     dias: frozenset[date] | None = None  # días salteados que nombró el texto: solo esos
+    de_la_semana: frozenset[int] = frozenset(range(7))  # los que sirven, también para sugerir otros días
+    menos_fechas: frozenset[date] = frozenset()
+    dias_elegidos: bool = False  # los días vinieron en «desde» o «hasta»
+    dudoso: bool = False  # el texto dice que algo no le sirve y no se entendió qué: no se filtró por día ni hora
+    se_corto: bool = False  # el texto pidió un rango de más de DIAS_MAXIMOS: se busca en los primeros
 
     @property
     def a_que_hora(self) -> str:
@@ -316,8 +326,12 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
 
     ultimo = _dia(hasta, "hasta")
     primero = _dia(desde, "desde")
-    salteados = None
+    salteados, se_corto = None, False
+    de_la_semana, menos_fechas = frozenset(range(7)), frozenset()
+    dudoso = leido.dudoso and (franja is None or (primero is None and ultimo is None))
     if primero is None and ultimo is None:
+        se_corto = leido.se_pidio_hasta is not None
+        de_la_semana, menos_fechas = leido.de_la_semana, leido.menos_fechas
         primero, ultimo = leido.desde, leido.hasta
         salteados = frozenset(leido.dias) if leido.dias else None
         if salteados and (ultimo - primero).days >= DIAS_MAXIMOS:
@@ -330,6 +344,13 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         raise DatoInvalido("«hasta» no puede ser anterior a «desde».")
     if (ultimo - primero).days >= DIAS_MAXIMOS:
         raise DatoInvalido(f"Se busca en hasta {DIAS_MAXIMOS} días por vez: achicá el rango entre «desde» y «hasta».")
+    if salteados is None and (len(leido.de_la_semana) < 7 or leido.menos_fechas):
+        # Los días van en su campo, pero «menos el lunes» sigue valiendo adentro de ese rango.
+        todos = [primero + timedelta(days=n) for n in range((ultimo - primero).days + 1)]
+        sirven = [d for d in todos if d.weekday() in leido.de_la_semana and d not in leido.menos_fechas]
+        if sirven:
+            de_la_semana, menos_fechas = leido.de_la_semana, leido.menos_fechas
+            salteados = frozenset(sirven) if len(sirven) < len(todos) else None
 
     tramo = categorias.normal(_texto(franja, "franja")) or None
     a_cualquier_hora = tramo == CUALQUIER_HORA
@@ -349,7 +370,9 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         pedido=pedido, lugares=_lugares(donde) if donde else (() if latitud is not None else leido.lugares),
         punto=None if latitud is None else (latitud, longitud),
         radio=None if latitud is None else (radio or RADIO_POR_DEFECTO_KM),
-        desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados,
+        desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados, se_corto=se_corto,
+        de_la_semana=de_la_semana, menos_fechas=menos_fechas, dudoso=dudoso,
+        dias_elegidos=bool(desde or hasta),
         precio_maximo=_entero(precio_maximo, "precio_maximo", 1, PRECIO_MAXIMO),
         limite=_entero(limite, "limite", 1, LIMITE_MAXIMO) or LIMITE_POR_DEFECTO, momento=momento)
 
@@ -364,6 +387,7 @@ class _Candidato:
     distancia: float | None = None  # km, con un decimal
     horarios: list[Horario] = field(default_factory=list)  # libres en esos días, de horas distintas
     en_franja: list[Horario] = field(default_factory=list)
+    hay_en_el_rango: bool = False  # algún horario libre entre «desde» y «hasta», aunque sea en un día que no se pidió
 
     @property
     def se_puede_reservar(self) -> bool:
@@ -432,16 +456,28 @@ def _turno_del_dia(b: _Busqueda, negocio_id: str) -> str:
 
 
 def _por_negocio(b: _Busqueda, candidatos: list[_Candidato], tope: int) -> tuple[list[list[_Candidato]], bool]:
-    """Los candidatos agrupados por negocio (hasta SERVICIOS_POR_NEGOCIO de cada uno, en el orden del negocio), los
-    «tope» primeros: los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron negocios afuera."""
+    """Los candidatos agrupados por negocio (hasta SERVICIOS_QUE_SE_MIRAN de cada uno: primero los que se pueden
+    reservar, en el orden del negocio), los «tope» primeros: los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron negocios afuera."""
     grupos: dict[str, list[_Candidato]] = {}
     for candidato in candidatos:
-        grupo = grupos.setdefault(candidato.negocio.id, [])
-        if len(grupo) < SERVICIOS_POR_NEGOCIO:
-            grupo.append(candidato)
-    en_orden = sorted(grupos.values(), key=lambda g: (g[0].distancia if g[0].distancia is not None else 0,
+        grupos.setdefault(candidato.negocio.id, []).append(candidato)
+    de_cada_uno = [sorted(grupo, key=lambda c: not c.se_puede_reservar)[:SERVICIOS_QUE_SE_MIRAN]
+                   for grupo in grupos.values()]
+    en_orden = sorted(de_cada_uno, key=lambda g: (g[0].distancia if g[0].distancia is not None else 0,
                                                       _turno_del_dia(b, g[0].negocio.id)))
     return en_orden[:tope], len(en_orden) > tope
+
+
+def _los_que_mejor_quedan(en_orden: list[_Candidato]) -> list[_Candidato]:
+    """Hasta SERVICIOS_POR_NEGOCIO de cada negocio, los primeros del orden: se elige después de mirar los horarios, para
+    no dejar afuera justo el que tiene lugar."""
+    cuantos: dict[str, int] = {}
+    elegidos = []
+    for candidato in en_orden:
+        cuantos[candidato.negocio.id] = cuantos.get(candidato.negocio.id, 0) + 1
+        if cuantos[candidato.negocio.id] <= SERVICIOS_POR_NEGOCIO:
+            elegidos.append(candidato)
+    return elegidos
 
 
 # --- Los horarios: por la puerta de agendas ---
@@ -478,19 +514,42 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
     entero (y anotado en «omitidos»)."""
     mirados = []
     for grupo in grupos:
+        # A una agenda de afuera se le pregunta por servicio: con los que hacen falta ya alcanza. Los que quedan sin
+        # mirar no se devuelven, para no tomarlos por servicios sin horarios.
+        de_afuera, con_lugar = fuentes.externa(grupo[0].negocio), 0
+        vistos = []
         try:
+            if de_afuera:
+                # Un servicio sin vincular no se ofrece, y no deja afuera a los otros de su negocio.
+                try:
+                    vinculados = flujo.servicios_vinculados(grupo[0].negocio.id)
+                except reservas.BaseOcupada as error:
+                    raise AgendaCaida(str(error)) from None
+                grupo = [c for c in grupo if c.servicio.id in vinculados or not c.se_puede_reservar] or grupo
             for candidato in grupo:
+                if de_afuera and con_lugar == SERVICIOS_POR_NEGOCIO:
+                    break
+                vistos.append(candidato)
                 if candidato.se_puede_reservar:
                     candidato.horarios = _horarios(candidato, desde, hasta, b.momento)
+                    candidato.hay_en_el_rango = bool(candidato.horarios)
+                    if (desde, hasta) != (b.desde, b.hasta):  # para sugerir: tampoco un día que dijo que no
+                        candidato.horarios = [h for h in candidato.horarios
+                                              if (dia := h.inicio.astimezone(ZONA_HORARIA).date()).weekday()
+                                              in b.de_la_semana and dia not in b.menos_fechas]
                     if b.dias and (desde, hasta) == (b.desde, b.hasta):  # «el lunes o el jueves»: no los del medio
                         candidato.horarios = [h for h in candidato.horarios
                                               if h.inicio.astimezone(ZONA_HORARIA).date() in b.dias]
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
+                    con_lugar += bool(candidato.en_franja)
         except AgendaCaida:
+            if con_lugar:  # ya había uno para ofrecer: el que no contestó no lo tapa
+                mirados += vistos[:-1]
+                continue
             if omitidos is not None:
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
             continue
-        mirados += grupo
+        mirados += vistos
     return mirados
 
 
@@ -589,8 +648,8 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
         min(hasta + timedelta(days=DIAS_DE_SUGERENCIA), reservable_hasta)
     if primero <= ultimo and reservables:
         grupos, _ = _por_negocio(b, reservables, TOPE_POR_SUGERENCIA)
-        otros_dias = [_Candidato(c.negocio, c.servicio, c.distancia) for grupo in grupos for c in grupo]
-        inicios = [c.en_franja[0].inicio for c in _mirar(b, [[c] for c in otros_dias], primero, ultimo) if c.en_franja]
+        otros_dias = [[_Candidato(c.negocio, c.servicio, c.distancia) for c in grupo] for grupo in grupos]
+        inicios = [c.en_franja[0].inicio for c in _mirar(b, otros_dias, primero, ultimo) if c.en_franja]
         if inicios:
             dia = min(inicios).astimezone(ZONA_HORARIA).date()
             sugerencias.append(Sugerencia(filtro="fechas", texto=f"Hay turnos {_el_dia(dia)}{franja}.",
@@ -715,7 +774,8 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
     mirados = _mirar(b, grupos, b.desde, b.hasta, omitidos)  # sin ninguna transacción abierta
 
     # Entran las que tienen un horario para ofrecer y, al final, las que no se pueden reservar por acá (lo dicen).
-    en_orden = sorted((c for c in mirados if c.en_franja or not c.se_puede_reservar), key=lambda c: _clave(b, c))
+    en_orden = _los_que_mejor_quedan(sorted((c for c in mirados if c.en_franja or not c.se_puede_reservar),
+                                            key=lambda c: _clave(b, c)))
     elegidas = en_orden[:b.limite]
     sin_resultados = not any(c.en_franja for c in elegidas)
     sugerencias = _sugerencias(b, mirados) if sin_resultados else []
@@ -726,14 +786,21 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         opciones = [_opcion(s, b, c, elegidas[n - 1] if n else None, fichas) for n, c in enumerate(elegidas)]
         esperan: dict[str, _Candidato] = {}
         # Como anotar_espera: solo para días en los que se puede anotar (ni pasados ni más allá de lo que se reserva)...
-        if sin_resultados and b.hoy <= b.hasta <= reservable_hasta:
+        # ...y no si dijo que un día del medio no le sirve: la lista toma el rango entero y le ofrecería justo ese.
+        descarto = (b.dudoso and not b.dias_elegidos) or (b.dias is not None and (len(b.de_la_semana) < 7 or bool(b.menos_fechas)))
+        if sin_resultados and not descarto and b.hoy <= b.hasta <= reservable_hasta:
             for c in mirados:
                 # ...y solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.
-                if c.se_puede_reservar and not c.horarios and c.negocio.id not in esperan \
+                if c.se_puede_reservar and not c.hay_en_el_rango and c.negocio.id not in esperan \
                         and catalogo.lista_de_espera(c.negocio):
                     esperan[c.negocio.id] = c
 
     avisos = [AVISO_DEMO] if b.pedido.demo else []
+    if b.dudoso:
+        avisos.append(NO_SE_ENTENDIO)
+    if b.se_corto:
+        avisos.append(f"Se busca en hasta {DIAS_MAXIMOS} días por vez: acá va hasta el {b.hasta.isoformat()}. Para "
+                      "después de ese día, hay que buscar de nuevo.")
     if b.hasta < b.hoy:
         avisos.append(f"Ese rango ya pasó: hoy es {b.hoy.isoformat()}.")
     elif b.desde > reservable_hasta:
@@ -767,7 +834,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                             # 12:00 a 14:00, y «antes de las 6» no es ninguna franja pero corta a las 18:00.
                             hora_desde=_hhmm(b.horas[0]) if a_medida and b.horas[0] > 0 else None,
                             hora_hasta=_hhmm(b.horas[1]) if a_medida and b.horas[1] < 24 * 60 else None,
-                            dias=sorted(b.dias) if b.dias else None, demo=b.pedido.demo),
+                            dias=sorted(b.dias) if b.dias else None, sin_filtrar=b.dudoso, demo=b.pedido.demo),
         opciones=opciones, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),
                                           servicio_id=c.servicio.id, servicio=limpiar(c.servicio.nombre),

@@ -476,6 +476,15 @@ function Resultados({
             : ""}
           .
         </p>
+        {r.entendido.sin_filtrar && (
+          <p className="r-aviso mt-3 flex items-start gap-2 bg-(--r-neutro-fondo) text-(--r-neutro)">
+            <IconoInfo className="mt-0.5 size-5" />
+            <span>
+              No entendimos qué día u hora no te sirve, así que buscamos sin tenerlo en cuenta. Fijate antes de elegir, o
+              usá los campos de fecha y horario.
+            </span>
+          </p>
+        )}
       </div>
 
       {r.omitidos.length > 0 && (

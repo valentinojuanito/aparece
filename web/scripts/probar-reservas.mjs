@@ -2688,6 +2688,25 @@ prueba("el buscador compara negocios, explica el orden y lleva a /reservar con e
   controlar(pedidos.find((p) => p.ruta.endsWith("/servicios")).query === "?via=instagram", "no pasó la via a /reservar");
 });
 
+prueba("el buscador dice cuando no entendió qué día no sirve, y solo entonces", async ({ contexto, base }) => {
+  let sin_filtrar = true;
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/buscar/filtros")) return [200, EJEMPLO.buscar_filtros];
+    if (p.ruta.endsWith("/buscar")) return [200, { ...EJEMPLO.buscar, entendido: { ...EJEMPLO.buscar.entendido, sin_filtrar } }];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/buscar/`);
+  await pagina.getByLabel("¿Qué servicio buscás?").fill("limpieza dental, no puedo el lunes a la mañana");
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  const aviso = pagina.getByText("No entendimos qué día u hora no te sirve", { exact: false });
+  await aviso.waitFor();
+  await capturar(pagina, "68-buscar-sin-filtrar.png");
+  sin_filtrar = false;
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  await aviso.waitFor({ state: "detached" });
+});
+
 prueba("el buscador sin resultados dice qué filtro cambiar y ofrece «Avisame si se libera»", async ({ contexto, base }) => {
   let vuelta = 0;
   const pedidos = await conApi(contexto, async (p) => {

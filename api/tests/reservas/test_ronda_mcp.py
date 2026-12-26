@@ -1,0 +1,125 @@
+"""Ronda de romper el conector MCP: lo que se arregló el 26/12/2026.
+
+Un asistente que copia con un espacio de más, pone una coma o busca por ciudad no tiene que terminar diciéndole a la
+persona algo que no es cierto.
+"""
+
+import pytest
+
+from app.db import sesion
+
+from . import ayudas as A
+from .test_mcp_reservas import codigo_del_mail, demo, llamar, reservar  # noqa: F401 (demo es una fixture)
+from .test_mcp_reservas import COD as COD_DEMO
+from .test_mcp_reservas import TEL as TEL_DEMO
+from .test_mcp_reservas import horario as horario_demo
+
+
+def texto(resultado) -> str:
+    return resultado.content[0].text
+
+
+def negocios(**filtros) -> list[str]:
+    resultado = llamar("buscar_negocios", filtros)
+    assert not resultado.is_error, texto(resultado)
+    return [encontrado["negocio_id"] for encontrado in resultado.structured_content["negocios"]]
+
+
+# --- 1. La zona ---
+
+
+@pytest.mark.parametrize("filtros", [{"zona": "La Plata"}, {"zona": "La Plata", "rubro": "dentista"}])
+def test_buscar_en_la_plata_no_trae_negocios_de_mar_del_plata(base, filtros):
+    """Son dos ciudades a más de 300 km: «La» se descarta por corta y «plata» está adentro de «Mar del Plata»."""
+    with sesion() as s:
+        A.negocio(s, "Dental Centro", zona="La Plata", direccion="Calle 7 1234", id="en-la-plata")
+        A.negocio(s, "Dental Costa", zona="Mar del Plata", direccion="Av. Colón 2000", id="en-mar-del-plata")
+        s.commit()
+    assert negocios(**filtros) == ["en-la-plata"]
+
+
+@pytest.mark.parametrize("zona, esperados", [
+    ("Belgrano, CABA", ["en-belgrano"]), ("Belgrano CABA", ["en-belgrano"]), ("Palermo", ["en-palermo"]),
+    ("CABA", ["en-belgrano", "en-palermo"]), ("Capital Federal", ["en-belgrano", "en-palermo"]),
+    ("Belgrano, La Plata", []), ("City Bell, La Plata", ["en-city-bell"]), ("La Plata", ["en-city-bell"]),
+    ("C.A.B.A.", ["en-belgrano", "en-palermo"]), ("CABA o La Plata", ["en-belgrano", "en-palermo", "en-city-bell"]),
+    ("7 y 50", []), ("...", []),
+    ("Belgrano, CABA, Argentina", ["en-belgrano"]), ("barrio Palermo", ["en-palermo"]),
+    ("Palermo o Belgrano, CABA", ["en-belgrano", "en-palermo"]), ("CABA y alrededores", ["en-belgrano", "en-palermo"]),
+    ("cualquier barrio de CABA", ["en-belgrano", "en-palermo"]), ("Palermo, Buenos Aires", ["en-palermo"]),
+    ("Provincia de Buenos Aires", ["en-city-bell"]), ("Rosario, Buenos Aires", []),
+    ("toda CABA", ["en-belgrano", "en-palermo"]), ("Argentina", []),
+])
+def test_un_barrio_con_su_ciudad_no_es_toda_la_ciudad(base, zona, esperados):
+    with sesion() as s:
+        A.negocio(s, "Dental Uno", zona="CABA", localidad="caba", barrio="belgrano", id="en-belgrano")
+        A.negocio(s, "Dental Dos", zona="CABA", localidad="caba", barrio="palermo", id="en-palermo")
+        A.negocio(s, "Dental Tres", zona="City Bell", localidad="la-plata", barrio="city-bell", id="en-city-bell")
+        s.commit()
+    assert sorted(negocios(zona=zona)) == sorted(esperados)
+
+
+def test_la_avenida_la_plata_no_es_la_ciudad(base):
+    with sesion() as s:
+        A.negocio(s, "Dental Boedo", zona="Boedo, CABA", direccion="Av. La Plata 1500", id="boedo")
+        A.negocio(s, "Dental Centro", zona="La Plata", direccion="Calle 7 1234", id="platense")
+        s.commit()
+    for zona in ("La Plata", "La Plata, Buenos Aires", "La Plata, Provincia de Buenos Aires"):
+        assert negocios(zona=zona) == ["platense"], zona
+    assert negocios(zona="Av. La Plata") == ["boedo"]
+
+
+@pytest.mark.parametrize("zona, esperados", [
+    ("Mar del Plata", ["mdq"]), ("Mar del Plata, Provincia de Buenos Aires", ["mdq"]), ("Centro, Mar del Plata", []),
+    ("Pinamar, provincia de Buenos Aires", ["pinamar"]), ("Pinamar, Buenos Aires", ["pinamar"]),
+    ("Provincia de Buenos Aires", ["mdq", "pinamar", "platense"]), ("Belgrano, Rosario", []),
+    ("Las Cañitas, CABA", ["palermo"]), ("Palermo Hollywood, CABA", ["palermo"]), ("Barrio Chino, CABA", ["belgrano"]),
+    ("La Plata, Provincia de Buenos Aires", ["platense"]), ("Belgrano o La Plata", ["belgrano", "platense"]),
+    ("CABA, La Plata", ["belgrano", "palermo", "platense"]), ("Palermo, Belgrano o alrededores", ["belgrano", "palermo"]),
+    ("Belgrano, Provincia de Buenos Aires", []), ("Palermo, Belgrano y Recoleta, CABA", ["belgrano", "palermo"]),
+])
+def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="La Plata", direccion="Av. San Martín 500", id="platense")
+        A.negocio(s, "Dos", zona="Mar del Plata", direccion="Av. Colón 2000", id="mdq")
+        A.negocio(s, "Tres", zona="Pinamar", direccion="Av. Bunge 100", id="pinamar")
+        A.negocio(s, "Cuatro", zona="CABA", localidad="caba", barrio="palermo", id="palermo")
+        A.negocio(s, "Cinco", zona="CABA", localidad="caba", barrio="belgrano", id="belgrano")
+        s.commit()
+    assert sorted(negocios(zona=zona)) == esperados
+
+
+def test_un_texto_con_solo_signos_no_trae_a_todos(base):
+    with sesion() as s:
+        A.negocio(s, "T&T Peluquería", zona="La Plata", id="tyt")
+        A.negocio(s, "Dental Costa", zona="La Plata", id="otro")
+        s.commit()
+    assert negocios(texto="...") == [] and negocios(texto="T&T") == ["tyt"]
+
+
+# --- 2. El número de reserva mal copiado ---
+
+
+@pytest.mark.parametrize("cambiar", [lambda i: f" {i}", lambda i: f"{i}\n", str.upper], ids=["espacio", "salto", "mayusculas"])
+@pytest.mark.parametrize("con", [{"codigo": COD_DEMO}, {"telefono": TEL_DEMO}], ids=["codigo", "telefono"])
+def test_un_numero_de_reserva_con_un_espacio_o_en_mayusculas_no_es_una_reserva_que_no_existe(demo, cambiar, con):  # noqa: F811
+    """Vale igual, o el error dice que el número está mal copiado (como ya hace el código): nunca «no encontramos»."""
+    hecha = reservar(horario_id=horario_demo("demo-limpieza")).structured_content["reserva_id"]
+    codigo_del_mail(hecha)
+    vista = llamar("ver_reserva", {"reserva_id": cambiar(hecha), **con})
+    assert "No encontramos una reserva" not in texto(vista)
+
+
+# --- 3. El texto con signos ---
+
+
+@pytest.mark.parametrize("busqueda", ["Dental Centro, La Plata", "«Dental Centro»", "Dental Centro."])
+def test_una_coma_o_unas_comillas_no_esconden_a_un_negocio_que_existe(base, busqueda):
+    with sesion() as s:
+        A.negocio(s, "Dental Centro", zona="La Plata", direccion="Calle 7 1234", id="en-la-plata")
+        s.commit()
+    assert negocios(texto=busqueda) == ["en-la-plata"]
+
+
+def test_un_numero_con_otra_forma_no_se_toca(demo):  # noqa: F811
+    assert "No encontramos una reserva" in texto(llamar("ver_reserva", {"reserva_id": "ABC-1", "telefono": TEL_DEMO}))
