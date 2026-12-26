@@ -125,6 +125,11 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
     return filtro
 
 
+# «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
+_NO_DICEN_DONDE = frozenset(("argentina", "barrio", "zona", "cerca", "toda", "todo", "ciudad", "provincia", "por", "para", "los",
+                             "las", "del"))
+
+
 def _sin_signos(texto: str) -> str:
     """«Dental Centro, La Plata» y «dental centro la plata» son lo mismo: una coma o unas comillas no separan nada."""
     return " ".join(re.findall(r"\w+", texto))
@@ -154,7 +159,7 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
             ciudades.append(re.search(cualquiera, donde) is not None)
     if ciudades and not any(ciudades):
         return False
-    palabras = [palabra for palabra in zona.split() if len(palabra) > 2]
+    palabras = [palabra for palabra in zona.split() if len(palabra) > 2 and palabra not in _NO_DICEN_DONDE]
     if not palabras and not ciudades:  # «7 y 50», «...»: así, sueltas, no dicen dónde
         return False
     return all(_esta(palabra, donde) for palabra in palabras)

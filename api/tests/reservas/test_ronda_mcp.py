@@ -44,6 +44,8 @@ def test_buscar_en_la_plata_no_trae_negocios_de_mar_del_plata(base, filtros):
     ("Belgrano, La Plata", []), ("City Bell, La Plata", ["en-city-bell"]), ("La Plata", ["en-city-bell"]),
     ("C.A.B.A.", ["en-belgrano", "en-palermo"]), ("CABA o La Plata", ["en-belgrano", "en-palermo", "en-city-bell"]),
     ("7 y 50", []), ("...", []),
+    ("Belgrano, CABA, Argentina", ["en-belgrano"]), ("barrio Palermo", ["en-palermo"]),
+    ("toda CABA", ["en-belgrano", "en-palermo"]), ("Argentina", []),
 ])
 def test_un_barrio_con_su_ciudad_no_es_toda_la_ciudad(base, zona, esperados):
     with sesion() as s:

@@ -425,3 +425,49 @@ def test_lo_que_se_dice_con_no_a_una_parte_del_dia():
     assert horas("corte no antes del mediodía") == (h(12), None) and horas("corte no a la noche") == (None, h(18))
     # «10 cuotas» y «40 pesos» no son el día 10 ni el 40.
     assert dias("ortodoncia hasta 10 cuotas") == (None, None) and dias("masaje de 2 horas") == (None, None)
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte el lunes no, el martes sí", _del(19, 19)),
+    ("corte el martes, el lunes no puedo", _del(19, 19)),
+    ("corte no el lunes sino el martes", _del(19, 19)),
+    ("corte el viernes, si no el sábado", _del(15, 16)),
+    ("corte hoy, si no mañana", _del(13, 14)),
+    ("corte menos el 14 y el 15", _del(13, 13) + _del(16, 19)),
+    ("corte no puedo hoy ni mañana", _del(15, 19)),
+    ("corte entre semana a partir del lunes", _del(18, 22)),
+    ("corte entre semana hasta el jueves", _del(13, 14)),
+    ("corte a partir del lunes y hasta el viernes", _del(18, 22)),
+    ("corte después del lunes y antes del viernes", _del(19, 21)),
+])
+def test_cada_no_y_cada_marca_van_con_su_dia(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso
+
+
+@pytest.mark.parametrize("texto", [
+    "corte no puedo el lunes a la mañana", "corte el lunes a la mañana no puedo", "corte menos entre semana",
+    "corte no puedo del 18 al 20", "corte de lunes a viernes no puedo", "corte no a la tarde", "corte ni lunes ni martes",
+])
+def test_un_no_que_no_se_entiende_no_filtra_y_se_avisa(texto):
+    """Es peor buscar justo lo que la persona descartó."""
+    leido = leer(texto)
+    assert leido.dudoso and leido.que == "corte"
+    assert (leido.desde, leido.hasta, leido.dias, leido.hora_desde, leido.hora_hasta) == (None,) * 5
+
+
+@pytest.mark.parametrize("texto", ["corte el lunes ¿no hay?", "corte el jueves, no importa la hora", "corte más o menos a las 18"])
+def test_otros_no_no_molestan(texto):
+    assert not leer(texto).dudoso
+
+
+def test_dos_no_seguidos_y_un_precio_no_se_leen_como_otra_hora():
+    assert horas("corte el lunes no antes de las 10 ni después de las 18") == (h(10), h(18))
+    assert horas("corte de las 18 en adelante") == (h(18), None)
+    for texto in ("limpieza dental hasta $15.000", "limpieza dental desde 10.000", "corte mañana 12.000 pesos"):
+        assert horas(texto) == (None, None)
+
+
+def test_una_fecha_del_final_del_calendario_no_rompe_ni_tarda():
+    for texto in ("corte a partir del 31/12/9999", "corte después del 31/12/9999", "corte hasta el 31/12/9999"):
+        leido = leer(texto)
+        assert (leido.hasta - leido.desde).days < 14

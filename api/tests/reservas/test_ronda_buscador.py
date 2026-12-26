@@ -133,3 +133,40 @@ def test_no_ofrece_lista_de_espera_si_hay_lugar_en_un_dia_del_medio(red, monkeyp
     assert entre_medio.sin_resultados and entre_medio.lista_de_espera == []
     sin_lugar = buscador.buscar_turnos("limpieza dental el lunes o el martes")
     assert sin_lugar.sin_resultados and [e.nombre for e in sin_lugar.lista_de_espera] == ["Abre el miércoles"]
+
+
+# --- 5. Lo que la persona dijo que no ---
+
+
+@pytest.mark.parametrize("que, abre", [("limpieza dental menos los lunes", LUN), ("limpieza dental de lunes a viernes", 5)])
+def test_la_sugerencia_de_otra_fecha_respeta_los_dias_que_no_sirven(red, que, abre):
+    with sesion() as s:
+        consultorio(s, "Un solo día", horario=((abre, "9:00", "20:00"),))
+        s.commit()
+    r = buscador.buscar_turnos(que)
+    assert r.sin_resultados and [g for g in r.sugerencias if g.filtro == "fechas"] == []
+
+
+def test_un_no_que_no_se_entiende_se_avisa(red):
+    with sesion() as s:
+        consultorio(s, "Toda la semana", horario=((TODA_LA_SEMANA, "9:00", "20:00"),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza dental, no puedo el lunes a la mañana")
+    assert r.opciones and buscador.NO_SE_ENTENDIO in r.avisos
+    r = buscador.buscar_turnos("limpieza dental, no puedo el lunes a la mañana", desde="2026-12-15", franja="tarde")
+    assert buscador.NO_SE_ENTENDIO not in r.avisos  # los campos ya lo dicen
+
+
+def test_si_la_base_no_contesta_por_una_agenda_de_afuera_se_omite_solo_ese_negocio(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "De afuera")
+        propio = consultorio(s, "Propio")
+        s.commit()
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: negocio.nombre == "De afuera")
+
+    def ocupada(negocio_id):
+        raise buscador.reservas.BaseOcupada("ocupada")
+
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", ocupada)
+    r = buscar()
+    assert [o.negocio_id for o in r.opciones] == [propio.id] and [n.nombre for n in r.omitidos] == ["De afuera"]
