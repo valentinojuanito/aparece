@@ -282,10 +282,12 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
 
     # «antes de mañana», «después de mañana» es el día, no la mañana.
     texto = re.sub(r" (antes|despues|luego) de manana ", r" \1 de dia manana ", texto)
-    texto = re.sub(r" (?:de|desde|a partir de) (las? \S+(?: hs)?) (?:en|para) adelante ", r" desde \1 ", texto)
+    texto = re.sub(r" (?:de|desde|a|a partir de) (las? \S+(?: hs)?) (?:en|para) adelante ", r" desde \1 ", texto)
     # «9 pm», «10pm», «8 p. m.»: es lo mismo que decir «de la noche».
     texto = re.sub(r" (\d{1,2}(?:[:.]\d{2})?) (?:pm|p m) ", r" \1 de la tarde ", texto)
     texto = re.sub(r" (\d{1,2}(?:[:.]\d{2})?) (?:am|a m) ", r" \1 de la manana ", texto)
+    texto = re.sub(r" (\d{1,2}(?:[:.]\d{2})? (?:hs|de la (?:manana|tarde|noche))|\d{1,2}[:.]\d{2}) (?:en|para) adelante ",
+                   r" desde las \1 ", texto)
     # Lo que va pegado al día se escribe como lo demás: «lunes 18 a 20 hs» → «lunes de 18 a 20 hs», «lunes 18 hs» →
     # «lunes a las 18 hs». Así el número no se lee después como el día del mes.
     texto = _DIA_Y_ENTRE.sub(lambda e: f" {e.group(1)} de{e.group(0)[len(e.group(1)) + 1:]}", texto)
@@ -304,6 +306,10 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
         # «mañana a la mañana»: dos patrones pegados comparten el espacio; se vuelve a mirar una vez.
         texto, cuantas = patron.subn(" ", texto)
     return texto, desde, hasta
+
+
+_HORAS_CON_GUION = re.compile(r"(?<![\d/-])(?:(\d{1,2}(?:[:.]\d{2})?) ?(?:hs|h)? ?[-–] ?(\d{1,2}(?:[:.]\d{2})?) ?(?:horas|hs|h)\b"
+                              r"|(\d{1,2}[:.]\d{2}) ?[-–] ?(\d{1,2}[:.]\d{2})(?![\d/-]))")
 
 
 # --- Los días, contados desde hoy en Buenos Aires ---
@@ -483,7 +489,7 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
 
     # El finde va antes que la semana: «el fin de semana que viene» es un finde, no la semana que viene. «a fin de
     # mes» y «para fin de año» no son un finde.
-    sacar(r" (?:el |este |para el |en el )?(?:finde|fin de semana)(?: que viene| proximo)? ", lambda _: finde)
+    sacar(r" (?:el |los |este |para el |en el |en los )?(?:findes?|fin(?:es)? de semana)(?: que viene| proximo)? ", lambda _: finde)
     sacar(r" (?:la |de la |para la )?(?:semana que viene|proxima semana|semana proxima|semana siguiente) ",
           lambda _: _de_corrido(lunes_que_viene, lunes_que_viene + timedelta(days=6)))
     sacar(r" (?:en |durante |para )?(?:esta|la) semana ",
@@ -588,7 +594,7 @@ def _una(fecha: date | None) -> list[date] | None:
 # a la mañana»), no se filtra ni por día ni por hora y el buscador lo avisa: es peor buscar justo lo que se descartó.
 _CORTE = "|"  # donde había una coma, un punto o un signo: «el lunes no, el martes sí» son dos cosas
 _UN_DIA_SUELTO = (rf"(?:el (?:dia )?(?:(?:{_NOMBRE_DE_DIA}) )?\d{{1,2}}(?:/\d{{1,2}}| de (?:{_NOMBRE_DE_MES}))?"
-                  rf"|(?:(?:el|los) )?(?:{_NOMBRE_DE_DIA})s?(?: que viene)?(?! \d)|(?<!la )(?:hoy|manana))")
+                  rf"|(?:(?:el|los) )?(?:{_NOMBRE_DE_DIA})s?(?: que viene)?(?! \d)|(?<!la )(?<!pasado )(?:hoy|pasado manana|manana))")
 _LISTA_DE_DIAS = (rf"({_UN_DIA_SUELTO}(?:(?: \| {_UN_DIA_SUELTO})+ (?:y|o|ni) {_UN_DIA_SUELTO}"
                   rf"|(?: (?:y|o|ni) {_UN_DIA_SUELTO})*))")
 # Después de la lista no puede seguir nada de días u horas: «menos el lunes a la mañana» es otra cosa.
@@ -597,7 +603,7 @@ _ALGO_DE_HORAS = (r"(?:(?:solo|pero|recien|tipo|bien|muy|en|por|durante|toda|tod
 _Y_NADA_MAS = rf"(?= )(?! (?:{_ALGO_DE_HORAS}|y|o|ni|que|a|\| {_ALGO_DE_HORAS}|\| (?:{_NOMBRE_DE_DIA})s?) )"
 _MENOS_ESOS = re.compile(rf" (?:pero )?(?:menos|salvo|excepto|que no sean?|no puedo|no) (?:para )?{_LISTA_DE_DIAS}{_Y_NADA_MAS}")
 _ESOS_NO = re.compile(rf" {_LISTA_DE_DIAS} no(?: puedo{_Y_NADA_MAS}|(?= (?:\||$)))")
-_DE_UN_RANGO = re.compile(r" (?:a|al|y|o|de|del|hasta|desde|entre|antes|despues|partir)$")  # «de lunes a [viernes no puedo]»
+_DE_UN_RANGO = re.compile(r" (?:a|al|y|o|de|del|hasta|desde|entre|antes|despues|partir|lo)$")  # «de lunes a [viernes no puedo]»
 # «el lunes no puedo martes sí», sin una coma: no se sabe a cuál de los dos va el «no».
 _UN_NO_ENTRE_DOS = re.compile(rf" {_UN_DIA_SUELTO} no (?:puedo )?{_UN_DIA_SUELTO} ")
 _AL_REVES = tuple((re.compile(rf" (?:pero )?(?:no|ni) (?:puedo )?{patron} "), en_su_lugar) for patron, en_su_lugar in (
@@ -613,14 +619,14 @@ _AL_REVES = tuple((re.compile(rf" (?:pero )?(?:no|ni) (?:puedo )?{patron} "), en
 ))
 _ESA_PARTE_NO = re.compile(rf" (?:pero )?(?:no|no puedo|menos|que no sea|salvo) (?:a|por|de) la (manana|noche){_Y_NADA_MAS}"
                            rf"|(?:^|\|)([^|]*) (?:a|por|de) la (manana|noche) no(?: puedo{_Y_NADA_MAS}|(?= (?:\||$)))")
-_CUANDO = (rf"(?:(?:{_NOMBRE_DE_DIA})s?|hoy|manana|tarde|noche|mediodia|temprano|semana|finde|fin de semana|"
+_CUANDO = (rf"(?:(?:{_NOMBRE_DE_DIA})s?|hoy|manana|tarde|noche|mediodia|temprano|semana|findes?|fin(?:es)? de semana|"
            r"(?:el|del|al|las) (?:dia )?\d+\S*)")
 _HABLA_DE_CUANDO = re.compile(rf" {_CUANDO} ")
 # Un «no» que habla de cuándo: pegado a un día o una hora, o «no puedo» y sus parecidos. «el lunes, no muy cara» o «no
 # tengo preferencia» no lo son, y ahí lo que se leyó de los días sigue valiendo.
 _NO_PUEDO = r"(?:puedo|llego|estoy|trabajo|voy|quiero|podemos|llegamos|estamos)"
 _UN_NO = (
-    re.compile(rf"(?<! o)(?<! al) (?:no|ni|menos|salvo|excepto)(?: que)?(?: no)?(?: sean?)?(?: {_NO_PUEDO})?(?: (?:ir|para|en|a|al|por|de|"
+    re.compile(rf"(?<! o)(?<! al)(?<! lo) (?:no|ni|menos|salvo|excepto)(?: que)?(?: no)?(?: sean?)?(?: {_NO_PUEDO})?(?: (?:ir|para|en|a|al|por|de|"
                rf"del|desde|hasta|antes|despues|partir|entre|durante|este|esta|el|la|las|los|muy|tan|toda|todos|ningun|fin)){{0,5}} {_CUANDO} "),
     re.compile(rf" {_CUANDO} no (?=$)"),
 )
@@ -691,6 +697,13 @@ _OTROS_NOMBRES_DE_BARRIOS = {
     "la-plata": {"citybell": "city-bell", "olmos": "lisandro-olmos", "romero": "melchor-romero",
                  "hornos": "los-hornos", "mondongo": "el-mondongo"},
 }
+
+
+def otros_nombres_de_barrios(localidad: str | None) -> dict[str, str]:
+    """«palermo hollywood» → «palermo»: cómo le dice la gente a los barrios de esa localidad."""
+    return _OTROS_NOMBRES_DE_BARRIOS.get(localidad or "", {})
+
+
 _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos aires", "caba"),
                 ("capital federal", "caba"), ("c a b a", "caba"), ("caba", "caba"), ("capital", "caba"),
                 ("la plata", "la-plata"))
@@ -886,6 +899,8 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     crudo = _sin_tildes(escrito)
     if _trae_una_orden(crudo):
         raise Rechazo(ORDEN)
+    # «18-20 hs», «18:00-20:00»: de una hora a la otra.
+    crudo = _HORAS_CON_GUION.sub(lambda e: f"{e.group(1) or e.group(3)} a {e.group(2) or e.group(4)} hs", crudo)
     # Los cortes de la frase sirven para leer los «no»; después se sacan. «p. m.» y «10.30» no son cortes.
     con_cortes = re.sub(r"[,;?!¿¡\n]+|\.(?= [a-z]{2,}|\s*$)", f" {_CORTE} ", crudo.replace(_CORTE, " "))
     con_cortes = _SEPARA.findall(re.sub(r"(\d)(hs|horas|hrs|h)\b", r"\1 hs", con_cortes))

@@ -774,7 +774,9 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         opciones = [_opcion(s, b, c, elegidas[n - 1] if n else None, fichas) for n, c in enumerate(elegidas)]
         esperan: dict[str, _Candidato] = {}
         # Como anotar_espera: solo para días en los que se puede anotar (ni pasados ni más allá de lo que se reserva)...
-        if sin_resultados and b.hoy <= b.hasta <= reservable_hasta:
+        # ...y no si dijo que un día del medio no le sirve: la lista toma el rango entero y le ofrecería justo ese.
+        descarto = b.dias is not None and (len(b.de_la_semana) < 7 or bool(b.menos_fechas))
+        if sin_resultados and not descarto and b.hoy <= b.hasta <= reservable_hasta:
             for c in mirados:
                 # ...y solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.
                 if c.se_puede_reservar and not c.hay_en_el_rango and c.negocio.id not in esperan \

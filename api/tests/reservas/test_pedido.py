@@ -505,3 +505,20 @@ def test_ante_la_duda_no_se_filtra(texto):
 ])
 def test_un_no_que_habla_de_otra_cosa_no_borra_el_dia(texto, dia):
     assert _que_dias(texto) == [date(2027, 1, dia)] and not leer(texto).dudoso
+
+
+@pytest.mark.parametrize("texto, dia, rango", [
+    ("corte lunes 18-20 hs", 18, (h(18), h(20))), ("corte el lunes 18hs-20hs", 18, (h(18), h(20))),
+    ("corte lunes 18:00-20:00", 18, (h(18), h(20))),
+    ("corte lunes 18 hs en adelante", 18, (h(18), None)), ("corte el lunes 18:00 en adelante", 18, (h(18), None)),
+])
+def test_un_guion_y_en_adelante_despues_de_la_hora(texto, dia, rango):
+    assert _que_dias(texto) == [date(2027, 1, dia)] and horas(texto) == rango
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte pasado mañana no puedo", _del(13, 14) + _del(16, 19)), ("corte menos pasado mañana", _del(13, 14) + _del(16, 19)),
+    ("corte por lo menos el lunes", _del(18, 18)), ("corte entre semana y los fines de semana", _del(13, 19)),
+])
+def test_pasado_manana_por_lo_menos_y_los_fines_de_semana(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso

@@ -511,6 +511,7 @@
       "hora_desde": null,
       "hora_hasta": null,
       "dias": null,
+      "sin_filtrar": false,
       "demo": false
     },
     "opciones": [
@@ -685,6 +686,7 @@
       "hora_desde": null,
       "hora_hasta": null,
       "dias": null,
+      "sin_filtrar": false,
       "demo": true
     },
     "opciones": [],

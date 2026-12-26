@@ -161,6 +161,17 @@ def test_no_ofrece_lista_de_espera_si_hay_lugar_en_un_dia_del_medio(red, monkeyp
     assert sin_lugar.sin_resultados and [e.nombre for e in sin_lugar.lista_de_espera] == ["Abre el miércoles"]
 
 
+def test_no_ofrece_lista_de_espera_si_un_dia_del_medio_no_le_sirve(red, monkeypatch):
+    """La lista toma el rango entero: le ofrecería justo el día que dijo que no puede."""
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Sin horarios", horario=())
+        s.commit()
+    assert buscador.buscar_turnos("limpieza dental").lista_de_espera
+    r = buscador.buscar_turnos("limpieza dental menos el martes")
+    assert r.sin_resultados and r.lista_de_espera == []
+
+
 # --- 5. Lo que la persona dijo que no ---
 
 
