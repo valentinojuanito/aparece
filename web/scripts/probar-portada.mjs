@@ -79,6 +79,7 @@ const MENSAJES = {
   "Armar mi plan": "quiero armar un plan Personalizado para mi negocio",
   "Escribinos por WhatsApp": "quiero saber más de Aparecé",
   "Contanos qué hacés": "quiero saber si Aparecé sirve para mi negocio",
+  "Contanos qué necesitás": "quiero consultar por un sistema a medida para mi negocio",
 };
 // Los tamaños en los que no puede haber scroll horizontal ni nada cortado. El último es una notebook baja.
 // y los dos anteúltimos, lo que se ve de verdad en un celular con las barras del navegador puestas.
@@ -86,7 +87,8 @@ const TAMANOS = [[360, 844], [390, 844], [768, 800], [1280, 800], [1920, 800], [
 // Lo que la portada no dice: el nombre viejo del plan, promesas, clientes que todavía no hay, funciones que no están
 // publicadas, datos de salud y otros motores en las reservas. Tampoco «paciente»: le habla a cualquier negocio.
 const PROHIBIDO = [/Medición/, /te llen|agenda llena/i, /testimonio|nuestros clientes|casos de éxito/i, /\d ?% más|duplic|triplic/i,
-  /mover (un|el) turno|no atiendo/i, /funciona con (ChatGPT|Gemini)/i, /paciente|dentista|tu consultorio/i];
+  /mover (un|el) turno|no atiendo/i, /funciona con (ChatGPT|Gemini)/i, /paciente|dentista|tu consultorio/i,
+  /negocios que no dan turnos/i]; // quien no da turnos va a Aparecer, no a Personalizado
 const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con Claude", "Miércoles, 23:47. Tu negocio, cerrado.", "Agenda de ejemplo, con datos inventados.",
   "Turno nuevo, miércoles 6 de enero. Limpieza con la Dra. Ana.", "Entró a las 23:47, con tu negocio cerrado.",
   "Tu día entero en una pantalla.", "Es la agenda de un consultorio de ejemplo, con datos inventados", "¿Para qué negocios sirve?", "Escribanías", "Suplementos", "Accesorios y bijouterie", "Contadores",
@@ -96,7 +98,7 @@ const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con 
   "US$29", "US$99", "€27", "€92", "US$290", "US$990", "Mes a mes, sin permanencia", "te devolvemos el primer mes",
   "Tres planes. Las reservas van incluidas.", "Lo armamos con vos", "El primer mes te ordenamos la ficha de Google",
   "una sola vez, el primer mes", "la mantenemos al día todos los meses", "nunca tu contraseña",
-  "Después quedan incluidas en todos los planes"];
+  "Después quedan incluidas en todos los planes", "Y si das turnos:", "¿Necesitás un sistema a medida?", "Es un proyecto aparte de los planes"];
 // El plan Personalizado no muestra ningún importe, en ningún lado: ni pesos, ni dólares, ni euros, ni un número suelto.
 const CON_IMPORTE = /[$€]|\b(?:USD|ARS|pesos|d[oó]lares|euros)\b|\d/i;
 
@@ -606,6 +608,7 @@ prueba("cada botón apunta a donde debe", async ({ pagina, base }) => {
   cierto(informe.includes("Plan Gestión") && informe.includes("gratis hasta el 31 de marzo de 2027"), "al informe le faltan los planes o la nota de la beta");
   const personalizado = await pagina.locator("h3", { hasText: "Plan Personalizado" }).locator("xpath=..").innerText();
   cierto(personalizado.includes("Lo armamos con vos") && personalizado.includes("Todo lo de Gestión"), "al informe le falta el plan Personalizado");
+  cierto(informe.includes("Y si das turnos:") && !/no dan turnos|a medida/.test(informe), "el informe no separa los puntos de los turnos, u ofrece sistemas a medida");
   cierto(!CON_IMPORTE.test(personalizado), `el plan Personalizado del informe muestra un importe: ${personalizado}`);
 });
 
@@ -646,7 +649,10 @@ prueba("dice lo que tiene que decir y nada de lo que no puede", async ({ pagina,
   igual(todo.match(/motivo/gi)?.length, 1, "las veces que nombra el motivo de la consulta");
   cierto(todo.includes("Nunca preguntamos el motivo de la consulta"), "no dice que no se pregunta el motivo de la consulta");
   cierto(llms.includes("Aparecer") && llms.includes("Gestión") && llms.includes("US$29"), "/llms.txt no trae los planes");
-  igual(await pagina.locator("#precios h3").allInnerTexts().then((t) => t.slice(1)), ["Aparecer", "Gestión", "Personalizado"], "los planes");
+  igual(await pagina.locator("#precios h3").allInnerTexts().then((t) => t.slice(1)), ["Aparecer", "Gestión", "Personalizado", "¿Necesitás un sistema a medida?"], "los planes y, aparte, los sistemas a medida");
+  igual(await pagina.locator("#precios .p-plan").count(), 3, "las tarjetas de los planes");
+  cierto(!CON_IMPORTE.test(await pagina.locator("#a-medida").innerText()), "los sistemas a medida muestran un importe");
+  for (const linea of llms.split("\n").filter((l) => /a medida/.test(l))) cierto(!CON_IMPORTE.test(linea), `/llms.txt le pone un importe a los sistemas a medida: ${linea}`);
   // Personalizado: sin precio, y con su propio botón de WhatsApp. Los otros dos siguen mostrando el suyo.
   const tarjetas = await pagina.locator("#precios .p-plan").allInnerTexts();
   igual(tarjetas.map((t) => CON_IMPORTE.test(t)), [true, true, false], "las tarjetas que muestran un importe");
@@ -657,7 +663,7 @@ prueba("dice lo que tiene que decir y nada de lo que no puede", async ({ pagina,
   for (const [donde, contenido] of [["la portada", html], ["/llms.txt", llms]]) cierto(contenido.includes("no es una tienda online"), `${donde} no aclara que no es una tienda online`);
   for (const linea of lineas.filter((l) => !l.includes("Aparecer"))) cierto(!CON_IMPORTE.test(linea), `/llms.txt le pone un importe a Personalizado: ${linea}`);
   igual(await pagina.locator("h1").count(), 1, "los h1");
-  igual(await pagina.locator("#preguntas details").count(), 7, "las preguntas");
+  igual(await pagina.locator("#preguntas details").count(), 8, "las preguntas");
 });
 
 prueba("no pierde lo de los buscadores: título, descripción, Open Graph, JSON-LD y sitemap", async ({ pagina, base }) => {
@@ -672,7 +678,7 @@ prueba("no pierde lo de los buscadores: título, descripción, Open Graph, JSON-
   igual(await pagina.locator('link[rel="canonical"]').count(), 1, "los canonical");
   const datos = await pagina.locator('script[type="application/ld+json"]').allTextContents().then((t) => t.map((x) => JSON.parse(x)));
   igual(datos.map((d) => d["@type"]), ["ProfessionalService", "FAQPage"], "los datos estructurados");
-  igual(datos[1].mainEntity.length, 7, "las preguntas en los datos estructurados");
+  igual(datos[1].mainEntity.length, 8, "las preguntas en los datos estructurados");
   igual(datos[1].mainEntity.map((p) => p.name), await pagina.locator("#preguntas summary > span:first-child").allInnerTexts(), "las preguntas, en la página y en los datos");
   cierto(/^USD \d+ a \d+$/.test(datos[0].priceRange ?? ""), "falta el rango de precios");
   for (const archivo of ["sitemap.xml", "robots.txt", "llms.txt", "compartir.png"]) {
@@ -721,8 +727,8 @@ prueba("sin scroll horizontal ni nada cortado en 360, 390, 768, 1280, 1920 y 136
     if (filas === 1) {
       cierto(Math.max(...planes.map((p) => p.ancho)) - Math.min(...planes.map((p) => p.ancho)) <= 1, `en ${ancho}, las tarjetas de planes no miden lo mismo de ancho`);
       igual(new Set(planes.map((p) => p.fin)).size, 1, `en ${ancho}, los fondos de las tarjetas de planes`);
-      // Las listas y los botones arrancan a la misma altura en las tres.
-      for (const parte of ["ul", ".p-boton"]) {
+      // Las listas y los botones arrancan a la misma altura en las tres. («> ul»: la de las reservas va adentro de la de Aparecer.)
+      for (const parte of ["> ul", ".p-boton"]) {
         const altos = await pagina.$$eval(`#precios .p-plan ${parte}`, (es) => es.map((e) => Math.round(e.getBoundingClientRect().top)));
         igual(new Set(altos).size, 1, `en ${ancho}, la altura a la que arranca «${parte}» en cada plan`);
       }

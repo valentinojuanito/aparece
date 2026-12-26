@@ -179,6 +179,7 @@ export function precioAnual(precio: string): string | null {
 /** `clave`: el nombre del plan en el código, que no cambia (con ella se buscan sus precios de afuera). `nombre`: el que
  * ve el cliente; «Aparecer» es el plan que antes se llamaba «Medición».
  * `condicion`: lo que hay que saber antes de contratar («Mes a mes, sin mínimo»). `anual`: el precio pagando el año.
+ * `siDasTurnos`: los puntos de las reservas, que a un negocio sin turnos no le sirven; van aparte, con SI_DAS_TURNOS.
  * `nota`: lo que el plan no incluye.
  * Los usan el informe, el PDF y la portada: dicen lo mismo en los tres lados. */
 export type Plan = {
@@ -187,9 +188,13 @@ export type Plan = {
   precio: string;
   anual: string | null;
   puntos: string[];
+  siDasTurnos?: string[];
   condicion?: string;
   nota?: string;
 };
+
+/** Lo que encabeza los puntos de las reservas: el plan también es para negocios que no dan turnos. */
+export const SI_DAS_TURNOS = "Y si das turnos:";
 
 /** Cómo se le dice a quien reserva en cada rubro: en un consultorio es un paciente; en el resto, un cliente. */
 export function quienReserva(rubro: string): "paciente" | "cliente" {
@@ -212,6 +217,8 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "cliente"): Pl
         "Qué dicen ChatGPT, Gemini y Claude de tu negocio, cada mes",
         "Tu puntaje y 5 recomendaciones concretas",
         FICHA_PRIMER_MES,
+      ],
+      siDasTurnos: [
         "Página de reservas con link y QR",
         "Agenda para vos y tu recepción",
         "Recordatorio por WhatsApp en un toque",
@@ -236,8 +243,9 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "cliente"): Pl
   ];
 }
 
-/** El tercer plan no tiene precio de lista: se arma y se presupuesta con cada negocio, por WhatsApp. Por eso no es un
- * `Plan`: no tiene precio, y las cuentas del primer mes, del año y de afuera no se le aplican.
+/** El tercer plan es para quien quiere que le hagamos todo, dé turnos o no. No es software a medida: eso es un proyecto
+ * aparte (SISTEMA_A_MEDIDA en lib/portada.ts). No tiene precio de lista: se arma y se presupuesta con cada negocio, por
+ * WhatsApp. Por eso no es un `Plan`: no tiene precio, y las cuentas del primer mes, del año y de afuera no se le aplican.
  * `enLugarDelPrecio`: lo que se lee donde los otros planes muestran el precio. Acá no va ningún importe. */
 export type PlanAMedida = {
   clave: "Personalizado";
@@ -251,7 +259,7 @@ export const PLAN_PERSONALIZADO: PlanAMedida = {
   clave: "Personalizado",
   nombre: "Personalizado",
   enLugarDelPrecio: "Lo armamos con vos",
-  paraQuien: "Para negocios que no dan turnos o que quieren que nos ocupemos de todo. El precio lo vemos con vos.",
+  paraQuien: "Para negocios que quieren que nos ocupemos de todo. El precio lo vemos con vos.",
   puntos: [
     "Todo lo de Gestión",
     "Contenido nuevo cada mes para tu web: respuestas a lo que la gente le pregunta a la IA",

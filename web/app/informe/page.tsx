@@ -19,6 +19,7 @@ import {
   nombreMotor,
   numeroContacto,
   PLAN_PERSONALIZADO,
+  SI_DAS_TURNOS,
   planes,
   precioPrimerMes,
   quienReserva,
@@ -439,6 +440,19 @@ function Informe() {
                         {x}
                       </li>
                     ))}
+                    {p.siDasTurnos && (
+                      <li>
+                        <strong>{SI_DAS_TURNOS}</strong>
+                        <ul className="mt-2 space-y-2">
+                          {p.siDasTurnos.map((x) => (
+                            <li key={x} className="flex gap-2">
+                              <span aria-hidden className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-white/70" />
+                              {x}
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    )}
                   </ul>
                   {p.nota && <p className="mt-3 text-[13px] text-white/70">{p.nota}</p>}
                   {contacto && !esEjemplo && (

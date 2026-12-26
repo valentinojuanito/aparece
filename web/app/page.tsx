@@ -6,7 +6,7 @@ import { LogoAparece } from "@/components/Logo";
 import { Formas } from "@/components/portada/Formas";
 import { Inicio } from "@/components/portada/Inicio";
 import { TuDia } from "@/components/portada/TuDia";
-import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
+import { PLAN_PERSONALIZADO, SI_DAS_TURNOS, planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
   MENSAJES,
@@ -18,6 +18,7 @@ import {
   RANGO_PRECIOS,
   REDES,
   RESERVAS_BETA,
+  SISTEMA_A_MEDIDA,
   WHATSAPP_PORTADA,
 } from "@/lib/portada";
 import { LINK_CONSULTORIO_DEMO, LINK_PRIVACIDAD_RESERVAS } from "@/lib/reservas";
@@ -99,6 +100,7 @@ function TarjetaPlan({
   titular,
   bajada,
   puntos,
+  siDasTurnos,
   ancho = false,
   children,
 }: {
@@ -106,6 +108,7 @@ function TarjetaPlan({
   titular: ReactNode;
   bajada: string;
   puntos: string[];
+  siDasTurnos?: string[];
   ancho?: boolean;
   children: ReactNode;
 }) {
@@ -120,6 +123,16 @@ function TarjetaPlan({
             {x}
           </li>
         ))}
+        {siDasTurnos && (
+          <li className="border-t border-[#dcd4ea] pt-[11px]">
+            <strong className="font-[700]">{SI_DAS_TURNOS}</strong>
+            <ul className="mt-[9px] mb-0 grid list-disc gap-[7px] pl-[18px] marker:text-marca">
+              {siDasTurnos.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </li>
+        )}
       </ul>
       <div className="mt-auto grid">{children}</div>
     </div>
@@ -309,6 +322,7 @@ export default function Portada() {
                   titular={<span className="text-[50px] leading-none tabular-nums max-[330px]:text-[42px]">{p.precio}</span>}
                   bajada={`Por mes. Primer mes ${precioPrimerMes(p.precio)} para los primeros 10.`}
                   puntos={p.puntos}
+                  siDasTurnos={p.siDasTurnos}
                 >
                   <LinkWhatsApp mensaje={MENSAJES.elegir(p.nombre)} className="p-boton p-boton-plan">
                     Elegir {p.nombre}
@@ -330,6 +344,22 @@ export default function Portada() {
             </div>
             <p className="mt-6 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_FICHA}</p>
             <p className="mt-3 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_PLANES}</p>
+            {/* No es un cuarto plan: un proyecto aparte, sin precio. */}
+            <div
+              id="a-medida"
+              className="mt-[clamp(32px,4vw,48px)] flex flex-wrap items-center justify-between gap-x-10 gap-y-4 border-t border-[#dcd4ea] pt-7"
+            >
+              <div className="max-w-[640px] min-w-0 flex-[1_1_300px]">
+                <h3 className="m-0 text-[20px] leading-[1.25] font-[720] tracking-[-0.015em]">{SISTEMA_A_MEDIDA.titulo}</h3>
+                <p className="mt-1.5 mb-0 text-[16px] leading-[1.45] text-tinta-2">{SISTEMA_A_MEDIDA.detalle}</p>
+              </div>
+              <LinkWhatsApp
+                mensaje={MENSAJES.sistema}
+                className="inline-flex min-h-11 items-center font-bold text-marca underline underline-offset-4"
+              >
+                Contanos qué necesitás
+              </LinkWhatsApp>
+            </div>
           </div>
         </section>
 
