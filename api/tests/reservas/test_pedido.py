@@ -4,7 +4,7 @@ Todo sale de listas fijas y de la fecha de hoy: acá no hay base, red ni IA. La 
 test_precision.py; estos son los casos de borde, uno por uno.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -549,3 +549,26 @@ def test_un_dia_con_su_desde_o_su_hasta(texto, esperados):
                                    "masaje de 1-2 horas", "masaje de 2-3 hs mañana"])
 def test_dos_horarios_o_una_duracion_no_filtran_por_hora(texto):
     assert horas(texto) == (None, None) and not leer(texto).dudoso
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte del 28 al 3 de febrero", [date(2027, 1, 28) + timedelta(days=n) for n in range(7)]),
+    ("corte desde el 28 hasta el 3 de febrero", [date(2027, 1, 28) + timedelta(days=n) for n in range(7)]),
+    ("corte desde 18/1 hasta 22/1", _del(18, 22)), ("corte desde 18/1 al 22/1", _del(18, 22)),
+    ("corte los martes hasta el 24", _del(19, 19)),
+])
+def test_rangos_con_fechas(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso
+
+
+def test_dos_horarios_a_la_manana():
+    assert _que_dias("corte el viernes 9 o 10 hs de la mañana") == [date(2027, 1, 15)]
+    assert horas("corte el viernes 9 o 10 hs de la mañana") == (None, h(12))
+
+
+@pytest.mark.parametrize("texto", [
+    "corte me sirve el jueves y el viernes no", "corte puedo el lunes y el martes no",
+    "corte la semana que viene, el jueves no puedo a la mañana", "corte la semana que viene, el jueves no antes de las 18",
+])
+def test_un_no_de_un_solo_dia_de_varios_se_avisa(texto):
+    assert leer(texto).dudoso and leer(texto).desde is None

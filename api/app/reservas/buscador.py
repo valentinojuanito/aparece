@@ -343,6 +343,12 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         raise DatoInvalido("«hasta» no puede ser anterior a «desde».")
     if (ultimo - primero).days >= DIAS_MAXIMOS:
         raise DatoInvalido(f"Se busca en hasta {DIAS_MAXIMOS} días por vez: achicá el rango entre «desde» y «hasta».")
+    if salteados is None and (len(leido.de_la_semana) < 7 or leido.menos_fechas):
+        # Los días van en su campo, pero «menos el lunes» sigue valiendo adentro de ese rango.
+        todos = [primero + timedelta(days=n) for n in range((ultimo - primero).days + 1)]
+        sirven = [d for d in todos if d.weekday() in leido.de_la_semana and d not in leido.menos_fechas]
+        if sirven and len(sirven) < len(todos):
+            salteados, de_la_semana, menos_fechas = frozenset(sirven), leido.de_la_semana, leido.menos_fechas
 
     tramo = categorias.normal(_texto(franja, "franja")) or None
     a_cualquier_hora = tramo == CUALQUIER_HORA
@@ -775,7 +781,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         esperan: dict[str, _Candidato] = {}
         # Como anotar_espera: solo para días en los que se puede anotar (ni pasados ni más allá de lo que se reserva)...
         # ...y no si dijo que un día del medio no le sirve: la lista toma el rango entero y le ofrecería justo ese.
-        descarto = b.dias is not None and (len(b.de_la_semana) < 7 or bool(b.menos_fechas))
+        descarto = b.dudoso or (b.dias is not None and (len(b.de_la_semana) < 7 or bool(b.menos_fechas)))
         if sin_resultados and not descarto and b.hoy <= b.hasta <= reservable_hasta:
             for c in mirados:
                 # ...y solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.

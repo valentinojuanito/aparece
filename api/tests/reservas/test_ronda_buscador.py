@@ -3,6 +3,8 @@
 El reloj está quieto el domingo 13/12/2026 a las 20:00 (la fixture «red» de test_buscador.py).
 """
 
+from datetime import date
+
 import pytest
 
 from app.db import sesion
@@ -207,3 +209,23 @@ def test_si_la_base_no_contesta_por_una_agenda_de_afuera_se_omite_solo_ese_negoc
     monkeypatch.setattr(buscador.flujo, "servicios_vinculados", ocupada)
     r = buscar()
     assert [o.negocio_id for o in r.opciones] == [propio.id] and [n.nombre for n in r.omitidos] == ["De afuera"]
+
+
+def test_menos_el_lunes_vale_tambien_con_los_dias_en_su_campo(red):
+    with sesion() as s:
+        consultorio(s, "Toda la semana", horario=((TODA_LA_SEMANA, "9:00", "20:00"),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza dental menos el lunes", desde="2026-12-14", hasta="2026-12-18")
+    assert r.opciones and date(2026, 12, 14) not in r.entendido.dias
+    assert all(h.inicio.isoformat()[:10] > "2026-12-14" for h in r.opciones[0].horarios)
+    # Si el día elegido en el campo es justo ese, gana el campo.
+    assert buscador.buscar_turnos("limpieza dental menos el lunes", desde="2026-12-14", hasta="2026-12-14").opciones
+
+
+def test_no_ofrece_lista_de_espera_si_no_se_entendio_que_no_le_sirve(red, monkeypatch):
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Sin horarios", horario=())
+        s.commit()
+    r = buscador.buscar_turnos("limpieza dental menos entre semana")
+    assert r.entendido.sin_filtrar and r.sin_resultados and r.lista_de_espera == []
