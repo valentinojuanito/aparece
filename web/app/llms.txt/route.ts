@@ -6,10 +6,12 @@ import {
   NOTA_FICHA,
   NOTA_PRECIOS,
   OFERTA_PUBLICA,
+  PARA_QUIENES,
   PRECIO_PROFESIONAL_EXTRA,
   PRECIOS_AFUERA,
   REDES,
   RESERVAS_BETA,
+  SISTEMA_A_MEDIDA,
   WHATSAPP_PORTADA,
 } from "@/lib/portada";
 import { LINK_CONSULTORIO_DEMO } from "@/lib/reservas";
@@ -18,9 +20,9 @@ export const dynamic = "force-static";
 
 const WEB = "https://aparece.com.ar/";
 
-/** Lo que trae un plan, en una línea: «Uno; dos; y tres». */
-function listado(puntos: string[]): string {
-  const partes = puntos.map((p, i) => (i ? p[0].toLowerCase() + p.slice(1) : p));
+/** Lo que trae un plan, en una línea: «Uno; dos; y tres». `seguido`: va en medio de una frase, sin mayúscula al empezar. */
+function listado(puntos: string[], seguido = false): string {
+  const partes = puntos.map((p, i) => (i || seguido ? p[0].toLowerCase() + p.slice(1) : p));
   return partes.length > 1 ? `${partes.slice(0, -1).join("; ")}; y ${partes[partes.length - 1]}` : partes.join("");
 }
 
@@ -52,21 +54,26 @@ function texto(): string {
 
   return `# Aparecé
 
-> Aparecé es para negocios locales con turnos, como consultorios y centros de estética. Sus clientes reservan desde un link, un QR o hablando con su asistente de IA, y el negocio lo ve en su agenda. Además mide si ChatGPT, Gemini y Claude nombran al negocio cuando la gente busca su rubro en su zona. Es un producto de Oblicua Labs. Se contrata 100% online, por WhatsApp.
+> Aparecé es para negocios locales de cualquier rubro, den turnos o no. Mide si ChatGPT, Gemini y Claude nombran al negocio cuando la gente busca su rubro en su zona. A los que dan turnos les suma las reservas: sus clientes reservan desde un link, un QR o hablando con su asistente de IA, y el negocio lo ve en su agenda. Es un producto de Oblicua Labs. Se contrata 100% online, por WhatsApp.
 
 ## Qué hace
 
 - Reservas (en beta): una página de reservas con link y QR, y reservas desde un asistente de IA. Hoy funciona con Claude, cuando la persona conecta Aparecé una vez. El negocio ve su agenda en el celular, ocupa los horarios que da por teléfono, recuerda el turno por WhatsApp con un mensaje ya escrito que manda él y marca si la persona vino o faltó. La persona cancela sin llamar. De cada persona se guarda nombre, teléfono y, si lo quiere dejar, mail: nunca el motivo de la consulta.
 - Diagnóstico gratis: le hacemos a ChatGPT, Gemini y Claude las preguntas que haría un cliente que busca lo que vende el negocio en su zona. El informe muestra un puntaje de 0 a 100, en qué puesto aparece el negocio, si la IA da bien sus datos y a quién recomienda en su lugar.
-- Plan ${medicion.nombre}: ${listado(medicion.puntos)}.
+- Plan ${medicion.nombre}: ${listado(medicion.puntos)}. Es para cualquier negocio, dé turnos o no.${medicion.siDasTurnos ? ` Si da turnos, suma: ${listado(medicion.siDasTurnos, true)}.` : ""}
 - Plan ${gestion.nombre}: ${listado(gestion.puntos)}. ${gestion.nota ?? ""}
 - Plan ${PLAN_PERSONALIZADO.nombre}: ${listado(PLAN_PERSONALIZADO.puntos)}. ${PLAN_PERSONALIZADO.paraQuien}
 - ${NOTA_FICHA}
+- Sistemas a medida, aparte de los planes: ${SISTEMA_A_MEDIDA.detalle}
 - Para el diagnóstico pedimos solo el nombre del negocio y su zona. Nunca pedimos contraseñas: para la ficha de Google se pide acceso de administrador.
 
-## Zonas
+## Para qué negocios
 
-Negocios locales de habla hispana de cualquier país: gastronomía, odontología, estética y otros rubros que la gente busca cerca.
+Negocios locales de habla hispana de cualquier país, de los rubros que la gente busca cerca. Por ejemplo:
+
+${PARA_QUIENES.map((g) => `- ${g.titulo}: ${g.rubros.join(", ").toLowerCase()}.`).join("\n")}
+
+Las reservas son para turnos: Aparecé no es una tienda online ni cobra los productos del negocio.
 
 ## Planes y precios
 

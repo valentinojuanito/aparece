@@ -17,6 +17,8 @@ export type Motor = {
 export type Rubro = {
   id: string;
   nombre: string;
+  /** Con qué otros va en el selector del panel. Falta si la API todavía es una versión anterior. */
+  grupo?: string;
   consultas: { numero: number; tipo: string; consulta: string }[];
 };
 

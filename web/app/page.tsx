@@ -6,17 +6,19 @@ import { LogoAparece } from "@/components/Logo";
 import { Formas } from "@/components/portada/Formas";
 import { Inicio } from "@/components/portada/Inicio";
 import { TuDia } from "@/components/portada/TuDia";
-import { PLAN_PERSONALIZADO, planes, precioPrimerMes } from "@/lib/informe";
+import { PLAN_PERSONALIZADO, SI_DAS_TURNOS, planes, precioPrimerMes } from "@/lib/informe";
 import {
   ID_EJEMPLO,
   MENSAJES,
   NOTA_FICHA,
   NOTA_PLANES,
   OFERTA_PUBLICA,
+  PARA_QUIENES,
   PREGUNTAS_FRECUENTES,
   RANGO_PRECIOS,
   REDES,
   RESERVAS_BETA,
+  SISTEMA_A_MEDIDA,
   WHATSAPP_PORTADA,
 } from "@/lib/portada";
 import { LINK_CONSULTORIO_DEMO, LINK_PRIVACIDAD_RESERVAS } from "@/lib/reservas";
@@ -28,10 +30,10 @@ import "./portada.css";
 // ni testimonios, ni cifras, ni que la IA vaya a nombrar al negocio.
 
 const DESCRIPCION =
-  "Tus pacientes reservan desde un link, un QR o hablando con su IA, y vos lo ves en el celular. También medimos si ChatGPT, Gemini y Claude te nombran en tu zona.";
+  "Tus clientes reservan desde un link, un QR o hablando con su IA, y vos lo ves en el celular. Des turnos o no, medimos si ChatGPT, Gemini y Claude te nombran en tu zona.";
 
 export const metadata: Metadata = {
-  title: "Aparecé · Turnos por link, QR o IA para tu consultorio",
+  title: "Aparecé · Turnos por link, QR o IA para tu negocio",
   description: DESCRIPCION,
   openGraph: {
     title: "Piden turno. Aparece en tu agenda.",
@@ -98,6 +100,7 @@ function TarjetaPlan({
   titular,
   bajada,
   puntos,
+  siDasTurnos,
   ancho = false,
   children,
 }: {
@@ -105,6 +108,7 @@ function TarjetaPlan({
   titular: ReactNode;
   bajada: string;
   puntos: string[];
+  siDasTurnos?: string[];
   ancho?: boolean;
   children: ReactNode;
 }) {
@@ -119,6 +123,16 @@ function TarjetaPlan({
             {x}
           </li>
         ))}
+        {siDasTurnos && (
+          <li className="border-t border-[#dcd4ea] pt-[11px]">
+            <strong className="font-[700]">{SI_DAS_TURNOS}</strong>
+            <ul className="mt-[9px] mb-0 grid list-disc gap-[7px] pl-[18px] marker:text-marca">
+              {siDasTurnos.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </li>
+        )}
       </ul>
       <div className="mt-auto grid">{children}</div>
     </div>
@@ -137,7 +151,7 @@ export default function Portada() {
         />
       ))}
       <a
-        href="#como"
+        href="#negocios"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-xl focus:bg-white focus:px-4 focus:py-3 focus:font-bold focus:text-marca"
       >
         Saltar al contenido
@@ -169,7 +183,7 @@ export default function Portada() {
           </div>
         }
       >
-        <p className="p-ini-cuando">Miércoles, 23:47. Consultorio cerrado.</p>
+        <p className="p-ini-cuando">Miércoles, 23:47. Tu negocio, cerrado.</p>
         <h1 className="p-ini-h1">
           Piden turno.
           <br />
@@ -177,7 +191,7 @@ export default function Portada() {
         </h1>
         <div className="p-ini-fila">
           <p className="p-ini-bajada">
-            Tus pacientes reservan desde un link, un QR o hablando con su IA, a cualquier hora. Vos lo ves en el celular.
+            Tus clientes reservan por link, por QR o con su IA. ¿No das turnos? Medimos si la IA te nombra en tu zona.
           </p>
           <div className="p-ini-botones">
             <LinkWhatsApp mensaje={MENSAJES.demo} className="p-boton">
@@ -185,7 +199,7 @@ export default function Portada() {
             </LinkWhatsApp>
             {LINK_CONSULTORIO_DEMO && (
               <a href={LINK_CONSULTORIO_DEMO} className="p-boton p-boton-contorno">
-                Probalo como paciente
+                Probalo como cliente
               </a>
             )}
           </div>
@@ -194,6 +208,38 @@ export default function Portada() {
       </Inicio>
 
       <main>
+        <section id="negocios" aria-labelledby="negocios-titulo" className="p-seccion bg-papel">
+          <div className="p-contenedor">
+            <h2 id="negocios-titulo" className="p-h2">
+              ¿Para qué negocios sirve?
+            </h2>
+            <div className="mt-[clamp(32px,4vw,54px)] grid grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] gap-5">
+              {PARA_QUIENES.map((g) => (
+                <div key={g.titulo} className="rounded-[30px] bg-white px-[30px] py-8">
+                  <h3 className="p-h3">{g.titulo}</h3>
+                  <p className="mt-3 mb-0 text-tinta-2">{g.detalle}</p>
+                  <ul className="mt-6 mb-0 flex list-none flex-wrap gap-2.5 p-0" aria-label="Rubros">
+                    {g.rubros.map((r) => (
+                      <li key={r} className="rounded-xl bg-marca-claro px-[14px] py-2 text-[16px] font-[650] text-marca">
+                        {r}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <p className="mt-6 mb-0 text-tinta-2">
+              ¿No ves tu rubro?{" "}
+              <LinkWhatsApp
+                mensaje={MENSAJES.rubro}
+                className="inline-flex min-h-11 items-center font-bold text-marca underline underline-offset-4"
+              >
+                Contanos qué hacés
+              </LinkWhatsApp>
+            </p>
+          </div>
+        </section>
+
         <AnclaVieja id="como-funciona" />
         <section id="como" aria-labelledby="como-titulo" className="p-seccion bg-white">
           <div className="p-contenedor">
@@ -219,7 +265,7 @@ export default function Portada() {
                   ¿Y la IA te nombra cuando buscan en tu zona?
                 </h2>
                 <p className="mt-6 mb-[34px] text-[19px] leading-normal text-[#d6cee8]">
-                  Le preguntamos a ChatGPT, Gemini y Claude lo mismo que pregunta un paciente. Te mostramos si aparecés,
+                  Le preguntamos a ChatGPT, Gemini y Claude lo mismo que pregunta un cliente. Te mostramos si aparecés,
                   en qué puesto y qué podés mejorar.
                 </p>
                 <div className="p-botones">
@@ -232,9 +278,9 @@ export default function Portada() {
                 </div>
               </div>
               <figure className="m-0 rounded-[30px] bg-white p-[clamp(24px,3vw,38px)] text-tinta">
-                <p className="m-0 text-[16px] text-tinta-2">Un paciente pregunta</p>
-                <p className="mt-1.5 mb-6 text-[25px] leading-[1.2] font-bold">¿Qué dentista me recomendás en Palermo?</p>
-                <ol className="m-0 list-none p-0" aria-label="La respuesta nombra a otros tres consultorios">
+                <p className="m-0 text-[16px] text-tinta-2">Un cliente pregunta</p>
+                <p className="mt-1.5 mb-6 text-[25px] leading-[1.2] font-bold">¿Dónde comprar suplementos deportivos en Palermo?</p>
+                <ol className="m-0 list-none p-0" aria-label="La respuesta nombra a otros tres negocios">
                   {["58%", "42%", "66%"].map((ancho, i) => (
                     <li key={ancho} className="flex items-center gap-4 border-t border-borde py-[15px] font-bold">
                       <span>{i + 1}</span>
@@ -243,7 +289,7 @@ export default function Portada() {
                   ))}
                 </ol>
                 <p className="mx-[-14px] mt-1.5 mb-0 rounded-[18px] bg-red-50 px-[14px] py-[17px] font-bold text-red-800">
-                  Tu consultorio no está en la respuesta
+                  Tu negocio no está en la respuesta
                 </p>
                 <figcaption className="mt-5 text-[15px] text-tinta-2">
                   Ejemplo. No prometemos que la IA te nombre: medimos y ordenamos tus datos reales.
@@ -276,6 +322,7 @@ export default function Portada() {
                   titular={<span className="text-[50px] leading-none tabular-nums max-[330px]:text-[42px]">{p.precio}</span>}
                   bajada={`Por mes. Primer mes ${precioPrimerMes(p.precio)} para los primeros 10.`}
                   puntos={p.puntos}
+                  siDasTurnos={p.siDasTurnos}
                 >
                   <LinkWhatsApp mensaje={MENSAJES.elegir(p.nombre)} className="p-boton p-boton-plan">
                     Elegir {p.nombre}
@@ -297,6 +344,22 @@ export default function Portada() {
             </div>
             <p className="mt-6 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_FICHA}</p>
             <p className="mt-3 mb-0 max-w-[60em] text-[15px] text-tinta-2">{NOTA_PLANES}</p>
+            {/* No es un cuarto plan: un proyecto aparte, sin precio. */}
+            <div
+              id="a-medida"
+              className="mt-[clamp(32px,4vw,48px)] flex flex-wrap items-center justify-between gap-x-10 gap-y-4 border-t border-[#dcd4ea] pt-7"
+            >
+              <div className="max-w-[640px] min-w-0 flex-[1_1_300px]">
+                <h3 className="m-0 text-[20px] leading-[1.25] font-[720] tracking-[-0.015em]">{SISTEMA_A_MEDIDA.titulo}</h3>
+                <p className="mt-1.5 mb-0 text-[16px] leading-[1.45] text-tinta-2">{SISTEMA_A_MEDIDA.detalle}</p>
+              </div>
+              <LinkWhatsApp
+                mensaje={MENSAJES.sistema}
+                className="inline-flex min-h-11 items-center font-bold text-marca underline underline-offset-4"
+              >
+                Contanos qué necesitás
+              </LinkWhatsApp>
+            </div>
           </div>
         </section>
 
@@ -326,8 +389,8 @@ export default function Portada() {
 
       <footer id="contacto" className="p-oscuro overflow-hidden bg-marca pt-[clamp(68px,9vw,128px)] text-white">
         <div className="p-contenedor">
-          <h2 className="p-h2 max-w-[11em] !text-[clamp(40px,6.6vw,84px)]">Miralo con tus servicios y tus horarios.</h2>
-          <p className="mt-6 mb-[34px] text-[20px] text-marca-claro">Son 10 minutos, por WhatsApp o en tu consultorio.</p>
+          <h2 className="p-h2 max-w-[11em] !text-[clamp(40px,6.6vw,84px)]">Miralo con los datos de tu negocio.</h2>
+          <p className="mt-6 mb-[34px] text-[20px] text-marca-claro">Son 10 minutos, por WhatsApp o en tu negocio.</p>
           <div className="p-botones">
             <LinkWhatsApp mensaje={MENSAJES.escribir} className="p-boton">
               Escribinos por WhatsApp

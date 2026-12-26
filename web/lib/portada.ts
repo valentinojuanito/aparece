@@ -41,7 +41,53 @@ export const MENSAJES = {
   elegir: (plan: string) => `Hola Valentino, quiero arrancar con el plan ${plan}`,
   /** «Armar mi plan», el botón del plan Personalizado. */
   personalizado: "Hola Valentino, quiero armar un plan Personalizado para mi negocio",
+  /** «Contanos qué necesitás», la franja de sistemas a medida. */
+  sistema: "Hola Valentino, quiero consultar por un sistema a medida para mi negocio",
+  /** «Contanos qué hacés», debajo de los rubros. */
+  rubro: "Hola Valentino, quiero saber si Aparecé sirve para mi negocio",
 };
+
+/** «¿Para qué negocios sirve?»: los que dan turnos y los que no. Son rubros, no clientes, y son los mismos que
+ * mide la API, con el mismo nombre (RUBROS en api/app/consultas.py; lo controla api/tests/test_rubros.py). Las reservas son
+ * de turnos: nada puede dar a entender que Aparecé vende productos o que tiene carrito. */
+export const PARA_QUIENES: { titulo: string; detalle: string; rubros: string[] }[] = [
+  {
+    titulo: "Si das turnos",
+    detalle:
+      "Tus clientes reservan solos y vos ves todo en tu agenda. También medimos si la IA te nombra cuando buscan en tu zona.",
+    rubros: [
+      "Odontología",
+      "Psicología",
+      "Kinesiología",
+      "Veterinarias",
+      "Estética",
+      "Peluquerías y barberías",
+      "Uñas",
+      "Estudios jurídicos",
+      "Escribanías",
+      "Contadores",
+      "Talleres mecánicos",
+    ],
+  },
+  {
+    titulo: "Si no das turnos",
+    detalle:
+      "Medimos si ChatGPT, Gemini y Claude te nombran cuando alguien busca lo que vendés en tu zona, y te decimos qué mejorar.",
+    rubros: [
+      "Gastronomía",
+      "Ropa",
+      "Accesorios y bijouterie",
+      "Suplementos",
+      "Librerías",
+      "Ópticas",
+      "Florerías",
+      "Petshops",
+      "Gimnasios",
+      "Inmobiliarias",
+      "Alojamiento",
+    ],
+  },
+];
 
 /** El mismo mensaje con la red de origen, si se conoce: «Hola Valentino, vengo de TikTok y quiero…». */
 export function mensajeConOrigen(mensaje: string, red?: string): string {
@@ -83,6 +129,14 @@ const AFUERA_GESTION = PRECIOS_AFUERA["Gestión"];
 const ANUAL_MEDICION = precioAnual(OFERTA_PUBLICA.precio_medicion);
 const ANUAL_GESTION = precioAnual(OFERTA_PUBLICA.precio_gestion);
 
+/** Lo que no es un plan: software a medida. Va aparte porque los planes se pagan por mes y esto se presupuesta una vez.
+ * No lleva importes, plazos ni trabajos anteriores. El informe y el PDF no lo ofrecen. */
+export const SISTEMA_A_MEDIDA = {
+  titulo: "¿Necesitás un sistema a medida?",
+  detalle:
+    "Una integración, un panel o una herramienta para tu negocio. Lo hace Oblicua Labs, el estudio detrás de Aparecé. Es un proyecto aparte de los planes, con su propio presupuesto.",
+};
+
 /** Hasta cuándo son gratis las reservas, que están en beta. Después quedan incluidas en todos los planes. */
 export const BETA_GRATIS_HASTA = "31 de marzo de 2027";
 
@@ -108,9 +162,14 @@ export const NOTA_PLANES = `Mes a mes, sin permanencia. Pagando el año, 12 mese
 /** Preguntas de la portada. Las mismas van en el JSON-LD FAQPage: si cambian, cambian juntas. */
 export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
   {
-    pregunta: "¿Mis pacientes tienen que usar inteligencia artificial?",
+    pregunta: "¿Mis clientes tienen que usar inteligencia artificial?",
     respuesta:
       "No. Con el link o el QR reservan desde cualquier celular, sin bajar nada ni crear una cuenta. La IA es una puerta más.",
+  },
+  {
+    pregunta: "¿Sirve si no doy turnos?",
+    respuesta:
+      "Sí, con el plan Aparecer. Medimos si la IA te nombra cuando buscan lo que vendés en tu zona, te decimos qué mejorar y el primer mes te ordenamos la ficha de Google. Las reservas son para turnos: Aparecé no es una tienda online ni cobra tus productos.",
   },
   {
     pregunta: "¿Qué hago con los turnos que doy por teléfono?",
@@ -128,8 +187,13 @@ export const PREGUNTAS_FRECUENTES: { pregunta: string; respuesta: string }[] = [
       "La seña va directo a tu cuenta de Mercado Pago. Durante la beta, ese cobro todavía no está activo para negocios.",
   },
   {
-    pregunta: "¿Qué datos guardan de mis pacientes?",
+    pregunta: "¿Qué datos guardan de mis clientes?",
     respuesta: "Nombre, teléfono y, si lo quiere dejar, mail. Nunca preguntamos el motivo de la consulta.",
+  },
+  {
+    pregunta: "¿Hacen sistemas a medida?",
+    respuesta:
+      "Sí, aparte de los planes. Los hace Oblicua Labs, el estudio detrás de Aparecé, y cada proyecto tiene su propio presupuesto. El plan Personalizado es otra cosa: nos ocupamos todos los meses de tu ficha, tus reseñas y el contenido de tu web.",
   },
   {
     pregunta: "¿Garantizan que la IA me recomiende?",

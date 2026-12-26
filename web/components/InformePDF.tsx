@@ -14,6 +14,7 @@ import {
   nombreMotor,
   numeroContacto,
   PLAN_PERSONALIZADO,
+  SI_DAS_TURNOS,
   planes,
   precioPrimerMes,
   quienReserva,
@@ -309,7 +310,7 @@ export function InformePDF({ d }: { d: Diagnostico }) {
           <Text style={s.h2}>Evolución del puntaje</Text>
           <Text style={s.parrafo}>
             {evo.length > 1
-              ? `Cada punto es una medición mensual del mismo ${sustantivo(d.rubro).uno}.`
+              ? `Cada punto es una medición mensual ${sustantivo(d.rubro).femenino ? "de la misma" : "del mismo"} ${sustantivo(d.rubro).uno}.`
               : "Es la primera medición: el mes que viene se compara contra esta."}
           </Text>
           {evo.length > 1 && (
@@ -371,6 +372,16 @@ export function InformePDF({ d }: { d: Diagnostico }) {
                     </Text>
                   ) : null}
                   {p.puntos.map((x) => (
+                    <Text key={x} style={{ fontSize: 8.5, color: "#f5f3ff", marginTop: 4, lineHeight: 1.35 }}>
+                      · {x}
+                    </Text>
+                  ))}
+                  {p.siDasTurnos ? (
+                    <Text style={{ fontSize: 8.5, color: "#ffffff", fontFamily: "Helvetica-Bold", marginTop: 6 }}>
+                      {SI_DAS_TURNOS}
+                    </Text>
+                  ) : null}
+                  {(p.siDasTurnos ?? []).map((x) => (
                     <Text key={x} style={{ fontSize: 8.5, color: "#f5f3ff", marginTop: 4, lineHeight: 1.35 }}>
                       · {x}
                     </Text>

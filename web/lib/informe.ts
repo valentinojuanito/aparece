@@ -74,28 +74,44 @@ export function deZona(zona: string): string {
   return /^el\s/i.test(zona) ? `del ${zona.slice(3)}` : `de ${zona}`;
 }
 
-/** Cómo se le dice al negocio según el rubro: a un estudio jurídico no se le dice "local". */
-const SUSTANTIVOS: Record<string, { uno: string; varios: string }> = {
+/** Cómo se le dice al negocio según el rubro: a un estudio jurídico no se le dice "local". Con `femenino`, las
+ * frases concuerdan («una óptica como la tuya», «otras ópticas»). */
+type Sustantivo = { uno: string; varios: string; femenino?: boolean };
+const SUSTANTIVOS: Record<string, Sustantivo> = {
   gastronomia: { uno: "local", varios: "locales" },
   odontologia: { uno: "consultorio", varios: "consultorios" },
   estetica: { uno: "centro", varios: "centros" },
   ropa: { uno: "local", varios: "locales" },
   alojamiento: { uno: "alojamiento", varios: "alojamientos" },
   abogados: { uno: "estudio", varios: "estudios" },
-  // «local» y no «tienda»: las frases que lo usan están en masculino («un local como el tuyo»).
   suplementos: { uno: "local", varios: "locales" },
+  accesorios: { uno: "local", varios: "locales" },
+  opticas: { uno: "óptica", varios: "ópticas", femenino: true },
+  florerias: { uno: "florería", varios: "florerías", femenino: true },
+  petshops: { uno: "local", varios: "locales" },
+  librerias: { uno: "librería", varios: "librerías", femenino: true },
+  peluquerias: { uno: "local", varios: "locales" }, // también son barberías
+  unas: { uno: "salón", varios: "salones" },
+  gimnasios: { uno: "gimnasio", varios: "gimnasios" },
+  psicologia: { uno: "consultorio", varios: "consultorios" },
+  kinesiologia: { uno: "consultorio", varios: "consultorios" },
+  veterinarias: { uno: "veterinaria", varios: "veterinarias", femenino: true },
+  escribanias: { uno: "escribanía", varios: "escribanías", femenino: true },
+  contadores: { uno: "estudio", varios: "estudios" },
+  inmobiliarias: { uno: "inmobiliaria", varios: "inmobiliarias", femenino: true },
+  talleres: { uno: "taller", varios: "talleres" },
 };
 
-export function sustantivo(rubro: string): { uno: string; varios: string } {
+export function sustantivo(rubro: string): Sustantivo {
   return SUSTANTIVOS[rubro] ?? { uno: "negocio", varios: "negocios" };
 }
 
 export function frasePorNivel(nivel: Nivel, zona: string, rubro: string): string {
   const s = sustantivo(rubro);
   if (nivel === "rojo")
-    return `Cuando alguien le pide a la IA un ${s.uno} como el tuyo en ${zona}, casi nunca te nombra: recomienda a otros.`;
+    return `Cuando alguien le pide a la IA ${s.femenino ? "una" : "un"} ${s.uno} como ${s.femenino ? "la tuya" : "el tuyo"} en ${zona}, casi nunca te nombra: recomienda a ${s.femenino ? "otras" : "otros"}.`;
   if (nivel === "amarillo")
-    return `La IA te nombra en algunas respuestas, pero en la mayoría recomienda a otros ${s.varios} ${deZona(zona)}.`;
+    return `La IA te nombra en algunas respuestas, pero en la mayoría recomienda a ${s.femenino ? "otras" : "otros"} ${s.varios} ${deZona(zona)}.`;
   return "La IA te nombra seguido. El trabajo ahora es sostenerlo y subir de puesto en las respuestas.";
 }
 
@@ -104,7 +120,7 @@ function etiquetaDatos(datos: string, rubro: string): string {
     correctos: "La IA da bien tus datos.",
     un_error: "La IA tiene un error en tus datos.",
     varios_errores: "La IA tiene varios errores en tus datos.",
-    no_lo_conoce: `La IA no conoce tu ${sustantivo(rubro).uno} cuando le preguntan por él.`,
+    no_lo_conoce: `La IA no conoce tu ${sustantivo(rubro).uno} cuando le preguntan por ${sustantivo(rubro).femenino ? "ella" : "él"}.`,
   };
   return etiquetas[datos] ?? "";
 }
@@ -163,6 +179,7 @@ export function precioAnual(precio: string): string | null {
 /** `clave`: el nombre del plan en el código, que no cambia (con ella se buscan sus precios de afuera). `nombre`: el que
  * ve el cliente; «Aparecer» es el plan que antes se llamaba «Medición».
  * `condicion`: lo que hay que saber antes de contratar («Mes a mes, sin mínimo»). `anual`: el precio pagando el año.
+ * `siDasTurnos`: los puntos de las reservas, que a un negocio sin turnos no le sirven; van aparte, con SI_DAS_TURNOS.
  * `nota`: lo que el plan no incluye.
  * Los usan el informe, el PDF y la portada: dicen lo mismo en los tres lados. */
 export type Plan = {
@@ -171,20 +188,24 @@ export type Plan = {
   precio: string;
   anual: string | null;
   puntos: string[];
+  siDasTurnos?: string[];
   condicion?: string;
   nota?: string;
 };
 
+/** Lo que encabeza los puntos de las reservas: el plan también es para negocios que no dan turnos. */
+export const SI_DAS_TURNOS = "Y si das turnos:";
+
 /** Cómo se le dice a quien reserva en cada rubro: en un consultorio es un paciente; en el resto, un cliente. */
 export function quienReserva(rubro: string): "paciente" | "cliente" {
-  return rubro === "odontologia" ? "paciente" : "cliente";
+  return ["odontologia", "psicologia", "kinesiologia"].includes(rubro) ? "paciente" : "cliente";
 }
 
 /** En Aparecer la ficha de Google se ordena una sola vez, el primer mes; en Gestión se mantiene todos los meses. */
 const FICHA_PRIMER_MES = "El primer mes te ordenamos la ficha de Google";
 
-/** `quien`: a quién nombran los textos de las reservas. La portada habla de pacientes; el informe, según el rubro. */
-export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): Plan[] {
+/** `quien`: a quién nombran los textos de las reservas. La portada habla de clientes; el informe, según el rubro. */
+export function planes(o: Oferta, quien: "paciente" | "cliente" = "cliente"): Plan[] {
   return [
     {
       clave: "Medición",
@@ -196,6 +217,8 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): P
         "Qué dicen ChatGPT, Gemini y Claude de tu negocio, cada mes",
         "Tu puntaje y 5 recomendaciones concretas",
         FICHA_PRIMER_MES,
+      ],
+      siDasTurnos: [
         "Página de reservas con link y QR",
         "Agenda para vos y tu recepción",
         "Recordatorio por WhatsApp en un toque",
@@ -220,8 +243,9 @@ export function planes(o: Oferta, quien: "paciente" | "cliente" = "paciente"): P
   ];
 }
 
-/** El tercer plan no tiene precio de lista: se arma y se presupuesta con cada negocio, por WhatsApp. Por eso no es un
- * `Plan`: no tiene precio, y las cuentas del primer mes, del año y de afuera no se le aplican.
+/** El tercer plan es para quien quiere que le hagamos todo, dé turnos o no. No es software a medida: eso es un proyecto
+ * aparte (SISTEMA_A_MEDIDA en lib/portada.ts). No tiene precio de lista: se arma y se presupuesta con cada negocio, por
+ * WhatsApp. Por eso no es un `Plan`: no tiene precio, y las cuentas del primer mes, del año y de afuera no se le aplican.
  * `enLugarDelPrecio`: lo que se lee donde los otros planes muestran el precio. Acá no va ningún importe. */
 export type PlanAMedida = {
   clave: "Personalizado";
@@ -235,7 +259,7 @@ export const PLAN_PERSONALIZADO: PlanAMedida = {
   clave: "Personalizado",
   nombre: "Personalizado",
   enLugarDelPrecio: "Lo armamos con vos",
-  paraQuien: "Para negocios que no dan turnos o que quieren que nos ocupemos de todo. El precio lo vemos con vos.",
+  paraQuien: "Para negocios que quieren que nos ocupemos de todo. El precio lo vemos con vos.",
   puntos: [
     "Todo lo de Gestión",
     "Contenido nuevo cada mes para tu web: respuestas a lo que la gente le pregunta a la IA",

@@ -40,7 +40,7 @@ export function Formas() {
           </div>
         }
       >
-        Lo pegás en tu perfil o en una respuesta. Tu paciente elige servicio, día y hora.
+        Lo pegás en tu perfil o en una respuesta. Tu cliente elige servicio, día y hora.
       </Forma>
 
       <Forma
@@ -77,7 +77,7 @@ export function Formas() {
           </div>
         }
       >
-        Lo imprimís y lo dejás en la recepción. El próximo control queda agendado antes de irse.
+        Lo imprimís y lo dejás a la vista. El próximo turno queda agendado antes de irse.
       </Forma>
 
       <Forma

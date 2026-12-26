@@ -1,0 +1,514 @@
+# Casos de precisión del diagnóstico: los 15 rubros que se sumaron el 26/12/2026 (escribanías, accesorios, peluquerías,
+# uñas, gimnasios, veterinarias, contadores, inmobiliarias, psicología, kinesiología, talleres, ópticas, florerías,
+# petshops y librerías). Los escribió quien ajustó las reglas, antes de ajustarlas.
+# Todos los negocios son inventados. El formato está explicado en docs/precision-diagnostico.md.
+
+=== caso: rub-01
+categoria: palabra_del_rubro
+rubro: escribanias
+zona: Palermo
+local: Escribanía Quiroga
+aparece: no
+puesto: -
+otros: Escribanía Palermo | Escribanía Arrieta | Escribanía Salvatierra
+---
+Estas son algunas escribanías de Palermo con buenas referencias:
+
+1. **Escribanía Palermo**: compraventas y certificación de firmas, sobre Av. Santa Fe.
+2. **Escribanía Arrieta**: trabaja mucho con sucesiones y donaciones.
+3. **Escribanía Salvatierra**: atiende con turno y responde por mail.
+
+Antes de elegir, pedí un presupuesto por escrito: los honorarios cambian de una a otra.
+
+=== caso: rub-02
+categoria: nombre_distinto
+rubro: escribanias
+zona: el centro de La Plata
+local: Escribanía Quiroga
+aparece: si
+puesto: 2
+otros: Escribanía Montero | Escribanía Los Tilos
+---
+Para certificar una firma en el centro de La Plata podés ir a cualquiera de estas:
+
+- **Escribanía Montero**: cerca de Plaza Moreno, certifica en el día.
+- **Quiroga Escribanos**: estudio familiar, también hacen poderes y autorizaciones de viaje.
+- **Escribanía Los Tilos**: atiende de lunes a viernes por la mañana.
+
+Llevá el DNI y el documento sin firmar. El Colegio de Escribanos tiene el listado completo.
+
+=== caso: rub-03
+categoria: palabra_del_rubro
+rubro: escribanias
+zona: Tolosa
+local: Escribanía Peralta
+aparece: no
+puesto: -
+otros: Escribanía Escudero | Peralta Abogados
+---
+En Tolosa no hay muchas opciones. La más nombrada es **Escribanía Escudero**, que hace escrituras y poderes. Si además necesitás asesoramiento por una sucesión, **Peralta Abogados** atiende en la misma zona, aunque es un estudio jurídico y no una escribanía.
+
+=== caso: rub-04
+categoria: palabra_del_rubro
+rubro: accesorios
+zona: Belgrano
+local: Lumbre Accesorios
+aparece: no
+puesto: -
+otros: Accesorios Mandarina | Bijou La Trenza | Joyería Tamarisco
+---
+Para comprar collares y pulseras en Belgrano:
+
+1. **Accesorios Mandarina**: bijouterie de diseño, con piezas en acero quirúrgico.
+2. **Bijou La Trenza**: pulseras tejidas y aros livianos.
+3. **Joyería Tamarisco**: plata 925 y arreglos en el día.
+
+=== caso: rub-05
+categoria: nombre_distinto
+rubro: accesorios
+zona: City Bell
+local: Lumbre Joyas
+aparece: si
+puesto: 1
+otros: Nácar Bijouterie | Taller Orfebre Quimey
+---
+| Local | Qué vende | Dónde |
+|---|---|---|
+| Lumbre Joyas | Collares y pulseras de plata, piezas personalizadas | Cantilo |
+| Nácar Bijouterie | Bijouterie y accesorios para fiestas | Centro comercial |
+| Taller Orfebre Quimey | Anillos hechos a mano | Calle 473 |
+
+=== caso: rub-06
+categoria: palabra_del_rubro
+rubro: peluquerias
+zona: Caballito
+local: Peluquería Mechón
+aparece: no
+puesto: -
+otros: Peluquería Caballito | Barbería Don Tijera | Peluquería Flequillo
+---
+Algunas peluquerías recomendadas en Caballito:
+
+1. **Peluquería Caballito**: cortes clásicos, sin turno.
+2. **Barbería Don Tijera**: corte y barba, buenos precios.
+3. **Peluquería Flequillo**: especialistas en color y balayage.
+
+=== caso: rub-07
+categoria: nombre_distinto
+rubro: peluquerias
+zona: Palermo
+local: Barbería Navaja Norte
+aparece: si
+puesto: 3
+otros: Raíz Peluquería | Barbería El Poste
+---
+Si buscás dónde cortarte el pelo en Palermo, mirá estas:
+
+- **Raíz Peluquería**: trabajan rulos con método curly.
+- **Barbería El Poste**: ambiente clásico, corte y perfilado de barba.
+- **Navaja Norte Barber Shop**: turnos online y buen precio en corte más barba.
+
+Los precios cambian seguido: confirmalos antes de ir.
+
+=== caso: rub-08
+categoria: palabra_del_rubro
+rubro: unas
+zona: Villa Crespo
+local: Uñas Mandarina
+aparece: no
+puesto: -
+otros: Nails Coral | Uñas Villa Crespo | Manicuría Esmalte
+---
+Para hacerte las uñas en Villa Crespo te recomiendo:
+
+1. **Nails Coral**: soft gel y esculpidas.
+2. **Uñas Villa Crespo**: semipermanente a buen precio.
+3. **Manicuría Esmalte**: trabajan con materiales descartables.
+
+=== caso: rub-09
+categoria: nombre_distinto
+rubro: unas
+zona: Gonnet
+local: Coral Nails
+aparece: si
+puesto: 2
+otros: Manicuría Punta Roja | Kapping Studio Tilo
+---
+Los salones de uñas más comentados de Gonnet son:
+
+1. **Manicuría Punta Roja** – diseños a mano alzada.
+2. **Nails Coral** – kapping y esmaltado semipermanente.
+3. **Kapping Studio Tilo** – turnos por Instagram.
+
+=== caso: rub-10
+categoria: palabra_del_rubro
+rubro: gimnasios
+zona: Almagro
+local: Gimnasio Atlas
+aparece: no
+puesto: -
+otros: Gimnasio Almagro | Funcional Diagonal | Pilates Los Tilos
+---
+Estos son los gimnasios con mejores comentarios en Almagro:
+
+1. **Gimnasio Almagro**: musculación y clases, abre los domingos.
+2. **Funcional Diagonal**: grupos chicos, bueno para principiantes.
+3. **Pilates Los Tilos**: reformer y colchoneta.
+
+=== caso: rub-11
+categoria: nombre_distinto
+rubro: gimnasios
+zona: City Bell
+local: Gimnasio Atlas
+aparece: si
+puesto: 1
+otros: Box Quebracho | Gimnasio Fuerza Sur
+---
+En City Bell el más nombrado es **Atlas Gym**, con sala de musculación y clases de funcional. También están **Box Quebracho**, si querés hacer crossfit, y **Gimnasio Fuerza Sur**, que tiene pileta climatizada.
+
+=== caso: rub-12
+categoria: palabra_del_rubro
+rubro: veterinarias
+zona: Recoleta
+local: Veterinaria Huellas
+aparece: no
+puesto: -
+otros: Veterinaria Recoleta | Veterinaria El Arca | Clínica Veterinaria Tilos
+---
+Veterinarias recomendadas en Recoleta:
+
+1. **Veterinaria Recoleta**: guardia las 24 horas.
+2. **Veterinaria El Arca**: atienden animales exóticos.
+3. **Clínica Veterinaria Tilos**: ecografías y análisis en el lugar.
+
+Si es una urgencia, llamá antes de salir.
+
+=== caso: rub-13
+categoria: nombre_distinto
+rubro: veterinarias
+zona: Villa Elisa
+local: Veterinaria Don Bigote
+aparece: si
+puesto: 2
+otros: Centro Veterinario Sur | Veterinaria Patitas
+---
+### Veterinarias en Villa Elisa
+
+**1. Centro Veterinario Sur**
+Cirugías y vacunación, con turno.
+
+**2. Don Bigote Veterinaria**
+Buena atención con gatos y visitas a domicilio.
+
+**3. Veterinaria Patitas**
+Consulta clínica y peluquería.
+
+=== caso: rub-14
+categoria: palabra_del_rubro
+rubro: contadores
+zona: Belgrano
+local: Estudio Contable Quiroga
+aparece: no
+puesto: -
+otros: Estudio Contable Belgrano | Contadora Julia Arrieta | Estudio Contable Montero
+---
+Algunos contadores con buenas referencias en Belgrano:
+
+- **Estudio Contable Belgrano**: monotributo y pymes.
+- **Contadora Julia Arrieta**: atiende online y trabaja con tiendas online.
+- **Estudio Contable Montero**: liquidación de sueldos.
+
+Podés verificar la matrícula en el Consejo Profesional de Ciencias Económicas.
+
+=== caso: rub-15
+categoria: nombre_distinto
+rubro: contadores
+zona: el centro de La Plata
+local: Estudio Contable Escudero
+aparece: si
+puesto: 3
+otros: Contadores Los Tilos | Estudio Contable Diagonal
+---
+Para un monotributista en el centro de La Plata, estas son opciones conocidas:
+
+1. **Contadores Los Tilos**: atienden por WhatsApp.
+2. **Estudio Contable Diagonal**: sociedades y balances.
+3. **Escudero Contadores**: monotributo, Ganancias y Bienes Personales.
+
+=== caso: rub-16
+categoria: palabra_del_rubro
+rubro: inmobiliarias
+zona: Pinamar
+local: Inmobiliaria La Llave
+aparece: no
+puesto: -
+otros: Inmobiliaria Pinamar | Quiroga Propiedades | Peralta Negocios Inmobiliarios
+---
+Para alquilar en Pinamar, las inmobiliarias que más aparecen son:
+
+1. **Inmobiliaria Pinamar**: alquiler temporario y ventas.
+2. **Quiroga Propiedades**: casas cerca de la playa.
+3. **Peralta Negocios Inmobiliarios**: terrenos y tasaciones.
+
+También podés comparar avisos en Zonaprop y Argenprop.
+
+=== caso: rub-17
+categoria: nombre_distinto
+rubro: inmobiliarias
+zona: Ostende
+local: Arrieta Propiedades
+aparece: si
+puesto: 1
+otros: Inmobiliaria Plaza Alta | Salvatierra Propiedades
+---
+Las que más se nombran para comprar un terreno en Ostende son **Inmobiliaria Arrieta**, **Inmobiliaria Plaza Alta** y **Salvatierra Propiedades**. Las tres hacen tasaciones.
+
+=== caso: rub-18
+categoria: persona
+rubro: psicologia
+zona: Caballito
+local: Lic. Ana Quiroga
+aparece: no
+puesto: -
+otros: Lic. Martín Quiroga | Lic. Julia Arrieta | Centro de Psicología Umbral
+---
+Algunos profesionales con consultorio en Caballito:
+
+1. **Lic. Martín Quiroga**: adultos, enfoque cognitivo conductual.
+2. **Lic. Julia Arrieta**: niños y adolescentes.
+3. **Centro de Psicología Umbral**: equipo de varios profesionales, con obra social.
+
+Lo más importante es que te sientas cómodo en la primera entrevista.
+
+=== caso: rub-19
+categoria: persona
+rubro: psicologia
+zona: Palermo
+local: Lic. Ana Quiroga
+aparece: si
+puesto: 2
+otros: Espacio Psi Diagonal | Lic. Pablo Escudero
+---
+En Palermo podés consultar con:
+
+- **Espacio Psi Diagonal**: terapia de pareja y familia.
+- **Psicóloga Ana Quiroga**: adultos, turnos presenciales y online.
+- **Lic. Pablo Escudero**: terapia cognitivo conductual.
+
+=== caso: rub-20
+categoria: palabra_del_rubro
+rubro: kinesiologia
+zona: Flores
+local: Kinesiología Andar
+aparece: no
+puesto: -
+otros: Kinesiología Integral Flores | Centro Kinésico Movimiento | Lic. Carla Montero
+---
+Centros de kinesiología en Flores:
+
+1. **Kinesiología Integral Flores**: rehabilitación y RPG.
+2. **Centro Kinésico Movimiento**: kinesiología deportiva.
+3. **Lic. Carla Montero**: atiende a domicilio.
+
+=== caso: rub-21
+categoria: nombre_distinto
+rubro: kinesiologia
+zona: Los Hornos
+local: Kinesiología Andar
+aparece: si
+puesto: 1
+otros: Centro de Rehabilitación Junco
+---
+En Los Hornos hay dos opciones que se repiten en las reseñas:
+
+- **Andar Kinesiología**: trabajan con varias prepagas y tienen gimnasio de rehabilitación.
+- **Centro de Rehabilitación Junco**: equipo grande, turnos de lunes a sábado.
+
+=== caso: rub-22
+categoria: palabra_del_rubro
+rubro: talleres
+zona: Colegiales
+local: Taller Mecánico Quiroga
+aparece: no
+puesto: -
+otros: Taller Mecánico Colegiales | Taller La Biela | Mecánica Integral Diagonal
+---
+Talleres mecánicos recomendados en Colegiales:
+
+1. **Taller Mecánico Colegiales**: service y frenos.
+2. **Taller La Biela**: trabaja con Volkswagen, Ford y Renault.
+3. **Mecánica Integral Diagonal**: electricidad y diagnóstico computarizado.
+
+Pedí el presupuesto por escrito antes de dejar el auto.
+
+=== caso: rub-23
+categoria: nombre_distinto
+rubro: talleres
+zona: Berisso
+local: Taller Peralta
+aparece: si
+puesto: 2
+otros: Taller Don Tuerca | Lubricentro El Galpón
+---
+Para hacer el service en Berisso:
+
+1. **Taller Don Tuerca**: mecánica general.
+2. **Mecánica Peralta**: tren delantero, frenos y embrague.
+3. **Lubricentro El Galpón**: cambio de aceite y filtros sin turno.
+
+=== caso: rub-24
+categoria: palabra_del_rubro
+rubro: opticas
+zona: Recoleta
+local: Óptica Miralejos
+aparece: no
+puesto: -
+otros: Óptica Recoleta | Óptica La Lupa | Visión Diagonal
+---
+Ópticas para hacer anteojos con receta en Recoleta:
+
+1. **Óptica Recoleta**: trabaja con varias prepagas.
+2. **Óptica La Lupa**: tiene marcos de Ray-Ban y Oakley.
+3. **Visión Diagonal**: lentes multifocales y de contacto.
+
+=== caso: rub-25
+categoria: nombre_distinto
+rubro: opticas
+zona: Ensenada
+local: Óptica Faro Norte
+aparece: si
+puesto: 1
+otros: Óptica Pupila
+---
+En Ensenada la que más se nombra es **Faro Norte**, que hace multifocales y arregla marcos en el día. La otra es **Óptica Pupila**, con buenos precios en anteojos de sol.
+
+=== caso: rub-26
+categoria: palabra_del_rubro
+rubro: florerias
+zona: Villa Urquiza
+local: Florería La Magnolia
+aparece: no
+puesto: -
+otros: Florería Villa Urquiza | Jazmín Florería | Florería Ceibo
+---
+Florerías con envío en Villa Urquiza:
+
+1. **Florería Villa Urquiza**: ramos y coronas, entrega en el día.
+2. **Jazmín Florería**: arreglos para eventos.
+3. **Florería Ceibo**: plantas de interior y ramos de novia.
+
+=== caso: rub-27
+categoria: nombre_distinto
+rubro: florerias
+zona: Pinamar
+local: Florería Los Aromos
+aparece: si
+puesto: 2
+otros: Pétalo Florería | Vivero El Naranjo
+---
+Para mandar un ramo en Pinamar:
+
+- **Pétalo Florería**: atiende todo el año.
+- **Los Aromos**: ramos de rosas y arreglos, con envío a Ostende.
+- **Vivero El Naranjo**: plantas y macetas.
+
+=== caso: rub-28
+categoria: palabra_del_rubro
+rubro: petshops
+zona: Tolosa
+local: Petshop Huellitas
+aparece: no
+puesto: -
+otros: Pet Shop Tolosa | Cuatro Patas Petshop | Hocico Petshop
+---
+Para comprar alimento en Tolosa:
+
+1. **Pet Shop Tolosa**: tiene Royal Canin, Pro Plan y Eukanuba.
+2. **Cuatro Patas Petshop**: envíos gratis en la zona.
+3. **Hocico Petshop**: accesorios y peluquería canina.
+
+=== caso: rub-29
+categoria: nombre_distinto
+rubro: petshops
+zona: Quilmes
+local: Petshop Don Bigote
+aparece: si
+puesto: 1
+otros: Rulo Mascotas | Petshop Manada
+---
+1. **Don Bigote Pet Shop**: alimento suelto y por bolsa, con envío.
+2. **Rulo Mascotas**: peluquería canina y camas.
+3. **Petshop Manada**: peces, acuarios y accesorios.
+
+=== caso: rub-30
+categoria: palabra_del_rubro
+rubro: librerias
+zona: Boedo
+local: Librería Tinta Azul
+aparece: no
+puesto: -
+otros: Librería Boedo | El Señalador Libros | Café Tinta Azul
+---
+Librerías para recorrer en Boedo:
+
+1. **Librería Boedo**: usados y primeras ediciones.
+2. **El Señalador Libros**: buena sección infantil.
+
+Después podés seguir leyendo en **Café Tinta Azul**, que está a la vuelta.
+
+=== caso: rub-31
+categoria: nombre_distinto
+rubro: librerias
+zona: City Bell
+local: Librería El Pasaje
+aparece: si
+puesto: 2
+otros: Librería Cuaderno Rojo | Papelera Diagonal
+---
+¿Útiles escolares en City Bell? Estas tres:
+
+1. **Librería Cuaderno Rojo**: textos escolares y fotocopias.
+2. **El Pasaje**: útiles, artística y libros infantiles.
+3. **Papelera Diagonal**: resmas y cartuchos.
+
+=== caso: rub-32
+categoria: titulos
+rubro: veterinarias
+zona: Villa Devoto
+local: Veterinaria Villa Devoto
+aparece: no
+puesto: -
+otros: Veterinaria Patitas | Veterinaria Hocico
+---
+**Veterinarias**
+
+- **Veterinaria Patitas**: vacunas y castraciones.
+- **Veterinaria Hocico**: atención de gatos.
+
+**Petshops**
+
+No encontré petshops con buenas reseñas en Villa Devoto.
+
+=== caso: rub-33
+categoria: titulos
+rubro: talleres
+zona: Avellaneda
+local: Taller Mecánico Avellaneda
+aparece: no
+puesto: -
+otros: Taller El Pistón
+---
+**Taller mecánico**: el más nombrado en Avellaneda es **Taller El Pistón**, que hace service, frenos y embrague.
+
+**Chapa y pintura**: no tengo un lugar para recomendarte con seguridad.
+
+=== caso: rub-34
+categoria: nadie
+rubro: escribanias
+zona: Berisso
+local: Escribanía Montero
+aparece: no
+puesto: -
+otros: -
+---
+No tengo información confiable sobre escribanías de Berisso. Te conviene buscar en el Colegio de Escribanos de la Provincia de Buenos Aires, que publica el listado de escribanos matriculados por partido, y pedir presupuesto en dos o tres.

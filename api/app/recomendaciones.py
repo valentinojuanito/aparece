@@ -23,6 +23,15 @@ ACCIONES = {
     "Colegio de Abogados": ("revisar tus datos en el Colegio de Abogados",
                             "Revisar tus datos en el Colegio de Abogados: dirección, teléfono y especialidades "
                             "iguales a los de Google. La IA lo usa como fuente."),
+    "Colegio de Escribanos": ("revisar tus datos en el Colegio de Escribanos",
+                              "Revisar tus datos en el Colegio de Escribanos: dirección y teléfono iguales a los de "
+                              "Google. La IA lo usa como fuente."),
+    "Consejo de Ciencias Económicas": ("revisar tus datos en el Consejo de Ciencias Económicas",
+                                       "Revisar tus datos en el Consejo Profesional de Ciencias Económicas: dirección "
+                                       "y teléfono iguales a los de Google. La IA lo usa como fuente."),
+    "Portales inmobiliarios": ("completar tu perfil en los portales inmobiliarios",
+                               "Completar el perfil de la inmobiliaria en los portales que cita la IA: nombre, "
+                               "dirección y teléfono iguales a Google."),
     "Directorios": ("revisar los directorios que cita la IA",
                     "Revisar los directorios que cita la IA y dejar nombre, dirección y teléfono iguales a Google."),
     "Web del local": ("sumar preguntas frecuentes a la web",
@@ -43,6 +52,22 @@ EJEMPLOS_RESENAS = {
     "alojamiento": "«cerca de la playa» o «con desayuno»",
     "abogados": "«despido» o «sucesión»",
     "suplementos": "«productos originales» o «buen asesoramiento»",
+    "accesorios": "«collares» o «pulseras personalizadas»",
+    "opticas": "«lentes multifocales» o «anteojos para chicos»",
+    "florerias": "«ramos» o «envío a domicilio»",
+    "petshops": "«alimento para perros» o «peluquería canina»",
+    "librerias": "«útiles escolares» o «libros infantiles»",
+    "peluquerias": "«corte» o «color»",
+    "unas": "«semipermanente» o «uñas esculpidas»",
+    "gimnasios": "«funcional» o «buenos profesores»",
+    "veterinarias": "«gatos» o «atención a domicilio»",
+    "escribanias": "«escritura» o «certificación de firmas»",
+    "contadores": "«monotributo» o «sueldos»",
+    "inmobiliarias": "«alquiler» o «tasación»",
+    "talleres": "«frenos» o «service»",
+    # En salud no se pide que la reseña cuente por qué fue la persona: solo cómo la atendieron.
+    "psicologia": "«buena atención» o «puntualidad»",
+    "kinesiologia": "«buena atención» o «turnos en horario»",
 }
 
 
