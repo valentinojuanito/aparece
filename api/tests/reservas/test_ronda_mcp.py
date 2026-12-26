@@ -69,6 +69,24 @@ def test_la_avenida_la_plata_no_es_la_ciudad(base):
     assert negocios(zona="Av. La Plata") == ["boedo"]
 
 
+@pytest.mark.parametrize("zona, esperados", [
+    ("Mar del Plata", ["mdq"]), ("Mar del Plata, Provincia de Buenos Aires", ["mdq"]), ("Centro, Mar del Plata", []),
+    ("Pinamar, provincia de Buenos Aires", ["pinamar"]), ("Pinamar, Buenos Aires", ["pinamar"]),
+    ("Provincia de Buenos Aires", ["mdq", "pinamar", "platense"]), ("Belgrano, Rosario", []),
+    ("Las Cañitas, CABA", ["palermo"]), ("Palermo Hollywood, CABA", ["palermo"]), ("Barrio Chino, CABA", ["belgrano"]),
+    ("La Plata, Provincia de Buenos Aires", ["platense"]), ("Belgrano o La Plata", ["belgrano", "platense"]),
+])
+def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="La Plata", direccion="Av. San Martín 500", id="platense")
+        A.negocio(s, "Dos", zona="Mar del Plata", direccion="Av. Colón 2000", id="mdq")
+        A.negocio(s, "Tres", zona="Pinamar", direccion="Av. Bunge 100", id="pinamar")
+        A.negocio(s, "Cuatro", zona="CABA", localidad="caba", barrio="palermo", id="palermo")
+        A.negocio(s, "Cinco", zona="CABA", localidad="caba", barrio="belgrano", id="belgrano")
+        s.commit()
+    assert sorted(negocios(zona=zona)) == esperados
+
+
 def test_un_texto_con_solo_signos_no_trae_a_todos(base):
     with sesion() as s:
         A.negocio(s, "T&T Peluquería", zona="La Plata", id="tyt")

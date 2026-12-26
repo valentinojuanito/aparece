@@ -126,11 +126,8 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 
 
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
-_NO_DICEN_DONDE = frozenset(("argentina", "barrio", "zona", "cerca", "toda", "todo", "ciudad", "provincia", "alrededores",
-                             "cualquier", "cualquiera", "lado", "parte", "por", "para", "los",
-                             "las", "del"))
-
-
+_NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrio|zona|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
+                             r"buenos aires)\b(?: (?:de|del)\b)?")
 _LA_AVENIDA = r"\b(?:avenida|avda|av|calle) la plata\b"  # está en CABA: no es la ciudad
 _LA_PROVINCIA = r"(?:provincia|pcia) (?:de )?buenos aires"
 
@@ -148,43 +145,54 @@ def _esta(palabras: str, donde: str) -> bool:
 def _zona_coincide(zona: str, negocio: Negocio) -> bool:
     """La zona se busca en la zona, el barrio y la dirección: «Palermo» encuentra «Av. Santa Fe 3500, Palermo».
 
-    La ciudad se mira entera («La Plata» no es «Mar del Plata») y además de lo otro, no en su lugar: «Belgrano, CABA»
-    no es toda la ciudad. Si se nombran dos ciudades, alcanza con una."""
+    Lo que separan las comas se tiene que cumplir todo («Belgrano, CABA» no es toda la ciudad, y «Belgrano, Rosario» no es
+    el de CABA); de lo que separa una «o» o una «y», alcanza con uno."""
     donde = _sin_signos(_normal(limpiar(" | ".join(filter(None, (
         negocio.zona, listas.nombre_del_barrio(negocio.localidad, negocio.barrio),
         listas.nombre_de_la_localidad(negocio.localidad), negocio.direccion_visible))), 400)))
-    # «Palermo o Belgrano, CABA»: alcanza con uno de los dos barrios. Los signos y las «o» separan.
-    lugares = [_sin_signos(lugar) for lugar in re.split(r"[^\w\s.'’]| (?:o|y|e|u) ", zona)]
-    zona = " ".join(filter(None, lugares))
-    if re.search(_LA_AVENIDA, zona):
+    entera = _sin_signos(zona)
+    provincia = re.search(_LA_PROVINCIA, entera) is not None
+    if entera and not provincia and not re.search(r"\bla plata\b", entera) and _esta(entera, donde):
+        return True
+    partes = []
+    for parte in re.split(r"[^\w\s.'’]", re.sub(_LA_PROVINCIA, " ", zona)):
+        lugares = [_es_ahi(_sin_signos(lugar), donde, negocio) for lugar in re.split(r" (?:o|y|e|u) ", parte)]
+        lugares = [es for es in lugares if es is not None]
+        if lugares:
+            partes.append(any(lugares))
+    if not partes:  # «7 y 50», «...»: así, sueltas, no dicen dónde. La provincia sola es todo menos la Ciudad.
+        return provincia and not _en_la_ciudad("caba", donde)
+    return all(partes)
+
+
+def _en_la_ciudad(ciudad: str, donde: str) -> bool:
+    return re.search(rf"\b(?:{'|'.join(ZONAS[ciudad])})\b", re.sub(_LA_AVENIDA, " ", donde)) is not None
+
+
+def _es_ahi(lugar: str, donde: str, negocio: Negocio) -> bool | None:
+    """¿Está el negocio en ese lugar («belgrano caba»)? None si no nombra ninguno («alrededores», «argentina»)."""
+    nombra = False
+    if re.search(_LA_AVENIDA, lugar):
         if not re.search(_LA_AVENIDA, donde):
             return False
-        lugares = [re.sub(_LA_AVENIDA, " ", lugar) for lugar in lugares]
-        if not "".join(lugares).strip():
-            return True
-    donde = re.sub(_LA_AVENIDA, " ", donde)
-    if zona and _esta(zona, donde) and not re.search(_LA_PROVINCIA, zona):
-        return True
-    ciudades = set()  # las que se nombraron
-    for ciudad, maneras in {**ZONAS, "provincia": (_LA_PROVINCIA,)}.items():
-        for i, lugar in enumerate(lugares):
-            lugares[i], cuantas = re.subn(rf"\b(?:{'|'.join(maneras)})\b", " ", lugar)
-            if cuantas:
-                ciudades.add(ciudad)
-    if ciudades == {"provincia"}:
-        ciudades = {"la plata"}  # la única de la provincia que está en las listas
-    if ciudades and not any(re.search(rf"\b(?:{'|'.join(ZONAS[c])})\b", donde) for c in ciudades & set(ZONAS)):
-        return False
-    quedan = []  # por cada lugar, lo que lo nombra; «Palermo, Buenos Aires» es Palermo
-    for lugar in lugares:
-        palabras = [p for p in re.sub(r"\bbuenos aires\b", " ", lugar).split() if len(p) > 2 and p not in _NO_DICEN_DONDE]
-        if palabras:
-            quedan.append(palabras)
-    if not quedan:  # «7 y 50», «...»: así, sueltas, no dicen dónde
-        return bool(ciudades)
+        lugar, nombra = re.sub(_LA_AVENIDA, " ", lugar), True
+    for ciudad, maneras in ZONAS.items():
+        lugar, cuantas = re.subn(rf"\b(?:{'|'.join(maneras)})\b", " ", lugar)
+        if cuantas:
+            nombra = True
+            if not _en_la_ciudad(ciudad, donde):
+                return False
     apodos = pedido.otros_nombres_de_barrios(negocio.localidad)
-    return any(all(_esta(p, donde) for p in palabras)
-               or (negocio.barrio is not None and apodos.get(" ".join(palabras)) == negocio.barrio) for palabras in quedan)
+    if negocio.barrio and apodos.get(" ".join(lugar.split())) == negocio.barrio:
+        return True
+    lugar = " ".join(_NO_DICEN_DONDE.sub(" ", lugar).split())
+    if negocio.barrio and apodos.get(lugar) == negocio.barrio:
+        return True
+    palabras = [palabra for palabra in lugar.split() if len(palabra) > 2]
+    if not palabras:
+        return True if nombra else None
+    # El lugar tal cual, o sus palabras enteras: «mar» no está en «Martín» ni «Mar del Plata» en «La Plata».
+    return _esta(lugar, donde) or all(re.search(rf"\b{re.escape(palabra)}\b", donde) for palabra in palabras)
 
 
 def buscar_negocios(rubro: object = None, zona: object = None, texto: object = None) -> NegociosEncontrados:

@@ -522,3 +522,30 @@ def test_un_guion_y_en_adelante_despues_de_la_hora(texto, dia, rango):
 ])
 def test_pasado_manana_por_lo_menos_y_los_fines_de_semana(texto, esperados):
     assert _que_dias(texto) == esperados and not leer(texto).dudoso
+
+
+@pytest.mark.parametrize("texto", [
+    "corte no puedo otro día que no sea lunes", "corte no tengo otro día que no sea el lunes",
+    "corte no puedo ningún día menos el lunes", "corte el lunes, si no puedo el martes",
+    "corte menos lunes martes y miércoles", "corte lunes martes y miércoles no puedo",
+    "corte los lunes no puedo, los martes tampoco",
+])
+def test_dos_no_en_la_misma_frase_no_filtran(texto):
+    """Se dan vuelta entre sí: la lista de lo que se lee es corta a propósito, y lo demás se avisa."""
+    leido = leer(texto)
+    assert leido.dudoso and leido.desde is None
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte los martes a partir del 25 de enero", _del(26, 26)), ("corte mañana hasta el viernes", _del(14, 15)),
+    ("corte hoy hasta el viernes", _del(13, 15)), ("corte el jueves hasta el sábado", _del(14, 16)),
+    ("corte de lunes a viernes menos el miércoles", _del(14, 15) + _del(18, 19)),
+])
+def test_un_dia_con_su_desde_o_su_hasta(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso
+
+
+@pytest.mark.parametrize("texto", ["corte mañana 10:30 o 11:30", "corte el lunes 9 hs o 18 hs", "corte mañana 10 a 12 hs o 14 a 16 hs",
+                                   "masaje de 1-2 horas", "masaje de 2-3 hs mañana"])
+def test_dos_horarios_o_una_duracion_no_filtran_por_hora(texto):
+    assert horas(texto) == (None, None) and not leer(texto).dudoso
