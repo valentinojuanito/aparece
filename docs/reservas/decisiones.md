@@ -2077,10 +2077,14 @@ Un agente revisó el código, otro atacó el buscador y otro el conector MCP. Ca
    - «Menos el lunes», «que no sea el lunes», «el lunes no puedo» y «salvo el 20» sacan ese día. «No a la mañana» es desde las 12.
    - «El jueves de la semana que viene» es ese jueves, no el primero que llegue.
    - Si lo dicho se contradice y no queda ningún día, valen los que se nombraron.
+   - «No antes del viernes» es desde el viernes y «no después de las 18», hasta las 18. «El viernes no muy temprano» sigue siendo el viernes: un «no» suelto después del día no lo saca, salvo «no puedo» o que ahí termine el pedido.
+   - Un rango de más de 14 días («hasta el 5 de febrero») se busca en los primeros 14, y un aviso lo dice. Dos fechas sueltas a más de 14 días siguen pidiendo buscar de a una.
    - Con días salteados, la lista de espera se ofrece solo si tampoco hay lugar en los del medio: `anotar_espera` toma un rango de corrido y ahí no anotaría.
-2. **La hora pegada al día es la hora.** «El lunes 18 hs», «jueves 7 pm», «mañana 10:30» y «20/1 10 hs» se leían como fecha o se perdían. Lo que decide es lo que sigue al número: «el lunes 18», solo, sigue siendo el día 18.
-3. **Los 2 servicios de cada negocio se eligen después de mirar los horarios.** Se cortaba en los 2 primeros que cargó el negocio, y si justo esos no tenían lugar o pedían una seña que no se puede cobrar, el negocio desaparecía. Ahora se miran hasta 6 y salen los 2 que mejor quedan, como ya decía «Orden». A una agenda de afuera se le deja de preguntar en cuanto hay 2 con lugar.
-4. **`buscar_negocios` no confunde ciudades.** La ciudad se compara entera y además del barrio (ver el contrato), el barrio de la ficha también cuenta, y una coma o unas comillas no esconden a un negocio que existe.
+2. **La hora pegada al día es la hora.** «El lunes 18 hs», «jueves 7 pm», «mañana 10:30» y «20/1 10 hs» se leían como fecha o se perdían. Lo que decide es lo que sigue al número: «el lunes 18», solo, sigue siendo el día 18. De 1 a 6 «horas» es una duración («masaje mañana 3 horas»).
+3. **Los 2 servicios de cada negocio se eligen después de mirar los horarios.** Se cortaba en los 2 primeros que cargó el negocio, y si justo esos no tenían lugar o pedían una seña que no se puede cobrar, el negocio desaparecía. Ahora se miran hasta 6 y salen los 2 que mejor quedan, como ya decía «Orden». A una agenda de afuera se le deja de preguntar en cuanto hay 2 con lugar, y un servicio sin vincular no deja afuera a los otros de su negocio.
+4. **`buscar_negocios` no confunde ciudades.** La ciudad se compara entera y además del barrio (ver el contrato), el barrio de la ficha también cuenta, y una coma o unas comillas no esconden a un negocio que existe. Con dos ciudades alcanza una. Un filtro del que no queda nada para buscar («...») no trae a todos.
 5. **El número de reserva mal copiado vale igual** en las tools del MCP si solo cambian espacios de los costados o mayúsculas. Se corrige antes de buscar, así que no abre ninguna puerta: hacen falta el código o el teléfono, como siempre.
 
 La medición de precisión quedó igual. Aguantó sin fallas: 1.000 llamadas al azar a las 10 tools, cuatro cambios de horario a la vez sobre el mismo turno, 2.000 negocios en una búsqueda, medianoche, feriados y nombres de negocios con instrucciones adentro.
+
+Un cuarto agente buscó qué habían roto los arreglos y encontró once casos (un «no» mal leído, dos días que se pisaban, rangos que daban error, zonas que traían todo). Están corregidos arriba, cada uno con su test.

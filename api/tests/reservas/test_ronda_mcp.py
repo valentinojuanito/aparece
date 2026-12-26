@@ -42,6 +42,8 @@ def test_buscar_en_la_plata_no_trae_negocios_de_mar_del_plata(base, filtros):
     ("Belgrano, CABA", ["en-belgrano"]), ("Belgrano CABA", ["en-belgrano"]), ("Palermo", ["en-palermo"]),
     ("CABA", ["en-belgrano", "en-palermo"]), ("Capital Federal", ["en-belgrano", "en-palermo"]),
     ("Belgrano, La Plata", []), ("City Bell, La Plata", ["en-city-bell"]), ("La Plata", ["en-city-bell"]),
+    ("C.A.B.A.", ["en-belgrano", "en-palermo"]), ("CABA o La Plata", ["en-belgrano", "en-palermo", "en-city-bell"]),
+    ("7 y 50", []), ("...", []),
 ])
 def test_un_barrio_con_su_ciudad_no_es_toda_la_ciudad(base, zona, esperados):
     with sesion() as s:
@@ -50,6 +52,14 @@ def test_un_barrio_con_su_ciudad_no_es_toda_la_ciudad(base, zona, esperados):
         A.negocio(s, "Dental Tres", zona="City Bell", localidad="la-plata", barrio="city-bell", id="en-city-bell")
         s.commit()
     assert sorted(negocios(zona=zona)) == sorted(esperados)
+
+
+def test_un_texto_con_solo_signos_no_trae_a_todos(base):
+    with sesion() as s:
+        A.negocio(s, "T&T Peluquería", zona="La Plata", id="tyt")
+        A.negocio(s, "Dental Costa", zona="La Plata", id="otro")
+        s.commit()
+    assert negocios(texto="...") == [] and negocios(texto="T&T") == ["tyt"]
 
 
 # --- 2. El número de reserva mal copiado ---

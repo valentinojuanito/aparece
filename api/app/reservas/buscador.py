@@ -214,6 +214,7 @@ class _Busqueda:
     horas: tuple[int, int] | None = None  # minutos del día [desde, hasta): la franja o lo que dijo el texto
     horas_del_texto: bool = False  # la hora salió de «que», no del campo «franja»
     dias: frozenset[date] | None = None  # días salteados que nombró el texto: solo esos
+    se_corto: bool = False  # el texto pidió un rango de más de DIAS_MAXIMOS: se busca en los primeros
 
     @property
     def a_que_hora(self) -> str:
@@ -317,8 +318,9 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
 
     ultimo = _dia(hasta, "hasta")
     primero = _dia(desde, "desde")
-    salteados = None
+    salteados, se_corto = None, False
     if primero is None and ultimo is None:
+        se_corto = leido.se_pidio_hasta is not None
         primero, ultimo = leido.desde, leido.hasta
         salteados = frozenset(leido.dias) if leido.dias else None
         if salteados and (ultimo - primero).days >= DIAS_MAXIMOS:
@@ -350,7 +352,7 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         pedido=pedido, lugares=_lugares(donde) if donde else (() if latitud is not None else leido.lugares),
         punto=None if latitud is None else (latitud, longitud),
         radio=None if latitud is None else (radio or RADIO_POR_DEFECTO_KM),
-        desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados,
+        desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados, se_corto=se_corto,
         precio_maximo=_entero(precio_maximo, "precio_maximo", 1, PRECIO_MAXIMO),
         limite=_entero(limite, "limite", 1, LIMITE_MAXIMO) or LIMITE_POR_DEFECTO, momento=momento)
 
@@ -496,6 +498,10 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
         # mirar no se devuelven, para no tomarlos por servicios sin horarios.
         de_afuera, con_lugar = fuentes.externa(grupo[0].negocio), 0
         vistos = []
+        if de_afuera:
+            # Un servicio sin vincular no se ofrece, y no deja afuera a los otros de su negocio.
+            vinculados = flujo.servicios_vinculados(grupo[0].negocio.id)
+            grupo = [c for c in grupo if c.servicio.id in vinculados or not c.se_puede_reservar] or grupo
         try:
             for candidato in grupo:
                 if de_afuera and con_lugar == SERVICIOS_POR_NEGOCIO:
@@ -758,6 +764,9 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                     esperan[c.negocio.id] = c
 
     avisos = [AVISO_DEMO] if b.pedido.demo else []
+    if b.se_corto:
+        avisos.append(f"Se busca en hasta {DIAS_MAXIMOS} días por vez: acá va hasta el {b.hasta.isoformat()}. Para "
+                      "después de ese día, hay que buscar de nuevo.")
     if b.hasta < b.hoy:
         avisos.append(f"Ese rango ya pasó: hoy es {b.hoy.isoformat()}.")
     elif b.desde > reservable_hasta:

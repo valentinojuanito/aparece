@@ -53,6 +53,7 @@ class Leido:
     hasta: date | None = None
     hora_desde: int | None = None  # minutos desde la medianoche, incluido
     hora_hasta: int | None = None  # sin incluir
+    se_pidio_hasta: date | None = None  # si el rango era de más de 14 días: «hasta» quedó antes
     dias: tuple[date, ...] | None = None  # «el lunes o el jueves»: solo esos días, no los del medio. None: de corrido
 
 
@@ -197,16 +198,18 @@ _MAS_O_MENOS_A_LAS = re.compile(rf" (?:a eso de|alrededor de|como a|mas o menos 
 _A_LAS = re.compile(rf" a (?:las|la) {_HORA} ")
 # Sin «las», con lo que dice que ese número es una hora y no el día del mes: «18 hs», «10:30», «9 de la mañana», «9 y
 # media». Tiene los mismos cuatro grupos que _HORA.
-_HORA_DICHA = (r"(\d{1,2})(?:(?=[:.]\d{2} | (?:hs|horas|hrs|h) | y media | y cuarto | de la (?:manana|tarde|noche) ))"
+# Un número de 1 a 6 con «horas» es una duración: «masaje mañana 3 horas».
+_HORA_DICHA = (r"(?![1-6] (?:hs|horas|hrs|h) (?!de la ))(\d{1,2})(?:(?=[:.]\d{2} | (?:hs|horas|hrs|h) | y media | y cuarto | de la (?:manana|tarde|noche) ))"
                r"(?:[:.](\d{2}))?(?: (?:hs|horas|hrs|h)(?= ))?( y media| y cuarto)?(?: de la (manana|tarde|noche))?")
 _HS_DESDE = re.compile(rf" (?:despues de|a partir de|desde|luego de) {_HORA_DICHA} ")
 _HS_HASTA = re.compile(rf" (?:antes de|hasta) {_HORA_DICHA} ")
 # «el lunes 18 a 20 hs» y «el lunes 18 hs»: la hora va pegada al día. «masaje de 2 horas» o «en 24 hs» son otra cosa.
-_UN_DIA_ANTES = (rf"((?:{'|'.join(_DIAS)}|sabados|domingos)(?: \d{{1,2}})?|hoy|manana|\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?|"
+_UN_DIA_ANTES = (rf"((?:{'|'.join(_DIAS)}|sabados|domingos)(?: \d{{1,2}}| que viene)?|el \d{{1,2}}|finde|fin de semana|hoy|manana|\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?|"
                  rf"de (?:{'|'.join(_MESES)}))")
 _DIA_Y_ENTRE = re.compile(rf" {_UN_DIA_ANTES} {_HORA} (?:a|hasta) {_HORA_DICHA} ")
 _DIA_Y_HORA = re.compile(rf" {_UN_DIA_ANTES} {_HORA_DICHA} ")
-_NO_A_LA_MANANA = re.compile(r" (?:no|menos|que no sea|salvo) (?:a|por|de) la manana ")
+_MENOS_ESA_PARTE = re.compile(r" (?:pero )?(?:no|no puedo|menos|que no sea|salvo) (?:a|por|de) la (manana|tarde|noche) "
+                              r"| (?:a|por|de) la (manana|tarde|noche) no(?: puedo (?!antes |despues |hasta )| $)")
 _PARTES_DEL_DIA = (  # (patrón, desde, hasta), en minutos; se miran en este orden
     (re.compile(r" (?:despues del|pasado el|despues de el) mediodia "), 12 * 60, 18 * 60),
     (re.compile(r" antes del mediodia "), 0, 12 * 60),
@@ -228,6 +231,25 @@ def _minutos(hora: str, minutos: str | None, fraccion: str | None, parte: str | 
     if h < 12 and (parte in ("tarde", "noche") or (parte is None and 1 <= h <= 7)):
         h += 12
     return h * 60 + m
+
+
+# Lo que se dice con «no» se da vuelta antes de leer nada: «no antes del viernes» es desde el viernes y «no después de
+# las 18», hasta las 18. «El lunes no puedo» es «menos el lunes», pero «el lunes no puedo antes de las 18» es el lunes
+# desde las 18, y «el viernes no muy temprano», el viernes.
+_NO = r"(?: pero)? no (?:puedo |podria |puede ser |me sirve )?"
+_NOMBRES_DE_DIA = rf"(?:(?:el|los) )?(?:{'|'.join(_DIAS)}|sabados|domingos)"
+_CON_NO = (
+    (re.compile(rf"{_NO}(?:antes|hasta)(?: del?| el)? mediodia "), " desde las 12 "),
+    (re.compile(rf"{_NO}(?:despues|pasado|desde)(?: del?| el)? mediodia "), " antes del mediodia "),
+    (re.compile(rf"{_NO}(?:antes del|hasta el) "), " desde el "),
+    (re.compile(rf"{_NO}(?:antes de|hasta) "), " desde "),
+    (re.compile(rf"{_NO}(?:despues del|a partir del|desde el) "), " hasta el "),
+    (re.compile(rf"{_NO}(?:despues de|a partir de|desde) "), " hasta "),
+    (re.compile(rf"{_NO}(?:muy |tan )(?:temprano|tarde) "), " "),
+    (re.compile(rf" ({_NOMBRES_DE_DIA}(?:(?: (?:y|o|ni))? {_NOMBRES_DE_DIA})*|hoy|(?<!la )manana)"
+                r" no(?: puedo| podria| me sirven?)? (?=$|(?!(?:antes|despues|a|por|de|hasta|desde|puedo|me|hay|tienen|tenes|"
+                r"tiene|atienden|abren|importa) )(?<=puedo )|(?<=sirve )|(?<=sirven ))"), r" menos \1 "),
+)
 
 
 def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
@@ -276,6 +298,8 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
         acotar(hora, min(hora + 60, MINUTOS_DEL_DIA))
         return " "
 
+    for patron, en_su_lugar in _CON_NO:
+        texto = patron.sub(en_su_lugar, texto)
     # «9 pm», «10pm», «8 p. m.»: es lo mismo que decir «de la noche».
     texto = re.sub(r" (\d{1,2}(?:[:.]\d{2})?) (?:pm|p m) ", r" \1 de la tarde ", texto)
     texto = re.sub(r" (\d{1,2}(?:[:.]\d{2})?) (?:am|a m) ", r" \1 de la manana ", texto)
@@ -290,9 +314,14 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
     texto = _ANTES_DE_LAS.sub(antes_de_las, texto)
     texto = _MAS_O_MENOS_A_LAS.sub(mas_o_menos, texto)
     texto = _A_LAS.sub(a_las, texto)
-    texto, a_la_manana_no = _NO_A_LA_MANANA.subn(" ", texto)
-    if a_la_manana_no:
-        acotar(12 * 60, None)
+
+    def menos_esa_parte(encontrado: re.Match) -> str:
+        parte = encontrado.group(1) or encontrado.group(2)
+        # Sin la tarde quedan dos ratos separados: no se filtra, que es mejor que buscar justo a la tarde.
+        acotar(*{"manana": (12 * 60, None), "noche": (None, 18 * 60), "tarde": (None, None)}[parte])
+        return " "
+
+    texto = _MENOS_ESA_PARTE.sub(menos_esa_parte, texto)
     for patron, a, b in _PARTES_DEL_DIA:
         texto, cuantas = patron.subn(" ", texto)
         if cuantas:
@@ -348,16 +377,24 @@ _NO_SON_FECHAS = frozenset(("1/2", "1/3", "2/3", "1/4", "3/4", "24/7"))
 _DE_UN_DIA_A_OTRO = re.compile(rf" (?:de |desde |los )?({_NOMBRE_DE_DIA})s? (?:a|hasta) ({_NOMBRE_DE_DIA})s? (?!\d)")
 _DIAS_DE_SEMANA = re.compile(r" (?:entre semana|(?:en |los |un )?dias? (?:de semana|habil|habiles)) ")
 # «entre el lunes y el miércoles», «del lunes al miércoles»: los próximos, de corrido.
+# «el jueves de la semana que viene», «la semana que viene de lunes a miércoles»: esos días de esa semana.
+_UNOS_DIAS = (rf"((?:(?:de|del|entre|desde) )?(?:(?:el|los) )?(?:{_NOMBRE_DE_DIA})s?"
+              rf"(?: (?:(?:a|al|y|o|hasta) )?(?:(?:el|los) )?(?:{_NOMBRE_DE_DIA})s?)*)")
+_ESA_SEMANA = (r"(?:(?:de|en|para|durante) )?(?:((?:la )?(?:semana que viene|proxima semana|semana proxima|semana siguiente))|"
+               r"(?:esta|la) semana(?! que| proxima| siguiente))")
+_DIAS_DE_ESA_SEMANA = rf" {_UNOS_DIAS} {_ESA_SEMANA} "
+_ESA_SEMANA_ESOS_DIAS = rf" {_ESA_SEMANA} {_UNOS_DIAS} (?!\d)"
 _ENTRE_DOS_DIAS = (rf" (?:entre (?:el )?({_NOMBRE_DE_DIA}) y (?:el )?|del ({_NOMBRE_DE_DIA}) al )"
                    rf"({_NOMBRE_DE_DIA}) (?!\d)")
 _DESDE_UN_DIA_HASTA_OTRO = re.compile(rf" desde el ({_NOMBRE_DE_DIA}) (?:hasta el|al) ({_NOMBRE_DE_DIA}) (?!\d)")
 # «menos el lunes», «salvo martes y jueves», «no puedo los viernes», «el lunes no puedo».
 _NI_ESE_DIA = re.compile(
     rf" (?:pero )?(?:(?:menos|salvo|excepto|que no sean?|no puedo) (?:el |los )?|no (?:el |los ))(?:{_NOMBRE_DE_DIA})s?"
-    rf"(?:(?: (?:y|o|ni))?(?: (?:el|los))? (?:{_NOMBRE_DE_DIA})s?)* (?!\d)"
-    rf"| (?:(?:el|los) )?(?:{_NOMBRE_DE_DIA})s? no(?: puedo)? ")
+    rf"(?:(?: (?:y|o|ni))?(?: (?:el|los))? (?:{_NOMBRE_DE_DIA})s?)* (?!\d)")
+# «menos hoy», «que no sea mañana».
+_NI_HOY = re.compile(r" (?:pero )?(?:menos|salvo|excepto|que no sea|no puedo|no) (?:para )?(hoy|manana) ")
 # «menos el 20», «salvo el lunes 18».
-_NI_ESA_FECHA = re.compile(rf" (?:menos|salvo|excepto|que no sea|no puedo) el (?:(?:{_NOMBRE_DE_DIA}) )?(\d{{1,2}})"
+_NI_ESA_FECHA = re.compile(rf" (?:pero )?(?:menos|salvo|excepto|que no sea|no puedo|no) el (?:(?:{_NOMBRE_DE_DIA}) )?(\d{{1,2}})"
                            rf"(?:/(\d{{1,2}})| de ({_NOMBRE_DE_MES}))? ")
 # «del 5 al 10», «entre el 18 y el 22», «del 28 de enero al 3 de febrero».
 _UNA_FECHA = rf"(?:(?:{_NOMBRE_DE_DIA}) )?(\d{{1,2}})(?:/(\d{{1,2}})| de ({_NOMBRE_DE_MES}))?"
@@ -370,14 +407,16 @@ _EN_ADELANTE = re.compile(r" (?:en|para) adelante ")
 # «hasta el viernes», «antes del viernes»: de hoy a ese día. «antes», sin él.
 _HASTA_AHI = re.compile(rf" (?:hasta|(antes de)) {_UN_DIA_NOMBRADO}")
 _DIAS_SIN_FECHA = 7  # sin una fecha, se busca en los próximos 7 días (buscador.DIAS_POR_DEFECTO)
+_DIAS_DE_UN_RANGO = 14  # y, si el rango es más largo, en los primeros 14 (buscador.DIAS_MAXIMOS)
 
 
 def _de_corrido(primero: date, ultimo: date) -> list[date]:
     return [primero + timedelta(days=n) for n in range((ultimo - primero).days + 1)]
 
 
-def _los_dias(texto: str, hoy: date) -> tuple[str, list[date]]:
-    """Saca del texto lo que habla de días. Devuelve lo que queda y los días pedidos, en orden y sin repetir."""
+def _los_dias(texto: str, hoy: date) -> tuple[str, list[date], date | None]:
+    """Saca del texto lo que habla de días. Devuelve lo que queda, los días pedidos, en orden y sin repetir, y el último
+    día que se pidió si el rango era más largo de lo que se busca y hubo que cortarlo."""
     dias: list[date] = []
 
     def sacar(patron: str, leer) -> None:
@@ -412,33 +451,50 @@ def _los_dias(texto: str, hoy: date) -> tuple[str, list[date]]:
             menos_fechas.add(fecha)
         return " "
 
+    un_rango_de_fechas = False
+
+    def de_una_fecha_a_otra(encontrado: re.Match) -> list[date] | None:
+        nonlocal un_rango_de_fechas
+        leidos = _de_una_fecha_a_otra(encontrado, hoy)
+        un_rango_de_fechas = un_rango_de_fechas or leidos is not None
+        return leidos
+
+    def ni_hoy(encontrado: re.Match) -> str:
+        menos_fechas.add(hoy + timedelta(days=0 if encontrado.group(1) == "hoy" else 1))
+        return " "
+
+    def de_esa_semana(nombrados: str, la_que_viene: str | None) -> list[date] | None:
+        cuales = [_DIAS[dia] for dia in re.findall(_NOMBRE_DE_DIA, nombrados)]
+        if re.search(r" (?:a|al|hasta) |entre ", nombrados):
+            cuales = _del_uno_al_otro(cuales[0], cuales[-1])
+        primero = hoy + timedelta(days=7 - hoy.weekday()) if la_que_viene else hoy
+        return [d for d in _de_corrido(primero, primero + timedelta(days=6 - primero.weekday())) if d.weekday() in cuales] or None
+
+    texto = _NI_HOY.sub(ni_hoy, texto)
     texto = _DESDE_UN_DIA_HASTA_OTRO.sub(r" del \1 al \2 ", texto)
     texto = _NI_ESE_DIA.sub(ni_ese, _NI_ESA_FECHA.sub(ni_esa_fecha, texto))
+    sacar(_DIAS_DE_ESA_SEMANA, lambda e: de_esa_semana(e.group(1), e.group(2)))
+    sacar(_ESA_SEMANA_ESOS_DIAS, lambda e: de_esa_semana(e.group(2), e.group(1)))
     texto = _DE_UN_DIA_A_OTRO.sub(un_rango, texto)
     texto, de_semana = _DIAS_DE_SEMANA.subn(" ", texto)
     if de_semana:
         solo.update(range(5))
-    sacar(_DE_FECHA_A_FECHA, lambda e: _de_una_fecha_a_otra(e, hoy))
+    sacar(_DE_FECHA_A_FECHA, de_una_fecha_a_otra)
     texto = re.sub(r" (a partir|despues|luego|antes) del ", r" \1 de el ", texto)
     de_ahi_en_mas, hasta_ahi = _DE_AHI_EN_MAS.search(texto), _HASTA_AHI.search(texto)
     texto = _HASTA_AHI.sub(" ", _DE_AHI_EN_MAS.sub(" ", texto))
     texto, en_adelante = _EN_ADELANTE.subn(" ", texto)
-    # «el jueves de la semana que viene» es ese jueves; «el jueves o la semana que viene», las dos cosas.
-    de_esa_semana = re.search(r" semana ", texto) and not re.search(r" o (?:la |en la |para la )?(?:proxima )?semana ", texto)
     sabado = hoy + timedelta(days=(5 - hoy.weekday()) % 7)  # el de esta semana (hoy, si es sábado)
     finde = [hoy, hoy] if hoy.weekday() == 6 else [sabado, sabado + timedelta(days=1)]
     lunes_que_viene = hoy + timedelta(days=7 - hoy.weekday())
 
     def un_dia(cual: int) -> list[date]:
-        if de_esa_semana and dias:
+        if solo:  # «de lunes a viernes y los sábados»: se suma
             solo.add(cual)
             return []
         return [_proximo(hoy, cual)]
 
     def entre_dos_dias(uno: int, otro: int) -> list[date]:
-        if de_esa_semana and dias:
-            solo.update(_del_uno_al_otro(uno, otro))
-            return []
         return _de_corrido(_proximo(hoy, uno), _proximo(hoy, uno) + timedelta(days=(otro - uno) % 7))
 
     # El finde va antes que la semana: «el fin de semana que viene» es un finde, no la semana que viene. «a fin de
@@ -486,7 +542,10 @@ def _los_dias(texto: str, hoy: date) -> tuple[str, list[date]]:
         base = pedidos or _de_corrido(hoy, hoy + timedelta(days=_DIAS_SIN_FECHA - 1))
         quedan = [d for d in base if (not solo or d.weekday() in solo) and d.weekday() not in menos and d not in menos_fechas]
         pedidos = quedan or pedidos  # si se contradicen y no queda ninguno, valen los que se nombraron
-    return texto, pedidos
+    if pedidos and (un_rango_de_fechas or de_ahi_en_mas or hasta_ahi) \
+            and (pedidos[-1] - pedidos[0]).days >= _DIAS_DE_UN_RANGO:
+        return texto, [d for d in pedidos if (d - pedidos[0]).days < _DIAS_DE_UN_RANGO], pedidos[-1]
+    return texto, pedidos, None
 
 
 def _del_uno_al_otro(uno: int, otro: int) -> list[int]:
@@ -502,11 +561,15 @@ def _de_una_fecha_a_otra(encontrado: re.Match, hoy: date) -> list[date] | None:
     """«del 28 de enero al 3 de febrero»: los días de corrido. El mes que falta es el del otro lado."""
     dia_a, mes_a, nombre_a, dia_b, mes_b, nombre_b = encontrado.groups()
     del_comienzo, del_final = _mes(mes_a, nombre_a), _mes(mes_b, nombre_b)
-    primero = _fecha(hoy, int(dia_a), del_comienzo or del_final)
-    ultimo = primero and _fecha(primero, int(dia_b), del_final or del_comienzo)
-    if primero is None or ultimo is None or (ultimo - primero).days > 60:
+    ultimo = _fecha(hoy, int(dia_b), del_final or del_comienzo)  # el que no pasó: el comienzo puede ser de hace unos días
+    if ultimo is None:
         return None
-    return _de_corrido(primero, ultimo)
+    mes = del_comienzo or del_final or (ultimo.month if int(dia_a) <= int(dia_b) else (ultimo.month - 2) % 12 + 1)
+    anio = ultimo.year if mes <= ultimo.month else ultimo.year - 1
+    if not 1 <= mes <= 12 or not _existe(anio, mes, int(dia_a)):
+        return None
+    primero = max(date(anio, mes, int(dia_a)), hoy)
+    return _de_corrido(primero, ultimo) if primero <= ultimo else None
 
 
 def _una(fecha: date | None) -> list[date] | None:
@@ -728,7 +791,7 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     # «esta tarde», «esta noche»: hoy, a esa hora.
     corrido = re.sub(r" esta (manana|tarde|tardecita|noche) ", r" hoy a la \1 ", corrido)
     corrido, hora_desde, hora_hasta = _las_horas(corrido)
-    corrido, dias = _los_dias(corrido, hoy)
+    corrido, dias, se_pidio_hasta = _los_dias(corrido, hoy)
     corrido, lugares = _la_zona(corrido, rechazar=not con_lugar)
     if hora_desde is not None and hora_hasta is not None and hora_desde >= hora_hasta:
         hora_desde, hora_hasta = None, None  # se contradicen: no se filtra por hora
@@ -736,4 +799,4 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     desde, hasta = (dias[0], dias[-1]) if dias else (None, None)
     salteados = tuple(dias) if dias and len(dias) < (hasta - desde).days + 1 else None
     return Leido(que=que, lugares=lugares, desde=desde, hasta=hasta, hora_desde=hora_desde, hora_hasta=hora_hasta,
-                 dias=salteados)
+                 dias=salteados, se_pidio_hasta=se_pidio_hasta)

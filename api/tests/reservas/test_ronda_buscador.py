@@ -106,6 +106,18 @@ def test_a_una_agenda_de_afuera_no_se_le_pregunta_por_mas_servicios_de_los_que_s
     preguntados.clear()
     monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)  # con los horarios que ya se leyeron
     assert len(buscar().opciones) == 2 and len(preguntados) == 2
+    # Uno sin vincular no se pregunta y no deja afuera a los otros de su negocio.
+    preguntados.clear()
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: {list(leidos)[2]})
+    assert [o.servicio.id for o in buscar().opciones] == [list(leidos)[2]] and len(preguntados) == 1
+
+
+def test_un_rango_muy_largo_busca_los_primeros_14_dias_y_avisa(red):
+    r = buscador.buscar_turnos("limpieza dental hasta el 5 de enero")
+    assert (r.hasta - r.desde).days == 13 and any("hasta 14 días por vez" in aviso for aviso in r.avisos)
+    # Con los días en su campo manda el campo: no hay nada que avisar.
+    r = buscador.buscar_turnos("limpieza dental hasta el 5 de enero", desde="2026-12-14", hasta="2026-12-15")
+    assert not any("por vez" in aviso for aviso in r.avisos)
 
 
 # --- 4. Con días salteados, la lista de espera que se ofrece es una que se puede usar ---
