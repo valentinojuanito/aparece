@@ -291,8 +291,11 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
                    r" desde las \1 ", texto)
     # Lo que va pegado al día se escribe como lo demás: «lunes 18 a 20 hs» → «lunes de 18 a 20 hs», «lunes 18 hs» →
     # «lunes a las 18 hs». Así el número no se lee después como el día del mes.
-    texto = _DIA_Y_ENTRE.sub(lambda e: f" {e.group(1)} de{e.group(0)[len(e.group(1)) + 1:]}", texto)
-    texto = _DIA_Y_HORA.sub(lambda e: f" {e.group(1)} a las{e.group(0)[len(e.group(1)) + 1:]}", texto)
+    # «hasta el lunes 18 hs»: la hora es la del final, no una para todos los días. Se busca a cualquier hora.
+    texto = _HASTA_ESE_DIA_A_ESA_HORA.sub(r" \1 ", texto)
+    for _ in range(2):  # dos seguidos comparten el espacio
+        texto = _DIA_Y_ENTRE.sub(lambda e: f" {e.group(1)} de{e.group(0)[len(e.group(1)) + 1:]}", texto)
+        texto = _DIA_Y_HORA.sub(lambda e: f" {e.group(1)} a las{e.group(0)[len(e.group(1)) + 1:]}", texto)
     texto = _ENTRE.sub(entre, texto)  # antes que «desde las»: «desde las 6 hasta las 8» es un rato entero
     texto = _HS_DESDE.sub(desde_las, texto)
     texto = _HS_HASTA.sub(antes_de_las, texto)
@@ -309,16 +312,20 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
     return texto, desde, hasta
 
 
-_HORAS_CON_GUION = re.compile(r"(\bde )?(?<![\d/-])(?:(\d{1,2}(?:[:.]\d{2})?) ?(?:hs|h)? ?[-–] ?(\d{1,2}(?:[:.]\d{2})?) ?(?:horas|hs|h)\b"
+_HORAS_CON_GUION = re.compile(r"(?:\bde )?(?<![\d/-])(?:(\d{1,2}(?:[:.]\d{2})?) ?(?:hs|h)? ?[-–] ?(\d{1,2}(?:[:.]\d{2})?) ?(?:horas|hs|h)\b"
                               r"|(\d{1,2}[:.]\d{2}) ?[-–] ?(\d{1,2}[:.]\d{2})(?![\d/-]))")
 
 
 def _con_guion(encontrado: re.Match) -> str:
-    de, *horas = encontrado.groups()
-    una, otra = filter(None, horas)
-    if una in "123456" and otra in "123456":
+    una, otra = filter(None, encontrado.groups())
+    if {una, otra} <= set("123456"):
         return " "  # «masaje de 1-2 horas»: lo que dura
-    return f"{de or ''}{una} a {otra} hs"
+    return f"de {una} a {otra} hs"
+
+
+_HASTA_ESE_DIA_A_ESA_HORA = re.compile(
+    rf" ((?:hasta|antes del?|desde|a partir del?|despues del?) (?:el )?(?:{'|'.join(_DIAS)}|hoy|manana)(?: que viene)?)"
+    r" (?:a las? \d{1,2}(?:[:.]\d{2})?(?: hs)?|\d{1,2}(?:[:.]\d{2})? hs|\d{1,2}[:.]\d{2}) (?!a |de la )")
 
 
 # «el lunes 9 hs o 18 hs», «mañana 10 a 12 hs o 14 a 16 hs»: dos horarios. No se filtra por hora, que muestra los dos.
@@ -473,8 +480,10 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
                    rf" hasta (?=(?:el )?(?:\d|manana |pasado |{_NOMBRE_DE_DIA}))", r" desde \1 hasta ", texto)
     texto = _DESDE_AL.sub(lambda e: f" desde {e.group(1)} hasta el " if e.group(0).endswith(" al ") else f" desde {e.group(1)} hasta ",
                           texto)
-    o_la_otra = _UNA_COSA_O_LA_OTRA.search(texto) is not None
     un_comienzo, un_final = _DESDE_AHI.search(texto), _HASTA_AHI.search(texto)
+    # «desde el lunes o el martes» también son las dos cosas.
+    o_la_otra = _UNA_COSA_O_LA_OTRA.search(texto) is not None \
+        or (un_comienzo is not None and re.match(r"[oy] (?!hasta |antes )", texto[un_comienzo.end():]) is not None)
     if un_comienzo or un_final:
         texto = _HASTA_AHI.sub(" ", _DESDE_AHI.sub(" ", texto, count=1), count=1)
         con_numero = any(re.search(r"\d|hoy|manana", marca.group(0)) for marca in (un_comienzo, un_final) if marca)
@@ -496,6 +505,13 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
     finde = [hoy, hoy] if hoy.weekday() == 6 else [sabado, sabado + timedelta(days=1)]
     lunes_que_viene = hoy + timedelta(days=7 - hoy.weekday())
 
+    semanas = False
+
+    def una_semana(primero: date, ultimo: date) -> list[date]:
+        nonlocal semanas
+        semanas = True
+        return _de_corrido(primero, ultimo)
+
     def un_dia(cual: int) -> list[date]:
         if solo:  # «de lunes a viernes y los sábados»: se suma
             solo.add(cual)
@@ -510,9 +526,9 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
     # mes» y «para fin de año» no son un finde.
     sacar(r" (?:el |los |este |para el |en el |en los )?(?:findes?|fin(?:es)? de semana)(?: que viene| proximo)? ", lambda _: finde)
     sacar(r" (?:la |de la |para la )?(?:semana que viene|proxima semana|semana proxima|semana siguiente) ",
-          lambda _: _de_corrido(lunes_que_viene, lunes_que_viene + timedelta(days=6)))
+          lambda _: una_semana(lunes_que_viene, lunes_que_viene + timedelta(days=6)))
     sacar(r" (?:en |durante |para )?(?:esta|la) semana ",
-          lambda _: _de_corrido(hoy, hoy + timedelta(days=6 - hoy.weekday())))
+          lambda _: una_semana(hoy, hoy + timedelta(days=6 - hoy.weekday())))
     sacar(r" pasado manana ", lambda _: [hoy + timedelta(days=2)])
     # «hoy miércoles», «mañana jueves»: el nombre repite el día, no suma otro. Si no coincide, no se adivina cuál.
     sacar(rf" (?:para )?hoy ({_NOMBRE_DE_DIA}) ", lambda e: [hoy] if _DIAS[e.group(1)] == hoy.weekday() else None)
@@ -543,8 +559,11 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
         del_rango = _de_corrido(rango[0], ultimo)
         # «los martes a partir del 25» son los martes de ese rango; «el martes o desde el viernes», las dos cosas.
         solo_nombres = nombrados and set(pedidos) == {_proximo(hoy, dia) for dia in nombrados}
-        pedidos = [d for d in del_rango if solo_nombres and not o_la_otra and d.weekday() in nombrados] \
-            or sorted({*pedidos, *del_rango})
+        if semanas and not o_la_otra:  # «la semana que viene, a partir del 20»
+            pedidos = [d for d in pedidos if d in del_rango] or pedidos
+        else:
+            pedidos = [d for d in del_rango if solo_nombres and not o_la_otra and d.weekday() in nombrados] \
+                or sorted({*pedidos, *del_rango})
     elif ademas and pedidos:
         los_que_siguen = _de_corrido(hoy, hoy + timedelta(days=_DIAS_SIN_FECHA - 1))
         pedidos = sorted({*pedidos, *(d for d in los_que_siguen if d.weekday() in solo)})
@@ -572,9 +591,9 @@ def _desde_y_hasta(comienzo: re.Match | None, final: re.Match | None, hoy: date)
     if comienzo:
         primero = _mas(leidos[0][-1], 1) if comienzo.group(1) else leidos[0][0]
     if final:
-        ultimo = _mas(leidos[1][-1], -1 if final.group(1) else 0)
+        ultimo = _mas(leidos[1][0], -1) if final.group(1) else leidos[1][-1]
         if primero and ultimo < primero and not re.search(r"\d", final.group(2)):
-            ultimo = _mas(ultimo, 7)  # «a partir del lunes y hasta el viernes»: el viernes que le sigue
+            ultimo = _mas(ultimo, 7 * ((primero - ultimo).days // 7 + ((primero - ultimo).days % 7 > 0)))  # «a partir del lunes y hasta el viernes»: el viernes que le sigue
     primero = primero or min(hoy, ultimo)
     if ultimo is None:
         ultimo = _mas(primero, _DIAS_SIN_FECHA - 1)
@@ -947,6 +966,7 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
         raise Rechazo(ORDEN)
     # «18-20 hs», «18:00-20:00»: de una hora a la otra.
     crudo = _HORAS_CON_GUION.sub(_con_guion, crudo)
+    crudo = re.sub(r"\bno ?\?", "?", crudo)  # «¿tienen mañana, no?»: es para confirmar
     # Los cortes de la frase sirven para leer los «no»; después se sacan. «p. m.» y «10.30» no son cortes.
     con_cortes = re.sub(r"[,;?!¿¡\n]+|\.(?= [a-z]{2,}|\s*$)", f" {_CORTE} ", crudo.replace(_CORTE, " "))
     con_cortes = _SEPARA.findall(re.sub(r"(\d)(hs|horas|hrs|h)\b", r"\1 hs", con_cortes))

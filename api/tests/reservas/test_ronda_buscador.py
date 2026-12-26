@@ -229,3 +229,35 @@ def test_no_ofrece_lista_de_espera_si_no_se_entendio_que_no_le_sirve(red, monkey
         s.commit()
     r = buscador.buscar_turnos("limpieza dental menos entre semana")
     assert r.entendido.sin_filtrar and r.sin_resultados and r.lista_de_espera == []
+
+
+def test_la_exclusion_y_la_lista_de_espera_con_los_dias_en_su_campo(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Solo lunes", horario=((LUN, "9:00", "20:00"),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza dental menos los lunes", desde="2026-12-15", hasta="2026-12-18")
+    assert r.sin_resultados and [g for g in r.sugerencias if g.filtro == "fechas"] == []
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    r = buscador.buscar_turnos("limpieza dental, no puedo el lunes a la mañana", desde="2026-12-15", hasta="2026-12-15")
+    assert r.lista_de_espera  # el día lo eligió en su campo
+
+
+def test_si_la_agenda_de_afuera_se_corta_despues_no_se_pierde_lo_que_habia(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Con tres", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(3)))
+        s.commit()
+    horarios, vistos = buscador._horarios, []
+
+    def se_corta(candidato, *cuando):
+        vistos.append(candidato)
+        if len(vistos) > 1:
+            raise buscador.AgendaCaida("no contesta")
+        with monkeypatch.context() as m:
+            m.setattr(buscador.fuentes, "externa", lambda negocio: False)
+            return horarios(candidato, *cuando)
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
+    r = buscar()
+    assert len(r.opciones) == 1 and r.omitidos == []

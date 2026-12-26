@@ -154,18 +154,22 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
     provincia = re.search(_LA_PROVINCIA, entera) is not None
     if entera and not provincia and not re.search(r"\bla plata\b", entera) and _esta(entera, donde):
         return True
-    partes, barrios = [], []
+    partes, barrios, ciudades = [], [], []
     for parte in re.split(r"[^\w\s.'’]", re.sub(_LA_PROVINCIA, " ", zona)):
         nombres = [_sin_signos(lugar) for lugar in re.split(r" (?:o|y|e|u) ", parte)]
-        lugares = [es for nombre in nombres if (es := _es_ahi(nombre, donde, negocio)) is not None]
+        lugares = {nombre: es for nombre in nombres if (es := _es_ahi(nombre, donde, negocio)) is not None}
         if lugares:
-            # «Palermo, Belgrano y Recoleta, CABA»: entre barrios, la coma es una «o».
-            (barrios if all(map(pedido.es_un_barrio, nombres)) else partes).append(any(lugares))
-    if barrios:
-        partes.append(any(barrios))
+            # «Palermo, Belgrano y Recoleta, CABA»: entre barrios, o entre ciudades, la coma es una «o».
+            (barrios if all(map(pedido.es_un_barrio, lugares)) else ciudades if all(map(_es_una_ciudad, lugares))
+             else partes).append(any(lugares.values()))
+    partes += [any(varios) for varios in (barrios, ciudades) if varios]
     if provincia and not _nombra_caba(entera) and _en_la_ciudad("caba", donde):
         return False  # «Belgrano, Provincia de Buenos Aires» no es el de la Ciudad
     return all(partes) if partes else provincia  # «7 y 50», «...»: así, sueltas, no dicen dónde
+
+
+def _es_una_ciudad(lugar: str) -> bool:
+    return any(re.fullmatch("|".join(maneras), lugar) for maneras in ZONAS.values())
 
 
 def _nombra_caba(zona: str) -> bool:

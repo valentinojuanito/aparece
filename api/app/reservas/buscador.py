@@ -220,6 +220,7 @@ class _Busqueda:
     dias: frozenset[date] | None = None  # días salteados que nombró el texto: solo esos
     de_la_semana: frozenset[int] = frozenset(range(7))  # los que sirven, también para sugerir otros días
     menos_fechas: frozenset[date] = frozenset()
+    dias_elegidos: bool = False  # los días vinieron en «desde» o «hasta»
     dudoso: bool = False  # el texto dice que algo no le sirve y no se entendió qué: no se filtró por día ni hora
     se_corto: bool = False  # el texto pidió un rango de más de DIAS_MAXIMOS: se busca en los primeros
 
@@ -347,8 +348,9 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         # Los días van en su campo, pero «menos el lunes» sigue valiendo adentro de ese rango.
         todos = [primero + timedelta(days=n) for n in range((ultimo - primero).days + 1)]
         sirven = [d for d in todos if d.weekday() in leido.de_la_semana and d not in leido.menos_fechas]
-        if sirven and len(sirven) < len(todos):
-            salteados, de_la_semana, menos_fechas = frozenset(sirven), leido.de_la_semana, leido.menos_fechas
+        if sirven:
+            de_la_semana, menos_fechas = leido.de_la_semana, leido.menos_fechas
+            salteados = frozenset(sirven) if len(sirven) < len(todos) else None
 
     tramo = categorias.normal(_texto(franja, "franja")) or None
     a_cualquier_hora = tramo == CUALQUIER_HORA
@@ -370,6 +372,7 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         radio=None if latitud is None else (radio or RADIO_POR_DEFECTO_KM),
         desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados, se_corto=se_corto,
         de_la_semana=de_la_semana, menos_fechas=menos_fechas, dudoso=dudoso,
+        dias_elegidos=bool(desde or hasta),
         precio_maximo=_entero(precio_maximo, "precio_maximo", 1, PRECIO_MAXIMO),
         limite=_entero(limite, "limite", 1, LIMITE_MAXIMO) or LIMITE_POR_DEFECTO, momento=momento)
 
@@ -540,6 +543,9 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
                     con_lugar += bool(candidato.en_franja)
         except AgendaCaida:
+            if con_lugar:  # ya había uno para ofrecer: el que no contestó no lo tapa
+                mirados += vistos[:-1]
+                continue
             if omitidos is not None:
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
             continue
@@ -781,7 +787,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
         esperan: dict[str, _Candidato] = {}
         # Como anotar_espera: solo para días en los que se puede anotar (ni pasados ni más allá de lo que se reserva)...
         # ...y no si dijo que un día del medio no le sirve: la lista toma el rango entero y le ofrecería justo ese.
-        descarto = b.dudoso or (b.dias is not None and (len(b.de_la_semana) < 7 or bool(b.menos_fechas)))
+        descarto = (b.dudoso and not b.dias_elegidos) or (b.dias is not None and (len(b.de_la_semana) < 7 or bool(b.menos_fechas)))
         if sin_resultados and not descarto and b.hoy <= b.hasta <= reservable_hasta:
             for c in mirados:
                 # ...y solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.

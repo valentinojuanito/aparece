@@ -2089,4 +2089,4 @@ Un agente revisó el código, otro atacó el buscador y otro el conector MCP. Ca
 
 La medición de precisión quedó igual. Aguantó sin fallas: 1.000 llamadas al azar a las 10 tools, cuatro cambios de horario a la vez sobre el mismo turno, 2.000 negocios en una búsqueda, medianoche, feriados y nombres de negocios con instrucciones adentro.
 
-Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros cuarenta y uno en las cuatro pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.
+Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros cincuenta y tres en las cinco pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.

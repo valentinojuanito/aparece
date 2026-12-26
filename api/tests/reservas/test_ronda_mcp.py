@@ -75,6 +75,7 @@ def test_la_avenida_la_plata_no_es_la_ciudad(base):
     ("Provincia de Buenos Aires", ["mdq", "pinamar", "platense"]), ("Belgrano, Rosario", []),
     ("Las Cañitas, CABA", ["palermo"]), ("Palermo Hollywood, CABA", ["palermo"]), ("Barrio Chino, CABA", ["belgrano"]),
     ("La Plata, Provincia de Buenos Aires", ["platense"]), ("Belgrano o La Plata", ["belgrano", "platense"]),
+    ("CABA, La Plata", ["belgrano", "palermo", "platense"]), ("Palermo, Belgrano o alrededores", ["belgrano", "palermo"]),
     ("Belgrano, Provincia de Buenos Aires", []), ("Palermo, Belgrano y Recoleta, CABA", ["belgrano", "palermo"]),
 ])
 def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):

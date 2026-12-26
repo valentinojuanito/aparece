@@ -572,3 +572,19 @@ def test_dos_horarios_a_la_manana():
 ])
 def test_un_no_de_un_solo_dia_de_varios_se_avisa(texto):
     assert leer(texto).dudoso and leer(texto).desde is None
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte desde el lunes 25 hasta el viernes", _del(25, 29)), ("corte la semana que viene a partir del 20", _del(20, 24)),
+    ("corte la semana que viene hasta el 20", _del(18, 20)), ("corte esta semana a partir del viernes", _del(15, 17)),
+    ("corte a partir del lunes o martes", _del(18, 24)), ("corte antes de la semana que viene", _del(13, 17)),
+    ("corte mañana 10 hs, viernes 18 hs", _del(14, 15)), ("corte lunes 18 hs, martes 10 hs", _del(18, 19)),
+    ("corte tienen turno mañana no?", _del(14, 14)), ("corte hasta el lunes 18 hs", _del(13, 18)),
+])
+def test_rangos_con_semana_con_o_y_con_hora(texto, esperados):
+    assert _que_dias(texto) == esperados and horas(texto) == (None, None) and not leer(texto).dudoso
+
+
+def test_de_doce_a_tres_no_es_una_duracion():
+    assert horas("corte el lunes 12-16 hs") == (h(12), h(16))
+    assert horas("corte mañana 12-3 hs") == (h(12), h(15))
