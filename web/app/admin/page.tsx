@@ -111,10 +111,17 @@ export default function Inicio() {
                 onChange={cambiar("rubro")}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 focus:border-marca focus:outline-none"
               >
-                {rubros.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.nombre}
-                  </option>
+                {[...new Set(rubros.map((r) => r.grupo ?? "Rubros"))].map((grupo) => (
+                  <optgroup key={grupo} label={grupo}>
+                    {rubros
+                      .filter((r) => (r.grupo ?? "Rubros") === grupo)
+                      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.nombre}
+                        </option>
+                      ))}
+                  </optgroup>
                 ))}
               </select>
             </label>

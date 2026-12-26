@@ -34,6 +34,7 @@ No:
 
 - no lo nombra;
 - nombra a otro negocio que solo comparte con el local una palabra del rubro: «Suplementos Fitness City Bell» y «Fitness Store» no son «Fitness Lumen Protein», ni «Nails Bar» es «Nails Studio Alba». Esas palabras («Fitness», «Sport», «Nutrition», «Nails», «Moda», «Implantes», «Legal» y las demás de `DE_RUBRO` en `nombres.py`) son parte del nombre, pero una sola no alcanza. Sí alcanza una palabra propia de 5 letras o más («Lumen»), dos palabras seguidas del nombre («Fitness Lumen», «Sport Nutrition» por «Sport Nutrition Center») o el nombre entero;
+- nombra a otro negocio del mismo oficio, o solo el oficio: «Escribanía Palermo» y «Escribanía» no son «Escribanía Quiroga», ni «Peralta Abogados» es «Escribanía Peralta», ni «Café Tinta Azul» es «Librería Tinta Azul». Las palabras de cada oficio están en `OFICIOS` (`nombres.py`) y valen una por otra: «Quiroga Escribanos» sí es «Escribanía Quiroga», «Atlas Gym» es «Gimnasio Atlas» y «Los Aromos» es «Florería Los Aromos». Solo se usan si el local es de uno de esos oficios: en «Café La Joya» o «Dra. Flores» son un nombre como cualquier otro;
 - lo nombra para desaconsejarlo («yo lo esquivaría», una cruz ❌ adelante), o para decir que cerró, que no existe, que no tiene información, que no pudo verificarlo o que no puede opinar sobre él;
 - lo nombra, pero dice que no tiene reseñas, que no hay reseñas u opiniones verificadas o que no encontró opiniones suficientes para recomendarlo («lo mencionan en foros, pero no hay reseñas verificadas»). Tener pocas no es no tener («no tantas reseñas» sigue contando), «no encontré reseñas malas» es un elogio, y «no tengo datos para ordenarlos» habla del orden de una lista, no de un negocio;
 - repite su nombre en una pregunta («¿Te referís a…?») o lo deja fuera de la lista («no figura entre…»);
@@ -86,7 +87,7 @@ otros: Bodegón Don Ramón | La Tostadora | Bar Tilo
 - `opcionales` (si hace falta): nombres que da igual si salen o no.
 - `nota` (si hace falta): por qué el caso es discutible.
 
-Hay siete tandas, 469 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad. La sexta (`casos-9-parecidos.txt`, 10) sale de un error visto en una corrida real: negocios que comparten una palabra del rubro con el local, y el local escrito todo junto. La escribió quien ajustó las reglas, así que sus 3 casos apartados también están mirados. La séptima (`casos-10-casi-iguales.txt`, 20) sale de la ronda del 25/12/2026: otro negocio que se llama casi igual que el local, con una letra de diferencia, y nombres mal escritos que sí son el local. También la escribió quien ajustó las reglas: sus 6 apartados están mirados.
+Hay nueve tandas, 548 casos. La primera (archivos 1 a 4, 159 casos) la escribió quien ajustó las reglas. La segunda (`casos-5-ronda2.txt`, 90), la tercera (`casos-6-ronda3.txt`, 80) y la cuarta (`casos-7-ronda4.txt`, 80) las escribió otro autor que no vio el código ni los casos anteriores, para medir sobre respuestas que las reglas no conocían. La quinta (`casos-8-suplementos.txt`, 30) es del rubro Suplementos: también la escribió un autor que no vio el código, con tiendas inventadas y las marcas de verdad. La sexta (`casos-9-parecidos.txt`, 10) sale de un error visto en una corrida real: negocios que comparten una palabra del rubro con el local, y el local escrito todo junto. La escribió quien ajustó las reglas, así que sus 3 casos apartados también están mirados. La séptima (`casos-10-casi-iguales.txt`, 20) sale de la ronda del 25/12/2026: otro negocio que se llama casi igual que el local, con una letra de diferencia, y nombres mal escritos que sí son el local. También la escribió quien ajustó las reglas: sus 6 apartados están mirados. La octava (`casos-11-rubros.txt`, 34) y la novena (`casos-12-rubros-a-ciegas.txt`, 45, tres por rubro) son de los 15 rubros que se sumaron el 26/12/2026: la octava la escribió quien ajustó las reglas; la novena, otro autor que no vio el código ni la octava. De las dos ya se miraron todos los errores, también los de su apartado.
 
 **El 30 % apartado.** Tres de cada diez casos no se miran al ajustar las reglas: sirven para saber si lo ajustado vale para casos nuevos. Cuáles son sale del nombre del caso (`sha256(nombre) % 10 < 3`), así nadie los elige a mano. Hoy los únicos que nadie miró son los 22 apartados de la cuarta tanda y los 6 de la de suplementos: el apartado de las tres primeras (105 casos) se miró y se corrigió el 24/12/2026, cuando ya había una tanda nueva con qué medir.
 
@@ -98,21 +99,24 @@ python scripts/medir_precision.py                     # los números
 python scripts/medir_precision.py --ajuste --detalle  # solo el 70 % de ajuste, con cada caso que sale mal
 python scripts/medir_precision.py --casos r4-         # solo la cuarta tanda
 python scripts/medir_precision.py --casos sup-        # solo la de suplementos
+python scripts/medir_precision.py --casos cie-        # solo la de los rubros nuevos escrita a ciegas
 python scripts/medir_precision.py --detalle-apartado  # también el detalle del 30 %: recién al final
 ```
 
 ### Cómo anda hoy
 
-Sin IA, sobre los 469 casos (en 242 el local aparece y en 227 no; 882 competidores esperados):
+Sin IA, sobre los 548 casos (en 280 el local aparece y en 268 no; 1056 competidores esperados):
 
 | | Ahora |
 |---|---|
-| Falsos «aparecés» | 0 de 227 |
-| Falsos «no aparecés» | 0 de 242 |
-| Puesto equivocado | 2 de 242 |
+| Falsos «aparecés» | 0 de 268 |
+| Falsos «no aparecés» | 0 de 280 |
+| Puesto equivocado | 2 de 280 |
 | Competidores inventados | 6 (en 4 respuestas) |
-| Competidores que faltan | 8 de 882 |
-| Respuestas sin ningún error | 458 de 469 |
+| Competidores que faltan | 8 de 1056 |
+| Respuestas sin ningún error | 537 de 548 |
+
+Los 469 casos de los siete rubros de antes dan exactamente lo mismo, uno por uno, que antes de sumar los 15 rubros nuevos (comparado el 26/12/2026: si aparece, puesto y lista de competidores).
 
 Los 20 de la séptima tanda salen todos bien; con la comparación de nombres de antes daban 12 falsos «aparecés» de 13, un puesto equivocado de 7 y 13 competidores que faltaban de 46 (el negocio de nombre casi igual, que se tomaba por el local), y solo 7 salían sin errores. Los otros 449 dan lo mismo que antes de ese arreglo.
 
@@ -159,6 +163,19 @@ Las dos últimas columnas son casi iguales: los arreglos hechos mirando otros ca
 
 Casi todos los inventados eran marcas y productos contados como locales, y por eso también se corrían los puestos. Se miraron los 24 casos de su parte de ajuste y hoy dan 24 de 24. Los 6 de su apartado no se miraron: pasaron de 1 puesto equivocado, 9 inventados (en 3 respuestas), 2 que faltan de 12 y 3 sin errores, a ningún puesto equivocado, ningún inventado, 2 que faltan y 5 de 6 sin errores. Son 6 casos: sirve para ver que las reglas de marcas valen para respuestas que nadie miró, no para dar un porcentaje.
 
+**Los 15 rubros nuevos (26/12/2026).** 45 respuestas a ciegas, tres por rubro (23 en que el local aparece y 22 en que no; 96 competidores esperados):
+
+| | `main` | La rama, antes de mirarlas | Ahora |
+|---|---|---|---|
+| Falsos «aparecés» | 3 de 22 | 1 de 22 | 0 de 22 |
+| Falsos «no aparecés» | 5 de 23 | 1 de 23 | 0 de 23 |
+| Puesto equivocado | 2 de 23 | 0 de 23 | 0 de 23 |
+| Competidores inventados | 23 (en 15 respuestas) | 14 (en 9) | 0 |
+| Competidores que faltan | 1 de 96 | 1 de 96 | 0 de 96 |
+| Respuestas sin ningún error | 27 de 45 | 35 de 45 | 45 de 45 |
+
+La columna que dice cuánto se equivoca con respuestas nuevas es la del medio; la última es optimista, porque los diez casos con error se miraron para corregirlos. Los inventados eran trámites, impuestos y tratamientos («Impuesto de Sellos», «Terapia Sistémica»), instituciones y una marca de alimento. Los 34 de la octava tanda, que se escribió antes de ajustar, daban 11 falsos «aparecés» de 19 y 8 falsos «no aparecés» de 15 en `main`, y hoy salen todos bien. Son respuestas de ejemplo: falta medir estos rubros con IA de verdad.
+
 **Tandas anteriores.** La tercera, entera y a ciegas (80 respuestas): falsos «aparecés» 13 → 3 de 40, puesto equivocado 16 → 6 de 40, competidores que faltan 68 → 5 de 152, sin errores 26 → 54 de 80; los competidores inventados subieron de 33 a 52 (platos, marcas y servicios con mayúscula), y eso se ajustó después con su 70 %. El apartado de las tres primeras tandas (105 respuestas) pasó de 32 a 89 sin errores con la lectura nueva sin que nadie lo mirara; después se miró en dos veces (primero dos falsos «aparecés», `r2-019` y `r2-020`; el 24/12/2026, el resto) y hoy da 103 de 105.
 
 ### Lo que todavía sale mal
@@ -197,7 +214,7 @@ python scripts/medir_precision_ia.py --detalle              # después, si quer�
 
 Antes de gastar muestra cuántas llamadas va a hacer (una por caso) y el costo máximo estimado, y espera que escribas «si». Cualquier otra respuesta corta sin llamar a nadie.
 
-Cuánto cuesta: como máximo unos US$ 0,15 el apartado (136 llamadas) y US$ 0,48 todos los casos (449 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
+Cuánto cuesta: como máximo unos US$ 0,18 el apartado (165 llamadas) y US$ 0,59 todos los casos (548 llamadas), con Claude Haiku 5.5 a los precios de diciembre de 2026. Lo más probable es que salga bastante menos. La cuenta es para arriba (cobra el tope de salida de cada llamada, que casi nunca se usa, y multiplica por dos); lo que se gastó de verdad se ve en la consola de Anthropic, en Usage.
 
 Cómo leer el resultado. Salen dos tablas sobre los mismos casos: «con IA» y «sin IA (lo que corre en CI)».
 

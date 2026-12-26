@@ -74,28 +74,44 @@ export function deZona(zona: string): string {
   return /^el\s/i.test(zona) ? `del ${zona.slice(3)}` : `de ${zona}`;
 }
 
-/** Cómo se le dice al negocio según el rubro: a un estudio jurídico no se le dice "local". */
-const SUSTANTIVOS: Record<string, { uno: string; varios: string }> = {
+/** Cómo se le dice al negocio según el rubro: a un estudio jurídico no se le dice "local". Con `femenino`, las
+ * frases concuerdan («una óptica como la tuya», «otras ópticas»). */
+type Sustantivo = { uno: string; varios: string; femenino?: boolean };
+const SUSTANTIVOS: Record<string, Sustantivo> = {
   gastronomia: { uno: "local", varios: "locales" },
   odontologia: { uno: "consultorio", varios: "consultorios" },
   estetica: { uno: "centro", varios: "centros" },
   ropa: { uno: "local", varios: "locales" },
   alojamiento: { uno: "alojamiento", varios: "alojamientos" },
   abogados: { uno: "estudio", varios: "estudios" },
-  // «local» y no «tienda»: las frases que lo usan están en masculino («un local como el tuyo»).
   suplementos: { uno: "local", varios: "locales" },
+  accesorios: { uno: "local", varios: "locales" },
+  opticas: { uno: "óptica", varios: "ópticas", femenino: true },
+  florerias: { uno: "florería", varios: "florerías", femenino: true },
+  petshops: { uno: "local", varios: "locales" },
+  librerias: { uno: "librería", varios: "librerías", femenino: true },
+  peluquerias: { uno: "local", varios: "locales" }, // también son barberías
+  unas: { uno: "salón", varios: "salones" },
+  gimnasios: { uno: "gimnasio", varios: "gimnasios" },
+  psicologia: { uno: "consultorio", varios: "consultorios" },
+  kinesiologia: { uno: "consultorio", varios: "consultorios" },
+  veterinarias: { uno: "veterinaria", varios: "veterinarias", femenino: true },
+  escribanias: { uno: "escribanía", varios: "escribanías", femenino: true },
+  contadores: { uno: "estudio", varios: "estudios" },
+  inmobiliarias: { uno: "inmobiliaria", varios: "inmobiliarias", femenino: true },
+  talleres: { uno: "taller", varios: "talleres" },
 };
 
-export function sustantivo(rubro: string): { uno: string; varios: string } {
+export function sustantivo(rubro: string): Sustantivo {
   return SUSTANTIVOS[rubro] ?? { uno: "negocio", varios: "negocios" };
 }
 
 export function frasePorNivel(nivel: Nivel, zona: string, rubro: string): string {
   const s = sustantivo(rubro);
   if (nivel === "rojo")
-    return `Cuando alguien le pide a la IA un ${s.uno} como el tuyo en ${zona}, casi nunca te nombra: recomienda a otros.`;
+    return `Cuando alguien le pide a la IA ${s.femenino ? "una" : "un"} ${s.uno} como ${s.femenino ? "la tuya" : "el tuyo"} en ${zona}, casi nunca te nombra: recomienda a ${s.femenino ? "otras" : "otros"}.`;
   if (nivel === "amarillo")
-    return `La IA te nombra en algunas respuestas, pero en la mayoría recomienda a otros ${s.varios} ${deZona(zona)}.`;
+    return `La IA te nombra en algunas respuestas, pero en la mayoría recomienda a ${s.femenino ? "otras" : "otros"} ${s.varios} ${deZona(zona)}.`;
   return "La IA te nombra seguido. El trabajo ahora es sostenerlo y subir de puesto en las respuestas.";
 }
 
@@ -104,7 +120,7 @@ function etiquetaDatos(datos: string, rubro: string): string {
     correctos: "La IA da bien tus datos.",
     un_error: "La IA tiene un error en tus datos.",
     varios_errores: "La IA tiene varios errores en tus datos.",
-    no_lo_conoce: `La IA no conoce tu ${sustantivo(rubro).uno} cuando le preguntan por él.`,
+    no_lo_conoce: `La IA no conoce tu ${sustantivo(rubro).uno} cuando le preguntan por ${sustantivo(rubro).femenino ? "ella" : "él"}.`,
   };
   return etiquetas[datos] ?? "";
 }
@@ -177,7 +193,7 @@ export type Plan = {
 
 /** Cómo se le dice a quien reserva en cada rubro: en un consultorio es un paciente; en el resto, un cliente. */
 export function quienReserva(rubro: string): "paciente" | "cliente" {
-  return rubro === "odontologia" ? "paciente" : "cliente";
+  return ["odontologia", "psicologia", "kinesiologia"].includes(rubro) ? "paciente" : "cliente";
 }
 
 /** En Aparecer la ficha de Google se ordena una sola vez, el primer mes; en Gestión se mantiene todos los meses. */

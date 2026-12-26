@@ -189,7 +189,7 @@ def listar_motores() -> list[dict]:
 @app.get("/api/rubros", dependencies=[Depends(requiere_clave)])
 def listar_rubros() -> list[dict]:
     return [
-        {"id": rid, "nombre": r["nombre"], "consultas": consultas_para(rid, "{zona}", "[local]")}
+        {"id": rid, "nombre": r["nombre"], "grupo": r["grupo"], "consultas": consultas_para(rid, "{zona}", "[local]")}
         for rid, r in RUBROS.items()
     ]
 

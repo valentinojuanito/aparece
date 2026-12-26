@@ -104,6 +104,9 @@ _TIPOS_FUENTE = [
     (("mercadolibre",), "Mercado Libre"),
     (("linkedin",), "LinkedIn"),
     (("calp.org.ar", "cpacf.org.ar", "colproba", "colegiodeabogados", "colegioabogados"), "Colegio de Abogados"),
+    (("colegio-escribanos", "colegioescribanos", "colegiodeescribanos", "colescba"), "Colegio de Escribanos"),
+    (("consejo.org.ar", "cpba.com.ar"), "Consejo de Ciencias Económicas"),
+    (("zonaprop", "argenprop", "properati"), "Portales inmobiliarios"),
     (("paginasamarillas", "guiadeabogados", "abogados.com.ar", "doctoralia", "topdoctors"), "Directorios"),
 ]
 

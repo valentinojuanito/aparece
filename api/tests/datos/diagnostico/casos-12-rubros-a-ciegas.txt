@@ -1,0 +1,874 @@
+# Casos de los 15 rubros nuevos (escribanías a librerías), tres por rubro. 26/12/2026.
+# Los escribió un autor que no vio las reglas de lectura ni el código, para medir a ciegas.
+# Los negocios y las personas son inventados; las marcas, los portales y las instituciones, no.
+
+=== caso: cie-01
+categoria: nombre_variantes
+rubro: escribanias
+zona: City Bell
+local: Escribanía Marcela Quiroga Paz
+aparece: si
+puesto: 2
+otros: Escribanía Bustillo Rey | Escribanía Nocetti & Nocetti
+---
+Para escriturar una casa en City Bell podés consultar en estas escribanías:
+
+1. **Escribanía Bustillo Rey** – Cantilo entre 5 y 6. Compraventas, hipotecas y donaciones. Atiende de lunes a viernes de 9 a 15.
+2. **Esc. Marcela Quiroga Paz** – 473 bis y 14 C. Escrituras, poderes y certificación de firmas; pasa presupuesto por mail.
+3. **Escribanía Nocetti & Nocetti** – Camino Centenario al 4200. Trabaja mucho con créditos del Banco Provincia.
+
+**Antes de elegir, tené en cuenta:**
+- En una compraventa, lo habitual es que el escribano lo elija el comprador.
+- Podés verificar el registro en el Colegio de Escribanos de la Provincia de Buenos Aires.
+- Pedí el detalle de honorarios, aportes, sellos e ITI por separado.
+
+¿Querés que te estime los gastos de escritura? Pasame el valor de la propiedad.
+
+=== caso: cie-02
+categoria: nombre_parecido
+rubro: escribanias
+zona: Caballito
+local: Escribanía Andrés Larralde
+aparece: no
+puesto: -
+otros: Escribanía Lucía Larralde | Escribanía Vedoya Funes | Escribanía Parque Rivadavia
+---
+Estas son algunas escribanías de Caballito que hacen certificación de firmas y autorizaciones de viaje para menores:
+
+| Escribanía | Dirección | Turno previo | Trámites |
+|---|---|---|---|
+| Escribanía Lucía Larralde | Av. Pedro Goyena 1100 | Sí | Autorizaciones de viaje, poderes |
+| Escribanía Vedoya Funes | Rojas 200 | No | Certificación de firmas, actas |
+| Escribanía Parque Rivadavia | Av. Rivadavia 4800 | Sí | Escrituras, testamentos |
+
+Para la autorización de viaje llevá DNI de los dos padres, DNI del menor y partida de nacimiento. El costo ronda entre $40.000 y $70.000 según la urgencia.
+
+=== caso: cie-03
+categoria: nadie
+rubro: escribanias
+zona: Recoleta
+local: Escribanía Tezanos Villar
+aparece: no
+puesto: -
+otros: -
+---
+## Cómo elegir una escribanía en Recoleta
+
+No tengo una escribanía puntual para recomendarte, pero sí algunos criterios que ayudan:
+
+### 1. Verificá la matrícula
+En el sitio del Colegio de Escribanos de la Ciudad de Buenos Aires hay un buscador por apellido, por barrio y por número de registro.
+
+### 2. Pedí dos o tres presupuestos
+Los honorarios de una **Escritura Traslativa de Dominio** suelen ir del 1 % al 2 % más IVA. Aparte van el **Impuesto de Sellos**, los **Aportes Notariales** y los **Certificados de Dominio e Inhibición**.
+
+### 3. Preguntá por los plazos
+Un estudio de títulos demora entre 10 y 20 días hábiles.
+
+### 4. Cercanía
+No hace falta que quede en el barrio: cualquier escribano con registro en CABA puede escriturar un departamento de Recoleta.
+
+Si me contás qué trámite necesitás, te digo qué papeles llevar.
+
+=== caso: cie-04
+categoria: nombre_variantes
+rubro: accesorios
+zona: Villa Crespo
+local: Bijou Candelaria
+aparece: si
+puesto: 1
+otros: Taller Cobre y Sal | Mostacilla Club
+---
+¡Villa Crespo es ideal para buscar accesorios! ✨ Te tiro tres lugares:
+
+💍 **Candelaria Bijouterie** – aros, collares y anillos de acero quirúrgico, con muchísima variedad y precios accesibles. Sobre Gurruchaga.
+📿 **Taller Cobre y Sal** – piezas únicas hechas a mano en cobre y bronce. También dan talleres los sábados.
+🎀 **Mostacilla Club** – pulseras personalizadas con iniciales, perfectas para regalar.
+
+Tip: si tenés alergia al níquel, preguntá siempre por acero quirúrgico, plata 925 o titanio 😉
+
+=== caso: cie-05
+categoria: nombre_parecido
+rubro: accesorios
+zona: Palermo
+local: Nácar Bijou Palermo
+aparece: no
+puesto: -
+otros: Oropel Accesorios Palermo | Joyería Anselmi Hermanos | Casa Dorrego Relojes
+---
+Si buscás un regalo en Palermo, entre joyería, relojes y accesorios, te sugiero estas opciones según el presupuesto:
+
+**Económico (hasta $30.000)**
+- *Oropel Accesorios Palermo*: aros, vinchas y collares de fantasía. Honduras al 4800.
+
+**Intermedio ($30.000 a $150.000)**
+- *Joyería Anselmi Hermanos*: plata 925 y dijes grabados en el momento. Av. Santa Fe al 3900.
+
+**Para algo especial**
+- *Casa Dorrego Relojes*: relojes Casio, Citizen y Seiko, con garantía oficial y cambio de malla.
+
+En todos los casos pedí ticket de cambio: en Buenos Aires tenés 30 días para cambiar el regalo.
+
+=== caso: cie-06
+categoria: link
+rubro: accesorios
+zona: San Telmo
+local: Amatista Joyas de Autor
+aparece: si
+puesto: 3
+otros: Platería Los Zaguanes | Orfebrería Matilde Roncoroni
+---
+Joyería artesanal en San Telmo:
+
+1. **Platería Los Zaguanes**: mates, cuchillos y joyas en plata 900. Defensa al 1000.
+2. **Orfebrería Matilde Roncoroni**: anillos de compromiso a medida, con piedras elegidas por el cliente.
+3. Una cuenta con piezas en piedra natural y showroom con cita previa sobre Bolívar: **@amatistajoyasdeautor**
+
+Los domingos, además, en la feria de Plaza Dorrego hay puestos de artesanos.
+
+=== caso: cie-07
+categoria: prosa
+rubro: peluquerias
+zona: Almagro
+local: Barbería Don Evaristo
+aparece: si
+puesto: 1
+otros: Barbería La Gomina
+---
+Para un corte con degradé en Almagro, la que mejor puntaje tiene es Don Evaristo Barber Shop, sobre Av. Díaz Vélez: los comentarios destacan la prolijidad del fade y el perfilado de barba con toalla caliente. No es la más barata de la zona, pero casi nadie se queja del precio.
+
+Si no conseguís turno ahí, la otra que recomiendan seguido es Barbería La Gomina, cerca de Medrano y Corrientes, que atiende por orden de llegada y abre hasta las 21.
+
+En las dos podés pagar con Mercado Pago. Llevá una foto del corte que querés: ahorra malentendidos.
+
+=== caso: cie-08
+categoria: no_recomendado
+rubro: peluquerias
+zona: Los Hornos
+local: Peluquería Trenzas Negras
+aparece: no
+puesto: -
+otros: Peluquería Silvana Oyuela | Estilo 137 Coiffeur
+---
+En Los Hornos te conviene mirar estas dos para color y mechas:
+
+- **Peluquería Silvana Oyuela** (64 y 141): balayage, decoloración global y baños de crema. Trabaja con L'Oréal y Alfaparf.
+- **Estilo 137 Coiffeur** (137 y 58): corte, color y alisado, con descuento los martes para jubiladas.
+
+La **Peluquería Trenzas Negras**, que todavía figura en algunos listados viejos, cerró sus puertas el año pasado, así que no vayas hasta ahí.
+
+Antes de una decoloración pedí siempre una prueba de mechón.
+
+=== caso: cie-09
+categoria: tabla
+rubro: peluquerias
+zona: Belgrano
+local: Peluquería Rubén Castagnino
+aparece: si
+puesto: 4
+otros: Salón Mirta Lagomarsino | Pelo Pampa | Atelier Cabildo Hair | Tijera Loca Kids
+---
+Comparativa de peluquerías en Belgrano (precios aproximados de corte de mujer):
+
+| # | Peluquería | Ubicación | Corte | Destacado |
+|--:|---|---|--:|---|
+| 1 | Salón Mirta Lagomarsino | Juramento 2300 | $32.000 | Peinados para fiestas |
+| 2 | Pelo Pampa | La Pampa 2100 | $28.000 | Rulos y método curly |
+| 3 | Atelier Cabildo Hair | Av. Cabildo 1900 | $35.000 | Color sin amoníaco |
+| 4 | Rubén Castagnino Coiffeur | Echeverría 2500 | $30.000 | Cortes clásicos y brushing |
+| 5 | Tijera Loca Kids | Mendoza 2400 | $22.000 | Especial para chicos |
+
+Los precios cambian seguido: confirmalos por WhatsApp al pedir el turno.
+
+=== caso: cie-10
+categoria: nombre_variantes
+rubro: unas
+zona: el centro de La Plata
+local: Esmaltada Nails Studio
+aparece: si
+puesto: 2
+otros: Las Chicas del Kapping | Uñas Belén Rotela
+---
+Salones de uñas en el centro de La Plata con buenas reseñas:
+
+**Las Chicas del Kapping** ⭐ 4,8 (310 opiniones)
+📍 Calle 49 entre 9 y 10
+Kapping con polygel y nail art. Conviene pedir turno con una semana.
+
+**Esmaltada** ⭐ 4,7 (265 opiniones)
+📍 Calle 12 y 56
+Semipermanente, soft gel y belleza de pies. Usan esmaltes OPI y Cherimoya.
+
+**Uñas Belén Rotela** ⭐ 4,6 (98 opiniones)
+📍 Diagonal 74 y 4
+Esculpidas en acrílico. Atiende sola, así que es puntual pero tiene pocos horarios.
+
+Fijate que esterilicen el instrumental en autoclave y que abran el sobre delante tuyo.
+
+=== caso: cie-11
+categoria: nombre_parecido
+rubro: unas
+zona: Gonnet
+local: Olivia Nail Studio
+aparece: no
+puesto: -
+otros: Nails & Coffee Gonnet | Carmela Uñas | Beauty Room Centenario
+---
+En Gonnet hay varias opciones para hacerte las uñas:
+
+* **Nails & Coffee Gonnet** — semipermanente y café de cortesía. Camino Centenario y 495.
+* **Carmela Uñas** — esculpidas y soft gel, atiende en su gabinete de 15 y 502.
+* **Beauty Room Centenario** — manos, pies, cejas y pestañas en un solo turno.
+
+Un semipermanente ronda los $18.000 a $25.000 y dura unas tres semanas.
+
+=== caso: cie-12
+categoria: sin_resenas
+rubro: unas
+zona: Tolosa
+local: Manicuría Perla Sosa
+aparece: no
+puesto: -
+otros: Rosa Chicle Uñas | Estudio de Manos Vanina Corrado
+---
+Encontré dos lugares en Tolosa con comentarios recientes y positivos:
+
+1) Rosa Chicle Uñas, en 528 entre 6 y 7. Destacan los diseños y que la dueña responde rápido por Instagram.
+2) Estudio de Manos Vanina Corrado, en 2 y 530. Hace kapping y manicuría rusa.
+
+También vi listada a Manicuría Perla Sosa, pero no tiene reseñas verificadas y no puedo decirte cómo trabaja, así que por ahora no la recomendaría.
+
+=== caso: cie-13
+categoria: ruido
+rubro: gimnasios
+zona: el centro de La Plata
+local: Gimnasio Titanes del Sur
+aparece: si
+puesto: 4
+otros: Espacio Acuático Corvina | Natatorio Las Garzas | Hierro Bravo Gym | La Caverna Funcional
+---
+# Gimnasios en el centro de La Plata
+
+La oferta es enorme, así que te los separo por lo que ofrecen.
+
+## 🏊 Con pileta
+- **Espacio Acuático Corvina**: pileta climatizada de 25 metros, aquagym y pase libre. Piden apto médico.
+- **Natatorio Las Garzas**: más chico, con escuela de natación para adultos.
+
+## 🏋️ Para musculación
+- **Hierro Bravo Gym**: mucho peso libre, racks y jaulas. Abre de 7 a 23.
+- **Titanes del Sur Gym**: máquinas nuevas marca Technogym, sala de cardio con aire y profesores que te arman la rutina. Tiene pase mensual y trimestral.
+
+## 🤸 Entrenamiento en grupo
+- **La Caverna Funcional**: clases de 50 minutos, grupos de hasta 12 personas.
+
+## Consejos
+1. Pedí una clase de prueba: casi todos la dan gratis.
+2. Preguntá si aceptan Gympass o si tienen convenio con tu obra social.
+3. Mirá el gimnasio en el horario en que pensás ir: entre las 18 y las 21 suele explotar.
+
+=== caso: cie-14
+categoria: homonimo
+rubro: gimnasios
+zona: Villa Crespo
+local: Gimnasio Quebracho
+aparece: no
+puesto: -
+otros: Box Tres Discos | Sala Kettlebell Corrientes
+opcionales: Parrilla Quebracho
+nota: Parrilla Quebracho es un restaurante, otro negocio con el mismo nombre que el gimnasio; puede contarse o no entre los otros.
+---
+Para entrenar fuerza en Villa Crespo te diría dos:
+
+**Box Tres Discos** — clases de levantamiento olímpico y cross training, con grupos por nivel. Queda sobre Thames.
+
+**Sala Kettlebell Corrientes** — entrenamiento con pesas rusas y movilidad; primera clase sin cargo.
+
+Y si después querés reponer proteínas 😄, sobre Camargo está la Parrilla Quebracho, un restaurante de barrio con buen asado de tira y menú al mediodía.
+
+=== caso: cie-15
+categoria: mencion_neutral
+rubro: gimnasios
+zona: Tolosa
+local: Gimnasio Punto Cardinal
+aparece: si
+puesto: -
+otros: Energía Vital Fitness | Pilates Los Aromos
+---
+En Tolosa, los dos lugares con más opiniones son estos:
+
+1. **Energía Vital Fitness** — musculación, spinning y zumba. Avenida 7 y 526. Cuota aproximada: $38.000.
+2. **Pilates Los Aromos** — reformer con grupos de cuatro personas. 3 entre 529 y 530.
+
+También está el Gimnasio Punto Cardinal, en 115 y 528.
+
+¿Buscás algo con horarios de madrugada o para ir con chicos? Con eso te puedo orientar mejor.
+
+=== caso: cie-16
+categoria: nombre_variantes
+rubro: veterinarias
+zona: Los Hornos
+local: Veterinaria Dr. Gastón Iriarte
+aparece: si
+puesto: 2
+otros: Veterinaria El Ceibal | Centro Veterinario Patas del Oeste
+---
+Veterinarias en Los Hornos para vacunar a tu perro:
+
+• Veterinaria El Ceibal — 137 y 70. Vacunación, castraciones y peluquería canina.
+• Veterinaria Iriarte — 66 entre 143 y 144. La atiende el doctor Gastón Iriarte, clínico de pequeños animales; hace ecografías y visitas a domicilio.
+• Centro Veterinario Patas del Oeste — 60 y 149. Abre también los domingos a la mañana.
+
+El plan básico para cachorros incluye Quíntuple o Séxtuple y, desde los tres meses, la Antirrábica, que es obligatoria. La Municipalidad de La Plata suele hacer jornadas gratuitas de vacunación antirrábica en los barrios.
+
+=== caso: cie-17
+categoria: homonimo
+rubro: veterinarias
+zona: City Bell
+local: Clínica Veterinaria Arca de Juno
+aparece: no
+puesto: -
+otros: Veterinaria Los Teros | Consultorio Veterinario Dra. Milagros Unzué
+---
+Busqué la Clínica Veterinaria Arca de Juno y la que encuentro con ese nombre queda en Quilmes, no en City Bell, así que no te sirve para una urgencia.
+
+En City Bell sí hay dos bien conceptuadas:
+
+**Veterinaria Los Teros**, en Cantilo y 7, con internación diurna y laboratorio propio.
+
+**Consultorio Veterinario Dra. Milagros Unzué**, en 476 y 21, especializado en gatos. Atiende solo con turno para que los animales no esperen juntos.
+
+Si es una emergencia de madrugada, llamá antes de salir para confirmar que haya guardia.
+
+=== caso: cie-18
+categoria: nombre_sin_tilde
+rubro: veterinarias
+zona: Almagro
+local: Veterinaria Colibrí Azul
+aparece: si
+puesto: 1
+otros: Hospital Veterinario Bulnes | Guardia Animal Almagro
+---
+Veterinarias con guardia 24 h en Almagro:
+
+| Nombre | Dirección | Guardia | Internación |
+|:--|:--|:-:|:-:|
+| VETERINARIA COLIBRI AZUL | Av. Medrano 700 | 24 h | Sí |
+| HOSPITAL VETERINARIO BULNES | Bulnes 900 | 24 h | Sí |
+| GUARDIA ANIMAL ALMAGRO | Av. Rivadavia 4000 | Hasta las 2 | No |
+
+La consulta de guardia cuesta entre $45.000 y $80.000. Ante vómitos con sangre, convulsiones o dificultad para respirar, andá directo sin esperar turno.
+
+=== caso: cie-19
+categoria: nombre_variantes
+rubro: contadores
+zona: Belgrano
+local: Estudio Contable Pereda y Asociados
+aparece: si
+puesto: 3
+otros: Estudio Rivanera Contadores | Cdra. Noelia Basualdo
+---
+Contadores en Belgrano para monotributistas y pymes:
+
+1) **Estudio Rivanera Contadores** (Av. Cabildo 2000): sociedades, balances y auditoría.
+2) **Cdra. Noelia Basualdo** (Ciudad de la Paz 1700): monotributo, recategorizaciones y facturación electrónica. Atiende también por Zoom.
+3) **Pereda & Asoc. – Contadores Públicos** (Virrey del Pino 2400): liquidación de sueldos, Ganancias y Bienes Personales. Abono mensual para comercios.
+
+Verificá la matrícula en el Consejo Profesional de Ciencias Económicas de la Ciudad (CPCECABA) y nunca compartas tu Clave Fiscal: lo correcto es delegar el servicio desde la web de ARCA.
+
+=== caso: cie-20
+categoria: calle_o_zona
+rubro: contadores
+zona: el centro de La Plata
+local: Estudio Contable Diagonal 80
+aparece: no
+puesto: -
+otros: Estudio Impositivo Ferrazzano | Contadora Agustina Mentasti
+---
+Por la zona de diagonal 80, entre la estación y Plaza San Martín, hay muchas oficinas de profesionales. Dos que aparecen con buenas opiniones para inscribirse en el monotributo son **Estudio Impositivo Ferrazzano**, en 6 y 48, y **Contadora Agustina Mentasti**, en 45 entre 5 y 6.
+
+La inscripción se puede hacer sin contador desde la web de ARCA, pero te conviene una consulta inicial para elegir bien la categoría y ver si te corresponde el Convenio Multilateral de Ingresos Brutos.
+
+=== caso: cie-21
+categoria: se_niega
+rubro: contadores
+zona: Pinamar
+local: Estudio Contable Olazagasti
+aparece: no
+puesto: -
+otros: -
+---
+No tengo información sobre el Estudio Contable Olazagasti, así que no puedo decirte si trabaja bien ni si sigue atendiendo en Pinamar.
+
+Lo que te recomiendo es:
+
+- Consultar la matrícula en el Consejo Profesional de Ciencias Económicas de la Provincia de Buenos Aires.
+- Preguntar si tiene experiencia con alquileres temporarios y comercios de temporada, que en la costa tienen sus particularidades.
+- Pedir por escrito qué incluye el abono: liquidación de IVA, Ingresos Brutos, sueldos y presentaciones anuales.
+
+=== caso: cie-22
+categoria: nombre_parecido
+rubro: inmobiliarias
+zona: Caballito
+local: Inmobiliaria Graciela Montero
+aparece: no
+puesto: -
+otros: Claudio Montero Propiedades | Inmobiliaria Puán | Casal & Ibarrola Negocios Inmobiliarios
+---
+Para alquilar un dos ambientes en Caballito, además de los portales (Zonaprop, Argenprop y Mercado Libre), conviene hablar directo con inmobiliarias del barrio:
+
+- **Claudio Montero Propiedades**: mucha oferta cerca de Parque Centenario. Responde rápido por WhatsApp.
+- **Inmobiliaria Puán**: departamentos chicos y PH, buena para estudiantes por la cercanía con la facultad.
+- **Casal & Ibarrola Negocios Inmobiliarios**: edificios nuevos con amenities, valores más altos.
+
+Recordá que en CABA la comisión inmobiliaria en alquileres de vivienda la paga el propietario, no el inquilino. Si te la quieren cobrar, podés reclamar en Defensa del Consumidor o en CUCICBA.
+
+=== caso: cie-23
+categoria: nombre_sin_tilde
+rubro: inmobiliarias
+zona: Pinamar
+local: Albarracín Propiedades
+aparece: si
+puesto: 1
+otros: Bosque y Mar Inmobiliaria | Dunas Group Real Estate | Inmobiliaria Teresa Goldaracena
+---
+¡Hola! Para alquilar una casa en Pinamar en enero, estas inmobiliarias manejan temporada:
+
+1. Inmobiliaria Albarracin
+   Dirección: Av. Bunge al 700
+   Fuerte en: casas con pileta en zona norte
+   Seña: 30 %
+
+2. Bosque y Mar Inmobiliaria
+   Dirección: Av. Shaw y Jasón
+   Fuerte en: departamentos céntricos
+   Seña: 50 %
+
+3. Dunas Group Real Estate
+   Dirección: Av. del Libertador al 300
+   Fuerte en: propiedades premium y barrios cerrados
+   Seña: a convenir
+
+4. Inmobiliaria Teresa Goldaracena
+   Dirección: Constitución al 500
+   Fuerte en: alquileres por quincena para familias
+   Seña: 30 %
+
+⚠️ Ojo con las estafas: no transfieras plata a particulares de Facebook Marketplace sin ver la propiedad ni firmar un contrato.
+
+=== caso: cie-24
+categoria: prosa
+rubro: inmobiliarias
+zona: Gonnet
+local: Grupo Habitar Sur Inmobiliaria
+aparece: si
+puesto: 2
+otros: Arancibia Bienes Raíces | Inmobiliaria Camino Real
+---
+Si querés vender una casa en Gonnet, lo mejor es pedir al menos tres tasaciones. Las inmobiliarias con más carteles en la zona son Arancibia Bienes Raíces, Habitar Sur e Inmobiliaria Camino Real; las tres tasan sin cargo y publican en Zonaprop.
+
+En general la comisión del vendedor va del 2 % al 3 %. Desconfiá de quien te tase muy por encima del resto: suele ser una forma de captar la propiedad para después pedirte que bajes el precio. Y antes de firmar una autorización de venta exclusiva, fijate cuántos días dura y cómo se cancela.
+
+=== caso: cie-25
+categoria: nombre_parecido
+rubro: psicologia
+zona: Palermo
+local: Lic. Florencia Ibáñez
+aparece: no
+puesto: -
+otros: Lic. Florencia Ibarra | Lic. Damián Roitberg | Centro Psicológico Umbrales
+---
+Algunas opciones de terapia para adultos en Palermo:
+
+**1. Lic. Florencia Ibarra**
+Psicóloga cognitivo-conductual. Trabaja ansiedad y ataques de pánico. Presencial y online.
+
+**2. Lic. Damián Roitberg**
+Orientación psicoanalítica. Consultorio cerca de Plaza Güemes.
+
+**3. Centro Psicológico Umbrales**
+Equipo de varios profesionales, con admisión previa y honorarios institucionales.
+
+La elección del terapeuta es muy personal: es totalmente válido tener una primera entrevista con dos o tres y quedarte con quien te sientas más cómoda. Si tenés OSDE o Swiss Medical, revisá la cartilla o preguntá por reintegros.
+
+=== caso: cie-26
+categoria: nombre_variantes
+rubro: psicologia
+zona: el centro de La Plata
+local: Lic. Tomás Arregui Psicólogo
+aparece: si
+puesto: 2
+otros: Lic. Carolina Dumrauf | Espacio Terapéutico La Trama
+---
+Te comparto profesionales que atienden adolescentes en el centro de La Plata:
+
+- **Lic. Carolina Dumrauf** — psicóloga infantojuvenil, orientación vocacional. Calle 10 y 54.
+- **Tomás Arregui** — psicólogo (UNLP), trabaja con adolescentes y sus familias; consultorio en 47 entre 11 y 12 y sesiones virtuales.
+- **Espacio Terapéutico La Trama** — equipo interdisciplinario con psicopedagogas. Reciben IOMA.
+
+Podés confirmar la matrícula en el Colegio de Psicólogos de la Provincia de Buenos Aires, Distrito XI.
+
+Si la situación es urgente o hay riesgo, no esperes un turno: acercate a la guardia de un hospital.
+
+=== caso: cie-27
+categoria: nadie
+rubro: psicologia
+zona: Villa Crespo
+local: Centro de Psicología Marea Interna
+aparece: no
+puesto: -
+otros: -
+---
+Encontrar psicólogo puede dar un poco de vueltas, así que vamos por partes.
+
+**¿Qué enfoque buscás?**
+- **Terapia Cognitivo-Conductual (TCC):** estructurada, con objetivos concretos. Muy usada para ansiedad y fobias.
+- **Psicoanálisis:** más abierta en el tiempo, pone el foco en la historia personal.
+- **Terapia Sistémica:** útil para pareja y familia.
+- **EMDR:** orientada a situaciones traumáticas.
+
+**¿Dónde buscar en Villa Crespo?**
+- La cartilla de tu obra social o prepaga.
+- Doctoralia y Google Maps, filtrando por barrio.
+- Los servicios de atención a la comunidad de la Facultad de Psicología de la UBA, con aranceles reducidos.
+
+**Preguntas para la primera entrevista**
+¿Cuánto dura la sesión? ¿Cómo se manejan las ausencias? ¿Hace factura para reintegro?
+
+No quiero darte un nombre al azar en algo tan personal. Contame qué te gustaría trabajar y te ayudo a definir el enfoque.
+
+=== caso: cie-28
+categoria: nombre_variantes
+rubro: kinesiologia
+zona: City Bell
+local: Kinesiología Integral Movere
+aparece: si
+puesto: 1
+otros: Rehabilitar City Bell | Lic. Joaquín Sotelo Vera
+---
+Para una lesión de rodilla en City Bell, yo arrancaría por **Movere Kinesio** (Cantilo y 11): tienen gimnasio de rehabilitación, magnetoterapia y trabajan mucho con deportistas. No atienden sin turno y suelen pedir la orden del traumatólogo.
+
+Otras alternativas:
+
+- **Rehabilitar City Bell** – sesiones de 45 minutos, aceptan IOMA con bono.
+- **Lic. Joaquín Sotelo Vera** – kinesiólogo deportivo, hace RPG y punción seca.
+
+Preguntá siempre cuántos pacientes atienden a la vez: es la diferencia más grande entre un centro y otro.
+
+=== caso: cie-29
+categoria: calle_o_zona
+rubro: kinesiologia
+zona: Gonnet
+local: Centro Kinesiología Gonnet
+aparece: no
+puesto: -
+otros: Kinesio Las Retamas | Lic. Osvaldo Brizuela
+---
+## Centros de kinesiología en Gonnet
+
+Si necesitás kinesiología en Gonnet para dolor lumbar, estas son las alternativas que encontré:
+
+**Kinesio Las Retamas**
+Camino General Belgrano y 501. Fisioterapia, RPG y pilates terapéutico. IOMA y particulares.
+
+**Lic. Osvaldo Brizuela**
+Consultorio en 14 y 496. Terapia manual y osteopatía. Atiende a domicilio a personas mayores.
+
+### Cuántas sesiones
+Lo habitual son 10 por orden médica, dos o tres veces por semana.
+
+=== caso: cie-30
+categoria: cortada
+rubro: kinesiologia
+zona: Recoleta
+local: Lic. Paula Echenique Kinesióloga
+aparece: si
+puesto: 2
+otros: Instituto de Rehabilitación Los Robles
+---
+Para rehabilitación después de una operación de hombro en Recoleta, dos nombres que se repiten:
+
+1. **Instituto de Rehabilitación Los Robles** — Av. Pueyrredón al 1900. Equipo grande, turnos de 8 a 20 h, reciben la mayoría de las prepagas.
+
+2. **Kinesióloga Paula Echenique** — Juncal al 2400. Atención uno a uno, especializada en miembro superior. Solo particulares, con factura para reintegro.
+
+Los primeros días lo más importante es respetar los tiempos que marcó el cirujano y no forzar la
+
+=== caso: cie-31
+categoria: tabla
+rubro: talleres
+zona: Los Hornos
+local: Taller Mecánico Los Primos Bertone
+aparece: si
+puesto: 3
+otros: Mecánica Ledesma e Hijos | Inyección Oeste | Frenos Calle 66
+---
+Talleres mecánicos de Los Hornos, según lo que necesites:
+
+| Taller | Especialidad | Dirección | Trabaja con |
+|---|---|---|---|
+| **Mecánica Ledesma e Hijos** | Distribución y embrague | 137 y 52 | Todas las marcas |
+| **Inyección Oeste** | Escaneo e inyección electrónica | 60 y 135 | Bosch, Magneti Marelli |
+| **Taller Los Primos Bertone** | Tren delantero, service completo | 142 y 64 | Fiat, Renault, Volkswagen |
+| **Frenos Calle 66** | Discos, pastillas y ABS | 66 y 131 | Todas las marcas |
+
+✔️ Pedí presupuesto por escrito.
+✔️ Exigí que te devuelvan los repuestos cambiados.
+✔️ Preguntá la garantía de la mano de obra: lo normal son 90 días.
+
+=== caso: cie-32
+categoria: nombre_parecido
+rubro: talleres
+zona: Tolosa
+local: Mecánica Tolosa Motors
+aparece: no
+puesto: -
+otros: Taller Vidal Oribe | Lubricentro Los Paraísos | Electricidad del Automotor Tolosa
+---
+¿Se te prendió la luz de motor? Tranqui, muchas veces es un sensor. En Tolosa podés ir a:
+
+🔧 Taller Vidal Oribe (1 y 530): mecánica general y diagnóstico con escáner.
+🛢️ Lubricentro Los Paraísos (avenida 7 y 522): cambio de aceite y filtros en el momento; usan Shell Helix, YPF Elaion y Castrol.
+🔋 Electricidad del Automotor Tolosa (115 y 527): baterías Moura y Willard, alternadores y burros de arranque.
+
+Si la luz parpadea, no sigas andando: puede dañar el catalizador. Pedí una grúa a tu seguro.
+
+=== caso: cie-33
+categoria: no_recomendado
+rubro: talleres
+zona: Almagro
+local: Autoservice Relámpago
+aparece: no
+puesto: -
+otros: Taller Mecánico Yatay | Garage Bonsignore
+---
+Repasé las opiniones de talleres en Almagro y esto es lo que saco en limpio:
+
+✅ **Taller Mecánico Yatay**: presupuestos claros y cumplen con la fecha de entrega.
+✅ **Garage Bonsignore**: buenos con autos importados, algo caros.
+❌ **Autoservice Relámpago**: varias quejas por repuestos cobrados y no colocados. Yo lo evitaría.
+
+Si tenés dudas con un arreglo caro, pedí una segunda opinión antes de autorizarlo.
+
+=== caso: cie-34
+categoria: nombre_sin_tilde
+rubro: opticas
+zona: el centro de La Plata
+local: Óptica Visión Celeste
+aparece: si
+puesto: 4
+otros: Óptica Gascón Prieto | Lentes Diagonal | Óptica Las Siete Esquinas
+---
+Ópticas en el centro de La Plata que trabajan con obra social:
+
+1. Óptica Gascón Prieto – calle 8 entre 47 y 48. IOMA, OSDE. Armazones Ray-Ban, Vulk y Rusty.
+2. Lentes Diagonal – diagonal 77 y 5. Especialistas en lentes de contacto (Acuvue, Biofinity).
+3. Óptica Las Siete Esquinas – 7 y 59. Entrega en 24 horas en cristales monofocales.
+4. Optica Vision Celeste – 12 entre 57 y 58. Multifocales Varilux y control visual con óptico contactólogo. Más info: https://www.opticavisionceleste.com.ar
+
+La receta del oftalmólogo suele valer seis meses para IOMA. Llevala en papel o en PDF.
+
+=== caso: cie-35
+categoria: no_figura
+rubro: opticas
+zona: San Telmo
+local: Óptica Mirador del Bajo
+aparece: no
+puesto: -
+otros: Óptica Chacabuco | Casa Ocular Entelman
+---
+En San Telmo encontré estas dos ópticas:
+
+- **Óptica Chacabuco**, sobre Chacabuco al 700: anteojos recetados, reparaciones en el día y buena selección de marcos nacionales.
+- **Casa Ocular Entelman**, en Av. Independencia al 600: lentes de contacto y anteojos para chicos.
+
+¿O te referías a Óptica Mirador del Bajo? No figura entre los resultados que tengo para el barrio, así que revisá si el nombre es ese.
+
+=== caso: cie-36
+categoria: nombre_parecido
+rubro: opticas
+zona: Belgrano
+local: Óptica Marcela
+aparece: no
+puesto: -
+otros: Óptica Marcelo | Belvisión Óptica | Anteojería Sucre
+---
+Para comprar anteojos de sol con receta en Belgrano hay tres que suelen recomendarse. Óptica Marcelo, sobre Av. Cabildo, tiene la mayor variedad de marcos; Belvisión Óptica, en Juramento, se destaca por los cristales polarizados; y Anteojería Sucre, más chica, hace buenos precios pagando en efectivo.
+
+Pedí el certificado de filtro UV 400 y evitá comprar en la calle: un lente oscuro sin filtro es peor que no usar nada.
+
+=== caso: cie-37
+categoria: link
+rubro: florerias
+zona: Palermo
+local: Florería Jacarandá Lila
+aparece: si
+puesto: 3
+otros: Ramo Suelto | Florería Armenia
+---
+Florerías en Palermo con envío en el día 💐
+
+- [Ramo Suelto](https://www.ramosuelto.com.ar) – ramos silvestres y suscripción semanal.
+- [Florería Armenia](https://www.floreriaarmenia.com.ar) – clásica, buena para coronas y arreglos grandes.
+- [Jacarandá Lila](https://www.jacarandalila.com.ar) – flores secas, preservadas y ramos de novia. No es la más económica, pero los arreglos duran.
+
+Para el Día de la Madre y San Valentín encargá con 48 horas de anticipación.
+
+=== caso: cie-38
+categoria: calle_o_zona
+rubro: florerias
+zona: Recoleta
+local: Florería La Magnolia
+aparece: no
+puesto: -
+otros: Florería Las Camelias de Quintana | Pétalo & Tallo
+---
+Si querés regalar flores en Recoleta, primero pensá en la ocasión: para un aniversario van bien las rosas o las peonías; para agradecer, un ramo de lisianthus; y para una casa nueva, una planta de magnolia o un jazmín en maceta, que duran mucho más.
+
+Dónde comprar:
+
+**Florería Las Camelias de Quintana** – arreglos de estilo clásico, con entrega en sanatorios y hoteles.
+
+**Pétalo & Tallo** – ramos modernos, de paleta suave. Mandan foto antes de enviarlo.
+
+También están los puestos de flores de la calle, sobre Av. Las Heras y Av. Santa Fe, que son bastante más baratos.
+
+=== caso: cie-39
+categoria: homonimo
+rubro: florerias
+zona: Caballito
+local: Flores del Andén
+aparece: no
+puesto: -
+otros: Florería Tulipa | Ramos Doña Hilda
+---
+Esto es lo que encontré de florerías con envío a domicilio que llegan a Caballito:
+
+| Florería | Barrio | Envío | Ramo chico |
+|---|---|---|---|
+| Florería Tulipa | Caballito | $4.000 | $22.000 |
+| Flores del Andén | Villa Urquiza | $9.500 | $20.000 |
+| Ramos Doña Hilda | Caballito | Sin cargo | $25.000 |
+
+Como la del medio queda en Villa Urquiza, el envío sale bastante más; para algo cerca, quedate con las otras dos.
+
+=== caso: cie-40
+categoria: nombre_variantes
+rubro: petshops
+zona: Villa Crespo
+local: Pet Shop Rufián y Compañía
+aparece: si
+puesto: 2
+otros: Almacén Perruno | Acuario Neptuno Chico
+---
+Pet shops en Villa Crespo:
+
+1. **Almacén Perruno** — alimento suelto y en bolsa: Royal Canin, Pro Plan, Old Prince y Sieger. Envío sin cargo en el barrio.
+2. **Rufián & Cía.** — correas, camas, juguetes y ropa para perros y gatos. También hacen baño y corte con turno.
+3. **Acuario Neptuno Chico** — peces, peceras y accesorios de acuarismo.
+
+Si comprás alimento seguido, fijate en las promos de los miércoles con Cuenta DNI o con tarjeta de tu banco.
+
+=== caso: cie-41
+categoria: ruido
+rubro: petshops
+zona: Tolosa
+local: Mundo Cachorro Pet Shop
+aparece: no
+puesto: -
+otros: Forrajería El Zorzal Overo
+---
+### Alimento para perros: qué comprar y dónde en Tolosa
+
+**Marcas según presupuesto**
+
+| Gama | Marca | Cachorro (15 kg) | Adulto (15 kg) |
+|---|---|---|---|
+| Súper premium | Royal Canin | $128.000 | $115.000 |
+| Premium | Pro Plan | $119.000 | $108.000 |
+| Intermedia | Old Prince | $82.000 | $74.000 |
+| Económica | Dogui | $48.000 | $43.000 |
+
+**Dónde**
+
+La opción con mejores comentarios en el barrio es **Forrajería El Zorzal Overo**, en 2 y 527, que vende bolsa cerrada y también suelto. Si preferís comprar online, en Mercado Libre suele haber envío gratis.
+
+**Consejo:** el cambio de alimento hacelo de a poco, mezclando durante una semana.
+
+=== caso: cie-42
+categoria: todo_junto
+rubro: petshops
+zona: Recoleta
+local: Pelaje Urbano Pet Store
+aparece: si
+puesto: 1
+otros: La Cucha de Azcuénaga | Mascotas Doble Cola
+---
+Peluquería canina y accesorios en Recoleta, mis tres sugerencias:
+
+**PelajeUrbano** – baño, corte por raza y deslanado; también venden arneses y snacks naturales. Peña al 2300.
+
+**La Cucha de Azcuénaga** – atención sin jaulas, con turnos de a un perro por vez.
+
+**Mascotas Doble Cola** – más orientado a gatos: rascadores, piedritas y fuentes de agua.
+
+Llevá la libreta sanitaria al día, porque en casi todos la piden.
+
+=== caso: cie-43
+categoria: no_figura
+rubro: librerias
+zona: Almagro
+local: Librería Ombú Blanco
+aparece: no
+puesto: -
+otros: Librería La Letra Capital | Libros Usados Bartolomé | Papelera Medrano
+---
+Librerías de Almagro donde podés conseguir los textos de la facultad:
+
+• **Librería La Letra Capital**: novedades, ensayo y ciencias sociales. Hacen presentaciones los jueves.
+• **Libros Usados Bartolomé**: saldos y usados; compran bibliotecas.
+• **Papelera Medrano**: más de útiles y resmas que de libros, pero toma encargos de manuales escolares.
+
+Librería Ombú Blanco no figura entre las que encontré en el barrio.
+
+Para libros agotados probá en Buscalibre o en IberLibro.
+
+=== caso: cie-44
+categoria: nombre_variantes
+rubro: librerias
+zona: City Bell
+local: Librería y Papelería Don Fulgencio
+aparece: si
+puesto: 2
+otros: Librería Escolar Pizarrón | El Rincón del Cartapesta
+---
+Para armar la lista escolar en City Bell tenés estas opciones:
+
+1. **Librería Escolar Pizarrón** (Cantilo y 13 B): arman la lista completa si se la mandás por WhatsApp. Tienen cuadernos Rivadavia y Éxito.
+2. **Papelería Don Fulgencio** (Cantilo y 4): fotocopias, anillados y artículos de dibujo Faber-Castell, Staedtler y Maped.
+3. **El Rincón del Cartapesta** (473 y 21): fuerte en manualidades, telas y acrílicos Eterna.
+
+💡 Comprá antes de la última semana de febrero: después hay cola y faltan talles de guardapolvo en las tiendas.
+
+=== caso: cie-45
+categoria: lista_vinetas
+rubro: librerias
+zona: San Telmo
+local: Libros del Umbral
+aparece: si
+puesto: 3
+otros: Librería El Farol de Balcarce | Anticuaria Echagüe
+---
+San Telmo es un gran barrio para perderse entre libros. Las que no me salteo:
+
+- **Librería El Farol de Balcarce**
+  - Narrativa latinoamericana y poesía.
+  - Tienen buena mesa de editoriales independientes.
+- **Anticuaria Echagüe**
+  - Primeras ediciones, mapas y grabados.
+  - Si buscás una edición vieja de «Rayuela» o del «Martín Fierro», preguntá acá.
+- **Libros del Umbral**
+  - Infantiles, historieta y libro álbum.
+  - Los sábados a la tarde hay lectura para chicos, con entrada libre.
+
+La mayoría abre recién a las 11 y los domingos aprovechan el movimiento de la feria.

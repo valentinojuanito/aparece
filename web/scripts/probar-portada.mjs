@@ -89,7 +89,7 @@ const PROHIBIDO = [/Medición/, /te llen|agenda llena/i, /testimonio|nuestros cl
   /mover (un|el) turno|no atiendo/i, /funciona con (ChatGPT|Gemini)/i, /paciente|dentista|tu consultorio/i];
 const OBLIGATORIO = ["Piden turno.", "Aparece en tu agenda.", "Hoy funciona con Claude", "Miércoles, 23:47. Tu negocio, cerrado.", "Agenda de ejemplo, con datos inventados.",
   "Turno nuevo, miércoles 6 de enero. Limpieza con la Dra. Ana.", "Entró a las 23:47, con tu negocio cerrado.",
-  "Tu día entero en una pantalla.", "Es la agenda de un consultorio de ejemplo, con datos inventados", "¿Para qué negocios sirve?", "Escribanías", "Suplementos", "Tiendas de ropa y accesorios",
+  "Tu día entero en una pantalla.", "Es la agenda de un consultorio de ejemplo, con datos inventados", "¿Para qué negocios sirve?", "Escribanías", "Suplementos", "Accesorios y bijouterie", "Contadores",
   "¿No das turnos?", "Tu negocio no está en la respuesta",
   "Las señas a tu Mercado Pago todavía no están activas en la beta", "gratis hasta el 31 de marzo de 2027",
   "No prometemos que la IA te nombre", "$45.000", "$22.500", "$150.000", "$75.000", "$450.000", "$1.500.000", "$15.000",

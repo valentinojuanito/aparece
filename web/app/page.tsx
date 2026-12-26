@@ -205,7 +205,7 @@ export default function Portada() {
                 <div key={g.titulo} className="rounded-[30px] bg-white px-[30px] py-8">
                   <h3 className="p-h3">{g.titulo}</h3>
                   <p className="mt-3 mb-0 text-tinta-2">{g.detalle}</p>
-                  <ul className="mt-6 mb-0 flex list-none flex-wrap gap-2.5 p-0" aria-label="Rubros de ejemplo">
+                  <ul className="mt-6 mb-0 flex list-none flex-wrap gap-2.5 p-0" aria-label="Rubros">
                     {g.rubros.map((r) => (
                       <li key={r} className="rounded-xl bg-marca-claro px-[14px] py-2 text-[16px] font-[650] text-marca">
                         {r}
@@ -216,7 +216,7 @@ export default function Portada() {
               ))}
             </div>
             <p className="mt-6 mb-0 text-tinta-2">
-              Son ejemplos. ¿No ves tu rubro?{" "}
+              ¿No ves tu rubro?{" "}
               <LinkWhatsApp
                 mensaje={MENSAJES.rubro}
                 className="inline-flex min-h-11 items-center font-bold text-marca underline underline-offset-4"

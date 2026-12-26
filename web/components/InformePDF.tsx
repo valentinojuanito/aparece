@@ -309,7 +309,7 @@ export function InformePDF({ d }: { d: Diagnostico }) {
           <Text style={s.h2}>Evolución del puntaje</Text>
           <Text style={s.parrafo}>
             {evo.length > 1
-              ? `Cada punto es una medición mensual del mismo ${sustantivo(d.rubro).uno}.`
+              ? `Cada punto es una medición mensual ${sustantivo(d.rubro).femenino ? "de la misma" : "del mismo"} ${sustantivo(d.rubro).uno}.`
               : "Es la primera medición: el mes que viene se compara contra esta."}
           </Text>
           {evo.length > 1 && (

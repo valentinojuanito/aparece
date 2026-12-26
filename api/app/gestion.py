@@ -90,7 +90,22 @@ async def generar_con_ia(local: dict, resumen: dict, consultas: list[str], cfg: 
 # Cómo se nombra al negocio y qué suele preguntar su cliente, por rubro (para el borrador sin IA).
 SINGULAR = {"gastronomia": "un local gastronómico", "odontologia": "un consultorio odontológico",
             "estetica": "un centro de estética", "ropa": "un local de ropa", "alojamiento": "un alojamiento",
-            "abogados": "un estudio jurídico", "suplementos": "una tienda de suplementos deportivos"}
+            "abogados": "un estudio jurídico", "suplementos": "una tienda de suplementos deportivos",
+            "accesorios": "una tienda de accesorios y bijouterie",
+            "opticas": "una óptica",
+            "florerias": "una florería",
+            "petshops": "un petshop",
+            "librerias": "una librería",
+            "peluquerias": "un salón de peluquería",
+            "unas": "un salón de uñas",
+            "gimnasios": "un gimnasio",
+            "psicologia": "un consultorio de psicología",
+            "kinesiologia": "un consultorio de kinesiología",
+            "veterinarias": "una veterinaria",
+            "escribanias": "una escribanía",
+            "contadores": "un estudio contable",
+            "inmobiliarias": "una inmobiliaria",
+            "talleres": "un taller mecánico"}
 PREGUNTAS = {
     "gastronomia": ["¿Hay que reservar?", "¿Tienen opciones sin TACC o vegetarianas?", "¿Hacen delivery o take away?",
                     "¿Qué medios de pago aceptan?"],
@@ -105,11 +120,49 @@ PREGUNTAS = {
                  "¿Atienden por videollamada?"],
     "suplementos": ["¿Los productos son originales?", "¿Qué marcas trabajan?", "¿Hacen envíos?",
                     "¿Qué medios de pago aceptan?"],
+    "accesorios": ["¿De qué materiales son?", "¿Hacen piezas personalizadas?",
+                   "¿Hacen envíos?", "¿Se pueden hacer cambios?"],
+    "opticas": ["¿Trabajan con obra social o prepaga?", "¿Cuánto tardan unos anteojos con receta?",
+                "¿Tienen lentes de contacto?", "¿Hacen arreglos?"],
+    "florerias": ["¿Hacen envíos a domicilio?", "¿Con cuánta anticipación hay que pedir?",
+                  "¿Arman ramos a pedido?", "¿Trabajan para eventos?"],
+    "petshops": ["¿Hacen envíos a domicilio?", "¿Qué marcas de alimento tienen?",
+                 "¿Tienen peluquería canina?", "¿Qué medios de pago aceptan?"],
+    "librerias": ["¿Qué tipo de libros o de útiles venden?", "¿Se puede encargar un libro?",
+                  "¿Hacen fotocopias e impresiones?", "¿Hacen envíos?"],
+    "peluquerias": ["¿Cómo saco un turno?", "¿Qué servicios hacen?",
+                    "¿Atienden a chicos?", "¿Qué medios de pago aceptan?"],
+    "unas": ["¿Cómo saco un turno?", "¿Qué servicios hacen?",
+             "¿Cuánto dura cada turno?", "¿Qué medios de pago aceptan?"],
+    "gimnasios": ["¿Qué clases tienen?", "¿Hay clase de prueba?",
+                  "¿Cómo son los planes?", "¿Hace falta apto médico?"],
+    "psicologia": ["¿Atienden con obra social o prepaga?", "¿Cómo pido un turno?",
+                   "¿Atienden de manera presencial y online?", "¿A qué edades atienden?"],
+    "kinesiologia": ["¿Atienden con obra social o prepaga?", "¿Hace falta una orden médica?",
+                     "¿Cómo pido un turno?", "¿Atienden a domicilio?"],
+    "veterinarias": ["¿Atienden urgencias?", "¿Hay que sacar turno?",
+                     "¿Qué animales atienden?", "¿Van a domicilio?"],
+    "escribanias": ["¿Qué trámites hacen?", "¿Cómo pido un turno?",
+                    "¿Qué documentos hay que llevar?", "¿Cómo pido un presupuesto?"],
+    "contadores": ["¿Trabajan con monotributistas y pymes?", "¿Cómo pido una consulta?",
+                   "¿Atienden de manera online?", "¿Cómo son los honorarios?"],
+    "inmobiliarias": ["¿En qué zonas trabajan?", "¿Hacen tasaciones?",
+                      "¿Administran alquileres?", "¿Qué hace falta para alquilar?"],
+    "talleres": ["¿Con qué marcas de autos trabajan?", "¿Hay que sacar turno?",
+                 "¿Hacen presupuesto antes de empezar?", "¿Los trabajos tienen garantía?"],
 }
 # Lo que hay que completar a mano en la descripción, cuando el rubro no es de turnos ni de consultas.
 COMPLETAR = {
     "suplementos": ("qué productos y marcas vende, sin prometer resultados físicos ni de salud",
                     "cómo se compra: en el local, por WhatsApp o con envío"),
+    "accesorios": ("qué piezas y materiales vende", "cómo se compra: en el local, por WhatsApp o con envío"),
+    "opticas": ("qué lentes, anteojos y arreglos hace", "si trabaja con obra social y cómo se hace un pedido"),
+    "florerias": ("qué ramos, plantas y arreglos hace", "cómo se encarga y si hay envío"),
+    "petshops": ("qué alimentos, accesorios y servicios tiene", "cómo se compra: en el local, por WhatsApp o con envío"),
+    "librerias": ("qué libros o útiles vende", "cómo se compra o se encarga"),
+    "gimnasios": ("qué clases y equipamiento tiene, sin prometer resultados físicos", "cómo son los planes y cómo se empieza"),
+    "inmobiliarias": ("qué operaciones hace y en qué zonas", "cómo se pide una visita o una tasación"),
+    "talleres": ("qué trabajos hace y con qué marcas", "cómo se pide un turno o un presupuesto"),
 }
 # Cuidados propios de un rubro, para el pedido a la IA.
 CUIDADOS = {
@@ -117,6 +170,19 @@ CUIDADOS = {
                    "peso, ganar músculo, rendir más, curar o prevenir algo), no recomiendes dosis y no digas que un "
                    "producto reemplaza una comida o la consulta con un profesional. Contá qué vende, qué marcas "
                    "trabaja y cómo atiende.",
+    "psicologia": "Es un consultorio de psicología: no prometas mejoras, curas ni plazos, no des consejos de salud ni "
+                  "diagnósticos, y no pidas ni menciones motivos de consulta. En las respuestas a reseñas no confirmes "
+                  "que la persona es paciente.",
+    "kinesiologia": "Es un consultorio de kinesiología: no prometas curas, plazos ni que alguien va a dejar de tener "
+                    "dolor, no indiques ejercicios ni tratamientos, y no pidas ni menciones motivos de consulta. En las "
+                    "respuestas a reseñas no confirmes que la persona es paciente.",
+    "veterinarias": "Es una veterinaria: no prometas curas, no indiques remedios ni dosis y no reemplaces la consulta "
+                    "con un veterinario.",
+    "opticas": "Es una óptica: no des consejos de salud visual ni reemplaces la consulta con un oftalmólogo.",
+    "gimnasios": "Es un gimnasio: no prometas resultados físicos ni de salud (bajar de peso, ganar músculo) ni plazos.",
+    "escribanias": "Es una escribanía: no des asesoramiento legal ni prometas plazos o costos de un trámite.",
+    "contadores": "Es un estudio contable: no des asesoramiento impositivo ni prometas cuánto se va a pagar o ahorrar.",
+    "inmobiliarias": "Es una inmobiliaria: no prometas precios, plazos de venta o de alquiler ni rentabilidad.",
 }
 
 

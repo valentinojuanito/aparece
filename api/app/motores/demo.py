@@ -37,6 +37,71 @@ NEGOCIOS = {
         "Suplementos El Galpón", "Punto Proteico", "Tienda Fit Roble", "Nutrición Deportiva Cumbre",
         "Suplementos Barra Libre", "Almacén Fit Aurora", "Fuerza Sur Suplementos", "Dietética La Espiga",
     ],
+    "accesorios": [
+        "Lumbre Joyas", "Bijou La Trenza", "Accesorios Mandarina", "Joyería Los Tilos", "Nácar Bijouterie",
+        "Taller Orfebre Quimey", "Aros y Lunas", "Joyas Tamarisco",
+    ],
+    "opticas": [
+        "Óptica Miralejos", "Óptica Los Tilos", "Visión Diagonal", "Óptica Faro Norte", "Lentes Bruma",
+        "Óptica Pupila", "Óptica La Lupa", "Óptica del Pasaje",
+    ],
+    "florerias": [
+        "Florería La Magnolia", "Flores del Pasaje", "Florería Ceibo", "Jazmín Florería", "Ramos Mandarina",
+        "Florería Los Aromos", "Vivero El Naranjo", "Pétalo Florería",
+    ],
+    "petshops": [
+        "Petshop Huellitas", "Pet Shop Don Bigote", "Cuatro Patas Petshop", "Mascotas El Galpón",
+        "Petshop La Cucha", "Hocico Petshop", "Rulo Mascotas", "Petshop Manada",
+    ],
+    "librerias": [
+        "Librería El Pasaje", "Librería Tinta Azul", "Librería La Página", "Papelera Diagonal",
+        "Librería Escolar Tilos", "El Señalador Libros", "Librería Marca Páginas", "Librería Cuaderno Rojo",
+    ],
+    "peluquerias": [
+        "Peluquería Rulos", "Barbería Navaja", "Peluquería La Trenza", "Barbería Don Tijera",
+        "Mechón Peluquería", "Barbería El Poste", "Peluquería Flequillo", "Raíz Peluquería",
+    ],
+    "unas": [
+        "Uñas Mandarina", "Nails Coral", "Manicuría Esmalte", "Salón de Uñas Nácar", "Kapping Studio Tilo",
+        "Uñas La Paleta", "Nails Lavanda", "Manicuría Punta Roja",
+    ],
+    "gimnasios": [
+        "Gimnasio Atlas", "Gimnasio El Galpón", "Funcional Diagonal", "Pilates Los Tilos",
+        "Gimnasio Fuerza Sur", "Box Quebracho", "Gimnasio La Barra", "Pilates Junco",
+    ],
+    "psicologia": [
+        "Lic. Ana Quiroga", "Consultorio Psicológico Tilos", "Lic. Martín Peralta", "Espacio Psi Diagonal",
+        "Lic. Julia Arrieta", "Centro de Psicología Umbral", "Lic. Pablo Escudero",
+        "Consultorio Ágora Psicología",
+    ],
+    "kinesiologia": [
+        "Kinesiología Los Tilos", "Centro Kinésico Movimiento", "Lic. Diego Salvatierra",
+        "Kinesiología Deportiva Sur", "Lic. Carla Montero", "Kinesiología Andar",
+        "Centro de Rehabilitación Junco", "Kinesiología Plaza Alta",
+    ],
+    "veterinarias": [
+        "Veterinaria Huellas", "Veterinaria Don Bigote", "Clínica Veterinaria Tilos", "Veterinaria La Cucha",
+        "Veterinaria El Arca", "Veterinaria Hocico", "Centro Veterinario Sur", "Veterinaria Patitas",
+    ],
+    "escribanias": [
+        "Escribanía Quiroga", "Escribanía Arrieta y Asociados", "Escribanía Los Tilos",
+        "Escribanía Salvatierra", "Escribanía Peralta", "Estudio Notarial Montero", "Escribanía Escudero",
+        "Escribanía Diagonal",
+    ],
+    "contadores": [
+        "Estudio Contable Quiroga", "Estudio Contable Diagonal", "Contadora Julia Arrieta",
+        "Estudio Peralta y Asociados", "Contadores Los Tilos", "Estudio Contable Salvatierra",
+        "Contador Pablo Escudero", "Estudio Contable Montero",
+    ],
+    "inmobiliarias": [
+        "Inmobiliaria Los Tilos", "Quiroga Propiedades", "Inmobiliaria Diagonal", "Arrieta Propiedades",
+        "Inmobiliaria Plaza Alta", "Peralta Negocios Inmobiliarios", "Inmobiliaria La Llave",
+        "Salvatierra Propiedades",
+    ],
+    "talleres": [
+        "Taller Mecánico Quiroga", "Taller Don Tuerca", "Mecánica Los Tilos", "Taller La Biela",
+        "Taller El Pistón", "Mecánica Integral Diagonal", "Taller Peralta", "Lubricentro El Galpón",
+    ],
 }
 
 FUENTES = {
@@ -81,6 +146,84 @@ FUENTES = {
         ("https://www.mercadolibre.com.ar/", "Mercado Libre"),
         ("https://www.facebook.com/", "Facebook"),
     ],
+    "accesorios": [
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.facebook.com/", "Facebook"),
+        ("https://www.mercadolibre.com.ar/", "Mercado Libre"),
+    ],
+    "opticas": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "florerias": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "petshops": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.mercadolibre.com.ar/", "Mercado Libre"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "librerias": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.eldia.com/", "Diario El Día"),
+    ],
+    "peluquerias": [
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "unas": [
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "gimnasios": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "psicologia": [
+        ("https://www.doctoralia.com.ar/", "Doctoralia"),
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+    ],
+    "kinesiologia": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.doctoralia.com.ar/", "Doctoralia"),
+        ("https://www.instagram.com/", "Instagram"),
+    ],
+    "veterinarias": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.instagram.com/", "Instagram"),
+        ("https://www.facebook.com/", "Facebook"),
+    ],
+    "escribanias": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.colescba.org.ar/", "Colegio de Escribanos"),
+        ("https://www.linkedin.com/", "LinkedIn"),
+    ],
+    "contadores": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.cpba.com.ar/", "Consejo Profesional de Ciencias Económicas"),
+        ("https://www.linkedin.com/", "LinkedIn"),
+    ],
+    "inmobiliarias": [
+        ("https://www.zonaprop.com.ar/", "Zonaprop"),
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.argenprop.com/", "Argenprop"),
+        ("https://www.instagram.com/", "Instagram"),
+    ],
+    "talleres": [
+        ("https://www.google.com/maps", "Google Maps"),
+        ("https://www.facebook.com/", "Facebook"),
+        ("https://www.instagram.com/", "Instagram"),
+    ],
 }
 
 FRASES = [
@@ -92,7 +235,25 @@ FRASES = [
     "abre todos los días",
     "con muy buenas calificaciones",
 ]
-# Para los rubros donde «ideal para ir en grupo» no tiene sentido.
+# Para los rubros donde «ideal para ir en grupo» no tiene sentido: los que atienden y los que venden.
+_DE_SERVICIO = [
+    "muy recomendado por la atención",
+    "responden rápido las consultas",
+    "uno de los más mencionados de la zona",
+    "con buenas reseñas por el trato",
+    "explican todo con claridad",
+    "atienden con turno",
+    "con muy buenas calificaciones",
+]
+_DE_TIENDA = [
+    "muy recomendado por la atención",
+    "buena relación precio y calidad",
+    "uno de los más mencionados de la zona",
+    "tiene variedad y buenas reseñas",
+    "ayudan a elegir",
+    "tiene local a la calle y hace envíos",
+    "con muy buenas calificaciones",
+]
 FRASES_POR_RUBRO = {
     "suplementos": [
         "muy recomendado por la atención",
@@ -103,6 +264,9 @@ FRASES_POR_RUBRO = {
         "tiene local a la calle y hace envíos",
         "con muy buenas calificaciones",
     ],
+    **dict.fromkeys(("accesorios", "opticas", "florerias", "petshops", "librerias"), _DE_TIENDA),
+    **dict.fromkeys(("peluquerias", "unas", "gimnasios", "psicologia", "kinesiologia", "veterinarias", "escribanias",
+                     "contadores", "inmobiliarias", "talleres"), _DE_SERVICIO),
 }
 
 

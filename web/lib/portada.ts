@@ -45,20 +45,45 @@ export const MENSAJES = {
   rubro: "Hola Valentino, quiero saber si Aparecé sirve para mi negocio",
 };
 
-/** «¿Para qué negocios sirve?»: los que dan turnos y los que no. Son rubros de ejemplo, no clientes. Las reservas son
+/** «¿Para qué negocios sirve?»: los que dan turnos y los que no. Son rubros, no clientes, y son los mismos que
+ * mide la API, con el mismo nombre (RUBROS en api/app/consultas.py; lo controla api/tests/test_rubros.py). Las reservas son
  * de turnos: nada puede dar a entender que Aparecé vende productos o que tiene carrito. */
 export const PARA_QUIENES: { titulo: string; detalle: string; rubros: string[] }[] = [
   {
     titulo: "Si das turnos",
     detalle:
       "Tus clientes reservan solos y vos ves todo en tu agenda. También medimos si la IA te nombra cuando buscan en tu zona.",
-    rubros: ["Consultorios", "Centros de estética", "Estudios jurídicos", "Escribanías"],
+    rubros: [
+      "Odontología",
+      "Psicología",
+      "Kinesiología",
+      "Veterinarias",
+      "Estética",
+      "Peluquerías y barberías",
+      "Uñas",
+      "Estudios jurídicos",
+      "Escribanías",
+      "Contadores",
+      "Talleres mecánicos",
+    ],
   },
   {
     titulo: "Si no das turnos",
     detalle:
       "Medimos si ChatGPT, Gemini y Claude te nombran cuando alguien busca lo que vendés en tu zona, y te decimos qué mejorar.",
-    rubros: ["Tiendas de ropa y accesorios", "Suplementos", "Gastronomía", "Alojamientos"],
+    rubros: [
+      "Gastronomía",
+      "Ropa",
+      "Accesorios y bijouterie",
+      "Suplementos",
+      "Librerías",
+      "Ópticas",
+      "Florerías",
+      "Petshops",
+      "Gimnasios",
+      "Inmobiliarias",
+      "Alojamiento",
+    ],
   },
 ];
 

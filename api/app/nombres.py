@@ -35,7 +35,44 @@ DE_RUBRO = {
     "implantes", "ortodoncia", "suites", "resort", "pilates", "yoga", "crossfit", "training", "wellness", "dietetica",
     "farmacia", "almacen", "cocina", "unas", "pestanas", "cejas", "masajes", "abogado", "abogada", "juridica", "lodge",
 }
+# Oficios y tipos de tienda, con las distintas formas de decir lo mismo: «Gimnasio Atlas» y «Atlas Gym», «Escribanía
+# Quiroga» y «Quiroga Escribanos». Al comparar, todas valen por la primera. Son parte del nombre («Librería Atlántida»
+# no es «Veterinaria Atlántida»), pero nunca alcanzan solas: «Escribanía Palermo» no es «Escribanía Quiroga».
+# Un rubro nuevo que se pone en el nombre del negocio va acá. Solo cuentan si el local es de uno de estos oficios: en
+# «Café La Joya», «Hotel El Taller» o «Dra. Contador» son un nombre como cualquier otro (`_con_oficio`).
+OFICIOS = {
+    "escribania": {"escribanias", "escribano", "escribana", "escribanos", "notarial", "notaria", "notario", "esc"},
+    "joyeria": {"joyerias", "joyas", "joya", "bijou", "bijouterie", "bijuteria", "accesorios", "orfebre", "orfebreria"},
+    "peluqueria": {"peluquerias", "peluquero", "peluquera", "peluqueros", "coiffeur", "estilistas", "hair"},
+    "barberia": {"barberias", "barbero", "barberos", "barber", "barbershop"},
+    "unas": {"nails", "manicuria", "manicura", "manicuras"},
+    "gimnasio": {"gimnasios", "gym"},
+    "pilates": set(), "yoga": set(), "crossfit": set(),
+    "veterinaria": {"veterinarias", "veterinario", "veterinarios", "vet"},
+    "contador": {"contadora", "contadores", "contadoras", "contable", "contables", "cdor", "cdra"},
+    "inmobiliaria": {"inmobiliarias", "inmobiliario", "inmobiliarios", "propiedades"},
+    "psicologia": {"psicologo", "psicologa", "psicologos", "psicologas", "psicologico", "psicologicos", "psicoterapia",
+                   "psic"},
+    "kinesiologia": {"kinesiologo", "kinesiologa", "kinesiologos", "kinesiologas", "kinesiologico", "kinesico", "kinesio", "kine",
+                     "fisioterapia", "rehabilitacion", "klgo", "klga"},
+    "taller": {"talleres", "mecanico", "mecanicos", "mecanica", "automotor", "automotores", "lubricentro"},
+    "optica": {"opticas", "optico", "opticos"},
+    "floreria": {"florerias", "florista", "floristas", "floristeria"},
+    "petshop": {"petshops", "pet", "mascotas"},
+    "libreria": {"librerias", "libros", "papelera", "papeleria"},
+}
+_OFICIO_DE = {p: oficio for oficio, formas in OFICIOS.items() for p in {oficio, *formas}}
+# En inglés, el oficio puede ser el nombre entero: hay salones que se llaman «Nails», no que se llamen «Uñas».
+OFICIOS_EN_INGLES = {"nails", "hair", "gym", "barber", "barbershop", "coiffeur"}
+# Todo lo que en un nombre dice qué tipo de negocio es.
+PALABRAS_DE_RUBRO = GENERICAS | (set(_OFICIO_DE) - {"esc", "vet", "pet"})
+# Acompañan al oficio y tampoco distinguen: «Kinesiología Integral Flores» no es «Kinesiología Integral Andar».
+_ACOMPANAN = {"integral", "integrales", "profesional", "profesionales", "general", "infantil", "artistica", "escolar",
+              "canina", "clinico", "servicios", "servicio", "negocios", "publico", "publicos", "salon", "autos",
+              "perro", "perros", "gato", "gatos", "cachorro", "cachorros", "flores", "ramos", "lentes", "anteojos"}
 TITULOS = {"dr", "dra", "doctor", "doctora", "lic", "od"}
+# Lo que viene después es el nombre, aunque sea la palabra de un oficio: «La Joya», «El Taller», «Dra. Contador».
+_ANTES_DE_UN_NOMBRE = {"la", "el", "los", "las", "dr", "dra", "don", "dona"}
 _GENERO = {"dr": "m", "doctor": "m", "odontologo": "m", "dra": "f", "doctora": "f", "odontologa": "f"}
 # Dicen dónde queda, no cómo se llama: «Odontología Integral Sur» y «… Norte» son dos consultorios.
 ORIENTACIONES = {"norte", "sur", "este", "oeste"}
@@ -43,6 +80,7 @@ ORIENTACIONES = {"norte", "sur", "este", "oeste"}
 ABREVIATURAS = {
     "dr", "dra", "sr", "sra", "lic", "od", "est", "clin", "asoc", "av", "avda", "sta", "sto", "cia", "hnos", "bod",
     "rest", "cons", "odont", "pizz", "ing", "arq", "prof", "tel", "nro", "ej", "co",
+    "esc", "cdor", "cdra", "psic", "klgo", "klga",
 }
 # Un café y una posada con el mismo nombre no son el mismo negocio.
 _SECTORES = {
@@ -106,21 +144,30 @@ class _Nombre:
     orientaciones: frozenset[str]
     iniciales: tuple[str, ...]  # «S.» en «Dra. S. Leban»
     titulo: bool  # lleva «Dr.», «Dra.» o «Lic.»
+    oficios: frozenset[str]  # «escribania», «taller»: los de OFICIOS que lleva el nombre (también están en propias)
     genero: str  # «m» por «Dr.», «f» por «Dra.», vacío si no se sabe
 
 
 @lru_cache(maxsize=4096)
-def _leer(nombre: str, zona: str) -> _Nombre:
+def _leer(nombre: str, zona: str, con_oficio: bool = False) -> _Nombre:
     lugar = set(significativas(zona))
     propias, sectores, tipos, orientaciones, iniciales, titulo, genero = [], set(), set(), set(), [], False, ""
+    oficios: set[str] = set()
+    anterior = ""
     for m in _PALABRA.finditer(nombre):
         cruda = m.group()
         palabra = normalizar(cruda)
         if not palabra:
             continue
+        de_nombre, anterior = anterior in _ANTES_DE_UN_NOMBRE, palabra
         if len(palabra) == 1:
             if palabra.isalpha() and palabra not in "yeao" and (cruda.endswith(".") or cruda[0].isupper()):
                 iniciales.append(palabra)
+        elif con_oficio and palabra in _OFICIO_DE and not de_nombre:
+            oficio = _OFICIO_DE[palabra]
+            if oficio not in oficios:  # «Taller Mecánico» dice el oficio dos veces
+                oficios.add(oficio)
+                propias.append(oficio)
         elif palabra in GENERICAS:
             titulo = titulo or palabra in TITULOS
             genero = genero or _GENERO.get(palabra, "")
@@ -135,7 +182,7 @@ def _leer(nombre: str, zona: str) -> _Nombre:
         elif palabra not in lugar:
             propias.append(palabra)
     return _Nombre(tuple(propias), frozenset(sectores), frozenset(tipos), frozenset(orientaciones), tuple(iniciales),
-                   titulo, genero)
+                   titulo, frozenset(oficios), genero)
 
 
 def _parecidas(x: str, y: str) -> bool:
@@ -207,6 +254,26 @@ def _nucleo(nombre: str, zona: str) -> list[str]:
     return sorted(p for p in normalizar(nombre).split() if p not in ARTICULOS and p not in lugar)
 
 
+def _con_oficio(local: _Nombre) -> bool:
+    """«Escribanía Quiroga» y «Atlas Gym» sí; «El Taller» y «La Joya» no (es el nombre), ni «Café Mascotas» o «Estética
+    Nails Alba» (son un café y un centro de estética, y se comparan como siempre)."""
+    return bool(local.oficios) and local.sectores <= {"ropa"}
+
+
+def _otro_tipo(uno: _Nombre, otro: _Nombre) -> bool:
+    """«Librería Tinta Azul» y «Café Tinta Azul», «Escribanía Peralta» y «Peralta Abogados»: uno dice su oficio y el
+    otro, un tipo de negocio distinto. «Tienda» y «local» valen para cualquiera, y una peluquería puede ser estética."""
+    if not uno.oficios or otro.oficios or uno.sectores or not otro.sectores:
+        return False
+    afines = {"ropa"} | ({"estetica"} if uno.oficios & {"peluqueria", "barberia", "unas", "pilates", "yoga"} else set())
+    return not otro.sectores & afines
+
+
+def _solo_oficio(n: _Nombre) -> bool:
+    """«Escribanía Palermo», «Estudio Contable», «Pet Shop»: sacando la zona, solo dice a qué se dedica."""
+    return bool(n.oficios) and all(p in n.oficios or p in _ACOMPANAN for p in n.propias)
+
+
 def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
     a, b = normalizar(local), normalizar(candidato)
     if not a or not b:
@@ -219,13 +286,24 @@ def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
         return True
     # Se comparan las palabras propias del nombre: ni el rubro ni la zona distinguen a un negocio
     # («Consultorio Odontológico Caballito» y «Centro Odontológico Caballito» son otros).
-    la, lb = _leer(local, zona), _leer(candidato, zona)
+    la, lb = _leer(local, zona, True), _leer(candidato, zona, True)
+    con_oficio = _con_oficio(la)
+    if not con_oficio:
+        la, lb = _leer(local, zona), _leer(candidato, zona)
     if la.sectores and lb.sectores and not la.sectores & lb.sectores:
         return False  # «Café del Bosque» y «Posada del Bosque»
     if la.tipos and lb.tipos and not la.tipos & lb.tipos:
         return False  # «Pizzería Roma» y «Heladería Roma»
     if lb.orientaciones and la.orientaciones != lb.orientaciones:
         return False  # «Odontología Integral Sur» no es «… Norte» ni «Odontología Integral» a secas
+    if _otro_tipo(la, lb):
+        return False
+    if con_oficio and (_solo_oficio(la) or _solo_oficio(lb)):
+        palabras_a, palabras_b = (sorted(p for p in x.split() if p not in ARTICULOS) for x in (a, b))
+        if palabras_a == palabras_b or SequenceMatcher(None, a, b).ratio() >= 0.95:
+            return True
+        nucleo = _nucleo(local, zona)
+        return nucleo == _nucleo(candidato, zona) and bool(OFICIOS_EN_INGLES & set(nucleo))
     if la.genero and lb.genero and la.genero != lb.genero:
         return False  # «Dr. Leban» y «Dra. Leban» son dos personas
     if not la.propias or not lb.propias:
@@ -238,15 +316,24 @@ def es_el_mismo(local: str, candidato: str, zona: str = "") -> bool:
         if inverso is None:
             return False
         sobran = [p for i, p in enumerate(lb.propias) if i not in inverso]
+        if "lic" in a.split() and len(la.propias) >= 2 and {_OFICIO_DE.get(p) for p in sobran} <= {"psicologia", "kinesiologia"}:
+            return True  # «Lic. Ana Quiroga» y «Psicóloga Ana Quiroga»: mismo nombre y apellido
         if la.titulo and lb.titulo and len(la.propias) == 1 and len(sobran) == 1 and inverso == [len(lb.propias) - 1]:
             return True  # el local está cargado solo con el apellido («Dra. Leban») y la respuesta da el nombre entero
-        if not la.iniciales:
+        if not la.iniciales or any(p in lb.oficios for p in sobran):
             return False
         return len(sobran) <= len(la.iniciales) and all(any(p.startswith(i) for i in la.iniciales) for p in sobran)
-    faltan = [p for i, p in enumerate(la.propias) if i not in pares]
+    # «Los Aromos» por «Florería Los Aromos»: solo falta el oficio. Los que ya estaban en DE_RUBRO siguen contando.
+    faltan = [p for i, p in enumerate(la.propias)
+              if i not in pares and not (con_oficio and not la.titulo and p in la.oficios and p not in DE_RUBRO)]
     seguidas = len(pares) >= 2 and all(y == x + 1 for x, y in zip(pares, pares[1:]))
     # Las palabras compartidas que distinguen al negocio: las del rubro no («Fitnes», mal escrita, tampoco).
-    distintivas = [p for p, i in zip(lb.propias, pares) if p not in DE_RUBRO and la.propias[i] not in DE_RUBRO]
+    del_rubro = DE_RUBRO | (set(OFICIOS) | _ACOMPANAN if con_oficio else set())
+    if con_oficio and lb.titulo and not (la.titulo or lb.oficios) and len(lb.propias) == 1:
+        return False  # «Dr. Paz» puede ser un médico o un abogado: no alcanza para «Escribanía Paz»
+    distintivas = [p for p, i in zip(lb.propias, pares) if p not in del_rubro and la.propias[i] not in del_rubro]
+    if not distintivas and con_oficio:
+        return sorted(la.propias) == sorted(lb.propias)  # «Sport Gym» y «Gimnasio Sport», pero no «Gimnasio Fit»
     if not distintivas and not seguidas:
         # Lo único que comparten es una palabra del rubro («Fitness», «Nails»): no alcanza, salvo que los dos nombres
         # digan lo mismo palabra por palabra. Dos seguidas sí son un nombre («Sport Nutrition» por «Sport Nutrition
