@@ -152,7 +152,8 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
 
     Tienen que estar todas las palabras. Tres cosas se miran aparte: CABA y La Plata, enteras («La Plata» no es «Mar del
     Plata»); los barrios de las listas, dichos como sea, de los que alcanza con uno; y los lugares separados con «o»."""
-    lugares = re.split(r" [ou] ", re.sub(r"\bmar de la plata\b", "mar del plata", zona))
+    lugares = [suyo for lugar in re.split(r" [ou] ", re.sub(r"\bmar de la plata\b", "mar del plata", zona))
+               for suyo in _de_ciudades_distintas(lugar)]
     # «Belgrano o Palermo, CABA», «CABA, Palermo o Belgrano»: si se nombra una sola ciudad, es la de todos sus barrios.
     nombradas = [_sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(lugar)))[0] for lugar in lugares]
     if len(ciudades := set().union(*nombradas)) == 1:
@@ -161,6 +162,15 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
                        de for de, _ in _barrios_de(_el_lugar(_sin_signos(lugar)), con_ciudad=True)}
                    else lugar for lugar, suya in zip(lugares, nombradas)]
     return any(_es_ahi(lugar, negocio) for lugar in lugares)
+
+
+def _de_ciudades_distintas(lugar: str) -> list[str]:
+    """«CABA y Gonnet» y «Palermo y La Plata» son dos lugares; «Palermo y Belgrano, CABA» y «7 y 50, La Plata», no."""
+    partes = re.split(r" [ye] ", lugar)
+    ciudades = {ciudad.replace(" ", "-") for ciudad in _sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(lugar)))[0]}
+    de_otra = any(suyos and ciudades.isdisjoint(de for de, _ in suyos)
+                  for suyos in (_barrios_de(_el_lugar(_sin_signos(parte)), con_ciudad=True) for parte in partes))
+    return partes if ciudades and de_otra else [lugar]
 
 
 def _sin_la_ciudad(lugar: str) -> tuple[set[str], str]:
@@ -225,6 +235,8 @@ def _el_lugar(trozo: str) -> str:
     palabras = _NO_DICEN_DONDE.sub(" ", trozo).split()
     while palabras and palabras[0] in _ANTES_DEL_LUGAR and not _barrios_de(" ".join(palabras)):
         palabras = palabras[1:]  # «La Boca» es así
+    if palabras[:2] == ["centro", "de"] and _barrios_de(" ".join(palabras[2:])):
+        palabras = palabras[2:]  # «centro de Palermo»
     while palabras and palabras[-1] in ("de", "del"):  # «centro de La Plata», ya sin la ciudad
         palabras = palabras[:-1]
     return " ".join(palabras)
@@ -241,7 +253,8 @@ def _barrios_de(lugar: str, con_ciudad: bool = False) -> set[tuple[str, str]]:
                       or not (con_ciudad or _VARIANTES.issuperset(palabras[n:])) or pedido.nombra_una_de_afuera(resto)):
             continue
         if suyos := pedido.barrios_que_se_llaman(" ".join(palabras[:n])):
-            return suyos
+            otros = (_barrios_de(" ".join(palabras[i:]), con_ciudad) for i in range(n, len(palabras)))
+            return suyos | next(filter(None, otros), set())  # «Palermo Recoleta, CABA»
     return set()
 
 

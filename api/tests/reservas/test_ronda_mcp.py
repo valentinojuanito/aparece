@@ -237,3 +237,19 @@ def test_la_ciudad_adelante_de_dos_barrios_y_los_lugares_que_se_llaman_ciudad_o_
                             ("Ciudad Evita", ["evita"]), ("ciudad de Pinamar", ["pinamar"]), ("ciudad Pinamar", ["pinamar"]), ("barrio Puerto Madero", ["madero"]),
                             ("Centro, Pinamar o La Plata", ["pinamar", "platense"]), ("La Plata o Pinamar", ["pinamar", "platense"])):
         assert sorted(negocios(zona=zona)) == esperados, zona
+
+
+def test_dos_barrios_sin_coma_el_centro_de_un_barrio_y_dos_ciudades(base):
+    with sesion() as s:
+        for barrio in ("palermo", "recoleta", "belgrano", "nunez"):
+            A.negocio(s, barrio, zona="CABA", localidad="caba", barrio=barrio, id=barrio)
+        A.negocio(s, "Cinco", zona="Gonnet, La Plata", id="gonnet")
+        A.negocio(s, "Seis", zona="La Plata", direccion="Calle 7 y 50", id="platense")
+        s.commit()
+    ciudad = ["belgrano", "nunez", "palermo", "recoleta"]
+    for zona, esperados in (("Palermo Recoleta, CABA", ["palermo", "recoleta"]), ("Palermo Belgrano, CABA", ["belgrano", "palermo"]),
+                            ("centro de Palermo, CABA", ["palermo"]), ("CABA y Gonnet", [*ciudad[:1], "gonnet", *ciudad[1:]]),
+                            ("Palermo y La Plata", ["gonnet", "palermo", "platense"]), ("Palermo, CABA y Gonnet", ["gonnet", "palermo"]),
+                            ("Palermo y Belgrano, CABA", ["belgrano", "palermo"]), ("7 y 50, La Plata", ["gonnet", "platense"]),
+                            ("CABA y La Plata", [*ciudad[:1], "gonnet", *ciudad[1:3], "platense", "recoleta"])):
+        assert sorted(negocios(zona=zona)) == esperados, zona

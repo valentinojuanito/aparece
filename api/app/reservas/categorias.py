@@ -111,7 +111,7 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("depilacion-laser", "estetica",
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
                      # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
-                     otra_cosa=tuple(((raiz,), ("depil", "definitiv")) for raiz in (
+                     otra_cosa=tuple(((raiz,), ("depil",)) for raiz in (
                          "tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne"))),
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
@@ -130,14 +130,15 @@ SERVICIOS_CONOCIDOS = (
                      tambien=("peluqueria",),
                      lo_justo=(("manicur",), ("unas",), ("esmalt",), ("semipermanente",), ("kapping",), ("capping",),
                                ("belleza", "manos"), ("spa", "manos"), ("semi", "manos")),
-                     otra_cosa=((("pies", "pedicur"), ("manos", "manicur")),
+                     otra_cosa=((("pies", "pedicur"), ("manos", "manicur")), (("masaje", "reflexolog", "depil"), ()),
                                 (("maquillaje", "delineado", "micropigment", "cejas", "pestanas", "labios"),
                                  ("manos", "manicur", "unas", "kapping", "capping")))),
     ServicioConocido("pies", "estetica",
                      ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
                       "belleza de pies"),
                      ("pedicur", "pies"), tambien=("peluqueria",), lo_justo=(("pedicur",), ("belleza", "pies"), ("esmalt", "pies"), ("semi", "pies"),
-                               ("unas", "pies"), ("spa", "pies"), ("manicur", "pies"), ("kapping", "pies"), ("capping", "pies"))),
+                               ("unas", "pies"), ("spa", "pies"), ("manicur", "pies"), ("kapping", "pies"), ("capping", "pies")),
+                     otra_cosa=((("masaje", "reflexolog", "depil"), ()),)),
     ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
     ServicioConocido("alisado", "peluqueria",
                      ("alisado", "alisarme", "keratina", "queratina", "botox capilar", "shock de keratina"),
@@ -295,10 +296,14 @@ class Pedido:
             return re.search(rf"\b{re.escape(palabra)}", nombre) is not None
 
         def lo_dice(dicha: str) -> bool:  # «masajes» también es un «Masaje de manos»
+            if len(dicha) < 4:  # «re buena» no pide un «Relleno»
+                return dicha in nombre.split()
             return dice(dicha) or (len(dicha) > 4 and dicha.endswith("s") and dice(dicha[:-1]))
 
-        # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos».
-        if len(self.dichas) > 1 and all(map(lo_dice, self.dichas)):
+        # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos», ni «láser
+        # espalda» un «Borrado de tatuajes láser espalda».
+        dicen_que = [p for p in self.dichas if p not in _DONDE_DEL_CUERPO | _CUANTO | _PARA_QUIEN | {"manos", "pies"}]
+        if len(dicen_que) > 1 and all(map(lo_dice, self.dichas)):
             return False
         # Ante la duda es lo pedido, como siempre: solo se aparta lo que la persona no nombró de ninguna manera.
         if not _y_otra_cosa(nombre_del_servicio, self.conocido) and any(
@@ -321,10 +326,15 @@ class Pedido:
 def _y_otra_cosa(texto: str | None, conocido: ServicioConocido) -> bool:
     """¿El nombre dice ese servicio y, separada, otra cosa? «Esmaltado y cejas» sí; «esmaltado de pies» es una sola."""
     otras = [raiz for grupo, _ in conocido.otra_cosa for raiz in grupo]
-    trozos = [normal(trozo) for trozo in _SEPARA.split(_sin_tildes(texto or "").casefold())]
-    return len(trozos) > 1 and any(
-        any(re.search(rf"\b{raiz}", trozo) for raiz in conocido.en_el_nombre)
-        and not any(re.search(rf"\b{raiz}", trozo) for raiz in otras) for trozo in trozos)
+
+    def solo_ese(trozo: str) -> bool:
+        return any(re.search(rf"\b{raiz}", trozo) for raiz in conocido.en_el_nombre) \
+            and not any(re.search(rf"\b{raiz}", trozo) for raiz in otras)
+
+    texto = _sin_tildes(texto or "").casefold()
+    trozos = [normal(trozo) for trozo in _SEPARA.split(texto)]
+    # «Limpieza profunda con masaje de manos» es lo de adelante; «Borrado de tatuajes con láser», también.
+    return (len(trozos) > 1 and any(map(solo_ese, trozos))) or solo_ese(normal(re.split(r"\b(?:con|incluye)\b", texto)[0]))
 
 
 def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
