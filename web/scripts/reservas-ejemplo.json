@@ -510,7 +510,12 @@
       "franja": null,
       "hora_desde": null,
       "hora_hasta": null,
+      "primer_dia_desde": null,
+      "ultimo_dia_hasta": null,
       "dias": null,
+      "sin_filtrar": false,
+      "hora_sin_usar": false,
+      "se_corto": false,
       "demo": false
     },
     "opciones": [
@@ -650,6 +655,7 @@
         "por_que": "Va después de las opciones que cumplen todo lo pedido: pide seña y el negocio todavía no toma reservas con seña por acá."
       }
     ],
+    "parecidos": [],
     "sin_resultados": false,
     "sugerencias": [],
     "lista_de_espera": [],
@@ -684,10 +690,16 @@
       "franja": "noche",
       "hora_desde": null,
       "hora_hasta": null,
+      "primer_dia_desde": null,
+      "ultimo_dia_hasta": null,
       "dias": null,
+      "sin_filtrar": false,
+      "hora_sin_usar": false,
+      "se_corto": false,
       "demo": true
     },
     "opciones": [],
+    "parecidos": [],
     "sin_resultados": true,
     "sugerencias": [
       {

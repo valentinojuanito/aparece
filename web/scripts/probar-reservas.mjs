@@ -2688,6 +2688,60 @@ prueba("el buscador compara negocios, explica el orden y lleva a /reservar con e
   controlar(pedidos.find((p) => p.ruta.endsWith("/servicios")).query === "?via=instagram", "no pasó la via a /reservar");
 });
 
+prueba("el buscador dice cuando no entendió qué día no sirve, y solo entonces", async ({ contexto, base }) => {
+  let sin_filtrar = true;
+  let otros = {};
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/buscar/filtros")) return [200, EJEMPLO.buscar_filtros];
+    if (p.ruta.endsWith("/buscar")) return [200, { ...EJEMPLO.buscar, entendido: { ...EJEMPLO.buscar.entendido, sin_filtrar, ...otros } }];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/buscar/`);
+  await pagina.getByLabel("¿Qué servicio buscás?").fill("limpieza dental, no puedo el lunes a la mañana");
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  const aviso = pagina.getByText("No entendimos qué día u hora no te sirve", { exact: false });
+  await aviso.waitFor();
+  await capturar(pagina, "68-buscar-sin-filtrar.png");
+  sin_filtrar = false;
+  otros = { hora_sin_usar: true, se_corto: true };
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  await aviso.waitFor({ state: "detached" });
+  await pagina.getByText("La hora que escribiste es de uno solo de los días", { exact: false }).waitFor();
+  await pagina.getByText("Buscamos en 14 días por vez", { exact: false }).waitFor();
+});
+
+prueba("el buscador muestra aparte, y rotulado, lo que solo se parece", async ({ contexto, base }) => {
+  const [una, otra] = EJEMPLO.buscar.opciones;
+  const parecido = {
+    ...otra,
+    servicio: { ...otra.servicio, id: "cejas", nombre: "Limpieza de cejas" },
+    cumple_todo: false,
+    por_que: "Es un parecido: el nombre se parece a lo pedido, pero puede ser otro servicio. Fijate antes de reservar.",
+  };
+  let respuesta = { ...EJEMPLO.buscar, opciones: [una], parecidos: [parecido] };
+  await conApi(contexto, async (p) => {
+    if (p.ruta.endsWith("/buscar/filtros")) return [200, EJEMPLO.buscar_filtros];
+    if (p.ruta.endsWith("/buscar")) return [200, respuesta];
+    return [404, { detail: "No existe." }];
+  });
+  const pagina = await contexto.newPage();
+  await pagina.goto(`${base}/reservar/buscar/`);
+  await pagina.getByLabel("¿Qué servicio buscás?").fill("limpieza facial");
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  // Lo que se cuenta como opción es solo lo pedido.
+  await pagina.getByRole("heading", { name: "1 opción con turnos libres" }).waitFor();
+  const aparte = pagina.getByRole("region", { name: "Parecidos a lo que buscás" });
+  await aparte.getByText("Limpieza de cejas").waitFor();
+  controlar((await aparte.getByText("Parecido", { exact: true }).count()) === 1, "el parecido no lleva su rótulo");
+  controlar((await pagina.getByText("Parecido", { exact: true }).count()) === 1, "lo pedido quedó rotulado como parecido");
+  await capturar(pagina, "69-buscar-parecidos.png");
+  // Una API de antes no manda el campo.
+  respuesta = { ...EJEMPLO.buscar, parecidos: undefined };
+  await pagina.getByRole("button", { name: "Buscar turnos" }).click();
+  await aparte.waitFor({ state: "detached" });
+});
+
 prueba("el buscador sin resultados dice qué filtro cambiar y ofrece «Avisame si se libera»", async ({ contexto, base }) => {
   let vuelta = 0;
   const pedidos = await conApi(contexto, async (p) => {

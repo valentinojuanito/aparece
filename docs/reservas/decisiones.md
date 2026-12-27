@@ -2066,3 +2066,39 @@ Salieron de la ronda del 25/12 y necesitaban una decisión de producto. Valentin
    - Da lo mismo cuál de los dos pagos se devuelva: cuando Mercado Pago avisa la devolución del que valía, el otro toma su lugar y deja de estar pendiente si el turno sigue en pie. Y si el dueño marcó uno y devolvió el otro (se ven iguales), manda lo que dice Mercado Pago: el que falta vuelve a la lista.
 3. **Editar o acortar una ausencia con una pantalla vieja avisa y no pisa.** Cada ausencia trae una `huella` de lo que dice, y el cambio la manda de vuelta: si ya no coincide, o no viene, 409 y no se guarda nada. La página vuelve a leer y muestra cómo quedó. Borrar no la pide: borra lo mismo que se ve, haya cambiado o no.
 4. **La agenda trae hasta 2.000 horarios ocupados y dice si hay más.** Traía los primeros 200 sin avisar, y una carga de turnos ya dados llega a 1.000: el resto no se veía ni se podía liberar, y «Ocupar horario» los mostraba libres. Con `hay_mas` la página lo dice; vale también para los turnos de después de mañana, que siguen en 200.
+
+## Ronda del buscador y del conector (26/12/2026, rama `puente-ronda-26-12`)
+
+Un agente revisó el código, otro atacó el buscador y otro el conector MCP. Cada falla se reprodujo con un test antes de tocar nada. Cinco arreglos:
+
+1. **Los rangos y las excepciones de días se leen como se dicen.** Antes valían solo los días nombrados.
+   - «De lunes a viernes» y «entre semana» son esos días dentro de los próximos 7, sin el fin de semana. «Entre el lunes y el miércoles» y «del lunes al miércoles» son los próximos, de corrido.
+   - «A partir del viernes» y «desde mañana» son 7 días desde ahí; «después del viernes» no lo cuenta. «Hasta el viernes» es de hoy al viernes y «antes del viernes» no lo cuenta.
+   - «Menos el lunes», «que no sea el lunes», «el lunes no puedo» y «salvo el 20» sacan ese día. «No a la mañana» es desde las 12.
+   - «El jueves de la semana que viene» es ese jueves, no el primero que llegue.
+   - Si lo dicho se contradice y no queda ningún día, valen los que se nombraron.
+   - «No antes del viernes» es desde el viernes y «no después de las 18», hasta las 18. «El viernes no muy temprano» sigue siendo el viernes, «el lunes no, el martes sí» es el martes y «el viernes, si no el sábado» son los dos: cada «no» va con lo suyo, y una coma o un punto los separan.
+   - **Un «no» que no se entiende no filtra.** «No puedo el lunes a la mañana» o «no puedo del 18 al 20» no entran en las formas que se leen: se busca sin filtrar por día ni por hora y un aviso le pide al asistente que se fije o use los campos (`entendido.sin_filtrar`; la página también lo dice). Es peor buscar justo lo que la persona descartó. La lista de formas que se leen es corta a propósito: **si aparece otra frase mal leída, se manda al aviso, no se suma una regla**. Con dos «no» en la misma frase, siempre va al aviso.
+   - Las fechas que se sugieren cuando no hay nada también respetan los días que no sirven, y «menos el lunes» vale aunque los días vengan en «desde» y «hasta».
+   - Un rango de más de 14 días («hasta el 5 de febrero») se busca en los primeros 14, y un aviso lo dice. Dos fechas sueltas a más de 14 días siguen pidiendo buscar de a una.
+   - Con días salteados, la lista de espera se ofrece solo si tampoco hay lugar en los del medio: `anotar_espera` toma un rango de corrido y ahí no anotaría. Si la persona descartó un día del medio («menos el martes»), no se ofrece: la lista le guardaría justo ese.
+2. **La hora pegada al día es la hora.** «El lunes 18 hs», «jueves 7 pm», «mañana 10:30» y «20/1 10 hs» se leían como fecha o se perdían. Lo que decide es lo que sigue al número: «el lunes 18», solo, sigue siendo el día 18. De 1 a 6 «horas» es una duración («masaje mañana 3 horas»), y «$15.000» es un precio, no las 15. «A partir del lunes a las 18» y «hasta el viernes 13 hs» valen solo para ese lunes y ese viernes: los otros días, a cualquier hora. Esa hora vuelve en `entendido` (`primer_dia_desde`, `ultimo_dia_hasta`); si el día del texto no es el del campo, no se usa y un aviso lo dice. Con dos horarios («de 9 a 12 y de 16 a 20») no se filtra por hora, que muestra los dos.
+3. **Los 2 servicios de cada negocio se eligen después de mirar los horarios.** Se cortaba en los 2 primeros que cargó el negocio, y si justo esos no tenían lugar o pedían una seña que no se puede cobrar, el negocio desaparecía. Ahora se miran hasta 6 y salen los 2 que mejor quedan, como ya decía «Orden». A una agenda de afuera se le deja de preguntar en cuanto hay 2 con lugar, y un servicio sin vincular no deja afuera a los otros de su negocio. Si la base está ocupada al mirar una, se omite ese negocio y no la búsqueda.
+4. **`buscar_negocios` no confunde ciudades.** La ciudad se compara entera y además del barrio (ver el contrato), el barrio de la ficha también cuenta, y una coma o unas comillas no esconden a un negocio que existe. Lo separado por comas se cumple todo («Belgrano, Rosario» no es el de CABA), salvo entre barrios de las listas, y de una «o» alcanza uno («Palermo o Belgrano»). «Provincia de Buenos Aires», sola, es todo menos CABA. «Argentina», «barrio» o «toda» no son un lugar y no se exigen, y la avenida La Plata, que está en CABA, no es la ciudad. Un filtro del que no queda nada para buscar («...») no trae a todos.
+5. **El número de reserva mal copiado vale igual** en las tools del MCP si solo cambian espacios de los costados o mayúsculas. Se corrige antes de buscar, así que no abre ninguna puerta: hacen falta el código o el teléfono, como siempre.
+
+6. **Lo que solo se parece va aparte** *(27/12; lo decidió Valentino: «Sí, como parecido»)*. Pedir «limpieza facial» traía «Limpieza de cejas» o «Relleno facial» con «cumple todo lo pedido», porque alcanzaba con una palabra. Ahora esos turnos van en `parecidos`, hasta 3, con su rótulo en la página, y nunca le sacan el lugar a lo pedido.
+   - Vale para los cinco servicios de la tabla donde una palabra sola es de varios: limpieza facial, depilación láser, tratamiento capilar, manos y pies. Si el nombre tiene todas las palabras que escribió la persona, es lo pedido. En los demás servicios todo lo que coincide es lo pedido, como antes.
+   - Una sola palabra («Limpieza», en una estética) no dice que sea otra cosa: cuenta como lo pedido.
+   - Un parecido no cambia si hubo resultados, ni las sugerencias, ni la lista de espera.
+   - Si un negocio llamó a su limpieza facial de una manera que no está en la tabla, sale como parecido y no se pierde. Por eso se eligió la regla estricta.
+
+La medición de precisión quedó igual. Aguantó sin fallas: 1.000 llamadas al azar a las 10 tools, cuatro cambios de horario a la vez sobre el mismo turno, 2.000 negocios en una búsqueda, medianoche, feriados y nombres de negocios con instrucciones adentro.
+
+El 27/12 se cerraron cinco frases más: un «no» en una pregunta («¿no puede ser el lunes?») no descarta el día, «lunes, si no martes» son los dos, «del 28 al 5» dicho a principio de mes empieza el 28 que viene, «esta semana de lunes a viernes» dicho un domingo es la que empieza, y ni «zona norte» ni un código postal esconden los negocios de CABA.
+
+Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros noventa y seis en las once pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.
+
+### Dónde quedó (27/12/2026)
+
+El PR 50 sigue abierto contra `puente`. Lo que muestra «parecidos», las ciudades de `buscar_negocios` y la elección de los 2 servicios están cerrados. La lectura del texto libre (`pedido.py`) todavía no pasó una revisión sin observaciones, así que no se mergeó. La medición de precisión es la misma que antes de empezar; los números de los tests están en el PR.
