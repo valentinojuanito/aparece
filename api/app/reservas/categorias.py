@@ -294,13 +294,16 @@ class Pedido:
         def dice(palabra: str) -> bool:
             return re.search(rf"\b{re.escape(palabra)}", nombre) is not None
 
+        def lo_dice(dicha: str) -> bool:  # «masajes» también es un «Masaje de manos»
+            return dice(dicha) or (len(dicha) > 4 and dicha.endswith("s") and dice(dicha[:-1]))
+
         # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos».
-        if len(self.dichas) > 1 and all(map(dice, self.dichas)):
+        if len(self.dichas) > 1 and all(map(lo_dice, self.dichas)):
             return False
         # Nombró algo más («limpieza facial y de cejas», «uñas de los pies») y el servicio lo dice: también lo pidió.
         suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO | _PARA_QUIEN | _DONDE_DEL_CUERPO
         suyas -= {raiz for otras, _ in self.conocido.otra_cosa for raiz in otras}
-        if any(dice(p) for p in self.dichas if p not in suyas and not p.startswith(self.conocido.en_el_nombre)):
+        if any(lo_dice(p) for p in self.dichas if p not in suyas and not p.startswith(self.conocido.en_el_nombre)):
             return False
         # Ante la duda es lo pedido, como siempre: solo se aparta lo que la persona no nombró de ninguna manera.
         if not _y_otra_cosa(nombre_del_servicio, self.conocido) and any(
@@ -310,7 +313,7 @@ class Pedido:
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.
-        nombran = [p for p in _PALABRA.findall(nombre) if p not in _SUELTAS | _CUANTO | _PARA_QUIEN and p.isalpha()]
+        nombran = [p for p in _PALABRA.findall(nombre) if p not in _SUELTAS | _CUANTO | _PARA_QUIEN | {"profundo", "profunda"} and p.isalpha()]
         solo_eso = len(nombran) == 1 or set(nombran) == {"manos", "pies"}
         return not solo_eso and not any(all(map(dice, grupo)) for grupo in self.conocido.lo_justo)
 
