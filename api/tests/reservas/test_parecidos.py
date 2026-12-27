@@ -109,7 +109,7 @@ def test_si_la_base_no_contesta_por_una_agenda_de_afuera_se_omite_solo_ese_negoc
     assert [o.negocio_id for o in r.opciones] == [propio.id] and [n.nombre for n in r.omitidos] == ["De afuera"]
 
 
-def test_si_la_agenda_de_afuera_se_corta_despues_no_se_pierde_lo_que_habia(red, monkeypatch):
+def test_si_la_agenda_de_afuera_falla_a_mitad_de_camino_no_se_ofrece_nada_de_ese_negocio(red, monkeypatch):
     with sesion() as s:
         consultorio(s, "Con tres", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(3)))
         s.commit()
@@ -127,7 +127,7 @@ def test_si_la_agenda_de_afuera_se_corta_despues_no_se_pierde_lo_que_habia(red, 
     monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)
     monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
     r = buscar()
-    assert len(r.opciones) == 1 and r.omitidos == []
+    assert r.opciones == [] and [n.nombre for n in r.omitidos] == ["Con tres"]
 
 
 # --- Lo que solo se parece va aparte ---
@@ -164,19 +164,3 @@ def test_un_negocio_con_parecidos_no_le_saca_el_lugar_a_uno_con_lo_pedido(red, m
         consultorio(s, "La facial", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0),))
         s.commit()
     assert [o.nombre for o in buscador.buscar_turnos("limpieza facial").opciones] == ["La facial"]
-
-
-def test_un_parecido_que_no_contesta_no_tapa_lo_pedido(red, monkeypatch):
-    with sesion() as s:
-        consultorio(s, "De afuera", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
-        s.commit()
-
-    def horarios(candidato, desde, hasta, momento):
-        if candidato.parecido:
-            raise buscador.AgendaCaida("no contesta")
-        return []
-
-    monkeypatch.setattr(buscador, "_horarios", horarios)
-    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
-    r = buscador.buscar_turnos("limpieza facial")
-    assert r.omitidos == [] and [e.servicio for e in r.lista_de_espera] == ["Limpieza facial"]

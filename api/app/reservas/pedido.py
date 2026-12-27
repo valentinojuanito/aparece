@@ -403,6 +403,15 @@ def es_de_afuera(nombre: str) -> bool:
     return nombre in ("gba", "gran buenos aires", "conurbano") or nombre in _LUGARES_DE_AFUERA
 
 
+def es_tambien_una_calle(nombre: str) -> bool:
+    """«santa fe», «corrientes», «moreno»: ciudades de afuera que además son una avenida o una calle de acá."""
+    return nombre in _AFUERA_O_UN_NOMBRE
+
+
+def nombra_una_de_afuera(texto: str) -> bool:
+    return any(re.search(rf"\b{lugar}\b", texto) for lugar in _LUGARES_DE_AFUERA)
+
+
 def nombra_otra_provincia(zona: str) -> bool:
     """«nueva cordoba cordoba», «rosario santa fe»."""
     return any(re.search(rf"\b{lugar}\b", zona) for lugar in _DE_OTRA_PROVINCIA)

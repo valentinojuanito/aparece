@@ -527,10 +527,6 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
                     con_lugar += bool(candidato.en_franja)
         except AgendaCaida:
-            # Ya había uno para ofrecer, o el que no contestó solo se parece (van últimos): no tapa a los otros.
-            if con_lugar or (vistos and vistos[-1].parecido):
-                mirados += vistos[:-1]
-                continue
             if omitidos is not None:
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
             continue

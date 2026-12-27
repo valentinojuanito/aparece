@@ -128,6 +128,10 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
 _NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrio(?! norte)|zona (?:norte|sur|este|oeste)|zona|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
                              r"buenos aires|bs as)\b(?: (?:de|del)\b)?")
+_EL_CENTRO = r"\bcentro\b(?: de\b)?"
+# «Cariló, Pinamar»: el primero queda adentro del segundo, no son dos lugares para elegir.
+_ADENTRO_DE = {"carilo": "pinamar", "olivos": "vicente lopez", "martinez": "san isidro", "banfield": "lomas de zamora",
+               "ramos mejia": "la matanza", "san justo": "la matanza", "haedo": "moron", "canning": "ezeiza"}
 _LA_AVENIDA = r"\b(?:avenida|avda|av|calle) la plata\b"  # está en CABA: no es la ciudad
 _LA_PROVINCIA = r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b"
 
@@ -157,11 +161,17 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
     if entera and not provincia and not con_ciudad and _esta(entera, donde):
         return True
     trozos = [_sin_la_ciudad(_sin_signos(trozo)) for trozo in re.split(r"[^\w\s.'’]| (?:o|y|e|u) ", zona)]
-    if not _nombra("la plata", entera) and (con_ciudad or any(map(pedido.es_de_afuera, trozos))):
-        zona = re.sub(r"\bcentro\b(?: de\b)?", " ", zona)  # el centro es un barrio solo en La Plata: acá es la ciudad
+    if not _nombra("la plata", entera) and (con_ciudad or any(map(pedido.nombra_una_de_afuera, trozos))):
+        zona = re.sub(_EL_CENTRO, " ", zona)  # el centro es un barrio solo en La Plata: acá es la ciudad
     con_barrio = any(map(pedido.es_un_barrio, trozos))
     partes, barrios, ciudades = [], [], []
-    for parte in re.split(r"[^\w\s'’]", re.sub(_LA_PROVINCIA, " ", " ".join(zona.replace(".", " ").split()))):
+    pedazos = re.split(r"[^\w\s'’]", re.sub(_LA_PROVINCIA, " ", " ".join(zona.replace(".", " ").split())))
+    for n, parte in enumerate(pedazos):
+        este = " ".join(_sin_signos(parte).split())
+        if pedido.es_tambien_una_calle(este) and any(_nombra(ciudad, resto) for resto in pedazos[n + 1:] for ciudad in ZONAS):
+            continue  # «Santa Fe, CABA» es la avenida; «CABA, Rosario», dos ciudades
+        if any(_ADENTRO_DE.get(_sin_signos(otro)) == este for otro in pedazos):
+            continue
         nombres = [_sin_signos(lugar) for lugar in re.split(r" (?:o|y|e|u) ", parte)]
         conocidos = all(_nombra_un_barrio(lugar) or _es_una_ciudad(lugar) for lugar in nombres if _sin_la_ciudad(lugar))
         # Al lado de un barrio o de otra calle, «Santa Fe» es la avenida.
@@ -193,7 +203,8 @@ def _sin_la_ciudad(lugar: str) -> str:
     palabras = _NO_DICEN_DONDE.sub(" ", lugar).split()
     # «Belgrano R», «Palermo Viejo»: es ese barrio. «Belgrano 1500» es la avenida.
     for n in range(len(palabras) - 1, 0, -1):
-        if pedido.es_un_barrio(" ".join(palabras[:n])) and not palabras[n].isdigit():
+        if pedido.es_un_barrio(" ".join(palabras[:n])) and not palabras[n].isdigit() \
+                and not pedido.nombra_una_de_afuera(" ".join(palabras[n:])):  # «San Carlos de Bariloche»
             return " ".join(palabras[:n])
     return " ".join(palabras)
 
@@ -236,7 +247,8 @@ def _es_ahi(lugar: str, donde: str, negocio: Negocio, con_ciudad: bool, calles: 
         return True
     palabras = [palabra for palabra in limpio.split() if len(palabra) > 2
                 and not (palabra == limpio and re.fullmatch(r"[a-z]?\d{4}(?:[a-z]{3})?", palabra))]  # «C1414ABC»
-    if not palabras or (con_ciudad and not pedido.es_un_barrio(limpio) and not pedido.es_de_afuera(limpio)):
+    if not palabras or (con_ciudad and not pedido.es_un_barrio(limpio)
+                        and (not pedido.es_de_afuera(limpio) or (nombra and pedido.es_tambien_una_calle(limpio)))):
         return True if nombra else None
     if pedido.es_de_afuera(limpio) and not calles:  # «Av. Santa Fe 3500» no está en Santa Fe
         return re.search(rf"\b{re.escape(limpio)}\b(?! \d)", donde) is not None

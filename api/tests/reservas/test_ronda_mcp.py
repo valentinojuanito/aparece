@@ -109,6 +109,21 @@ def test_la_provincia_de_buenos_aires_no_trae_otras_provincias_ni_la_ciudad(base
     assert negocios(zona="CABA, Provincia de Buenos Aires") == []
 
 
+def test_un_lugar_adentro_de_otro_y_una_calle_con_nombre_de_ciudad(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Centro, La Plata", localidad="la-plata", barrio="centro", id="centro-lp")
+        A.negocio(s, "Dos", zona="Pinamar, centro", id="pinamar")
+        A.negocio(s, "Tres", zona="Cariló, Pinamar", id="carilo")
+        A.negocio(s, "Cuatro", zona="Rosario, Santa Fe", id="rosario")
+        A.negocio(s, "Cinco", zona="CABA", localidad="caba", barrio="belgrano", direccion="Av. Santa Fe 5000", id="belgrano")
+        s.commit()
+    for zona, esperados in (("Centro de Pinamar", ["carilo", "pinamar"]), ("Centro de Rosario", ["rosario"]), ("Centro de Mar del Plata", []),
+                            ("San Carlos de Bariloche", []), ("Belgrano Córdoba", []), ("Cariló, Pinamar", ["carilo"]),
+                            ("Santa Fe, CABA", ["belgrano"]), ("Santa Fe CABA", ["belgrano"]), ("Rosario o CABA", ["belgrano", "rosario"]),
+                            ("CABA, Rosario", ["belgrano", "rosario"]), ("Moreno, La Plata", ["centro-lp"])):
+        assert sorted(negocios(zona=zona)) == esperados, zona
+
+
 def test_las_calles_las_esquinas_y_el_centro(base):
     with sesion() as s:
         A.negocio(s, "Uno", zona="Palermo, CABA", direccion="Av. Santa Fe 3500 y Callao", id="esquina")

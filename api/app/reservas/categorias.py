@@ -71,7 +71,8 @@ class ServicioConocido:
     # y no llega es un parecido: se muestra aparte y con su rótulo. Vacío: todo lo que coincide es lo pedido.
     lo_justo: tuple[tuple[str, ...], ...] = ()
     # Al revés, pares (otra cosa, salvo): con una de las primeras palabras en el nombre es un parecido, salvo que también
-    # diga una de las segundas («Esmaltado de pies» para una manicura; no «Esmaltado de manos y pies»).
+    # diga una de las segundas («Esmaltado de pies» para una manicura; no «Esmaltado de manos y pies»). Si la otra cosa es
+    # justo lo que se pidió («esmaltado de pies», «borrar tatuajes con láser»), el parecido es el que no la dice.
     otra_cosa: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
 
 
@@ -105,12 +106,13 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("limpieza-facial", "estetica", ("limpieza facial", "limpieza de cutis", "limpieza de cara"),
                      ("limpieza", "facial", "cutis"),
                      lo_justo=(("limpieza", "facial"), ("limpieza", "cutis"), ("limpieza", "cara"), ("limpieza", "rostro"),
-                               ("limpieza", "profunda"), ("higiene", "facial"), ("higiene", "cutis"))),
+                               ("limpieza", "profunda"), ("higiene", "facial"), ("higiene", "cutis"),
+                               ("limpieza", "piel"), ("limpieza", "diamante"), ("limpieza", "ultras"), ("limpieza", "espatula"))),
     ServicioConocido("depilacion-laser", "estetica",
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
                      # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
-                     otra_cosa=((("tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne"),
-                                 ("depil", "definitiv")),)),
+                     otra_cosa=tuple(((raiz,), ("depil", "definitiv")) for raiz in (
+                         "tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne"))),
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
     ServicioConocido("cejas", "estetica", ("perfilado de cejas", "lifting de cejas", "laminado de cejas", "cejas"),
@@ -127,7 +129,7 @@ SERVICIOS_CONOCIDOS = (
                      ("manicur", "unas", "esmaltado", "semipermanente", "kapping", "capping", "manos"),
                      tambien=("peluqueria",),
                      lo_justo=(("manicur",), ("unas",), ("esmaltado",), ("semipermanente",), ("kapping",), ("capping",),
-                               ("belleza", "manos"), ("manos", "pies"), ("spa", "manos"), ("semi", "manos")),
+                               ("belleza", "manos"), ("manos", "pies"), ("spa", "manos"), ("semi", "manos"), ("esmalte", "manos")),
                      otra_cosa=((("pies", "pedicur"), ("manos", "manicur")),
                                 (("maquillaje", "delineado", "micropigment", "cejas", "pestanas", "labios"),
                                  ("manos", "manicur", "unas", "kapping", "capping")))),
@@ -285,14 +287,12 @@ class Pedido:
         # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos».
         if len(self.dichas) > 1 and all(map(dice, self.dichas)):
             return False
-        # «Depilación láser, tengo tatuajes» pide la depilación; «borrar tatuajes con láser», no.
-        pedida = [raiz for otras, salvo in self.conocido.otra_cosa if not any(p.startswith(salvo) for p in self.dichas)
-                  for raiz in otras if any(p.startswith(raiz) for p in self.dichas)]
-        if pedida and not self.conocido.lo_justo:  # lo que se parece, entonces, es la depilación
-            return not any(map(dice, pedida))
-        if any(any(dice(raiz) for raiz in otras if raiz not in pedida) and not any(map(dice, salvo))
-               for otras, salvo in self.conocido.otra_cosa):
-            return True
+        for otras, salvo in self.conocido.otra_cosa:
+            # «Depilación láser, tengo tatuajes» pide la depilación; «borrar tatuajes con láser», no.
+            la_pidio = any(p.startswith(otras) for p in self.dichas) and not any(p.startswith(salvo) for p in self.dichas)
+            la_dice = any(map(dice, otras))
+            if la_pidio != la_dice and (la_pidio or not any(map(dice, salvo))):
+                return True
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.
