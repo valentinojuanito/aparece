@@ -300,16 +300,16 @@ class Pedido:
         # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos».
         if len(self.dichas) > 1 and all(map(lo_dice, self.dichas)):
             return False
-        # Nombró algo más («limpieza facial y de cejas», «uñas de los pies») y el servicio lo dice: también lo pidió.
-        suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO | _PARA_QUIEN | _DONDE_DEL_CUERPO
-        suyas -= {raiz for otras, _ in self.conocido.otra_cosa for raiz in otras}
-        if any(lo_dice(p) for p in self.dichas if p not in suyas and not p.startswith(self.conocido.en_el_nombre)):
-            return False
         # Ante la duda es lo pedido, como siempre: solo se aparta lo que la persona no nombró de ninguna manera.
         if not _y_otra_cosa(nombre_del_servicio, self.conocido) and any(
                 any(map(dice, otras)) and not any(map(dice, salvo)) and not any(p.startswith(otras) for p in self.dichas)
                 for otras, salvo in self.conocido.otra_cosa):
             return True
+        # Nombró algo más («limpieza facial y de cejas», «uñas de los pies») y el servicio lo dice: también lo pidió.
+        suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO | _PARA_QUIEN | _DONDE_DEL_CUERPO
+        suyas -= {raiz for otras, _ in self.conocido.otra_cosa for raiz in otras}
+        if any(lo_dice(p) for p in self.dichas if p not in suyas and not p.startswith(self.conocido.en_el_nombre)):
+            return False
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.

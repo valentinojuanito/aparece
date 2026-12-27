@@ -219,3 +219,21 @@ def test_la_zona_norte_del_gran_buenos_aires_y_las_palabras_cortadas(base):
     for zona, esperados in (("zona norte GBA", ["norte"]), ("GBA zona sur", ["sur"]), ("Zona Sur, GBA", ["sur"]), ("GBA", ["norte", "sur"]),
                             ("Cap. Fed.", ["barrio", "capital"]), ("cap fed", ["barrio", "capital"]), ("Quilm", ["sur"])):
         assert sorted(negocios(zona=zona)) == esperados, zona
+
+
+def test_la_ciudad_adelante_de_dos_barrios_y_los_lugares_que_se_llaman_ciudad_o_barrio(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Rosario", direccion="Av. Belgrano 500", id="rosario")
+        A.negocio(s, "Dos", zona="La Plata", direccion="Av. Belgrano y 7", id="platense")
+        A.negocio(s, "Tres", zona="CABA", localidad="caba", barrio="belgrano", id="belgrano")
+        A.negocio(s, "Cuatro", zona="Puerto Madero, CABA", localidad="caba", barrio="puerto-madero", id="madero")
+        A.negocio(s, "Cinco", zona="Parque Patricios, CABA", id="patricios")
+        A.negocio(s, "Seis", zona="Lanús", direccion="Av. Evita 300", id="lanus")
+        A.negocio(s, "Siete", zona="Ciudad Evita, La Matanza", id="evita")
+        A.negocio(s, "Ocho", zona="Pinamar, centro", id="pinamar")
+        s.commit()
+    for zona, esperados in (("CABA, Palermo o Belgrano", ["belgrano"]), ("CABA (Palermo o Belgrano)", ["belgrano"]),
+                            ("Capital Federal, Palermo o Belgrano", ["belgrano"]), ("Ciudad Madero", []), ("Barrio Parque", []),
+                            ("Ciudad Evita", ["evita"]), ("ciudad de Pinamar", ["pinamar"]), ("ciudad Pinamar", ["pinamar"]), ("barrio Puerto Madero", ["madero"]),
+                            ("Centro, Pinamar o La Plata", ["pinamar", "platense"]), ("La Plata o Pinamar", ["pinamar", "platense"])):
+        assert sorted(negocios(zona=zona)) == esperados, zona
