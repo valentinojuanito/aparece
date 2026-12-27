@@ -204,5 +204,6 @@ def test_mar_de_la_plata_dos_barrios_con_su_ciudad_y_el_abasto(base):
         s.commit()
     for zona, esperados in (("Mar de la Plata", ["mdq"]), ("Belgrano o Palermo, CABA", ["palermo"]), ("Centro o Tolosa, La Plata", ["tolosa"]),
                             ("Palermo, CABA, Provincia de Buenos Aires", ["palermo"]), ("Abasto, CABA", ["balvanera"]),
-                            ("Barrio Abasto, Capital Federal", ["balvanera"]), ("Abasto, La Plata", []), ("Pinamar o La Plata", ["pinamar", "platense", "tolosa"])):
+                            ("Barrio Abasto, Capital Federal", ["balvanera"]), ("Abasto, La Plata", []), ("Tolosa/La Plata", ["tolosa"]), ("Palermo/CABA", ["palermo"]), ("Calle 7 e/ 50", []),
+                            ("Tolosa Entre Ríos", []), ("Palermo Necochea", []), ("Palermo Viejo", ["palermo"]), ("Palermo cerca del subte, CABA", ["palermo"]), ("Palermo/Tolosa", ["palermo", "tolosa"]), ("Pinamar o La Plata", ["pinamar", "platense", "tolosa"])):
         assert sorted(negocios(zona=zona)) == esperados, zona

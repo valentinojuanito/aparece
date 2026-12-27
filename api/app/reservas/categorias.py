@@ -107,7 +107,8 @@ SERVICIOS_CONOCIDOS = (
                      ("limpieza", "facial", "cutis"),
                      lo_justo=(("limpieza", "facial"), ("limpieza", "cutis"), ("limpieza", "cara"), ("limpieza", "rostro"),
                                ("limpieza", "profunda"), ("higiene", "facial"), ("higiene", "cutis"),
-                               ("limpieza", "piel"), ("limpieza", "diamante"), ("limpieza", "ultras"), ("limpieza", "espatula"))),
+                               ("limpieza", "piel"), ("limpieza", "diamante"), ("limpieza", "ultras"), ("limpieza", "espatula")),
+                     otra_cosa=((("espalda", "corporal", "cejas"), ("facial", "cutis", "cara", "rostro")),)),
     ServicioConocido("depilacion-laser", "estetica",
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
                      # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
@@ -129,14 +130,14 @@ SERVICIOS_CONOCIDOS = (
                      ("manicur", "unas", "esmaltado", "semipermanente", "kapping", "capping", "manos"),
                      tambien=("peluqueria",),
                      lo_justo=(("manicur",), ("unas",), ("esmaltado",), ("semipermanente",), ("kapping",), ("capping",),
-                               ("belleza", "manos"), ("manos", "pies"), ("spa", "manos"), ("semi", "manos"), ("esmalte", "manos")),
+                               ("belleza", "manos"), ("spa", "manos"), ("semi", "manos"), ("esmalte", "manos")),
                      otra_cosa=((("pies", "pedicur"), ("manos", "manicur")),
                                 (("maquillaje", "delineado", "micropigment", "cejas", "pestanas", "labios"),
                                  ("manos", "manicur", "unas", "kapping", "capping")))),
     ServicioConocido("pies", "estetica",
                      ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
                       "belleza de pies"),
-                     ("pedicur", "pies"), tambien=("peluqueria",), lo_justo=(("pedicur",), ("belleza", "pies"), ("manos", "pies"), ("esmaltado", "pies"), ("semi", "pies"),
+                     ("pedicur", "pies"), tambien=("peluqueria",), lo_justo=(("pedicur",), ("belleza", "pies"), ("esmaltado", "pies"), ("semi", "pies"),
                                ("unas", "pies"), ("spa", "pies"), ("manicur", "pies"), ("kapping", "pies"), ("capping", "pies"))),
     ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
     ServicioConocido("alisado", "peluqueria",
@@ -226,6 +227,11 @@ _PARA_QUIEN = frozenset(("hombre", "hombres", "mujer", "mujeres", "nino", "ninos
                          "caballeros", "dama", "damas", "masculino", "masculina", "femenino", "femenina", "unisex", "embarazada",
                          "embarazadas"))
 
+# «Depilación láser espalda» no pide un «Borrado de tatuajes láser espalda».
+_DONDE_DEL_CUERPO = frozenset(("espalda", "rostro", "cara", "pierna", "piernas", "axila", "axilas", "brazo", "brazos", "cuello",
+                               "escote", "pecho", "abdomen", "bikini", "cavado", "bozo", "cuerpo", "entero", "corporal", "media",
+                               "profunda", "profundo", "definitiva", "definitivo"))
+
 
 def normal(texto: str | None) -> str:
     """Minúsculas, sin tildes y sin signos: «Depilación láser» → «depilacion laser»."""
@@ -293,7 +299,7 @@ class Pedido:
         if len(self.dichas) > 1 and all(map(dice, self.dichas)):
             return False
         # Nombró algo más («limpieza facial y de cejas», «uñas de los pies») y el servicio lo dice: también lo pidió.
-        suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO | _PARA_QUIEN
+        suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO | _PARA_QUIEN | _DONDE_DEL_CUERPO
         if any(dice(p) for p in self.dichas if p not in suyas and not p.startswith(self.conocido.en_el_nombre)):
             return False
         # Ante la duda es lo pedido, como siempre: solo se aparta lo que la persona no nombró de ninguna manera.
@@ -304,7 +310,8 @@ class Pedido:
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.
-        solo_eso = len([p for p in _PALABRA.findall(nombre) if p not in _SUELTAS | _CUANTO | _PARA_QUIEN and p.isalpha()]) == 1
+        nombran = [p for p in _PALABRA.findall(nombre) if p not in _SUELTAS | _CUANTO | _PARA_QUIEN and p.isalpha()]
+        solo_eso = len(nombran) == 1 or set(nombran) == {"manos", "pies"}
         return not solo_eso and not any(all(map(dice, grupo)) for grupo in self.conocido.lo_justo)
 
 

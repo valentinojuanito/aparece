@@ -130,6 +130,7 @@ _NO_DICEN_DONDE = re.compile(
     r"\b(?:argentina|barrios?(?! norte| chino)|zona (?:norte|sur|este|oeste)|zonas?|cerca|toda|todo|ciudad|alrededores|"
     r"cualquier|cualquiera|lado|parte|buenos aires|bs as)\b(?: (?:de|del)\b)?")
 _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
+_VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
 _LA_PROVINCIA = re.compile(r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b")
 
@@ -149,12 +150,12 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
 
     Tienen que estar todas las palabras. Tres cosas se miran aparte: CABA y La Plata, enteras («La Plata» no es «Mar del
     Plata»); los barrios de las listas, dichos como sea, de los que alcanza con uno; y los lugares separados con «o»."""
-    *lugares, ultimo = re.split(r" [ou] |/", re.sub(r"\bmar de la plata\b", "mar del plata", zona))
+    *lugares, ultimo = re.split(r" [ou] ", re.sub(r"\bmar de la plata\b", "mar del plata", zona))
     # «Belgrano o Palermo, CABA»: la ciudad que viene con el último barrio es la de todos («Belgrano o La Plata», no).
     ciudades, resto = _sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(ultimo)))
-    if len(ciudades) == 1 and _barrios_de(_el_lugar(resto)):
+    if len(ciudades) == 1 and _barrios_de(_el_lugar(resto), con_ciudad=True):
         ciudad, = ciudades
-        lugares = [f"{lugar}, {ciudad}" if ciudad.replace(" ", "-") in {de for de, _ in _barrios_de(_el_lugar(_sin_signos(lugar)))}
+        lugares = [f"{lugar}, {ciudad}" if ciudad.replace(" ", "-") in {de for de, _ in _barrios_de(_el_lugar(_sin_signos(lugar)), con_ciudad=True)}
                    else lugar for lugar in lugares]
     return any(_es_ahi(lugar, negocio) for lugar in (*lugares, ultimo))
 
@@ -175,12 +176,10 @@ def _es_ahi(zona: str, negocio: Negocio) -> bool:
     zona = _LA_AVENIDA.sub("avlaplata", " ".join(zona.replace(".", " ").split()))
     como_vino = _sin_signos(zona)
     zona, provincia = _LA_PROVINCIA.subn(" ", zona)
-    ciudades, barrios, otros = set(), set(), []
+    ciudades, barrios, otros = _sin_la_ciudad(_sin_signos(zona))[0], set(), []
     for trozo in re.split(r"[^\w\s'’]| [ye] ", zona):
-        suyas, trozo = _sin_la_ciudad(_sin_signos(trozo))
-        ciudades |= suyas
-        trozo = _el_lugar(trozo)
-        if suyos := _barrios_de(trozo):
+        trozo = _el_lugar(_sin_la_ciudad(_sin_signos(trozo))[1])
+        if suyos := _barrios_de(trozo, con_ciudad=bool(ciudades)):
             barrios |= {(localidad, barrio, trozo) for localidad, barrio in suyos}
         elif trozo:
             otros.append(trozo)
@@ -221,14 +220,15 @@ def _el_lugar(trozo: str) -> str:
     return " ".join(palabras)
 
 
-def _barrios_de(lugar: str) -> set[tuple[str, str]]:
+def _barrios_de(lugar: str, con_ciudad: bool = False) -> set[tuple[str, str]]:
     """Los barrios de las listas que se llaman así: (localidad, barrio). «Belgrano R» y «Palermo Viejo» también son ese
-    barrio; «Belgrano 1500», «Belgrano, Córdoba», «Centro de Necochea» y «San Carlos de Bariloche», no."""
+    barrio; «Belgrano 1500», «Villa Elisa Entre Ríos», «Centro de Necochea» y «San Carlos de Bariloche», no. Con la
+    ciudad nombrada, lo que siga al barrio no puede ser otra («Belgrano, a dos cuadras del subte, CABA»)."""
     palabras = lugar.split()
     for n in range(len(palabras), 0, -1):
         resto = " ".join(palabras[n:])
         if resto and (palabras[n].isdigit() or palabras[n] in ("de", "del") or palabras[0] == "centro"
-                      or pedido.nombra_una_de_afuera(resto)):
+                      or not (con_ciudad or _VARIANTES.issuperset(palabras[n:])) or pedido.nombra_una_de_afuera(resto)):
             continue
         if suyos := pedido.barrios_que_se_llaman(" ".join(palabras[:n])):
             return suyos
