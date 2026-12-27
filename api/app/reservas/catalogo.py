@@ -126,15 +126,12 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 
 
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
-_NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrios?(?! norte)|zona (?:norte|sur|este|oeste)|zonas?|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
-                             r"buenos aires|bs as)\b(?: (?:de|del)\b)?")
-_EL_CENTRO = r"\bcentro\b(?: de\b)?"
-# «Cariló, Pinamar»: el primero queda adentro del segundo, no son dos lugares para elegir.
-_ADENTRO_DE = {"carilo": "pinamar", "olivos": "vicente lopez", "martinez": "san isidro", "banfield": "lomas de zamora",
-               "ramos mejia": "la matanza", "san justo": "la matanza", "haedo": "moron", "canning": "ezeiza"}
+_NO_DICEN_DONDE = re.compile(
+    r"\b(?:argentina|barrios?(?! norte| chino)|zona (?:norte|sur|este|oeste)|zonas?|cerca|toda|todo|ciudad|alrededores|"
+    r"cualquier|cualquiera|lado|parte|buenos aires|bs as)\b(?: (?:de|del)\b)?")
 _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
-_LA_AVENIDA = r"\b(?:avenida|avda|av|calle) la plata\b"  # está en CABA: no es la ciudad
-_LA_PROVINCIA = r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b"
+_LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
+_LA_PROVINCIA = re.compile(r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b")
 
 
 def _sin_signos(texto: str) -> str:
@@ -144,122 +141,83 @@ def _sin_signos(texto: str) -> str:
 
 def _esta(palabras: str, donde: str) -> bool:
     """¿Están esas palabras, enteras y seguidas? «flores» no está en «floresta»."""
-    return re.search(rf"\b{re.escape(palabras)}\b", donde) is not None
+    return bool(palabras) and re.search(rf"\b{re.escape(palabras)}\b", donde) is not None
 
 
 def _zona_coincide(zona: str, negocio: Negocio) -> bool:
     """La zona se busca en la zona, el barrio y la dirección: «Palermo» encuentra «Av. Santa Fe 3500, Palermo».
 
-    De los barrios que nombra alcanza con uno, y de las ciudades, también; si nombra las dos cosas, se cumplen las dos:
-    «Belgrano, CABA» no es toda la ciudad, y «Belgrano, Rosario» no es el de CABA. Con la ciudad nombrada, lo que no es
-    un barrio ni otra ciudad («todos los barrios de CABA», «calle 7, La Plata») no achica: se muestra la ciudad."""
-    donde = _sin_signos(_normal(limpiar(" | ".join(filter(None, (
-        negocio.zona, listas.nombre_del_barrio(negocio.localidad, negocio.barrio),
-        listas.nombre_de_la_localidad(negocio.localidad), negocio.direccion_visible))), 400)))
-    entera = _sin_signos(zona)
-    provincia = re.search(_LA_PROVINCIA, entera) is not None
-    con_ciudad = any(_nombra(ciudad, entera) for ciudad in ZONAS)
-    if entera and not provincia and not con_ciudad and _esta(entera, donde):
-        return True
-    trozos = [_sin_la_ciudad(_sin_signos(trozo)) for trozo in re.split(r"[^\w\s.'’]| (?:o|y|e|u) ", zona)]
-    if not _nombra("la plata", entera) and (con_ciudad or any(map(pedido.nombra_una_de_afuera, trozos))):
-        zona = re.sub(_EL_CENTRO, " ", zona)  # el centro es un barrio solo en La Plata: acá es la ciudad
-    con_barrio = any(map(pedido.es_un_barrio, trozos))
-    partes, barrios, ciudades = [], [], []
-    pedazos = re.split(r"[^\w\s'’]", re.sub(_LA_PROVINCIA, " ", " ".join(zona.replace(".", " ").split())))
-    for n, parte in enumerate(pedazos):
-        este = " ".join(_sin_signos(parte).split())
-        if pedido.es_tambien_una_calle(este) and any(_nombra(ciudad, resto) for resto in pedazos[n + 1:] for ciudad in ZONAS):
-            continue  # «Santa Fe, CABA» es la avenida; «CABA, Rosario», dos ciudades
-        if any(_ADENTRO_DE.get(_sin_signos(otro)) == este for otro in pedazos):
-            continue
-        nombres = [_sin_signos(lugar) for lugar in re.split(r" (?:o|y|e|u) ", parte)]
-        conocidos = all(_nombra_un_barrio(lugar) or _es_una_ciudad(lugar) for lugar in nombres if _sin_la_ciudad(lugar))
-        # Al lado de un barrio o de otra calle, «Santa Fe» es la avenida.
-        calles = con_barrio or not conocidos
-        lugares = {nombre: es for nombre in nombres if (es := _es_ahi(nombre, donde, negocio, con_ciudad, calles)) is not None}
-        if lugares:
-            # «Santa Fe y Callao» es una esquina: las dos. «Palermo y Belgrano», cualquiera.
-            hay = any(lugares.values()) if conocidos or re.search(r" [ou] ", parte) else all(lugares.values())
-            (barrios if any(map(_nombra_un_barrio, lugares)) else ciudades if conocidos else partes).append(hay)
-    if provincia and re.search(rf" [oye] (?:en )?(?:la )?{_LA_PROVINCIA}|{_LA_PROVINCIA} [oye] ", entera) and ciudades:
-        ciudades.append(_puede_ser_de_la_provincia(donde, negocio))  # «CABA o Provincia de Buenos Aires»
-    partes += [any(varios) for varios in (barrios, ciudades) if varios]
-    if provincia and not _nombra("caba", entera) and not _puede_ser_de_la_provincia(donde, negocio):
+    Tienen que estar todas las palabras. Tres cosas se miran aparte: CABA y La Plata, enteras («La Plata» no es «Mar del
+    Plata»); los barrios de las listas, dichos como sea, de los que alcanza con uno; y los lugares separados con «o»."""
+    return any(_es_ahi(lugar, negocio) for lugar in re.split(r" [ou] |/", zona))
+
+
+def _es_ahi(zona: str, negocio: Negocio) -> bool:
+    donde = _LA_AVENIDA.sub("avlaplata", _sin_signos(_normal(limpiar(
+        " | ".join(filter(None, (negocio.zona, negocio.direccion_visible))), 400))))
+    zona = _LA_AVENIDA.sub("avlaplata", " ".join(zona.replace(".", " ").split()))
+    como_vino = _sin_signos(zona)
+    zona, provincia = _LA_PROVINCIA.subn(" ", zona)
+    ciudades, barrios, otros = set(), set(), []
+    for trozo in re.split(r"[^\w\s'’]| [ye] ", zona):
+        trozo = _sin_signos(trozo)
+        for ciudad, maneras in ZONAS.items():
+            sin_ella = re.sub(rf"\b(?:{'|'.join(maneras)})\b", " ", trozo)
+            if sin_ella != trozo:
+                ciudades.add(ciudad)
+                trozo = sin_ella
+        trozo = _el_lugar(trozo)
+        if suyos := _barrios_de(trozo):
+            barrios |= {(localidad, barrio, trozo) for localidad, barrio in suyos}
+        elif trozo:
+            otros.append(trozo)
+    if ciudades == {"caba"}:  # el centro es un barrio de la lista solo en La Plata
+        barrios = {b for b in barrios if b[1] != "centro"}
+    if provincia and any(localidad == "caba" for localidad, _, _ in barrios):
         return False  # «Belgrano, Provincia de Buenos Aires» no es el de la Ciudad
-    return all(partes) if partes else provincia  # «7 y 50», «...»: así, sueltas, no dicen dónde
+
+    en_un_barrio = any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, donde)
+                       or _esta(_normal(listas.nombre_del_barrio(localidad, barrio)), donde)
+                       for localidad, barrio, dicho in barrios)
+    if not ciudades:
+        if _esta(como_vino, donde):  # «Zona Norte, GBA», tal cual la cargó el negocio
+            return True
+        palabras = [palabra for otro in otros for palabra in ([otro] if _esta(otro, donde) else otro.split())
+                    if len(palabra) > 2]
+        return bool(barrios or palabras) and (not barrios or en_un_barrio) and all(_esta(p, donde) for p in palabras)
+    # Con la ciudad nombrada, lo que no es un barrio («todos los barrios de CABA», «calle 7, La Plata») no achica.
+    if any(_en_la_ciudad(ciudad, negocio, donde) for ciudad in ciudades) and (not barrios or en_un_barrio):
+        return True
+    return not barrios and any(  # «CABA, Pinamar»; «Santa Fe, CABA» es la avenida
+        _esta(otro, donde) for otro in otros if pedido.es_de_afuera(otro) and not pedido.es_tambien_una_calle(otro))
 
 
-def _nombra(ciudad: str, texto: str) -> bool:
-    """¿Nombra ese texto la ciudad? «Av. La Plata» no."""
-    return re.search(rf"\b(?:{'|'.join(ZONAS[ciudad])})\b", re.sub(_LA_AVENIDA, " ", texto)) is not None
+def _en_la_ciudad(ciudad: str, negocio: Negocio, donde: str) -> bool:
+    return (negocio.localidad or "").replace("-", " ") == ciudad or any(_esta(manera, donde) for manera in ZONAS[ciudad])
 
 
-def _sin_la_ciudad(lugar: str) -> str:
-    """El lugar, sin la ciudad ni las palabras que no dicen dónde: «barrio belgrano caba» → «belgrano»."""
-    maneras = "|".join(manera for varias in ZONAS.values() for manera in varias)
-    lugar = " ".join(re.sub(rf"\b(?:{maneras})\b", " ", lugar).split())
-    if pedido.es_un_barrio(lugar):
-        return lugar  # «barrio chino», «barrio norte»: ahí «barrio» es parte del nombre
-    palabras = _NO_DICEN_DONDE.sub(" ", lugar).split()
-    while len(palabras) > 1 and palabras[0] in _ANTES_DEL_LUGAR and not pedido.es_un_barrio(" ".join(palabras)):
-        palabras = palabras[1:]  # «en Palermo», «el centro»; «La Boca» es así
-    despues = [palabra for palabra in palabras[1:] if palabra not in ("de", "del")]
-    if palabras[:1] == ["centro"] and despues:  # «centro de Necochea» no es el centro de La Plata
-        palabras = despues
-    # «Belgrano R», «Palermo Viejo»: es ese barrio. «Belgrano 1500» es la avenida.
-    for n in range(len(palabras) - 1, 0, -1):
-        if pedido.es_un_barrio(" ".join(palabras[:n])) and not palabras[n].isdigit() \
-                and not pedido.nombra_una_de_afuera(" ".join(palabras[n:])):  # «San Carlos de Bariloche»
-            return " ".join(palabras[:n])
+def _el_lugar(trozo: str) -> str:
+    """Sin las palabras que no dicen dónde: «en el barrio de Belgrano» → «belgrano»."""
+    palabras = _NO_DICEN_DONDE.sub(" ", trozo).split()
+    while palabras and palabras[0] in _ANTES_DEL_LUGAR and not _barrios_de(" ".join(palabras)):
+        palabras = palabras[1:]  # «La Boca» es así
+    while palabras and palabras[-1] in ("de", "del"):  # «centro de La Plata», ya sin la ciudad
+        palabras = palabras[:-1]
     return " ".join(palabras)
 
 
-def _nombra_un_barrio(lugar: str) -> bool:
-    return pedido.es_un_barrio(_sin_la_ciudad(lugar))
-
-
-def _es_una_ciudad(lugar: str) -> bool:
-    resto = _sin_la_ciudad(lugar)
-    return pedido.es_de_afuera(resto) or (resto != " ".join(lugar.split()) and not _nombra_un_barrio(lugar))
-
-
-def _puede_ser_de_la_provincia(donde: str, negocio: Negocio) -> bool:
-    """Ni de la Ciudad (por su nombre o por uno de sus barrios) ni de una ciudad que sabemos que es de otra provincia."""
-    if negocio.localidad:
-        return negocio.localidad != "caba"
-    zona = _sin_signos(_normal(negocio.zona))
-    return not _nombra("caba", donde) and not pedido.nombra_otra_provincia(zona) \
-        and (_nombra("la plata", donde) or not pedido.es_un_barrio(zona, "caba"))
-
-
-def _es_ahi(lugar: str, donde: str, negocio: Negocio, con_ciudad: bool, calles: bool) -> bool | None:
-    """¿Está el negocio en ese lugar («belgrano caba»)? None si no nombra ninguno («alrededores», «argentina»)."""
-    nombra = False
-    if re.search(_LA_AVENIDA, lugar):
-        if not re.search(_LA_AVENIDA, donde):
-            return False
-        lugar, nombra = re.sub(_LA_AVENIDA, " ", lugar), True
-    for ciudad in ZONAS:
-        if _nombra(ciudad, lugar):
-            nombra = True
-            if not _nombra(ciudad, donde):
-                return False
-    apodos = pedido.otros_nombres_de_barrios(negocio.localidad)
-    if negocio.localidad == "caba":
-        apodos = {**apodos, "barrio norte": "recoleta"}  # en La Plata es un barrio de la lista
-    limpio = _sin_la_ciudad(lugar)
-    if negocio.barrio and apodos.get(limpio) == negocio.barrio:
-        return True
-    palabras = [palabra for palabra in limpio.split() if len(palabra) > 2
-                and not (palabra == limpio and re.fullmatch(r"[a-z]?\d{4}(?:[a-z]{3})?", palabra))]  # «C1414ABC»
-    if not palabras or (con_ciudad and not pedido.es_un_barrio(limpio)
-                        and (not pedido.es_de_afuera(limpio) or (nombra and pedido.es_tambien_una_calle(limpio)))):
-        return True if nombra else None
-    if pedido.es_de_afuera(limpio) and not calles:  # «Av. Santa Fe 3500» no está en Santa Fe
-        return re.search(rf"\b{re.escape(limpio)}\b(?! \d)", donde) is not None
-    # El lugar tal cual, o sus palabras enteras: «mar» no está en «Martín» ni «Mar del Plata» en «La Plata».
-    return _esta(limpio, donde) or all(re.search(rf"\b{re.escape(palabra)}\b", donde) for palabra in palabras)
+def _barrios_de(lugar: str) -> set[tuple[str, str]]:
+    """Los barrios de las listas que se llaman así: (localidad, barrio). «Belgrano R» y «Palermo Viejo» también son ese
+    barrio; «Belgrano 1500», «Belgrano, Córdoba», «Centro de Necochea» y «San Carlos de Bariloche», no."""
+    palabras = lugar.split()
+    for n in range(len(palabras), 0, -1):
+        resto = " ".join(palabras[n:])
+        if resto and (palabras[n].isdigit() or palabras[n] in ("de", "del") or palabras[0] == "centro"
+                      or pedido.nombra_una_de_afuera(resto)):
+            continue
+        if suyos := pedido.barrios_que_se_llaman(" ".join(palabras[:n])):
+            return suyos
+    return set()
 
 
 def buscar_negocios(rubro: object = None, zona: object = None, texto: object = None) -> NegociosEncontrados:

@@ -207,6 +207,8 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("uñas semipermanentes de pies", ("Esmaltado de pies", "Uñas de los pies", "Pedicura con esmaltado semipermanente"), ("Maquillaje semipermanente",)), ("hacerme las uñas y pestañas", ("Uñas esculpidas",), ()),
     ("limpieza de cutis", ("Limpieza 60 min", "Facial 60'", "Limpieza x3 sesiones", "Higiene de cutis", "Limpieza premium", "Limpieza de piel", "Limpieza con punta de diamante"), ("Limpieza de cejas 60 min",)),
     ("esmaltado semipermanente y cejas", ("Esmaltado semipermanente", "Kapping"), ("Semipermanente pies", "Masaje de manos")),
+    ("limpieza facial para hombre", ("Limpieza facial hombre",), ("Depilación facial hombre",)), ("manicura para mujer", ("Kapping",), ("Maquillaje semipermanente mujer",)),
+    ("depilación láser hombre", ("Láser hombre",), ("Láser tatuajes hombre",)),
     ("kapping y pies", ("Kapping", "Esmaltado semipermanente"), ()),
     ("hacerme las unas y pestanas", ("Kapping", "Uñas esculpidas"), ()),
     ("manicura", ("Esmaltado semipermanente y perfilado de cejas",), ("Esmaltado de pies", "Maquillaje semipermanente de cejas y labios")),

@@ -412,19 +412,10 @@ def nombra_una_de_afuera(texto: str) -> bool:
     return any(re.search(rf"\b{lugar}\b", texto) for lugar in _LUGARES_DE_AFUERA)
 
 
-def nombra_otra_provincia(zona: str) -> bool:
-    """«nueva cordoba cordoba», «rosario santa fe»."""
-    return any(re.search(rf"\b{lugar}\b", zona) for lugar in _DE_OTRA_PROVINCIA)
-
-
-def es_un_barrio(nombre: str, de: str | None = None) -> bool:
-    """¿Es un barrio de las listas (o de esa localidad), dicho de alguna de las maneras conocidas?"""
-    return any(nombre == otro and de in (None, localidad) for otro, localidad, _ in _BARRIOS)
-
-
-def otros_nombres_de_barrios(localidad: str | None) -> dict[str, str]:
-    """«palermo hollywood» → «palermo»: cómo le dice la gente a los barrios de esa localidad."""
-    return _OTROS_NOMBRES_DE_BARRIOS.get(localidad or "", {})
+def barrios_que_se_llaman(nombre: str) -> set[tuple[str, str]]:
+    """(localidad, barrio) de las listas, dicho de alguna de las maneras conocidas."""
+    return {(localidad, id_) for otro, localidad, id_ in _BARRIOS if otro == nombre} \
+        | ({("caba", "recoleta")} if nombre == "barrio norte" else set())
 
 
 _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos aires", "caba"),
@@ -454,9 +445,7 @@ _LUGARES_DE_AFUERA = tuple(sorted((
     "escobar", "caseros", "berisso", "ensenada", "berazategui", "ezeiza", "canning", "zarate", "campana", "lujan",
     "chascomus", "magdalena", "brandsen", "montevideo"), key=len, reverse=True))
 
-_DE_OTRA_PROVINCIA = frozenset((
-    "rosario", "cordoba capital", "cordoba", "mendoza", "tucuman", "salta", "jujuy", "neuquen", "bariloche", "ushuaia", "posadas",
-    "corrientes", "resistencia", "parana", "santa fe", "montevideo"))
+
 # Los de esa lista que también son un nombre, un apellido o una calle («con Pilar», «color moreno», «por Santa Fe y
 # Callao»): valen como lugar con «en», «por», «zona»… delante, o sueltos al final del pedido («dentista rosario»).
 _AFUERA_O_UN_NOMBRE = frozenset(("pilar", "moreno", "martinez", "merlo", "lujan", "campana", "magdalena", "escobar",

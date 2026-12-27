@@ -222,6 +222,10 @@ _CUANTO = frozenset(("min", "mins", "minuto", "minutos", "h", "hs", "hora", "hor
                      "completo", "completa", "completos", "completas", "tradicional", "premium", "vip", "clasica", "clasico",
                      "simple", "basica", "basico", "comun", "full", "integral"))
 
+_PARA_QUIEN = frozenset(("hombre", "hombres", "mujer", "mujeres", "nino", "ninos", "nina", "ninas", "adulto", "adultos", "caballero",
+                         "caballeros", "dama", "damas", "masculino", "masculina", "femenino", "femenina", "unisex", "embarazada",
+                         "embarazadas"))
+
 
 def normal(texto: str | None) -> str:
     """Minúsculas, sin tildes y sin signos: «Depilación láser» → «depilacion laser»."""
@@ -289,7 +293,7 @@ class Pedido:
         if len(self.dichas) > 1 and all(map(dice, self.dichas)):
             return False
         # Nombró algo más («limpieza facial y de cejas», «uñas de los pies») y el servicio lo dice: también lo pidió.
-        suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO
+        suyas = {palabra for manera in self.conocido.maneras for palabra in manera.split()} | _CUANTO | _PARA_QUIEN
         if any(dice(p) for p in self.dichas if p not in suyas and not p.startswith(self.conocido.en_el_nombre)):
             return False
         # Ante la duda es lo pedido, como siempre: solo se aparta lo que la persona no nombró de ninguna manera.
