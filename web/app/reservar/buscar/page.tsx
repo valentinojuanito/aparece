@@ -433,7 +433,10 @@ function aQueHora(e: TurnosEncontrados["entendido"]): string {
   if (e.hora_desde && e.hora_hasta) return `, de ${e.hora_desde} a ${e.hora_hasta}`;
   if (e.hora_desde) return `, desde las ${e.hora_desde}`;
   if (e.hora_hasta) return `, antes de las ${e.hora_hasta}`;
-  return { manana: ", a la mañana", tarde: ", a la tarde", noche: ", a la noche" }[e.franja ?? ""] ?? "";
+  const bordes =
+    (e.primer_dia_desde ? `, el primer día desde las ${e.primer_dia_desde}` : "") +
+    (e.ultimo_dia_hasta ? `, el último día antes de las ${e.ultimo_dia_hasta}` : "");
+  return ({ manana: ", a la mañana", tarde: ", a la tarde", noche: ", a la noche" }[e.franja ?? ""] ?? "") + bordes;
 }
 
 function Resultados({

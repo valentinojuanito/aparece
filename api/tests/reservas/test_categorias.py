@@ -199,6 +199,7 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("depilación láser", ("Depilación láser", "Depilación definitiva", "Láser axilas", "Láser", "Láser cuerpo entero", "Láser espalda"), ("Borrado de tatuajes con láser",)),
     ("nutrición capilar", ("Tratamiento capilar", "Baño de crema"), ("Implante capilar",)),
     ("manicura", ("Uñas esculpidas", "Belleza de manos", "Kapping"), ("Masaje de manos",)),
+    ("borrar tatuajes con láser", ("Borrado de tatuaje con láser",), ("Depilación láser",)),
     ("láser para tatuajes", ("Láser para borrar tatuajes",), ()), ("limpieza facial con espátula", ("Limpieza facial",), ()),
     ("pedicura", ("Pedicuría", "Belleza de pies", "Semipermanente pies", "Esmaltado de pies", "Manos y pies"), ("Masaje de pies",)),
     ("pestañas", ("Lifting de pestañas", "Extensiones de pestañas"), ()),

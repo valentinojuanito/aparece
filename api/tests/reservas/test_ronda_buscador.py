@@ -310,3 +310,35 @@ def test_la_hora_del_primer_dia_vale_solo_para_ese_dia(red):
         s.commit()
     r = buscador.buscar_turnos("limpieza dental a partir del lunes a las 18")
     assert "Martes temprano" in [o.nombre for o in r.opciones]  # el martes, a cualquier hora
+
+
+def test_la_hora_del_primer_dia_se_dice_y_vale_con_el_dia_en_su_campo(red):
+    with sesion() as s:
+        consultorio(s, "Toda la semana", horario=((TODA_LA_SEMANA, "9:00", "20:00"),))
+        s.commit()
+    que = "limpieza dental a partir del lunes a las 18"
+    solo_texto = buscador.buscar_turnos(que)
+    assert (solo_texto.entendido.primer_dia_desde, solo_texto.entendido.ultimo_dia_hasta) == ("18:00", None)
+    con_campo = buscador.buscar_turnos(que, desde=solo_texto.desde.isoformat())
+    assert con_campo.entendido.primer_dia_desde == "18:00" and con_campo.opciones[0].horarios == solo_texto.opciones[0].horarios
+    # Otro día en el campo: no se filtra por esa hora, y se avisa. Con la franja elegida aparte, vale la franja.
+    otro = buscador.buscar_turnos(que, desde="2026-12-16")
+    assert otro.entendido.primer_dia_desde is None and buscador.HORA_SIN_USAR in otro.avisos
+    cualquiera = buscador.buscar_turnos(que, franja="cualquiera")
+    assert cualquiera.entendido.primer_dia_desde is None and buscador.HORA_SIN_USAR not in cualquiera.avisos
+
+
+def test_un_parecido_que_no_contesta_no_tapa_lo_pedido(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "De afuera", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        s.commit()
+
+    def horarios(candidato, desde, hasta, momento):
+        if candidato.parecido:
+            raise buscador.AgendaCaida("no contesta")
+        return []
+
+    monkeypatch.setattr(buscador, "_horarios", horarios)
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.omitidos == [] and [e.servicio for e in r.lista_de_espera] == ["Limpieza facial"]

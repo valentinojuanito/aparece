@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.reservas import pedido
+from app.reservas import categorias, pedido
 from app.reservas.pedido import ORDEN, SINTOMA, ZONA, Rechazo
 
 HOY = date(2027, 1, 13)  # miércoles
@@ -644,3 +644,46 @@ def test_dos_horarios_con_y_no_esconden_el_segundo(texto):
 def test_entre_dos_horas_sigue_siendo_un_rato():
     for texto in ("corte mañana entre 9 hs y 12 hs", "corte mañana entre las 9 hs y las 12 hs"):
         assert horas(texto) == (h(9), h(12)), texto
+
+
+@pytest.mark.parametrize("texto", [
+    "corte no puedo desde el martes hasta el jueves", "corte no puedo desde el 20 hasta el 22", "corte no puedo desde las 14 hasta las 18",
+    "corte el lunes no puedo a la mañana, el martes sí", "corte el lunes no antes de las 18, el martes a cualquier hora",
+    "corte no puedo el lunes 10 hs", "corte no puedo el lunes 10 am", "corte menos el lunes 10 hs", "corte no puedo el lunes 18 hs",
+])
+def test_lo_que_no_se_entiende_del_todo_va_al_aviso(texto):
+    leido = leer(texto)
+    assert leido.dudoso and leido.desde is None and horas(texto) == (None, None)
+
+
+def test_un_no_que_se_entiende_sigue_filtrando():
+    assert horas("corte el lunes no antes de las 10 ni después de las 18") == (h(10), h(18))
+    assert horas("corte no puedo a partir de las 18") == (None, h(18)) and not leer("corte no puedo a partir de las 18").dudoso
+
+
+@pytest.mark.parametrize("texto, desde, hasta, bordes", [
+    ("corte a partir del 20 de enero a las 18", 20, 26, (h(18), None)), ("corte hasta el 20 de enero a las 13", 13, 20, (None, h(13))),
+    ("corte desde pasado mañana a las 18", 15, 21, (h(18), None)), ("corte a partir del lunes 18 de enero a las 10", 18, 24, (h(10), None)),
+])
+def test_la_hora_del_primer_dia_con_el_mes(texto, desde, hasta, bordes):
+    leido = leer(texto)
+    assert (leido.desde, leido.hasta) == (date(2027, 1, desde), date(2027, 1, hasta)) and horas(texto) == (None, None)
+    assert (leido.primero_desde, leido.ultimo_hasta) == bordes and leido.que == "corte"
+
+
+@pytest.mark.parametrize("texto, dia, rato", [
+    ("corte desde mañana a las 10 hasta las 12", 14, (h(10), h(12))), ("corte desde el lunes a las 14 hasta las 18", 18, (h(14), h(18))),
+    ("corte a partir del lunes a las 14 hasta las 18", 18, (h(14), h(18))),
+])
+def test_desde_un_dia_a_una_hora_hasta_otra_hora(texto, dia, rato):
+    assert _que_dias(texto) == _del(dia, dia) and horas(texto) == rato
+
+
+def test_las_diez_y_treinta():
+    assert horas("corte mañana a las 10 y 30 hs") == horas("corte mañana a las 10:30") != (None, None)
+    assert horas("corte mañana a las 9 y 15 hs") == horas("corte mañana a las 9:15") and horas("corte mañana 10 hs y 15 hs") == (None, None)
+
+
+def test_un_no_sin_entender_no_deja_palabras_sueltas():
+    for texto in ("reiki que no sea el finde", "reiki no estoy disponible el finde"):
+        assert categorias.interpretar(leer(texto).que).palabras == ("reiki",), texto

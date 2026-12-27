@@ -42,6 +42,8 @@ TOPE_NEGOCIOS = 40  # negocios a los que se les calculan horarios en una búsque
 SERVICIOS_POR_NEGOCIO = 2  # un negocio no llena la lista con todos sus servicios
 NO_SE_ENTENDIO = ("No se entendió qué días u horas no le sirven a la persona: se buscó sin filtrar por día ni por hora. "
                   "Fijate que el horario le sirva antes de ofrecerlo, o buscá con «desde», «hasta» y «franja».")
+HORA_SIN_USAR = ("El texto dice una hora para un día que no es el de «desde» o «hasta»: no se filtró por esa hora. Fijate que "
+                 "el horario le sirva a la persona antes de ofrecerlo.")
 SERVICIOS_QUE_SE_MIRAN = 6  # de cada negocio, para quedarse con los 2 que mejor quedan
 PARECIDOS_QUE_SE_MUESTRAN = 3
 TOPE_POR_SUGERENCIA = 15  # negocios que se miran para cada sugerencia, cuando no hubo resultados
@@ -171,6 +173,10 @@ class Entendido(BaseModel):
     hora_hasta: str | None = Field(None, description="«10:00»: solo horarios que empiezan antes de esa hora. «A las "
                                                      "15» se busca de 15:00 a 16:00; «a eso de las 18», de 17:00 a "
                                                      "19:00.")
+    primer_dia_desde: str | None = Field(None, description="«18:00», si pidió «a partir del lunes a las 18»: el día "
+                                                           "«desde», solo horarios desde esa hora; los otros, a cualquiera.")
+    ultimo_dia_hasta: str | None = Field(None, description="«13:00», si pidió «hasta el viernes a las 13»: el día «hasta», "
+                                                           "solo horarios que empiezan antes; los otros, a cualquiera.")
     dias: list[date] | None = Field(None, description="Si el pedido nombró días salteados («el lunes o el jueves», "
                                                       "«de lunes a viernes», «menos el lunes»), cuáles: se buscó solo en esos, no en los del medio.")
     sin_filtrar: bool = Field(False, description="true: el pedido dice que algún día u hora no le sirve y no se "
@@ -228,6 +234,7 @@ class _Busqueda:
     menos_fechas: frozenset[date] = frozenset()
     primero_desde: int | None = None  # minutos: «a partir del lunes a las 18», solo para el día «desde»
     ultimo_hasta: int | None = None  # y «hasta el viernes a las 13», solo para «hasta»
+    hora_sin_usar: bool = False  # el texto dice una hora para un día que no es el de «desde» o «hasta»
     dias_elegidos: bool = False  # los días vinieron en «desde» o «hasta»
     dudoso: bool = False  # el texto dice que algo no le sirve y no se entendió qué: no se filtró por día ni hora
     se_corto: bool = False  # el texto pidió un rango de más de DIAS_MAXIMOS: se busca en los primeros
@@ -337,7 +344,6 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     salteados, se_corto = None, False
     de_la_semana, menos_fechas = frozenset(range(7)), frozenset()
     dudoso = leido.dudoso and (franja is None or (primero is None and ultimo is None))
-    bordes = (leido.primero_desde, leido.ultimo_hasta) if primero is None and ultimo is None else (None, None)
     if primero is None and ultimo is None:
         se_corto = leido.se_pidio_hasta is not None
         de_la_semana, menos_fechas = leido.de_la_semana, leido.menos_fechas
@@ -369,19 +375,25 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         raise DatoInvalido("«franja» es manana, tarde o noche (hasta las 12, de 12 a 18 y desde las 18), o "
                            "«cualquiera» para no mirar la hora.")
     horas = FRANJAS[tramo] if tramo else None
-    del_texto = tramo is None and not a_cualquier_hora \
+    horas_del_texto = tramo is None and not a_cualquier_hora \
         and (leido.hora_desde is not None or leido.hora_hasta is not None)
-    if del_texto:
+    if horas_del_texto:
         horas = (leido.hora_desde or 0, leido.hora_hasta if leido.hora_hasta is not None else 24 * 60)
         # La franja que contiene todo lo pedido, si hay una: «después de las 6» es «noche».
         tramo = next((nombre for nombre, (a, b) in FRANJAS.items() if a <= horas[0] and horas[1] <= b), None)
+    # La hora de un día vale si ese día es el del campo; una franja elegida aparte vale más que lo que diga el texto.
+    del_texto = franja is None or not _texto(franja, "franja")
+    primero_desde = leido.primero_desde if del_texto and leido.desde == primero else None
+    ultimo_hasta = leido.ultimo_hasta if del_texto and leido.hasta == ultimo else None
+    hora_sin_usar = del_texto and (primero_desde, ultimo_hasta) != (leido.primero_desde, leido.ultimo_hasta)
     return _Busqueda(
         pedido=pedido, lugares=_lugares(donde) if donde else (() if latitud is not None else leido.lugares),
         punto=None if latitud is None else (latitud, longitud),
         radio=None if latitud is None else (radio or RADIO_POR_DEFECTO_KM),
-        desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados, se_corto=se_corto,
+        desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=horas_del_texto, dias=salteados, se_corto=se_corto,
         de_la_semana=de_la_semana, menos_fechas=menos_fechas, dudoso=dudoso,
-        dias_elegidos=bool(desde or hasta), primero_desde=bordes[0], ultimo_hasta=bordes[1],
+        dias_elegidos=bool(desde or hasta), primero_desde=primero_desde, ultimo_hasta=ultimo_hasta,
+        hora_sin_usar=hora_sin_usar,
         precio_maximo=_entero(precio_maximo, "precio_maximo", 1, PRECIO_MAXIMO),
         limite=_entero(limite, "limite", 1, LIMITE_MAXIMO) or LIMITE_POR_DEFECTO, momento=momento)
 
@@ -568,7 +580,8 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
                     con_lugar += bool(candidato.en_franja)
         except AgendaCaida:
-            if con_lugar:  # ya había uno para ofrecer: el que no contestó no lo tapa
+            # Ya había uno para ofrecer, o el que no contestó solo se parece (van últimos): no tapa a los otros.
+            if con_lugar or (vistos and vistos[-1].parecido):
                 mirados += vistos[:-1]
                 continue
             if omitidos is not None:
@@ -832,6 +845,8 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
     avisos = [AVISO_DEMO] if b.pedido.demo else []
     if b.dudoso:
         avisos.append(NO_SE_ENTENDIO)
+    if b.hora_sin_usar:
+        avisos.append(HORA_SIN_USAR)
     if b.se_corto:
         avisos.append(f"Se busca en hasta {DIAS_MAXIMOS} días por vez: acá va hasta el {b.hasta.isoformat()}. Para "
                       "después de ese día, hay que buscar de nuevo.")
@@ -870,6 +885,8 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                             # 12:00 a 14:00, y «antes de las 6» no es ninguna franja pero corta a las 18:00.
                             hora_desde=_hhmm(b.horas[0]) if a_medida and b.horas[0] > 0 else None,
                             hora_hasta=_hhmm(b.horas[1]) if a_medida and b.horas[1] < 24 * 60 else None,
+                            primer_dia_desde=None if b.primero_desde is None else _hhmm(b.primero_desde),
+                            ultimo_dia_hasta=None if b.ultimo_hasta is None else _hhmm(b.ultimo_hasta),
                             dias=sorted(b.dias) if b.dias else None, sin_filtrar=b.dudoso, demo=b.pedido.demo),
         opciones=opciones, parecidos=los_parecidos, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),

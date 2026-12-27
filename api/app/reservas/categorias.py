@@ -274,6 +274,9 @@ class Pedido:
 
         if self.dichas and all(map(dice, self.dichas)):
             return False  # se llama como lo pidió
+        pedida = [raiz for raiz in self.conocido.otra_cosa if any(p.startswith(raiz) for p in self.dichas)]
+        if pedida:  # «borrar tatuajes con láser»: lo que se parece es la depilación
+            return not any(map(dice, pedida))
         if any(map(dice, self.conocido.otra_cosa)):
             return True
         if not self.conocido.lo_justo:

@@ -282,6 +282,8 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
         acotar(hora, min(hora + 60, MINUTOS_DEL_DIA))
         return " "
 
+    texto = re.sub(r" (las?) (\d{1,2}) y (15|30|45) (?=(?:hs )?(?!a ))", r" \1 \2:\3 ", texto)  # «a las 10 y 30 hs»
+    texto = re.sub(r" (\d{1,2}) y (30|45) hs ", r" \1:\2 hs ", texto)
     texto = _DOS_HORARIOS.sub(" ", texto)  # «a la mañana», si lo dice, sigue valiendo
     # «antes de mañana», «después de mañana» es el día, no la mañana.
     texto = re.sub(r" (antes|despues|luego) de manana ", r" \1 de dia manana ", texto)
@@ -324,9 +326,14 @@ def _con_guion(encontrado: re.Match) -> str:
 
 
 # «a partir del lunes a las 18», «hasta el viernes 13 hs»: la hora es de ese día y no de todos.
+_DE_ESE_MES = rf"(?:/\d{{1,2}}| de (?:{'|'.join(_MESES)}))?"
+# «desde mañana a las 10 hasta las 12»: es ese día, de 10 a 12.
+_ESE_DIA_DE_UNA_HORA_A_OTRA = re.compile(
+    rf" (?:desde|a partir del?) ((?:el )?(?:(?:{'|'.join(_DIAS)}|hoy|pasado manana|manana)(?: que viene| \d{{1,2}}{_DE_ESE_MES})?|\d{{1,2}}{_DE_ESE_MES}))"
+    r" a (las? \S+(?: hs| y media| y cuarto)?(?: de la (?:manana|tarde|noche))?) (?=hasta las? )")
 _ESE_DIA_A_ESA_HORA = re.compile(
-    rf" (hasta|antes del?|desde|a partir del?|despues del?) ((?:el )?(?:{'|'.join(_DIAS)}|hoy|manana)(?: que viene| \d{{1,2}}(?= a las? ))?"
-    rf"|(?:el )?\d{{1,2}}(?:/\d{{1,2}})?(?= a las? )) (?:a (?:las|la) {_HORA}|{_HORA_DICHA}) (?!a |y las? |hasta las? )")
+    rf" (hasta|antes del?|desde|a partir del?|despues del?) ((?:el )?(?:{'|'.join(_DIAS)}|hoy|pasado manana|manana)"
+    rf"(?: que viene| \d{{1,2}}{_DE_ESE_MES}(?= a las? ))?|(?:el )?\d{{1,2}}{_DE_ESE_MES}(?= a las? )) (?:a (?:las|la) {_HORA}|{_HORA_DICHA}) (?!a |y las? |hasta las? )")
 
 
 def _la_hora_del_borde(texto: str) -> tuple[str, dict[str, tuple[str, int]]]:
@@ -343,6 +350,7 @@ def _la_hora_del_borde(texto: str) -> tuple[str, dict[str, tuple[str, int]]]:
         # Con una hora, «antes del viernes a las 18» incluye el viernes hasta las 18.
         return f" {cual} {'el ' if marca.endswith('del') else ''}{dia} "
 
+    texto = _ESE_DIA_DE_UNA_HORA_A_OTRA.sub(r" \1 desde \2 ", texto)
     texto = _ESE_DIA_A_ESA_HORA.sub(sacar, texto)
     return _ESE_DIA_A_ESA_HORA.sub(sacar, texto), bordes
 
@@ -674,7 +682,7 @@ _LISTA_DE_DIAS = (rf"({_UN_DIA_SUELTO}(?:(?: \| {_UN_DIA_SUELTO})+ (?:y|o|ni) {_
 # Después de la lista no puede seguir nada de días u horas: «menos el lunes a la mañana» es otra cosa.
 _ALGO_DE_HORAS = (r"(?:(?:solo|pero|recien|tipo|bien|muy|en|por|durante|toda|todo) )*(?:a las?|al|de (?:la|los|noche|tarde|manana|\d+)"
                   r"|la (?:manana|tarde|noche)|del|desde|hasta|antes|despues|pasad[oa]s?|entre|temprano|tarde|tipo|\d+)")
-_Y_NADA_MAS = rf"(?= )(?! (?:{_ALGO_DE_HORAS}|y|o|ni|que|a|\| {_ALGO_DE_HORAS}|\| (?:{_NOMBRE_DE_DIA})s?) )"
+_Y_NADA_MAS = rf"(?= )(?! (?:{_ALGO_DE_HORAS}|hs|pm|am|p|y|o|ni|que|a|\| {_ALGO_DE_HORAS}|\| (?:{_NOMBRE_DE_DIA})s?) )"
 _MENOS_ESOS = re.compile(rf" (?:pero )?(?:menos|salvo|excepto|que no sean?|no puedo|no) (?:para )?{_LISTA_DE_DIAS}{_Y_NADA_MAS}")
 _ESOS_NO = re.compile(rf" {_LISTA_DE_DIAS} no(?: puedo{_Y_NADA_MAS}|(?= (?:\||$)))")
 _DE_UN_RANGO = re.compile(r" (?:a|al|y|o|de|del|hasta|desde|entre|antes|despues|partir|lo)$")  # «de lunes a [viernes no puedo]»
@@ -707,8 +715,9 @@ _UN_NO = (
 _ESE_SI = re.compile(r" (?:puedo|podria|sirven?|quiero|prefiero|mejor)(?: para)?$")
 # «la semana que viene, el jueves no puedo a la mañana»: el «no» es de ese día y se pidió algo más.
 _ES_DE_UN_DIA = re.compile(rf"^(.*?)(?<! a)(?<! al)(?<! y)(?<! o)(?<! hasta)(?: \|)? (?:(?:el|los) )?(?:(?:{_NOMBRE_DE_DIA})s?|hoy|manana)(?: \|)?$")
+_OTRO_DIA = re.compile(rf" (?:(?:{_NOMBRE_DE_DIA})s?|hoy|(?<!la )manana) ")
 _OTRO_NO = re.compile(r" (?:no|ni|tampoco|nunca|ningun|ninguno|nada|solo|unico|salvo|excepto|(?<!al )(?<!lo )(?<! o )menos) ")
-_SOLO_DICEN_QUE_NO = frozenset(("no", "ni", "menos", "salvo", "excepto", *_NO_PUEDO[3:-1].split("|")))
+_SOLO_DICEN_QUE_NO = frozenset(("no", "ni", "menos", "salvo", "excepto", "sea", "sean", "disponible", *_NO_PUEDO[3:-1].split("|")))
 _UN_NO_PUEDO = re.compile(rf" no {_NO_PUEDO} ")
 
 
@@ -747,7 +756,13 @@ def _los_no(texto: str, hoy: date) -> tuple[str, _Nos]:
 
     def de_un_dia_solo(encontrado: re.Match) -> bool:
         antes = _ES_DE_UN_DIA.search(encontrado.string[:encontrado.start()])
-        return antes is not None and _HABLA_DE_CUANDO.search(f"{antes.group(1)} ") is not None
+        return antes is not None and (_HABLA_DE_CUANDO.search(f"{antes.group(1)} ") is not None
+                                      or _OTRO_DIA.search(f" {encontrado.string[encontrado.end():]}") is not None)
+
+    def es_un_rato(encontrado: re.Match) -> bool:
+        """«no puedo desde el martes hasta el jueves»: lo del medio no sirve, y dar vuelta el comienzo no alcanza."""
+        return re.search(r"desde|a partir", encontrado.group(0)) is not None \
+            and re.match(r" ?(?:[^| ]+ ){1,6}?(?:hasta|al|a) ", encontrado.string[encontrado.end():]) is not None
 
     def esa_parte_no(encontrado: re.Match) -> str:
         if encontrado.group(1) and de_un_dia_solo(encontrado):
@@ -764,7 +779,7 @@ def _los_no(texto: str, hoy: date) -> tuple[str, _Nos]:
     texto = re.sub(r" no (?:me sirven?|podria|puede ser) ", " no puedo ", texto)
     texto = re.sub(rf" (?:[oy] )?si no (?=(?:puede ser |se puede )?(?:el|la|los|hoy|pasado|manana|a|(?:{_NOMBRE_DE_DIA})s?|\d+)\b)", " o ", texto).replace(" sino ", f" {_CORTE} ")
     for patron, en_su_lugar in _AL_REVES:
-        texto = patron.sub(lambda e, x=en_su_lugar: e.group(0) if de_un_dia_solo(e) else x, texto)
+        texto = patron.sub(lambda e, x=en_su_lugar: e.group(0) if de_un_dia_solo(e) or es_un_rato(e) else x, texto)
     dudoso = _UN_NO_ENTRE_DOS.search(texto) is not None or " si no puedo " in texto
     texto = _ESA_PARTE_NO.sub(esa_parte_no, texto)
     texto = _ESOS_NO.sub(ni_esos, _MENOS_ESOS.sub(ni_esos, texto))

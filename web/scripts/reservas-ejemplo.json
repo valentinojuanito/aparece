@@ -510,6 +510,8 @@
       "franja": null,
       "hora_desde": null,
       "hora_hasta": null,
+      "primer_dia_desde": null,
+      "ultimo_dia_hasta": null,
       "dias": null,
       "sin_filtrar": false,
       "demo": false
@@ -686,6 +688,8 @@
       "franja": "noche",
       "hora_desde": null,
       "hora_hasta": null,
+      "primer_dia_desde": null,
+      "ultimo_dia_hasta": null,
       "dias": null,
       "sin_filtrar": false,
       "demo": true

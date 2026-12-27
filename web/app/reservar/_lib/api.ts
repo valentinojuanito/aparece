@@ -199,6 +199,9 @@ export type TurnosEncontrados = {
     // «19:00»: si el pedido dijo una hora que no coincide justo con una franja. Faltan en una API de antes.
     hora_desde?: string | null;
     hora_hasta?: string | null;
+    // «A partir del lunes a las 18»: esa hora vale solo para el primer día, y esta otra para el último.
+    primer_dia_desde?: string | null;
+    ultimo_dia_hasta?: string | null;
     // Días salteados que nombró el pedido («el lunes o el jueves»): se buscó solo en esos.
     dias?: string[] | null;
     // El pedido dice que algún día u hora no le sirve y no se entendió cuál: se buscó sin filtrar por eso.
