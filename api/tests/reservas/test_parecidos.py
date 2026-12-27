@@ -235,3 +235,27 @@ def test_no_se_miran_los_horarios_de_todos_los_servicios(red, monkeypatch, minut
     monkeypatch.setattr(buscador, "_sugerencias", lambda *a: [])
     buscar()
     assert len(vistos) == mirados
+
+
+def test_lo_pedido_sin_vincular_se_avisa_aunque_haya_otro_que_no_se_puede_reservar(red, monkeypatch):
+    with sesion() as s:
+        neg = consultorio(s, "Las dos", servicios=(("Limpieza dental", 45, 30000, 0), ("Limpieza profunda", 45, 45000, 5000)))
+        _en_ese_orden(s, neg)
+    _con_agenda_de_afuera(monkeypatch, [])
+    r = buscar()
+    assert r.sin_resultados and [n.nombre for n in r.omitidos] == ["Las dos"]
+
+
+@pytest.mark.parametrize("que, nombre", [
+    ("uñas de los pies", "Uñas de los pies"), ("uñas semipermanentes de pies", "Esmaltado de pies"), ("kapping, pies", "Kapping"),
+    ("esmaltado + pestañas", "Esmaltado semipermanente"), ("láser axilas, tengo manchas", "Láser axilas"), ("esmaltado/cejas", "Kapping"),
+    ("limpieza facial y de cejas", "Limpieza de cejas"), ("manicura y pedicura", "Esmaltado de pies"),
+    ("hacerme las manos y los pies", "Semipermanente pies"), ("hacerme las unas y pestanas", "Uñas esculpidas"),
+])
+def test_lo_que_la_persona_nombro_nunca_es_un_parecido(red, que, nombre):
+    """Por la búsqueda entera: el texto llega a la tabla ya sin comas y con algunas palabras cambiadas."""
+    with sesion() as s:
+        consultorio(s, "El local", rubro="estetica", servicios=((nombre, 45, 30000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos(que)
+    assert [o.servicio.nombre for o in r.opciones] == [nombre] and r.parecidos == [] and not r.sin_resultados

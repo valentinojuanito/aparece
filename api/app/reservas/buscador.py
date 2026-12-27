@@ -514,7 +514,8 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                 except reservas.BaseOcupada as error:
                     raise AgendaCaida(str(error)) from None
                 quedan = [c for c in grupo if c.servicio.id in vinculados or not c.se_puede_reservar]
-                if not grupo[0].parecido and all(c.parecido for c in quedan):
+                if any(c.se_puede_reservar and not c.parecido for c in grupo) \
+                        and not any(c.se_puede_reservar and not c.parecido for c in quedan):
                     raise AgendaCaida("Lo pedido no está vinculado con la agenda del negocio.")
                 grupo = quedan
             for candidato in grupo[:SERVICIOS_QUE_SE_MIRAN]:

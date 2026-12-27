@@ -204,6 +204,9 @@ def _sin_la_ciudad(lugar: str) -> str:
     palabras = _NO_DICEN_DONDE.sub(" ", lugar).split()
     while len(palabras) > 1 and palabras[0] in _ANTES_DEL_LUGAR and not pedido.es_un_barrio(" ".join(palabras)):
         palabras = palabras[1:]  # «en Palermo», «el centro»; «La Boca» es así
+    despues = [palabra for palabra in palabras[1:] if palabra not in ("de", "del")]
+    if palabras[:1] == ["centro"] and despues:  # «centro de Necochea» no es el centro de La Plata
+        palabras = despues
     # «Belgrano R», «Palermo Viejo»: es ese barrio. «Belgrano 1500» es la avenida.
     for n in range(len(palabras) - 1, 0, -1):
         if pedido.es_un_barrio(" ".join(palabras[:n])) and not palabras[n].isdigit() \
