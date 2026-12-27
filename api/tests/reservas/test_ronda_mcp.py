@@ -41,7 +41,7 @@ def test_buscar_en_la_plata_no_trae_negocios_de_mar_del_plata(base, filtros):
 @pytest.mark.parametrize("zona, esperados", [
     ("Belgrano, CABA", ["en-belgrano"]), ("Belgrano CABA", ["en-belgrano"]), ("Palermo", ["en-palermo"]),
     ("CABA", ["en-belgrano", "en-palermo"]), ("Capital Federal", ["en-belgrano", "en-palermo"]),
-    ("Belgrano, La Plata", []), ("City Bell, La Plata", ["en-city-bell"]), ("La Plata", ["en-city-bell"]),
+    ("Belgrano, La Plata", ["en-city-bell"]), ("City Bell, La Plata", ["en-city-bell"]), ("La Plata", ["en-city-bell"]),
     ("C.A.B.A.", ["en-belgrano", "en-palermo"]), ("CABA o La Plata", ["en-belgrano", "en-palermo", "en-city-bell"]),
     ("7 y 50", []), ("...", []),
     ("Belgrano, CABA, Argentina", ["en-belgrano"]), ("barrio Palermo", ["en-palermo"]),
@@ -82,7 +82,7 @@ def test_la_avenida_la_plata_no_es_la_ciudad(base):
     ("CABA (todos los barrios)", ["belgrano", "palermo"]), ("por CABA", ["belgrano", "palermo"]), ("cerca del bosque, La Plata", ["platense"]), ("Centro, La Plata", []), ("centro de CABA", ["belgrano", "palermo"]), ("Belgrano R, CABA", ["belgrano"]), ("San Martín, La Plata", ["platense"]),
     ("CABA, Rosario", ["belgrano", "palermo"]), ("CABA, Martínez", ["belgrano", "palermo"]), ("Belgrano CABA, Palermo CABA", ["belgrano", "palermo"]),
     ("La Plata, Pcia. de Buenos Aires", ["platense"]), ("La Plata, Prov. de Buenos Aires", ["platense"]), ("Pinamar, Pcia. de Bs. As.", ["pinamar"]),
-    ("Belgrano CABA o La Plata", ["belgrano", "platense"]), ("Recoleta, CABA", []), ("Belgrano, La Plata", []), ("La Plata, Rosario", ["platense"]), ("Palermo, Belgrano o alrededores", ["belgrano", "palermo"]),
+    ("Belgrano CABA o La Plata", ["belgrano", "platense"]), ("Recoleta, CABA", []), ("Belgrano, La Plata", ["platense"]), ("La Plata, Rosario", ["platense"]), ("Palermo, Belgrano o alrededores", ["belgrano", "palermo"]),
     ("Belgrano, Provincia de Buenos Aires", []), ("Palermo, Belgrano y Recoleta, CABA", ["belgrano", "palermo"]),
 ])
 def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):
@@ -261,3 +261,18 @@ def test_buenos_aires_ciudad_encuentra_a_ciudad_de_buenos_aires(base):
         A.negocio(s, "Dos", zona="Pinamar, Buenos Aires", id="dos")
         s.commit()
     assert negocios(zona="Buenos Aires ciudad") == negocios(zona="Ciudad Buenos Aires") == ["uno"]
+
+
+def test_el_centro_es_el_de_la_ciudad_que_se_nombro_y_una_esquina_no_son_dos_lugares(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="La Plata", localidad="la-plata", barrio="centro", id="platense")
+        A.negocio(s, "Dos", zona="CABA", localidad="caba", barrio="recoleta", id="recoleta")
+        A.negocio(s, "Tres", zona="CABA", localidad="caba", barrio="belgrano", id="belgrano")
+        s.commit()
+    for zona, prohibido in (("Centro o Retiro, CABA", "platense"), ("Centro y Recoleta, CABA", "platense"), ("Belgrano y 7, La Plata", "belgrano"),
+                            ("Belgrano o Centro, CABA", "platense"), ("Av. La Plata y Belgrano, CABA", "platense")):
+        assert prohibido not in negocios(zona=zona), zona
+    assert negocios(zona="Centro y Tolosa, La Plata") == ["platense"] and "recoleta" in negocios(zona="Centro y Recoleta, CABA")
+    assert sorted(negocios(zona="Belgrano y La Plata")) == ["belgrano", "platense"]
+    assert sorted(negocios(zona="Gonnet, CABA")) == sorted(negocios(zona="Centro, CABA")) == ["belgrano", "recoleta"]
+    assert sorted(negocios(zona="Belgrano, CABA, La Plata")) == ["belgrano", "platense"]
