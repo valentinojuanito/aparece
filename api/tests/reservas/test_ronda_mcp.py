@@ -190,3 +190,19 @@ def test_un_barrio_dicho_de_otra_manera_y_un_negocio_sin_ficha(base):
                             ("Palermo Hollywood, CABA", ["palermo"]), ("Palermo Soho, CABA", ["palermo"]), ("Avellaneda", ["avellaneda"]),
                             ("La Plata o Necochea", ["necochea", "platense"]), ("Parque Avellaneda", ["parque"]), ("zona norte", ["gba"])):
         assert sorted(negocios(zona=zona)) == esperados, zona
+
+
+def test_mar_de_la_plata_dos_barrios_con_su_ciudad_y_el_abasto(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="La Plata", id="platense")
+        A.negocio(s, "Dos", zona="Mar del Plata", id="mdq")
+        A.negocio(s, "Tres", zona="Rosario", direccion="Av. Belgrano 500", id="rosario")
+        A.negocio(s, "Cuatro", zona="CABA", localidad="caba", barrio="balvanera", id="balvanera")
+        A.negocio(s, "Cinco", zona="CABA", localidad="caba", barrio="palermo", id="palermo")
+        A.negocio(s, "Seis", zona="Pinamar, centro", id="pinamar")
+        A.negocio(s, "Siete", zona="Tolosa", localidad="la-plata", barrio="tolosa", id="tolosa")
+        s.commit()
+    for zona, esperados in (("Mar de la Plata", ["mdq"]), ("Belgrano o Palermo, CABA", ["palermo"]), ("Centro o Tolosa, La Plata", ["tolosa"]),
+                            ("Palermo, CABA, Provincia de Buenos Aires", ["palermo"]), ("Abasto, CABA", ["balvanera"]),
+                            ("Barrio Abasto, Capital Federal", ["balvanera"]), ("Abasto, La Plata", []), ("Pinamar o La Plata", ["pinamar", "platense", "tolosa"])):
+        assert sorted(negocios(zona=zona)) == esperados, zona

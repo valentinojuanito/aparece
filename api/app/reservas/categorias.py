@@ -137,7 +137,7 @@ SERVICIOS_CONOCIDOS = (
                      ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
                       "belleza de pies"),
                      ("pedicur", "pies"), tambien=("peluqueria",), lo_justo=(("pedicur",), ("belleza", "pies"), ("manos", "pies"), ("esmaltado", "pies"), ("semi", "pies"),
-                               ("unas", "pies"), ("spa", "pies"))),
+                               ("unas", "pies"), ("spa", "pies"), ("manicur", "pies"), ("kapping", "pies"), ("capping", "pies"))),
     ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
     ServicioConocido("alisado", "peluqueria",
                      ("alisado", "alisarme", "keratina", "queratina", "botox capilar", "shock de keratina"),
@@ -304,7 +304,7 @@ class Pedido:
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.
-        solo_eso = len([p for p in _PALABRA.findall(nombre) if p not in _SUELTAS and p not in _CUANTO and p.isalpha()]) == 1
+        solo_eso = len([p for p in _PALABRA.findall(nombre) if p not in _SUELTAS | _CUANTO | _PARA_QUIEN and p.isalpha()]) == 1
         return not solo_eso and not any(all(map(dice, grupo)) for grupo in self.conocido.lo_justo)
 
 

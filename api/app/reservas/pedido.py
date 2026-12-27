@@ -412,10 +412,14 @@ def nombra_una_de_afuera(texto: str) -> bool:
     return any(re.search(rf"\b{lugar}\b", texto) for lugar in _LUGARES_DE_AFUERA)
 
 
+# En las listas son barrios de La Plata, y en CABA la gente les dice así a otros dos.
+_TAMBIEN_EN_CABA = {"barrio norte": {("caba", "recoleta")}, "abasto": {("caba", "balvanera")}}
+
+
 def barrios_que_se_llaman(nombre: str) -> set[tuple[str, str]]:
     """(localidad, barrio) de las listas, dicho de alguna de las maneras conocidas."""
     return {(localidad, id_) for otro, localidad, id_ in _BARRIOS if otro == nombre} \
-        | ({("caba", "recoleta")} if nombre == "barrio norte" else set())
+        | _TAMBIEN_EN_CABA.get(nombre, set())
 
 
 _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos aires", "caba"),

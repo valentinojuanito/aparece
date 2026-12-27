@@ -259,3 +259,20 @@ def test_lo_que_la_persona_nombro_nunca_es_un_parecido(red, que, nombre):
         s.commit()
     r = buscador.buscar_turnos(que)
     assert [o.servicio.nombre for o in r.opciones] == [nombre] and r.parecidos == [] and not r.sin_resultados
+
+
+def test_si_lo_pedido_no_tiene_lugar_y_el_parecido_no_contesta_se_avisa(red, monkeypatch):
+    """La agenda queda frenada unos segundos: las sugerencias tampoco la pueden leer, y hay que decirlo."""
+    with sesion() as s:
+        neg = consultorio(s, "Las dos", rubro="estetica",
+                          servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        _en_ese_orden(s, neg)
+
+    def se_corta(candidato, *cuando):
+        if candidato.parecido:
+            raise AgendaCaida("no contesta")
+        return []
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.sin_resultados and [n.nombre for n in r.omitidos] == ["Las dos"]

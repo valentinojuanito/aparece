@@ -205,7 +205,7 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("láser", ("Depilación láser", "Láser axilas"), ("Borrado de tatuajes con láser",)),
     ("depilación láser, tengo tatuajes", ("Depilación láser", "Láser axilas"), ("Láser para várices",)),
     ("uñas semipermanentes de pies", ("Esmaltado de pies", "Uñas de los pies", "Pedicura con esmaltado semipermanente"), ("Maquillaje semipermanente",)), ("hacerme las uñas y pestañas", ("Uñas esculpidas",), ()),
-    ("limpieza de cutis", ("Limpieza 60 min", "Facial 60'", "Limpieza x3 sesiones", "Higiene de cutis", "Limpieza premium", "Limpieza de piel", "Limpieza con punta de diamante"), ("Limpieza de cejas 60 min",)),
+    ("limpieza de cutis", ("Limpieza 60 min", "Facial 60'", "Limpieza x3 sesiones", "Higiene de cutis", "Limpieza premium", "Limpieza de piel", "Limpieza con punta de diamante", "Facial hombre", "Limpieza hombre"), ("Limpieza de cejas 60 min",)),
     ("esmaltado semipermanente y cejas", ("Esmaltado semipermanente", "Kapping"), ("Semipermanente pies", "Masaje de manos")),
     ("limpieza facial para hombre", ("Limpieza facial hombre",), ("Depilación facial hombre",)), ("manicura para mujer", ("Kapping",), ("Maquillaje semipermanente mujer",)),
     ("depilación láser hombre", ("Láser hombre",), ("Láser tatuajes hombre",)),
@@ -214,7 +214,7 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("manicura", ("Esmaltado semipermanente y perfilado de cejas",), ("Esmaltado de pies", "Maquillaje semipermanente de cejas y labios")),
     ("láser para manchas y cicatrices", ("Láser para manchas",), ("Láser para borrar tatuajes",)), ("borrar tatuajes con láser", ("Borrado de tatuaje con láser",), ("Láser para várices",)),
     ("láser para tatuajes", ("Láser para borrar tatuajes",), ()), ("limpieza facial con espátula", ("Limpieza facial",), ()),
-    ("pedicura", ("Pedicuría", "Belleza de pies", "Semipermanente pies", "Esmaltado de pies", "Manos y pies"), ("Masaje de pies",)),
+    ("pedicura", ("Pedicuría", "Belleza de pies", "Semipermanente pies", "Esmaltado de pies", "Manos y pies", "Manicura y pies", "Kapping y pies", "Pies hombre"), ("Masaje de pies",)),
     ("pestañas", ("Lifting de pestañas", "Extensiones de pestañas"), ()),
     ("limpieza dental", ("Limpieza", "Profilaxis y pulido"), ()), ("corte de pelo", ("Corte", "Corte y barba"), ()),
 ])

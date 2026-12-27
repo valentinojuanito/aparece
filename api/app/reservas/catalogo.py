@@ -149,7 +149,24 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
 
     Tienen que estar todas las palabras. Tres cosas se miran aparte: CABA y La Plata, enteras («La Plata» no es «Mar del
     Plata»); los barrios de las listas, dichos como sea, de los que alcanza con uno; y los lugares separados con «o»."""
-    return any(_es_ahi(lugar, negocio) for lugar in re.split(r" [ou] |/", zona))
+    *lugares, ultimo = re.split(r" [ou] |/", re.sub(r"\bmar de la plata\b", "mar del plata", zona))
+    # «Belgrano o Palermo, CABA»: la ciudad que viene con el último barrio es la de todos («Belgrano o La Plata», no).
+    ciudades, resto = _sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(ultimo)))
+    if len(ciudades) == 1 and _barrios_de(_el_lugar(resto)):
+        ciudad, = ciudades
+        lugares = [f"{lugar}, {ciudad}" if ciudad.replace(" ", "-") in {de for de, _ in _barrios_de(_el_lugar(_sin_signos(lugar)))}
+                   else lugar for lugar in lugares]
+    return any(_es_ahi(lugar, negocio) for lugar in (*lugares, ultimo))
+
+
+def _sin_la_ciudad(lugar: str) -> tuple[set[str], str]:
+    """CABA y La Plata si las nombra, y lo que queda: «belgrano caba» → {caba}, «belgrano»."""
+    ciudades = set()
+    for ciudad, maneras in ZONAS.items():
+        lugar, veces = re.subn(rf"\b(?:{'|'.join(maneras)})\b", " ", lugar)
+        if veces:
+            ciudades.add(ciudad)
+    return ciudades, lugar
 
 
 def _es_ahi(zona: str, negocio: Negocio) -> bool:
@@ -160,12 +177,8 @@ def _es_ahi(zona: str, negocio: Negocio) -> bool:
     zona, provincia = _LA_PROVINCIA.subn(" ", zona)
     ciudades, barrios, otros = set(), set(), []
     for trozo in re.split(r"[^\w\s'’]| [ye] ", zona):
-        trozo = _sin_signos(trozo)
-        for ciudad, maneras in ZONAS.items():
-            sin_ella = re.sub(rf"\b(?:{'|'.join(maneras)})\b", " ", trozo)
-            if sin_ella != trozo:
-                ciudades.add(ciudad)
-                trozo = sin_ella
+        suyas, trozo = _sin_la_ciudad(_sin_signos(trozo))
+        ciudades |= suyas
         trozo = _el_lugar(trozo)
         if suyos := _barrios_de(trozo):
             barrios |= {(localidad, barrio, trozo) for localidad, barrio in suyos}
@@ -173,8 +186,10 @@ def _es_ahi(zona: str, negocio: Negocio) -> bool:
             otros.append(trozo)
     if ciudades == {"caba"}:  # el centro es un barrio de la lista solo en La Plata
         barrios = {b for b in barrios if b[1] != "centro"}
-    if provincia and any(localidad == "caba" for localidad, _, _ in barrios):
-        return False  # «Belgrano, Provincia de Buenos Aires» no es el de la Ciudad
+    if provincia and "caba" not in ciudades and barrios:  # «Belgrano, Provincia de Buenos Aires» no es el de la Ciudad
+        barrios = {b for b in barrios if b[0] != "caba"}
+        if not barrios:
+            return False
 
     en_un_barrio = any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, donde)
                        or _esta(_normal(listas.nombre_del_barrio(localidad, barrio)), donde)
