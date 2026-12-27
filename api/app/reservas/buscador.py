@@ -226,6 +226,8 @@ class _Busqueda:
     dias: frozenset[date] | None = None  # días salteados que nombró el texto: solo esos
     de_la_semana: frozenset[int] = frozenset(range(7))  # los que sirven, también para sugerir otros días
     menos_fechas: frozenset[date] = frozenset()
+    primero_desde: int | None = None  # minutos: «a partir del lunes a las 18», solo para el día «desde»
+    ultimo_hasta: int | None = None  # y «hasta el viernes a las 13», solo para «hasta»
     dias_elegidos: bool = False  # los días vinieron en «desde» o «hasta»
     dudoso: bool = False  # el texto dice que algo no le sirve y no se entendió qué: no se filtró por día ni hora
     se_corto: bool = False  # el texto pidió un rango de más de DIAS_MAXIMOS: se busca en los primeros
@@ -335,6 +337,7 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     salteados, se_corto = None, False
     de_la_semana, menos_fechas = frozenset(range(7)), frozenset()
     dudoso = leido.dudoso and (franja is None or (primero is None and ultimo is None))
+    bordes = (leido.primero_desde, leido.ultimo_hasta) if primero is None and ultimo is None else (None, None)
     if primero is None and ultimo is None:
         se_corto = leido.se_pidio_hasta is not None
         de_la_semana, menos_fechas = leido.de_la_semana, leido.menos_fechas
@@ -378,7 +381,7 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
         radio=None if latitud is None else (radio or RADIO_POR_DEFECTO_KM),
         desde=primero, hasta=ultimo, franja=tramo, horas=horas, horas_del_texto=del_texto, dias=salteados, se_corto=se_corto,
         de_la_semana=de_la_semana, menos_fechas=menos_fechas, dudoso=dudoso,
-        dias_elegidos=bool(desde or hasta),
+        dias_elegidos=bool(desde or hasta), primero_desde=bordes[0], ultimo_hasta=bordes[1],
         precio_maximo=_entero(precio_maximo, "precio_maximo", 1, PRECIO_MAXIMO),
         limite=_entero(limite, "limite", 1, LIMITE_MAXIMO) or LIMITE_POR_DEFECTO, momento=momento)
 
@@ -520,6 +523,14 @@ def _en_franja(horarios: list[Horario], horas: tuple[int, int] | None) -> list[H
             if desde <= (local := h.inicio.astimezone(ZONA_HORARIA)).hour * 60 + local.minute < hasta]
 
 
+def _dentro_de_los_bordes(b: _Busqueda, horario: Horario) -> bool:
+    """«A partir del lunes a las 18» y «hasta el viernes a las 13»: la hora vale solo para ese día."""
+    local = horario.inicio.astimezone(ZONA_HORARIA)
+    minutos = local.hour * 60 + local.minute
+    return not (b.primero_desde is not None and local.date() == b.desde and minutos < b.primero_desde) \
+        and not (b.ultimo_hasta is not None and local.date() == b.hasta and minutos >= b.ultimo_hasta)
+
+
 def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: date,
            omitidos: dict[str, Negocio] | None = None) -> list[_Candidato]:
     """Les pone los horarios a los candidatos que se pueden reservar. Un negocio cuya agenda no contesta queda afuera
@@ -552,6 +563,8 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     if b.dias and (desde, hasta) == (b.desde, b.hasta):  # «el lunes o el jueves»: no los del medio
                         candidato.horarios = [h for h in candidato.horarios
                                               if h.inicio.astimezone(ZONA_HORARIA).date() in b.dias]
+                    if (desde, hasta) == (b.desde, b.hasta):
+                        candidato.horarios = [h for h in candidato.horarios if _dentro_de_los_bordes(b, h)]
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
                     con_lugar += bool(candidato.en_franja)
         except AgendaCaida:

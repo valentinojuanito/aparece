@@ -297,3 +297,16 @@ def test_un_negocio_con_parecidos_no_le_saca_el_lugar_a_uno_con_lo_pedido(red, m
         consultorio(s, "La facial", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0),))
         s.commit()
     assert [o.nombre for o in buscador.buscar_turnos("limpieza facial").opciones] == ["La facial"]
+
+
+def test_la_hora_del_primer_dia_vale_solo_para_ese_dia(red):
+    with sesion() as s:
+        consultorio(s, "Toda la semana", horario=((TODA_LA_SEMANA, "9:00", "20:00"),))
+        s.commit()
+    primero = buscador.buscar_turnos("limpieza dental a partir del lunes a las 18").opciones[0].horarios[0].inicio
+    assert (primero.day, primero.hour) == (14, 18)
+    with sesion() as s:
+        consultorio(s, "Martes temprano", horario=(([1], "9:00", "10:00"),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza dental a partir del lunes a las 18")
+    assert "Martes temprano" in [o.nombre for o in r.opciones]  # el martes, a cualquier hora

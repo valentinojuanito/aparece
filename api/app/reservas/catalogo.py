@@ -138,8 +138,8 @@ def _sin_signos(texto: str) -> str:
 
 
 def _esta(palabras: str, donde: str) -> bool:
-    """¿Están esas palabras, seguidas y desde el comienzo de una palabra? «plata» no está en «chapaplata»."""
-    return re.search(rf"\b{re.escape(palabras)}", donde) is not None
+    """¿Están esas palabras, enteras y seguidas? «flores» no está en «floresta»."""
+    return re.search(rf"\b{re.escape(palabras)}\b", donde) is not None
 
 
 def _zona_coincide(zona: str, negocio: Negocio) -> bool:

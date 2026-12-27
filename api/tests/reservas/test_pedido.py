@@ -622,3 +622,25 @@ def test_del_28_al_5_dicho_a_principio_de_mes():
 def test_esta_semana_dicho_un_domingo(texto, desde, hasta):
     leido = pedido.leer(texto, date(2027, 1, 17))
     assert (leido.desde, leido.hasta) == (date(2027, 1, desde), date(2027, 1, hasta))
+
+
+@pytest.mark.parametrize("texto, desde, hasta, bordes", [
+    ("corte a partir del lunes a las 18", 18, 24, (h(18), None)), ("corte hasta el lunes 18 hs", 13, 18, (None, h(18))),
+    ("corte antes del viernes a las 18", 13, 15, (None, h(18))), ("corte desde el lunes 10 hs hasta el viernes 13 hs", 18, 22, (h(10), h(13))),
+    ("corte desde hoy a las 18", 13, 19, (h(18), None)), ("corte a partir del lunes 18 a las 10", 18, 24, (h(10), None)),
+    ("corte desde el lunes hasta el viernes a las 9 de la noche", 18, 22, (None, h(21))),
+])
+def test_la_hora_del_primer_y_del_ultimo_dia(texto, desde, hasta, bordes):
+    leido = leer(texto)
+    assert (leido.desde, leido.hasta) == (date(2027, 1, desde), date(2027, 1, hasta)) and horas(texto) == (None, None)
+    assert (leido.primero_desde, leido.ultimo_hasta) == bordes and leido.que == "corte"
+
+
+@pytest.mark.parametrize("texto", ["corte mañana 9 a 12 hs y 16 a 20 hs", "corte mañana 10 hs y 18 hs", "corte mañana de 9 a 12 hs y de 16 a 20 hs"])
+def test_dos_horarios_con_y_no_esconden_el_segundo(texto):
+    assert horas(texto) == (None, None) and _que_dias(texto) == _del(14, 14)
+
+
+def test_entre_dos_horas_sigue_siendo_un_rato():
+    for texto in ("corte mañana entre 9 hs y 12 hs", "corte mañana entre las 9 hs y las 12 hs"):
+        assert horas(texto) == (h(9), h(12)), texto

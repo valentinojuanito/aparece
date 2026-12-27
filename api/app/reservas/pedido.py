@@ -57,6 +57,8 @@ class Leido:
     de_la_semana: frozenset[int] = frozenset(range(7))  # los que sirven, si se dijo «de lunes a viernes» o «menos el lunes»
     menos_fechas: frozenset[date] = frozenset()
     dudoso: bool = False  # un «no» sobre días u horas que no se entendió: no se filtra ni por día ni por hora
+    primero_desde: int | None = None  # «a partir del lunes a las 18»: esa hora, en minutos, vale solo para «desde»
+    ultimo_hasta: int | None = None  # «hasta el viernes a las 13»: solo para «hasta»
     dias: tuple[date, ...] | None = None  # «el lunes o el jueves»: solo esos días, no los del medio. None: de corrido
 
 
@@ -291,8 +293,6 @@ def _las_horas(texto: str) -> tuple[str, int | None, int | None]:
                    r" desde las \1 ", texto)
     # Lo que va pegado al día se escribe como lo demás: «lunes 18 a 20 hs» → «lunes de 18 a 20 hs», «lunes 18 hs» →
     # «lunes a las 18 hs». Así el número no se lee después como el día del mes.
-    # «hasta el lunes 18 hs»: la hora es la del final, no una para todos los días. Se busca a cualquier hora.
-    texto = _HASTA_ESE_DIA_A_ESA_HORA.sub(r" \1 ", texto)
     for _ in range(2):  # dos seguidos comparten el espacio
         texto = _DIA_Y_ENTRE.sub(lambda e: f" {e.group(1)} de{e.group(0)[len(e.group(1)) + 1:]}", texto)
         texto = _DIA_Y_HORA.sub(lambda e: f" {e.group(1)} a las{e.group(0)[len(e.group(1)) + 1:]}", texto)
@@ -323,14 +323,40 @@ def _con_guion(encontrado: re.Match) -> str:
     return f"de {una} a {otra} hs"
 
 
-_HASTA_ESE_DIA_A_ESA_HORA = re.compile(
-    rf" ((?:hasta|antes del?|desde|a partir del?|despues del?) (?:el )?(?:{'|'.join(_DIAS)}|hoy|manana)(?: que viene)?)"
-    r" (?:a las? \d{1,2}(?:[:.]\d{2})?(?: hs)?|\d{1,2}(?:[:.]\d{2})? hs|\d{1,2}[:.]\d{2}) (?!a |de la )")
+# «a partir del lunes a las 18», «hasta el viernes 13 hs»: la hora es de ese día y no de todos.
+_ESE_DIA_A_ESA_HORA = re.compile(
+    rf" (hasta|antes del?|desde|a partir del?|despues del?) ((?:el )?(?:{'|'.join(_DIAS)}|hoy|manana)(?: que viene| \d{{1,2}}(?= a las? ))?"
+    rf"|(?:el )?\d{{1,2}}(?:/\d{{1,2}})?(?= a las? )) (?:a (?:las|la) {_HORA}|{_HORA_DICHA}) (?!a |y las? |hasta las? )")
+
+
+def _la_hora_del_borde(texto: str) -> tuple[str, dict[str, tuple[str, int]]]:
+    """Saca la hora que va con el primer o el último día. Devuelve {«desde» o «hasta»: (el día como se dijo, minutos)}."""
+    bordes: dict[str, tuple[str, int]] = {}
+
+    def sacar(encontrado: re.Match) -> str:
+        marca, dia, *partes = encontrado.groups()
+        hora = _minutos(*(partes[:4] if partes[0] else partes[4:]))
+        if hora is None:
+            return encontrado.group(0)
+        cual = "hasta" if marca.startswith(("hasta", "antes")) else "desde"
+        bordes[cual] = dia, hora
+        # Con una hora, «antes del viernes a las 18» incluye el viernes hasta las 18.
+        return f" {cual} {'el ' if marca.endswith('del') else ''}{dia} "
+
+    texto = _ESE_DIA_A_ESA_HORA.sub(sacar, texto)
+    return _ESE_DIA_A_ESA_HORA.sub(sacar, texto), bordes
+
+
+def _es_ese_dia(dia: str, fecha: date, hoy: date) -> bool:
+    nombre = re.search(_NOMBRE_DE_DIA, dia)
+    if nombre and not re.search(r"\d", dia):
+        return fecha.weekday() == _DIAS[nombre.group(0)]
+    return _los_dias(f" {dia} ", hoy)[1].pedidos == [fecha]
 
 
 # «el lunes 9 hs o 18 hs», «mañana 10 a 12 hs o 14 a 16 hs»: dos horarios. No se filtra por hora, que muestra los dos.
 _UN_HORARIO = r"\d{1,2}(?:[:.]\d{2})?(?: hs)?(?: a \d{1,2}(?:[:.]\d{2})?(?: hs)?)?"
-_DOS_HORARIOS = re.compile(rf" (?:a las? |de )?{_UN_HORARIO} o (?:a las? |de )?(?=\d{{1,2}}(?:[:.]\d{{2}}| hs| a \d)){_UN_HORARIO} ")
+_DOS_HORARIOS = re.compile(rf"(?<! entre)(?<! las)(?<! la) (?:a las? |de )?{_UN_HORARIO} [oy] (?:a las? |de )?(?=\d{{1,2}}(?:[:.]\d{{2}}| hs| a \d)){_UN_HORARIO} ")
 
 
 # --- Los días, contados desde hoy en Buenos Aires ---
@@ -992,6 +1018,7 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     # «esta tarde», «esta noche»: hoy, a esa hora.
     corrido = re.sub(r" esta (manana|tarde|tardecita|noche) ", r" hoy a la \1 ", corrido)
     corrido, nos = _los_no(corrido, hoy)
+    corrido, bordes = _la_hora_del_borde(corrido)
     corrido, hora_desde, hora_hasta = _las_horas(corrido)
     if nos.hora_desde is not None:
         hora_desde = max(hora_desde or 0, nos.hora_desde)
@@ -1007,7 +1034,9 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
         hora_desde, hora_hasta = None, None  # se contradicen: no se filtra por hora
     dias = leidos.pedidos
     desde, hasta = (dias[0], dias[-1]) if dias else (None, None)
+    borde = {cual: hora for cual, (dia, hora) in bordes.items()
+             if dias and _es_ese_dia(dia, dias[0] if cual == "desde" else dias[-1], hoy)}
     salteados = tuple(dias) if dias and len(dias) < (hasta - desde).days + 1 else None
     return Leido(que=que, lugares=lugares, desde=desde, hasta=hasta, hora_desde=hora_desde, hora_hasta=hora_hasta,
                  dias=salteados, se_pidio_hasta=leidos.se_pidio_hasta, de_la_semana=leidos.de_la_semana,
-                 menos_fechas=nos.menos_fechas)
+                 menos_fechas=nos.menos_fechas, primero_desde=borde.get("desde"), ultimo_hasta=borde.get("hasta"))

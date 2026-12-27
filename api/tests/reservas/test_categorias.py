@@ -196,10 +196,11 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
 @pytest.mark.parametrize("que, justo, parecido", [
     ("limpieza facial", ("Limpieza facial profunda", "Limpieza de cutis", "Limpieza", "Limpieza profunda"),
      ("Limpieza de cejas", "Relleno facial", "Masaje facial")),
-    ("depilación láser", ("Depilación láser", "Depilación definitiva", "Láser axilas", "Láser"), ("Borrado de tatuajes con láser",)),
+    ("depilación láser", ("Depilación láser", "Depilación definitiva", "Láser axilas", "Láser", "Láser cuerpo entero", "Láser espalda"), ("Borrado de tatuajes con láser",)),
     ("nutrición capilar", ("Tratamiento capilar", "Baño de crema"), ("Implante capilar",)),
     ("manicura", ("Uñas esculpidas", "Belleza de manos", "Kapping"), ("Masaje de manos",)),
-    ("pedicura", ("Pedicuría", "Belleza de pies"), ("Masaje de pies",)),
+    ("láser para tatuajes", ("Láser para borrar tatuajes",), ()), ("limpieza facial con espátula", ("Limpieza facial",), ()),
+    ("pedicura", ("Pedicuría", "Belleza de pies", "Semipermanente pies", "Esmaltado de pies", "Manos y pies"), ("Masaje de pies",)),
     ("pestañas", ("Lifting de pestañas", "Extensiones de pestañas"), ()),
     ("limpieza dental", ("Limpieza", "Profilaxis y pulido"), ()), ("corte de pelo", ("Corte", "Corte y barba"), ()),
 ])
