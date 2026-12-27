@@ -216,6 +216,7 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
+_SEPARA = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
 # Lo que dura o de qué clase es: no dice que sea otro servicio.
 _CUANTO = frozenset(("min", "mins", "minuto", "minutos", "h", "hs", "hora", "horas", "x", "sesion", "sesiones", "express", "expres",
                      "completo", "completa", "completos", "completas", "tradicional", "premium", "vip", "clasica", "clasico",
@@ -265,6 +266,7 @@ class Pedido:
     tambien: tuple[str, ...] = ()  # otras categorías donde también se ofrece el servicio conocido
     conocido: ServicioConocido | None = None  # el renglón de la tabla de sinónimos que coincidió
     dichas: tuple[str, ...] = ()  # con renglón: las palabras del pedido que nombran algo
+    y_otra_cosa: bool = False  # con renglón: pide eso y, aparte, otra cosa («kapping y pies»)
     palabras: tuple[str, ...] = ()  # sin renglón: todas tienen que estar en el nombre del servicio
     demo: bool = False  # el texto dice «demo»: se busca solo entre los negocios de demostración
 
@@ -289,16 +291,27 @@ class Pedido:
             return False
         # «Depilación láser, tengo tatuajes» pide la depilación; «borrar tatuajes con láser», no.
         pedidas = [raiz for otras, salvo in self.conocido.otra_cosa for raiz in otras
-                   if any(p.startswith(otras) for p in self.dichas) and not any(p.startswith(salvo) for p in self.dichas)]
+                   if not self.y_otra_cosa and any(p.startswith(otras) for p in self.dichas) and not any(p.startswith(salvo) for p in self.dichas)]
         if pedidas and not any(map(dice, pedidas)):  # de «manchas y cicatrices», alcanza con una
             return True
-        if not pedidas and any(any(map(dice, otras)) and not any(map(dice, salvo)) for otras, salvo in self.conocido.otra_cosa):
+        if not pedidas and not _y_otra_cosa(nombre_del_servicio, self.conocido) and any(
+                any(map(dice, otras)) and not any(map(dice, salvo))
+                for otras, salvo in self.conocido.otra_cosa):
             return True
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.
         solo_eso = len([p for p in _PALABRA.findall(nombre) if p not in _SUELTAS and p not in _CUANTO and p.isalpha()]) == 1
         return not solo_eso and not any(all(map(dice, grupo)) for grupo in self.conocido.lo_justo)
+
+
+def _y_otra_cosa(texto: str | None, conocido: ServicioConocido) -> bool:
+    """¿Nombra ese servicio y, separada, otra cosa? «Esmaltado y cejas» sí; «esmaltado de pies» es una sola."""
+    otras = [raiz for grupo, _ in conocido.otra_cosa for raiz in grupo]
+    trozos = [normal(trozo) for trozo in _SEPARA.split(_sin_tildes(texto or "").casefold())]
+    return len(trozos) > 1 and any(
+        any(re.search(rf"\b{raiz}", trozo) for raiz in conocido.en_el_nombre)
+        and not any(re.search(rf"\b{raiz}", trozo) for raiz in otras) for trozo in trozos)
 
 
 def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
@@ -325,8 +338,9 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
         if (not categoria or categoria in (conocido.categoria, *conocido.tambien)) \
                 and re.search(rf"\b{re.escape(manera)}\b", texto):
             return Pedido(categoria=categoria or conocido.categoria, tambien=() if categoria else conocido.tambien,
-                          conocido=conocido, demo=demo,
-                          dichas=tuple(p for p in palabras if (p not in _SUELTAS or p in con_enie) and len(p) > 1))
+                          conocido=conocido, demo=demo, y_otra_cosa=_y_otra_cosa(que, conocido),
+                          dichas=tuple(p for p in palabras if len(p) > 1 and (
+                              p not in _SUELTAS or p in con_enie or (p == "unas" and p in manera.split()))))
     if para_mascota:
         for lo_piden, clave in _PARA_UNA_MASCOTA:
             if any(p in lo_piden for p in palabras):

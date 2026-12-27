@@ -40,7 +40,7 @@ from .textos import limpiar
 
 TOPE_NEGOCIOS = 40  # negocios a los que se les calculan horarios en una búsqueda
 SERVICIOS_POR_NEGOCIO = 2  # un negocio no llena la lista con todos sus servicios
-SERVICIOS_QUE_SE_MIRAN = 6  # de cada negocio, para quedarse con los 2 que mejor quedan
+SERVICIOS_QUE_SE_MIRAN = 4  # de cada negocio, como mucho, hasta encontrar 2 con lugar
 PARECIDOS_QUE_SE_MUESTRAN = 3
 TOPE_POR_SUGERENCIA = 15  # negocios que se miran para cada sugerencia, cuando no hubo resultados
 LIMITE_POR_DEFECTO = 5
@@ -444,14 +444,13 @@ def _turno_del_dia(b: _Busqueda, negocio_id: str) -> str:
 
 
 def _por_negocio(b: _Busqueda, candidatos: list[_Candidato], tope: int) -> tuple[list[list[_Candidato]], bool]:
-    """Los candidatos agrupados por negocio (hasta SERVICIOS_QUE_SE_MIRAN de cada uno: primero lo pedido y,
-    de eso, lo que se puede reservar, en el orden del negocio), los «tope» primeros: antes los que tienen lo pedido que
-    los que solo tienen un parecido, y de esos los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron afuera negocios con lo pedido."""
+    """Los candidatos agrupados por negocio (primero lo pedido y, de eso, lo que se puede reservar, en el orden del
+    negocio), los «tope» primeros: antes los que tienen lo pedido que los que solo tienen un parecido, y de esos los más
+    cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron afuera negocios con lo pedido."""
     grupos: dict[str, list[_Candidato]] = {}
     for candidato in candidatos:
         grupos.setdefault(candidato.negocio.id, []).append(candidato)
-    de_cada_uno = [sorted(grupo, key=lambda c: (c.parecido, not c.se_puede_reservar))[:SERVICIOS_QUE_SE_MIRAN]
-                   for grupo in grupos.values()]
+    de_cada_uno = [sorted(grupo, key=lambda c: (c.parecido, not c.se_puede_reservar)) for grupo in grupos.values()]
     en_orden = sorted(de_cada_uno, key=lambda g: (g[0].parecido, g[0].distancia if g[0].distancia is not None else 0,
                                                       _turno_del_dia(b, g[0].negocio.id)))
     return en_orden[:tope], sum(not grupo[0].parecido for grupo in en_orden) > tope
@@ -503,8 +502,8 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
     entero (y anotado en «omitidos»)."""
     mirados = []
     for grupo in grupos:
-        # A una agenda de afuera se le pregunta por servicio: con los que hacen falta ya alcanza. Los que quedan sin
-        # mirar no se devuelven, para no tomarlos por servicios sin horarios.
+        # Cada servicio cuesta varias consultas: con los que hacen falta ya alcanza. Los que quedan sin mirar no se
+        # devuelven, para no tomarlos por servicios sin horarios.
         de_afuera, con_lugar = fuentes.externa(grupo[0].negocio), 0
         vistos = []
         try:
@@ -514,9 +513,12 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     vinculados = flujo.servicios_vinculados(grupo[0].negocio.id)
                 except reservas.BaseOcupada as error:
                     raise AgendaCaida(str(error)) from None
-                grupo = [c for c in grupo if c.servicio.id in vinculados or not c.se_puede_reservar] or grupo
-            for candidato in grupo:
-                if de_afuera and con_lugar == SERVICIOS_POR_NEGOCIO:
+                quedan = [c for c in grupo if c.servicio.id in vinculados or not c.se_puede_reservar]
+                if not grupo[0].parecido and all(c.parecido for c in quedan):
+                    raise AgendaCaida("Lo pedido no está vinculado con la agenda del negocio.")
+                grupo = quedan
+            for candidato in grupo[:SERVICIOS_QUE_SE_MIRAN]:
+                if con_lugar == SERVICIOS_POR_NEGOCIO:
                     break
                 vistos.append(candidato)
                 if candidato.se_puede_reservar:

@@ -417,9 +417,9 @@ def nombra_otra_provincia(zona: str) -> bool:
     return any(re.search(rf"\b{lugar}\b", zona) for lugar in _DE_OTRA_PROVINCIA)
 
 
-def es_un_barrio(nombre: str) -> bool:
-    """¿Es un barrio de las listas, dicho de alguna de las maneras conocidas?"""
-    return any(nombre == otro for otro, _, _ in _BARRIOS)
+def es_un_barrio(nombre: str, de: str | None = None) -> bool:
+    """¿Es un barrio de las listas (o de esa localidad), dicho de alguna de las maneras conocidas?"""
+    return any(nombre == otro and de in (None, localidad) for otro, localidad, _ in _BARRIOS)
 
 
 def otros_nombres_de_barrios(localidad: str | None) -> dict[str, str]:

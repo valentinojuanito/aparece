@@ -126,7 +126,7 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 
 
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
-_NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrio(?! norte)|zona (?:norte|sur|este|oeste)|zona|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
+_NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrios?(?! norte)|zona (?:norte|sur|este|oeste)|zonas?|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
                              r"buenos aires|bs as)\b(?: (?:de|del)\b)?")
 _EL_CENTRO = r"\bcentro\b(?: de\b)?"
 # «Cariló, Pinamar»: el primero queda adentro del segundo, no son dos lugares para elegir.
@@ -227,7 +227,7 @@ def _puede_ser_de_la_provincia(donde: str, negocio: Negocio) -> bool:
         return negocio.localidad != "caba"
     zona = _sin_signos(_normal(negocio.zona))
     return not _nombra("caba", donde) and not pedido.nombra_otra_provincia(zona) \
-        and (_nombra("la plata", donde) or not pedido.es_un_barrio(zona))
+        and (_nombra("la plata", donde) or not pedido.es_un_barrio(zona, "caba"))
 
 
 def _es_ahi(lugar: str, donde: str, negocio: Negocio, con_ciudad: bool, calles: bool) -> bool | None:

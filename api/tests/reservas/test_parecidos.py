@@ -49,26 +49,27 @@ def test_el_tope_de_dos_servicios_no_esconde_el_que_tiene_lugar(red):
 
 def test_a_una_agenda_de_afuera_no_se_le_pregunta_por_mas_servicios_de_los_que_salen(red, monkeypatch):
     with sesion() as s:
-        consultorio(s, "Con cuatro", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(4)))
+        neg = consultorio(s, "Con cuatro", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(4)))
         s.commit()
-    preguntados, leidos = [], {}
+    preguntados = []
     horarios = buscador._horarios
 
     def contar(candidato, *cuando):
         preguntados.append(candidato.servicio.nombre)
-        if candidato.servicio.id not in leidos:
-            leidos[candidato.servicio.id] = horarios(candidato, *cuando)
-        return leidos[candidato.servicio.id]
+        with monkeypatch.context() as m:  # los de verdad, sin salir a ninguna agenda de afuera
+            m.setattr(buscador.fuentes, "externa", lambda negocio: False)
+            return horarios(candidato, *cuando)
 
     monkeypatch.setattr(buscador, "_horarios", contar)
-    assert len(buscar().opciones) == 2 and len(preguntados) == 4  # la propia: los mira a todos y salen los 2 mejores
+    assert len(buscar().opciones) == 2 and len(preguntados) == 2  # con dos que tienen lugar alcanza
     preguntados.clear()
-    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)  # con los horarios que ya se leyeron
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)  # con los horarios de la propia
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
     assert len(buscar().opciones) == 2 and len(preguntados) == 2
     # Uno sin vincular no se pregunta y no deja afuera a los otros de su negocio.
     preguntados.clear()
-    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: {list(leidos)[2]})
-    assert [o.servicio.id for o in buscar().opciones] == [list(leidos)[2]] and len(preguntados) == 1
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: {neg.servicios[2]})
+    assert [o.servicio.id for o in buscar().opciones] == [neg.servicios[2]] and len(preguntados) == 1
 
 
 class Todos(set):
@@ -94,7 +95,8 @@ def test_para_sugerir_otra_fecha_tampoco_se_le_pregunta_de_mas(red, monkeypatch)
     monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
     r = buscador.buscar_turnos("limpieza dental", desde="2026-12-15", hasta="2026-12-15")  # martes: atiende los lunes
     assert r.sin_resultados and [g.filtro for g in r.sugerencias] == ["fechas"]
-    assert len([d for d in pedidos if d.isoformat() == "2026-12-15"]) == 6 and len(pedidos) == 8
+    assert len([d for d in pedidos if d.isoformat() == "2026-12-15"]) == buscador.SERVICIOS_QUE_SE_MIRAN
+    assert len(pedidos) == buscador.SERVICIOS_QUE_SE_MIRAN + 2
 
 
 def test_si_la_base_no_contesta_por_una_agenda_de_afuera_se_omite_solo_ese_negocio(red, monkeypatch):
@@ -195,3 +197,41 @@ def test_no_dice_que_hay_mas_negocios_si_los_que_faltan_solo_tienen_un_parecido(
         consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
         s.commit()
     assert not buscador.buscar_turnos("limpieza facial").hay_mas
+
+
+def _con_agenda_de_afuera(monkeypatch, vinculados):
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: set(vinculados))
+    monkeypatch.setattr(buscador.flujo, "mirar", lambda *a, **k: buscador.flujo.PROPIA)
+
+
+def test_los_servicios_sin_vincular_no_gastan_el_tope(red, monkeypatch):
+    with sesion() as s:
+        neg = consultorio(s, "Ocho", servicios=tuple((f"Limpieza {n}", 30, 1000, 0) for n in range(8)))
+        _en_ese_orden(s, neg)
+    _con_agenda_de_afuera(monkeypatch, [neg.servicios[6]])
+    r = buscar()
+    assert [o.servicio.id for o in r.opciones] == [neg.servicios[6]] and r.omitidos == []
+
+
+def test_si_lo_pedido_no_esta_vinculado_se_avisa_aunque_haya_un_parecido(red, monkeypatch):
+    with sesion() as s:
+        neg = consultorio(s, "Las dos", rubro="estetica",
+                          servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        _en_ese_orden(s, neg)
+    _con_agenda_de_afuera(monkeypatch, [neg.servicios[1]])
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.opciones == [] and r.parecidos == [] and [n.nombre for n in r.omitidos] == ["Las dos"]
+
+
+@pytest.mark.parametrize("minutos, mirados", [(30, buscador.SERVICIOS_POR_NEGOCIO), (700, buscador.SERVICIOS_QUE_SE_MIRAN)])
+def test_no_se_miran_los_horarios_de_todos_los_servicios(red, monkeypatch, minutos, mirados):
+    """Cada uno son varias consultas a la base: con dos que tengan lugar alcanza, y si no hay lugar, hay un tope."""
+    with sesion() as s:
+        consultorio(s, "Muchas", servicios=tuple((f"Limpieza {n}", minutos, 1000, 0) for n in range(9)))
+        s.commit()
+    horarios, vistos = buscador._horarios, []
+    monkeypatch.setattr(buscador, "_horarios", lambda c, *cuando: vistos.append(c.servicio.id) or horarios(c, *cuando))
+    monkeypatch.setattr(buscador, "_sugerencias", lambda *a: [])
+    buscar()
+    assert len(vistos) == mirados

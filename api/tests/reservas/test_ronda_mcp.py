@@ -121,7 +121,7 @@ def test_un_lugar_adentro_de_otro_y_una_calle_con_nombre_de_ciudad(base):
                             ("San Carlos de Bariloche", []), ("Belgrano Córdoba", []), ("Cariló, Pinamar", ["carilo"]),
                             ("Santa Fe, CABA", ["belgrano"]), ("Santa Fe CABA", ["belgrano"]), ("Rosario o CABA", ["belgrano", "rosario"]),
                             ("CABA, Rosario", ["belgrano", "rosario"]), ("Moreno, La Plata", ["centro-lp"]), ("en Belgrano, CABA", ["belgrano"]), ("en Palermo, CABA", []),
-                            ("el centro de La Plata", ["centro-lp"]), ("dentro de La Boca, CABA", []), ("en City Bell, La Plata", [])):
+                            ("el centro de La Plata", ["centro-lp"]), ("dentro de La Boca, CABA", []), ("barrios de Palermo y Belgrano, CABA", ["belgrano"]), ("en City Bell, La Plata", [])):
         assert sorted(negocios(zona=zona)) == esperados, zona
 
 
@@ -173,3 +173,12 @@ def test_una_coma_o_unas_comillas_no_esconden_a_un_negocio_que_existe(base, busq
 
 def test_un_numero_con_otra_forma_no_se_toca(demo):  # noqa: F811
     assert "No encontramos una reserva" in texto(llamar("ver_reserva", {"reserva_id": "ABC-1", "telefono": TEL_DEMO}))
+
+
+def test_un_barrio_de_la_plata_sin_localidad_es_de_la_provincia(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="City Bell", id="citybell")
+        A.negocio(s, "Dos", zona="Palermo", id="palermo")
+        s.commit()
+    assert negocios(zona="Provincia de Buenos Aires") == negocios(zona="City Bell, Provincia de Buenos Aires") == ["citybell"]
+    assert sorted(negocios(zona="barrios de Palermo y City Bell")) == ["citybell", "palermo"]
