@@ -98,13 +98,29 @@ def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):
 
 def test_la_provincia_de_buenos_aires_no_trae_otras_provincias_ni_la_ciudad(base):
     with sesion() as s:
-        A.negocio(s, "Uno", zona="Rosario", id="rosario")
+        A.negocio(s, "Uno", zona="Rosario, Santa Fe", id="rosario")
         A.negocio(s, "Dos", zona="Palermo", direccion="Av. Santa Fe 3500", id="palermo")
         A.negocio(s, "Tres", zona="Pinamar", direccion="Av. Bunge 100", id="pinamar")
         A.negocio(s, "Cuatro", zona="Gonnet", localidad="la-plata", barrio="gonnet", id="gonnet")
         s.commit()
     assert sorted(negocios(zona="Provincia de Buenos Aires")) == ["gonnet", "pinamar"]
     assert negocios(zona="Rosario, Santa Fe") == ["rosario"]  # «Av. Santa Fe 3500» es una calle
+    assert sorted(negocios(zona="CABA o Provincia de Buenos Aires")) == ["gonnet", "pinamar"]
+    assert negocios(zona="CABA, Provincia de Buenos Aires") == []
+
+
+def test_las_calles_las_esquinas_y_el_centro(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Palermo, CABA", direccion="Av. Santa Fe 3500 y Callao", id="esquina")
+        A.negocio(s, "Dos", zona="Recoleta, CABA", direccion="Av. Callao 1200", id="callao")
+        A.negocio(s, "Tres", zona="Rosario, Santa Fe", id="rosario")
+        A.negocio(s, "Cuatro", zona="Almagro, CABA", direccion="Av. Corrientes 3800", id="almagro")
+        A.negocio(s, "Cinco", zona="Centro, La Plata", localidad="la-plata", barrio="centro", id="centro")
+        s.commit()
+    for zona, esperados in (("Santa Fe y Callao", ["esquina"]), ("Santa Fe, Palermo", ["esquina"]), ("Corrientes, Almagro", ["almagro"]),
+                            ("en el centro", ["centro"]), ("el centro", ["centro"]), ("Centro o Tolosa", ["centro"]),
+                            ("Palermo y Recoleta", ["callao", "esquina"])):
+        assert sorted(negocios(zona=zona)) == esperados, zona
 
 
 def test_un_texto_con_solo_signos_no_trae_a_todos(base):

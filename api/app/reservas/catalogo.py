@@ -156,15 +156,23 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
     con_ciudad = any(_nombra(ciudad, entera) for ciudad in ZONAS)
     if entera and not provincia and not con_ciudad and _esta(entera, donde):
         return True
-    if not _nombra("la plata", entera):  # el centro es un barrio solo en La Plata: «centro, Mar del Plata» es la ciudad
-        zona = re.sub(r"\bcentro\b(?: de\b)?", " ", zona)
+    trozos = [_sin_la_ciudad(_sin_signos(trozo)) for trozo in re.split(r"[^\w\s.'’]| (?:o|y|e|u) ", zona)]
+    if not _nombra("la plata", entera) and (con_ciudad or any(map(pedido.es_de_afuera, trozos))):
+        zona = re.sub(r"\bcentro\b(?: de\b)?", " ", zona)  # el centro es un barrio solo en La Plata: acá es la ciudad
+    con_barrio = any(map(pedido.es_un_barrio, trozos))
     partes, barrios, ciudades = [], [], []
     for parte in re.split(r"[^\w\s'’]", re.sub(_LA_PROVINCIA, " ", " ".join(zona.replace(".", " ").split()))):
         nombres = [_sin_signos(lugar) for lugar in re.split(r" (?:o|y|e|u) ", parte)]
-        lugares = {nombre: es for nombre in nombres if (es := _es_ahi(nombre, donde, negocio, con_ciudad)) is not None}
+        conocidos = all(_nombra_un_barrio(lugar) or _es_una_ciudad(lugar) for lugar in nombres if _sin_la_ciudad(lugar))
+        # Al lado de un barrio o de otra calle, «Santa Fe» es la avenida.
+        calles = con_barrio or not conocidos
+        lugares = {nombre: es for nombre in nombres if (es := _es_ahi(nombre, donde, negocio, con_ciudad, calles)) is not None}
         if lugares:
-            (barrios if any(map(_nombra_un_barrio, lugares)) else ciudades if all(map(_es_una_ciudad, lugares))
-             else partes).append(any(lugares.values()))
+            # «Santa Fe y Callao» es una esquina: las dos. «Palermo y Belgrano», cualquiera.
+            hay = any(lugares.values()) if conocidos or re.search(r" [ou] ", parte) else all(lugares.values())
+            (barrios if any(map(_nombra_un_barrio, lugares)) else ciudades if conocidos else partes).append(hay)
+    if provincia and re.search(rf" [oye] (?:en )?(?:la )?{_LA_PROVINCIA}|{_LA_PROVINCIA} [oye] ", entera) and ciudades:
+        ciudades.append(_puede_ser_de_la_provincia(donde, negocio))  # «CABA o Provincia de Buenos Aires»
     partes += [any(varios) for varios in (barrios, ciudades) if varios]
     if provincia and not _nombra("caba", entera) and not _puede_ser_de_la_provincia(donde, negocio):
         return False  # «Belgrano, Provincia de Buenos Aires» no es el de la Ciudad
@@ -204,11 +212,11 @@ def _puede_ser_de_la_provincia(donde: str, negocio: Negocio) -> bool:
     if negocio.localidad:
         return negocio.localidad != "caba"
     zona = _sin_signos(_normal(negocio.zona))
-    return not _nombra("caba", donde) and not pedido.es_de_otra_provincia(zona) \
+    return not _nombra("caba", donde) and not pedido.nombra_otra_provincia(zona) \
         and (_nombra("la plata", donde) or not pedido.es_un_barrio(zona))
 
 
-def _es_ahi(lugar: str, donde: str, negocio: Negocio, con_ciudad: bool) -> bool | None:
+def _es_ahi(lugar: str, donde: str, negocio: Negocio, con_ciudad: bool, calles: bool) -> bool | None:
     """¿Está el negocio en ese lugar («belgrano caba»)? None si no nombra ninguno («alrededores», «argentina»)."""
     nombra = False
     if re.search(_LA_AVENIDA, lugar):
@@ -230,7 +238,7 @@ def _es_ahi(lugar: str, donde: str, negocio: Negocio, con_ciudad: bool) -> bool 
                 and not (palabra == limpio and re.fullmatch(r"[a-z]?\d{4}(?:[a-z]{3})?", palabra))]  # «C1414ABC»
     if not palabras or (con_ciudad and not pedido.es_un_barrio(limpio) and not pedido.es_de_afuera(limpio)):
         return True if nombra else None
-    if pedido.es_de_afuera(limpio):  # «Av. Santa Fe 3500» es una calle: no es la ciudad
+    if pedido.es_de_afuera(limpio) and not calles:  # «Av. Santa Fe 3500» no está en Santa Fe
         return re.search(rf"\b{re.escape(limpio)}\b(?! \d)", donde) is not None
     # El lugar tal cual, o sus palabras enteras: «mar» no está en «Martín» ni «Mar del Plata» en «La Plata».
     return _esta(limpio, donde) or all(re.search(rf"\b{re.escape(palabra)}\b", donde) for palabra in palabras)

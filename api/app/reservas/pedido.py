@@ -403,8 +403,9 @@ def es_de_afuera(nombre: str) -> bool:
     return nombre in ("gba", "gran buenos aires", "conurbano") or nombre in _LUGARES_DE_AFUERA
 
 
-def es_de_otra_provincia(nombre: str) -> bool:
-    return nombre in _DE_OTRA_PROVINCIA
+def nombra_otra_provincia(zona: str) -> bool:
+    """«nueva cordoba cordoba», «rosario santa fe»."""
+    return any(re.search(rf"\b{lugar}\b", zona) for lugar in _DE_OTRA_PROVINCIA)
 
 
 def es_un_barrio(nombre: str) -> bool:
