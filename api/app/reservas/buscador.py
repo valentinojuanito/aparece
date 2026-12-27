@@ -531,9 +531,11 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     con_lugar += bool(candidato.en_franja)
         except AgendaCaida as error:
             if vistos and vistos[-1].parecido and not isinstance(error, AgendaSinPermiso):
-                mirados += vistos[:-1]  # lo pedido ya se leyó (los parecidos van últimos)
                 if any(c.en_franja and not c.parecido for c in vistos):
-                    continue  # si no hay lugar, además se avisa: para sugerir otro día puede hacer falta esa agenda
+                    mirados += vistos[:-1]  # lo pedido ya se leyó y tiene lugar (los parecidos van últimos)
+                    continue
+                # Sin lugar, se avisa que no contestó (sugerir otro día puede necesitar esa agenda) y no se ofrece nada.
+                mirados += [c for c in vistos if not c.parecido]
             if omitidos is not None and not grupo[0].parecido:  # el que solo tiene un parecido no ofrece lo pedido
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
             continue

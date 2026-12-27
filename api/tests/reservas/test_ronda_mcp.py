@@ -276,3 +276,32 @@ def test_el_centro_es_el_de_la_ciudad_que_se_nombro_y_una_esquina_no_son_dos_lug
     assert sorted(negocios(zona="Belgrano y La Plata")) == ["belgrano", "platense"]
     assert sorted(negocios(zona="Gonnet, CABA")) == sorted(negocios(zona="Centro, CABA")) == ["belgrano", "recoleta"]
     assert sorted(negocios(zona="Belgrano, CABA, La Plata")) == ["belgrano", "platense"]
+
+
+def test_una_calle_con_nombre_de_barrio_no_es_el_barrio(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Gonnet", localidad="la-plata", barrio="gonnet", direccion="Camino Gral. Belgrano 2500", id="gonnet")
+        A.negocio(s, "Dos", zona="CABA", localidad="caba", barrio="balvanera", direccion="Av. Belgrano 2200", id="balvanera")
+        A.negocio(s, "Tres", zona="CABA", localidad="caba", barrio="belgrano", id="belgrano")
+        A.negocio(s, "Cuatro", zona="CABA", direccion="Av. Santa Fe 3500, Palermo", id="palermo")
+        A.negocio(s, "Cinco", zona="Mar del Plata", direccion="Belgrano 500", id="mdq")
+        A.negocio(s, "Seis", zona="CABA", direccion="Juramento 2100 (Belgrano)", id="juramento")
+        s.commit()
+    de_belgrano = ["belgrano", "juramento"]
+    for zona, esperados in (("Palermo y Belgrano", [*de_belgrano, "palermo"]), ("Belgrano o Palermo, CABA", [*de_belgrano, "palermo"]),
+                            ("Belgrano, CABA", de_belgrano), ("Palermo, CABA", ["palermo"])):
+        assert sorted(negocios(zona=zona)) == esperados, zona
+    for zona in ("Palermo o Belgrano", "Belgrano o Palermo", "Palermo, Belgrano"):
+        assert sorted(negocios(zona=zona)) == [*de_belgrano, "palermo"], zona
+    assert negocios(zona="Belgrano, Mar del Plata") == ["mdq"]  # ahí es la calle
+    assert "balvanera" in negocios(zona="Belgrano")  # la calle, sola y tal cual, se sigue encontrando
+    assert negocios(zona="Av. Belgrano 2200") == ["balvanera"]
+
+
+def test_dos_barrios_que_estan_en_las_dos_ciudades_cada_uno_con_la_suya(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="CABA", localidad="caba", barrio="recoleta", id="recoleta")
+        A.negocio(s, "Dos", zona="CABA", localidad="caba", barrio="palermo", id="palermo")
+        A.negocio(s, "Tres", zona="Barrio Norte, La Plata", id="norte")
+        s.commit()
+    assert sorted(negocios(zona="Barrio Norte, La Plata y Palermo, CABA")) == ["norte", "palermo"]

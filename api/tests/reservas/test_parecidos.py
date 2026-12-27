@@ -291,3 +291,20 @@ def test_un_nombre_que_no_esta_en_ninguna_lista_sigue_siendo_lo_pedido(red, monk
     assert [o.servicio.nombre for o in r.opciones] == [nombre] and r.parecidos == [] and not r.sin_resultados
     r = buscador.buscar_turnos("hacerme las manos", desde="2026-12-15", hasta="2026-12-15")  # martes
     assert r.sin_resultados and [g.filtro for g in r.sugerencias] == ["fechas"] and [n.nombre for n in r.lista_de_espera] == ["Manos"]
+
+
+def test_un_negocio_no_sale_a_la_vez_entre_los_parecidos_y_los_que_no_contestaron(red, monkeypatch):
+    with sesion() as s:
+        neg = consultorio(s, "Las tres", rubro="estetica", servicios=(
+            ("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0), ("Limpieza de espalda", 30, 9000, 0)))
+        _en_ese_orden(s, neg)
+    horarios = buscador._horarios
+
+    def se_corta(candidato, *cuando):
+        if candidato.servicio.nombre == "Limpieza de espalda":
+            raise AgendaCaida("no contesta")
+        return horarios(candidato, *cuando) if candidato.parecido else []
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.parecidos == r.opciones == [] and [n.nombre for n in r.omitidos] == ["Las tres"]

@@ -134,6 +134,9 @@ _ZONA_NORTE = re.compile(r"\bzona (?:norte|sur|este|oeste)\b")
 _SE_LLAMA_ASI = re.compile(r"\b(?:ciudad|barrio) (?!del?\b)\w.*")  # «Ciudad Madero», «Barrio Parque»
 _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
 _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
+# Una calle con su número o su esquina, hasta la coma: «Av. Belgrano 2200», «Belgrano 500», «Camino Gral. Belgrano y 7».
+_UNA_CALLE = re.compile(r"\b(?:avenida|avda|av|calle|camino|pasaje|pje|diagonal|diag|bulevar|boulevard|bv|ruta|general|gral)\b[^,|(-]*|"
+                        r"[^,|(-]*?\b\d+")
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
 _LA_PROVINCIA = re.compile(r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b")
 
@@ -163,12 +166,14 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
                        barrio == "centro" or de == ciudad.replace(" ", "-")  # el centro es el de la ciudad que se nombró
                        for de, barrio in _barrios_de(_el_lugar(_sin_signos(lugar)), con_ciudad=True))
                    else lugar for lugar, suya in zip(lugares, nombradas)]
-    return any(_es_ahi(lugar, negocio) for lugar in lugares)
+    return any(_es_ahi(lugar, negocio, uno_solo=len(lugares) == 1) for lugar in lugares)
 
 
 def _de_ciudades_distintas(lugar: str) -> list[str]:
     """«CABA y Gonnet» y «Palermo y La Plata» son dos lugares; «Palermo y Belgrano, CABA» y «Belgrano y 7, La Plata», no."""
     partes = re.split(r" [ye] ", lugar)
+    if all(_sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(parte)))[0] for parte in partes):
+        return partes  # «Barrio Norte, La Plata y Palermo, CABA»: cada uno con su ciudad
     ciudades = {ciudad.replace(" ", "-") for ciudad in _sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(lugar)))[0]}
     restos = [_el_lugar(_sin_la_ciudad(_LA_AVENIDA.sub(" avlaplata ", _sin_signos(parte)))[1]) for parte in partes]
     barrios = [_barrios_de(resto, con_ciudad=True) for resto in restos]
@@ -189,7 +194,7 @@ def _sin_la_ciudad(lugar: str) -> tuple[set[str], str]:
     return ciudades, lugar
 
 
-def _es_ahi(zona: str, negocio: Negocio) -> bool:
+def _es_ahi(zona: str, negocio: Negocio, uno_solo: bool) -> bool:
     donde = _LA_AVENIDA.sub("avlaplata", _sin_signos(_normal(limpiar(
         " | ".join(filter(None, (negocio.zona, negocio.direccion_visible))), 400))))
     zona = _LA_AVENIDA.sub("avlaplata", " ".join(zona.replace(".", " ").split()))
@@ -212,13 +217,23 @@ def _es_ahi(zona: str, negocio: Negocio) -> bool:
         if not barrios:
             return False
 
+    # Un barrio se busca en la ficha y en la zona. En la dirección, solo si la ficha no lo dice, y nunca una calle:
+    # «Av. Belgrano 2200» no está en Belgrano.
+    en_la_zona = _sin_signos(_normal(negocio.zona))
+    if not (negocio.localidad and negocio.barrio):
+        en_la_zona += " | " + _sin_signos(_UNA_CALLE.sub(" ", _normal(negocio.direccion_visible)))
+
     def en_uno(de_estos: set[tuple[str, str, str]]) -> bool:
-        return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, donde)
-                   or _esta(_normal(listas.nombre_del_barrio(localidad, barrio)), donde)
+        return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, en_la_zona)
+                   or _esta(_normal(listas.nombre_del_barrio(localidad, barrio)), en_la_zona)
                    for localidad, barrio, dicho in de_estos)
 
     if not ciudades:
-        if _esta(como_vino, donde):  # «Zona Norte, GBA», tal cual la cargó el negocio
+        # «Zona Norte, GBA» o «Av. Belgrano», tal cual lo cargó el negocio; con otro barrio al lado, es el barrio.
+        if (uno_solo or not barrios) and _esta(como_vino, donde):
+            return True
+        # «Belgrano, Mar del Plata»: con otra ciudad nombrada puede ser la calle.
+        if barrios and otros and all(_esta(palabra, donde) for palabra in como_vino.split() if len(palabra) > 2):
             return True
         palabras = [palabra for otro in otros for palabra in ([otro] if _esta(otro, donde) else otro.split())
                     if len(palabra) > 2]
