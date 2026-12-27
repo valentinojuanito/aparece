@@ -2707,7 +2707,7 @@ prueba("el buscador dice cuando no entendió qué día no sirve, y solo entonces
   otros = { hora_sin_usar: true, se_corto: true };
   await pagina.getByRole("button", { name: "Buscar turnos" }).click();
   await aviso.waitFor({ state: "detached" });
-  await pagina.getByText("La hora que escribiste es de otro día", { exact: false }).waitFor();
+  await pagina.getByText("La hora que escribiste es de uno solo de los días", { exact: false }).waitFor();
   await pagina.getByText("Buscamos en 14 días por vez", { exact: false }).waitFor();
 });
 

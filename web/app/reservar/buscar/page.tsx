@@ -437,7 +437,7 @@ function loQueNoSeUso(r: TurnosEncontrados): string[] {
     );
   }
   if (r.entendido.hora_sin_usar) {
-    textos.push("La hora que escribiste es de otro día que el de los campos de fecha, así que no la usamos. Fijate antes de elegir.");
+    textos.push("La hora que escribiste es de uno solo de los días y no la pudimos usar. Fijate antes de elegir.");
   }
   if (r.entendido.se_corto) {
     textos.push("Buscamos en 14 días por vez. Para ver los que siguen, buscá de nuevo con otra fecha en «Desde».");

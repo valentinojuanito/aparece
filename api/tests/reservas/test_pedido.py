@@ -726,3 +726,35 @@ def test_una_fecha_lejana_no_arma_todo_el_calendario(monkeypatch):
     monkeypatch.setattr(pedido, "_de_corrido", lambda a, b: largos.append((b - a).days) or de_corrido(a, min(b, a + timedelta(days=400))))
     leer("corte del 14 al 31 o el 31/12/9999")
     assert max(largos) < 400
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte a partir del lunes 25/1", _del(25, 31)), ("corte antes del viernes 22/1", _del(13, 21)), ("corte lunes 25/1", _del(25, 25)),
+    ("corte jueves 14/1 o viernes 22/1", _del(14, 14) + _del(22, 22)), ("corte del lunes 18/1 al viernes 22/1", _del(18, 22)),
+    ("corte mañana hasta 30000 pesos", _del(14, 14)), ("corte mañana hasta 12 cuotas", _del(14, 14)), ("corte hoy hasta 20", _del(13, 13)),
+    ("corte martes y a partir del viernes", _del(15, 21)),
+])
+def test_un_dia_con_su_fecha_y_un_hasta_que_no_es_de_dias(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso
+
+
+def test_menos_un_dia_con_su_fecha_saca_solo_ese():
+    assert leer("corte menos el lunes 25/1").menos_fechas == {date(2027, 1, 25)}
+
+
+@pytest.mark.parametrize("texto, dia, rato", [
+    ("corte lunes 18 - 10 hs", 18, (h(10), h(11))), ("corte viernes 22 - 18 hs", 22, (h(18), h(19))), ("corte lunes 18-20 hs", 18, (h(18), h(20))),
+    ("corte lunes 18h30", 18, (h(18, 30), h(19, 30))), ("corte lunes 18hs 30", 18, (h(18, 30), h(19, 30))),
+    ("corte lunes 18 hs 30 min", 18, (h(18), h(19))), ("corte lunes 10 hs 2 personas", 18, (h(10), h(11))),
+    ("corte lunes 07:30", 18, (h(7, 30), h(8, 30))), ("corte lunes 7:30", 18, (h(19, 30), h(20, 30))),
+    ("corte lunes 18 hs o más tarde", 18, (h(18), None)), ("corte lunes a las 18 o después", 18, (h(18), None)),
+    ("corte lunes 18 hs como mínimo", 18, (h(18), None)), ("corte lunes 18 hs como máximo", 18, (None, h(18))),
+])
+def test_la_hora_al_lado_del_dia_con_todo_lo_que_la_rodea(texto, dia, rato):
+    assert _que_dias(texto) == _del(dia, dia) and horas(texto) == rato
+
+
+def test_la_hora_de_un_dia_del_medio_se_avisa():
+    for texto in ("corte hoy o a partir del viernes a las 18", "corte hasta el viernes a las 13 o el sábado"):
+        assert leer(texto).hora_sin_usar, texto
+    assert not leer("corte a partir del viernes a las 18").hora_sin_usar

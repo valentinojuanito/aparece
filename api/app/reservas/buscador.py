@@ -346,7 +346,7 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     primero = _dia(desde, "desde")
     salteados, se_corto = None, False
     de_la_semana, menos_fechas = frozenset(range(7)), frozenset()
-    dudoso = leido.dudoso and (franja is None or (primero is None and ultimo is None))
+    dudoso = leido.dudoso and (not _texto(franja, "franja") or (primero is None and ultimo is None))
     if primero is None and ultimo is None:
         se_corto = leido.se_pidio_hasta is not None
         de_la_semana, menos_fechas = leido.de_la_semana, leido.menos_fechas
@@ -388,7 +388,7 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     del_texto = franja is None or not _texto(franja, "franja")
     primero_desde = leido.primero_desde if del_texto and leido.desde == primero else None
     ultimo_hasta = leido.ultimo_hasta if del_texto and leido.hasta == ultimo else None
-    hora_sin_usar = del_texto and (primero_desde, ultimo_hasta) != (leido.primero_desde, leido.ultimo_hasta)
+    hora_sin_usar = del_texto and (leido.hora_sin_usar or (primero_desde, ultimo_hasta) != (leido.primero_desde, leido.ultimo_hasta))
     return _Busqueda(
         pedido=pedido, lugares=_lugares(donde) if donde else (() if latitud is not None else leido.lugares),
         punto=None if latitud is None else (latitud, longitud),
