@@ -217,6 +217,8 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
+_UN_EXTRA = re.compile(r"\b(?:con|incluye)\b|[(\[:.|–—]|\s-\s*")
+_NO_DICE_QUE_ES = re.compile(r"\b(?:sin|no|evita|apto|apta)\b(?: (?:apto|apta|deja|para|de|en|es))* \w+")
 _SEPARA = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
 
 def normal(texto: str | None) -> str:
@@ -276,13 +278,14 @@ class Pedido:
         """De los que le sirven: ¿seguro que es otro servicio? («Limpieza de cejas» para una facial). Ante la duda, no."""
         if self.conocido is None or not self.conocido.otra_cosa:
             return False
-        texto = re.sub(r"\bsin \w+", " ", _sin_tildes(nombre_del_servicio or "").casefold())  # «Láser axilas (sin manchas)»
+        # «Láser axilas (sin manchas)», «Láser rostro, no apto manchas»: lo que no es o para quién sirve no dice qué es.
+        texto = _NO_DICE_QUE_ES.sub(" ", _sin_tildes(nombre_del_servicio or "").casefold())
 
         def dice(trozo: str, raices: tuple[str, ...]) -> bool:
             return any(re.search(rf"\b{re.escape(raiz)}", trozo) for raiz in raices)
 
         def nombro(raices: tuple[str, ...]) -> bool:
-            return any(palabra.startswith(raices) for palabra in self.dichas)
+            return any(palabra.startswith(raices) or f"{palabra}s" in raices for palabra in self.dichas)  # «pie», «ceja»
 
         def es_otra(trozo: str) -> bool:
             return any(dice(trozo, otras) and not dice(trozo, lo_pedido) and not nombro(otras)
@@ -290,9 +293,9 @@ class Pedido:
 
         if not es_otra(texto):
             return False
-        # Lo pedido con algo más también es lo pedido: «Limpieza profunda con masaje de manos», «Esmaltado y cejas». Pero
-        # «Masaje de manos y pies» es un masaje: ahí «pies» solo dice dónde.
-        adelante = re.split(r"\b(?:con|incluye)\b", texto)[0]
+        # Lo pedido con algo más también es lo pedido: «Limpieza profunda con masaje de manos», «Kapping (masaje de
+        # regalo)», «Esmaltado y cejas». Pero «Masaje de manos y pies» es un masaje: ahí «pies» solo dice dónde.
+        adelante = _UN_EXTRA.split(texto)[0]
         primero, *otros = _SEPARA.split(texto)
         nombran = tuple(raiz for raiz in self.conocido.en_el_nombre if raiz not in ("manos", "pies"))
         return not any(dice(trozo, raices) and not es_otra(trozo) for trozo, raices in (

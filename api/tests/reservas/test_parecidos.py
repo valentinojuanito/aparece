@@ -249,7 +249,7 @@ def test_lo_pedido_sin_vincular_se_avisa_aunque_haya_otro_que_no_se_puede_reserv
 @pytest.mark.parametrize("que, nombre", [
     ("uñas de los pies", "Uñas de los pies"), ("uñas semipermanentes de pies", "Esmaltado de pies"), ("kapping, pies", "Kapping"),
     ("esmaltado + pestañas", "Esmaltado semipermanente"), ("láser axilas, tengo manchas", "Láser axilas"), ("esmaltado/cejas", "Kapping"),
-    ("limpieza facial y de cejas", "Limpieza de cejas"), ("manicura y pedicura", "Esmaltado de pies"),
+    ("limpieza facial y de cejas", "Limpieza de cejas"), ("manicura y ceja", "Semipermanente cejas"), ("manicura y pie", "Esmaltado de pies"), ("manicura y pedicura", "Esmaltado de pies"),
     ("hacerme las manos y los pies", "Semipermanente pies"), ("hacerme las unas y pestanas", "Uñas esculpidas"),
 ])
 def test_lo_que_la_persona_nombro_nunca_es_un_parecido(red, que, nombre):
