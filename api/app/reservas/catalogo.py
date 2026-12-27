@@ -169,7 +169,7 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
 
 
 def _es_una_ciudad(lugar: str) -> bool:
-    return any(re.fullmatch("|".join(maneras), lugar) for maneras in ZONAS.values())
+    return pedido.es_de_afuera(lugar) or any(re.fullmatch("|".join(maneras), lugar) for maneras in ZONAS.values())
 
 
 def _nombra_caba(zona: str) -> bool:

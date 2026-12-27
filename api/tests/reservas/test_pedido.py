@@ -649,7 +649,8 @@ def test_entre_dos_horas_sigue_siendo_un_rato():
 @pytest.mark.parametrize("texto", [
     "corte no puedo desde el martes hasta el jueves", "corte no puedo desde el 20 hasta el 22", "corte no puedo desde las 14 hasta las 18",
     "corte el lunes no puedo a la mañana, el martes sí", "corte el lunes no antes de las 18, el martes a cualquier hora",
-    "corte sin fines de semana", "corte trabajo entre semana", "corte entre semana imposible", "corte trabajo hasta las 18",
+    "corte no puedo de 9 a 13", "corte 18/1 no, 19/1 sí", "corte 20 de enero no puedo", "corte la semana que viene no, la otra sí",
+    "corte trabajo de 9 a 18", "corte sin fines de semana", "corte trabajo entre semana", "corte entre semana imposible", "corte trabajo hasta las 18",
     "corte el lunes estoy ocupada", "corte no puedo el lunes 10 hs", "corte no puedo el lunes 10 am", "corte menos el lunes 10 hs", "corte no puedo el lunes 18 hs",
 ])
 def test_lo_que_no_se_entiende_del_todo_va_al_aviso(texto):
@@ -691,3 +692,37 @@ def test_las_diez_y_treinta():
 def test_un_no_sin_entender_no_deja_palabras_sueltas():
     for texto in ("reiki que no sea el finde", "reiki no estoy disponible el finde"):
         assert categorias.interpretar(leer(texto).que).palabras == ("reiki",), texto
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte de lunes a viernes hasta el 22", _del(13, 15) + _del(18, 22)), ("corte los lunes y viernes hasta el 29", [*_del(15, 15), *_del(18, 18), *_del(22, 22), *_del(25, 25)]),
+    ("corte mañana hasta el viernes", _del(14, 15)), ("corte este viernes o el lunes de la semana que viene", _del(15, 15) + _del(18, 18)),
+    ("corte el sábado o el lunes de la semana que viene", _del(16, 16) + _del(18, 18)),
+    ("corte el martes o el jueves de la semana que viene", _del(19, 19) + _del(21, 21)),
+    ("corte cerca de mi trabajo mañana", _del(14, 14)), ("corte para el trabajo el viernes", _del(15, 15)),
+])
+def test_mas_dias_que_se_leen_como_se_dicen(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso
+
+
+@pytest.mark.parametrize("texto", ["corte el lunes no me viene bien", "corte no tengo tiempo el lunes", "corte que no caiga lunes",
+                                   "corte nunca los lunes", "corte el lunes no me queda bien, el martes sí"])
+def test_otras_maneras_de_decir_que_un_dia_no(texto):
+    assert leer(texto).dudoso or date(2027, 1, 18) not in _que_dias(texto)
+
+
+@pytest.mark.parametrize("texto, desde, hasta, bordes", [
+    ("corte desde el lunes 10 hs al viernes 18 hs", 18, 22, (h(10), h(18))), ("corte hasta el jueves de la semana que viene a las 13", 13, 21, (None, h(13))),
+])
+def test_la_hora_de_los_bordes_con_al_y_con_la_semana_que_viene(texto, desde, hasta, bordes):
+    leido = leer(texto)
+    assert (leido.desde, leido.hasta, leido.primero_desde, leido.ultimo_hasta) == (date(2027, 1, desde), date(2027, 1, hasta), *bordes)
+    assert horas(texto) == (None, None)
+
+
+def test_una_fecha_lejana_no_arma_todo_el_calendario(monkeypatch):
+    largos = []
+    de_corrido = pedido._de_corrido
+    monkeypatch.setattr(pedido, "_de_corrido", lambda a, b: largos.append((b - a).days) or de_corrido(a, min(b, a + timedelta(days=400))))
+    leer("corte del 14 al 31 o el 31/12/9999")
+    assert max(largos) < 400

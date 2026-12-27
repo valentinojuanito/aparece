@@ -2097,4 +2097,4 @@ La medición de precisión quedó igual. Aguantó sin fallas: 1.000 llamadas al 
 
 El 27/12 se cerraron cinco frases más: un «no» en una pregunta («¿no puede ser el lunes?») no descarta el día, «lunes, si no martes» son los dos, «del 28 al 5» dicho a principio de mes empieza el 28 que viene, «esta semana de lunes a viernes» dicho un domingo es la que empieza, y ni «zona norte» ni un código postal esconden los negocios de CABA.
 
-Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros setenta y nueve en las nueve pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.
+Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros ochenta y siete en las diez pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.
