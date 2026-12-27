@@ -428,6 +428,23 @@ function Buscar() {
 // En «franja»: a cualquier hora, aunque lo que se escribió diga una. Lo manda una sugerencia de la API.
 const CUALQUIER_HORA = "cualquiera";
 
+/** Lo que se pidió y no se pudo tener en cuenta: se dice, para que nadie elija creyendo que sí. */
+function loQueNoSeUso(r: TurnosEncontrados): string[] {
+  const textos: string[] = [];
+  if (r.entendido.sin_filtrar) {
+    textos.push(
+      "No entendimos qué día u hora no te sirve, así que buscamos sin tenerlo en cuenta. Fijate antes de elegir, o usá los campos de fecha y horario.",
+    );
+  }
+  if (r.entendido.hora_sin_usar) {
+    textos.push("La hora que escribiste es de otro día que el de los campos de fecha, así que no la usamos. Fijate antes de elegir.");
+  }
+  if (r.entendido.se_corto) {
+    textos.push("Buscamos en 14 días por vez. Para ver los que siguen, buscá de nuevo con otra fecha en «Desde».");
+  }
+  return textos;
+}
+
 /** La hora que se entendió del pedido, para que la persona vea con qué se buscó: «, después de las 19:00». */
 function aQueHora(e: TurnosEncontrados["entendido"]): string {
   if (e.hora_desde && e.hora_hasta) return `, de ${e.hora_desde} a ${e.hora_hasta}`;
@@ -479,15 +496,12 @@ function Resultados({
             : ""}
           .
         </p>
-        {r.entendido.sin_filtrar && (
-          <p className="r-aviso mt-3 flex items-start gap-2 bg-(--r-neutro-fondo) text-(--r-neutro)">
+        {loQueNoSeUso(r).map((texto) => (
+          <p key={texto} className="r-aviso mt-3 flex items-start gap-2 bg-(--r-neutro-fondo) text-(--r-neutro)">
             <IconoInfo className="mt-0.5 size-5" />
-            <span>
-              No entendimos qué día u hora no te sirve, así que buscamos sin tenerlo en cuenta. Fijate antes de elegir, o
-              usá los campos de fecha y horario.
-            </span>
+            <span>{texto}</span>
           </p>
-        )}
+        ))}
       </div>
 
       {r.omitidos.length > 0 && (

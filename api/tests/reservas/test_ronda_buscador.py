@@ -342,3 +342,18 @@ def test_un_parecido_que_no_contesta_no_tapa_lo_pedido(red, monkeypatch):
     monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
     r = buscador.buscar_turnos("limpieza facial")
     assert r.omitidos == [] and [e.servicio for e in r.lista_de_espera] == ["Limpieza facial"]
+
+
+def test_sin_turnos_por_la_hora_de_un_dia_se_sugiere_sacarla(red):
+    with sesion() as s:
+        consultorio(s, "Viernes a la tarde", horario=(([4], "15:00", "18:00"),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza dental hasta el viernes a las 13")
+    assert r.sin_resultados and [(g.filtro, g.probar_con) for g in r.sugerencias][0] == ("franja", {"franja": "cualquiera"})
+    assert buscador.buscar_turnos("limpieza dental hasta el viernes a las 13", franja="cualquiera").opciones[0].horarios
+
+
+def test_lo_que_no_se_uso_va_en_entendido_para_la_pagina(red):
+    assert buscador.buscar_turnos("limpieza dental hasta el 5 de febrero").entendido.se_corto
+    r = buscador.buscar_turnos("limpieza dental a partir del lunes a las 18", desde="2026-12-16")
+    assert r.entendido.hora_sin_usar and not r.entendido.se_corto

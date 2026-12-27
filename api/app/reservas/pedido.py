@@ -359,7 +359,7 @@ def _es_ese_dia(dia: str, fecha: date, hoy: date) -> bool:
     nombre = re.search(_NOMBRE_DE_DIA, dia)
     if nombre and not re.search(r"\d", dia):
         return fecha.weekday() == _DIAS[nombre.group(0)]
-    return _los_dias(f" {dia} ", hoy)[1].pedidos == [fecha]
+    return _los_dias(f" el {dia.removeprefix('el ')} ", hoy)[1].pedidos == [fecha]
 
 
 # «el lunes 9 hs o 18 hs», «mañana 10 a 12 hs o 14 a 16 hs»: dos horarios. No se filtra por hora, que muestra los dos.
@@ -711,13 +711,17 @@ _UN_NO = (
     re.compile(rf"(?<! o)(?<! al)(?<! lo) (?:no|ni|menos|salvo|excepto)(?: que)?(?: no)?(?: sean?)?(?: {_NO_PUEDO})?(?: (?:ir|para|en|a|al|por|de|"
                rf"del|desde|hasta|antes|despues|partir|entre|durante|este|esta|el|la|las|los|muy|tan|toda|todos|ningun|fin)){{0,5}} {_CUANDO} "),
     re.compile(rf" {_CUANDO} no (?=$)"),
+    # «sin fines de semana», «trabajo hasta las 18», «el lunes imposible»: también dicen cuándo no.
+    re.compile(rf"(?<! del) (?:sin|trabajo|imposible|ocupad[oa]|complicad[oa])(?: (?:para|en|a|al|de|del|desde|hasta|entre|durante|"
+               rf"este|esta|el|la|las|los|todos)){{0,4}} {_CUANDO} "),
+    re.compile(rf" {_CUANDO} (?:(?:me es|es|estoy|esta|se me complica|trabajo) )?(?:imposible|ocupad[oa]|complicad[oa]|trabajo) (?!de )"),
 )
 _ESE_SI = re.compile(r" (?:puedo|podria|sirven?|quiero|prefiero|mejor)(?: para)?$")
 # «la semana que viene, el jueves no puedo a la mañana»: el «no» es de ese día y se pidió algo más.
 _ES_DE_UN_DIA = re.compile(rf"^(.*?)(?<! a)(?<! al)(?<! y)(?<! o)(?<! hasta)(?: \|)? (?:(?:el|los) )?(?:(?:{_NOMBRE_DE_DIA})s?|hoy|manana)(?: \|)?$")
 _OTRO_DIA = re.compile(rf" (?:(?:{_NOMBRE_DE_DIA})s?|hoy|(?<!la )manana) ")
 _OTRO_NO = re.compile(r" (?:no|ni|tampoco|nunca|ningun|ninguno|nada|solo|unico|salvo|excepto|(?<!al )(?<!lo )(?<! o )menos) ")
-_SOLO_DICEN_QUE_NO = frozenset(("no", "ni", "menos", "salvo", "excepto", "sea", "sean", "disponible", *_NO_PUEDO[3:-1].split("|")))
+_SOLO_DICEN_QUE_NO = frozenset(("no", "ni", "menos", "salvo", "excepto", "imposible", "ocupado", "ocupada", "complicado", "complicada", "sea", "sean", "disponible", *_NO_PUEDO[3:-1].split("|")))
 _UN_NO_PUEDO = re.compile(rf" no {_NO_PUEDO} ")
 
 

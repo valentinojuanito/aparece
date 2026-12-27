@@ -206,6 +206,10 @@ export type TurnosEncontrados = {
     dias?: string[] | null;
     // El pedido dice que algún día u hora no le sirve y no se entendió cuál: se buscó sin filtrar por eso.
     sin_filtrar?: boolean;
+    // La hora que se escribió es de un día que no es el de los campos: no se usó.
+    hora_sin_usar?: boolean;
+    // Se pidieron más de 14 días: se buscó solo hasta «hasta».
+    se_corto?: boolean;
     demo: boolean;
   };
   opciones: OpcionDeTurno[];

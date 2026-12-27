@@ -514,6 +514,8 @@
       "ultimo_dia_hasta": null,
       "dias": null,
       "sin_filtrar": false,
+      "hora_sin_usar": false,
+      "se_corto": false,
       "demo": false
     },
     "opciones": [
@@ -692,6 +694,8 @@
       "ultimo_dia_hasta": null,
       "dias": null,
       "sin_filtrar": false,
+      "hora_sin_usar": false,
+      "se_corto": false,
       "demo": true
     },
     "opciones": [],

@@ -649,7 +649,8 @@ def test_entre_dos_horas_sigue_siendo_un_rato():
 @pytest.mark.parametrize("texto", [
     "corte no puedo desde el martes hasta el jueves", "corte no puedo desde el 20 hasta el 22", "corte no puedo desde las 14 hasta las 18",
     "corte el lunes no puedo a la mañana, el martes sí", "corte el lunes no antes de las 18, el martes a cualquier hora",
-    "corte no puedo el lunes 10 hs", "corte no puedo el lunes 10 am", "corte menos el lunes 10 hs", "corte no puedo el lunes 18 hs",
+    "corte sin fines de semana", "corte trabajo entre semana", "corte entre semana imposible", "corte trabajo hasta las 18",
+    "corte el lunes estoy ocupada", "corte no puedo el lunes 10 hs", "corte no puedo el lunes 10 am", "corte menos el lunes 10 hs", "corte no puedo el lunes 18 hs",
 ])
 def test_lo_que_no_se_entiende_del_todo_va_al_aviso(texto):
     leido = leer(texto)
@@ -657,18 +658,21 @@ def test_lo_que_no_se_entiende_del_todo_va_al_aviso(texto):
 
 
 def test_un_no_que_se_entiende_sigue_filtrando():
+    for texto in ("corte sin lavado el lunes", "corte el lunes sin seña", "corte el lunes cuando salgo del trabajo"):
+        assert _que_dias(texto) == _del(18, 18) and not leer(texto).dudoso, texto
     assert horas("corte el lunes no antes de las 10 ni después de las 18") == (h(10), h(18))
     assert horas("corte no puedo a partir de las 18") == (None, h(18)) and not leer("corte no puedo a partir de las 18").dudoso
 
 
 @pytest.mark.parametrize("texto, desde, hasta, bordes", [
+    ("corte a partir del 28 a las 18", 28, 34, (h(18), None)), ("corte antes del 20 a las 15", 13, 20, (None, h(15))),
     ("corte a partir del 20 de enero a las 18", 20, 26, (h(18), None)), ("corte hasta el 20 de enero a las 13", 13, 20, (None, h(13))),
     ("corte desde pasado mañana a las 18", 15, 21, (h(18), None)), ("corte a partir del lunes 18 de enero a las 10", 18, 24, (h(10), None)),
 ])
 def test_la_hora_del_primer_dia_con_el_mes(texto, desde, hasta, bordes):
     leido = leer(texto)
-    assert (leido.desde, leido.hasta) == (date(2027, 1, desde), date(2027, 1, hasta)) and horas(texto) == (None, None)
-    assert (leido.primero_desde, leido.ultimo_hasta) == bordes and leido.que == "corte"
+    assert (leido.desde, leido.hasta) == (date(2027, 1, desde), date(2027, 1, 1) + timedelta(days=hasta - 1))
+    assert (leido.primero_desde, leido.ultimo_hasta) == bordes and leido.que == "corte" and horas(texto) == (None, None)
 
 
 @pytest.mark.parametrize("texto, dia, rato", [

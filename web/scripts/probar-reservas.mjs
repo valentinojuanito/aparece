@@ -2690,9 +2690,10 @@ prueba("el buscador compara negocios, explica el orden y lleva a /reservar con e
 
 prueba("el buscador dice cuando no entendió qué día no sirve, y solo entonces", async ({ contexto, base }) => {
   let sin_filtrar = true;
+  let otros = {};
   await conApi(contexto, async (p) => {
     if (p.ruta.endsWith("/buscar/filtros")) return [200, EJEMPLO.buscar_filtros];
-    if (p.ruta.endsWith("/buscar")) return [200, { ...EJEMPLO.buscar, entendido: { ...EJEMPLO.buscar.entendido, sin_filtrar } }];
+    if (p.ruta.endsWith("/buscar")) return [200, { ...EJEMPLO.buscar, entendido: { ...EJEMPLO.buscar.entendido, sin_filtrar, ...otros } }];
     return [404, { detail: "No existe." }];
   });
   const pagina = await contexto.newPage();
@@ -2703,8 +2704,11 @@ prueba("el buscador dice cuando no entendió qué día no sirve, y solo entonces
   await aviso.waitFor();
   await capturar(pagina, "68-buscar-sin-filtrar.png");
   sin_filtrar = false;
+  otros = { hora_sin_usar: true, se_corto: true };
   await pagina.getByRole("button", { name: "Buscar turnos" }).click();
   await aviso.waitFor({ state: "detached" });
+  await pagina.getByText("La hora que escribiste es de otro día", { exact: false }).waitFor();
+  await pagina.getByText("Buscamos en 14 días por vez", { exact: false }).waitFor();
 });
 
 prueba("el buscador muestra aparte, y rotulado, lo que solo se parece", async ({ contexto, base }) => {

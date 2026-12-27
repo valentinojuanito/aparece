@@ -181,6 +181,9 @@ class Entendido(BaseModel):
                                                       "«de lunes a viernes», «menos el lunes»), cuáles: se buscó solo en esos, no en los del medio.")
     sin_filtrar: bool = Field(False, description="true: el pedido dice que algún día u hora no le sirve y no se "
                                                  "entendió cuál. Se buscó sin filtrar por eso: mirá «avisos».")
+    hora_sin_usar: bool = Field(False, description="true: el texto dice una hora para un día que no es el de «desde» o "
+                                                   "«hasta». No se filtró por esa hora: mirá «avisos».")
+    se_corto: bool = Field(False, description="true: el pedido abarcaba más de 14 días y se buscó solo hasta «hasta».")
     demo: bool = Field(description="true: se buscó solo entre los negocios de demostración.")
 
 
@@ -408,6 +411,7 @@ class _Candidato:
     distancia: float | None = None  # km, con un decimal
     horarios: list[Horario] = field(default_factory=list)  # libres en esos días, de horas distintas
     en_franja: list[Horario] = field(default_factory=list)
+    a_otra_hora: list[Horario] = field(default_factory=list)  # antes de mirar «a partir del lunes a las 18»
     parecido: bool = False  # coincide por el nombre, pero puede ser otro servicio: va aparte
     hay_en_el_rango: bool = False  # algún horario libre entre «desde» y «hasta», aunque sea en un día que no se pidió
 
@@ -575,6 +579,7 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                     if b.dias and (desde, hasta) == (b.desde, b.hasta):  # «el lunes o el jueves»: no los del medio
                         candidato.horarios = [h for h in candidato.horarios
                                               if h.inicio.astimezone(ZONA_HORARIA).date() in b.dias]
+                    candidato.a_otra_hora = candidato.horarios
                     if (desde, hasta) == (b.desde, b.hasta):
                         candidato.horarios = [h for h in candidato.horarios if _dentro_de_los_bordes(b, h)]
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
@@ -673,13 +678,14 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
     franja = f" {b.a_que_hora}" if b.horas else ""
     reservables = [c for c in mirados if c.se_puede_reservar]
 
-    if b.horas:
-        con_horarios = [c.horarios[0].inicio for c in reservables if c.horarios]
+    de_un_dia = b.primero_desde is not None or b.ultimo_hasta is not None  # «hasta el viernes a las 13»
+    if b.horas or de_un_dia:
+        con_horarios = [c.a_otra_hora[0].inicio for c in reservables if c.a_otra_hora]
         if con_horarios:
             # Si la hora vino escrita en «que», sacar «franja» no alcanza: se pide a cualquier hora.
             sugerencias.append(Sugerencia(
-                filtro="franja", probar_con={"franja": CUALQUIER_HORA if b.horas_del_texto else None},
-                texto=(f"Sin pedir que sea {b.a_que_hora} hay turnos esos días: el primero, "
+                filtro="franja", probar_con={"franja": CUALQUIER_HORA if b.horas_del_texto or de_un_dia else None},
+                texto=(f"Sin pedir {'esa hora' if de_un_dia else f'que sea {b.a_que_hora}'} hay turnos esos días: el primero, "
                        f"{_cuando(min(con_horarios))}.")))
 
     reservable_hasta = b.hoy + timedelta(days=ajustes().dias_adelante)
@@ -887,7 +893,8 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                             hora_hasta=_hhmm(b.horas[1]) if a_medida and b.horas[1] < 24 * 60 else None,
                             primer_dia_desde=None if b.primero_desde is None else _hhmm(b.primero_desde),
                             ultimo_dia_hasta=None if b.ultimo_hasta is None else _hhmm(b.ultimo_hasta),
-                            dias=sorted(b.dias) if b.dias else None, sin_filtrar=b.dudoso, demo=b.pedido.demo),
+                            dias=sorted(b.dias) if b.dias else None, sin_filtrar=b.dudoso,
+                            hora_sin_usar=b.hora_sin_usar, se_corto=b.se_corto, demo=b.pedido.demo),
         opciones=opciones, parecidos=los_parecidos, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),
                                           servicio_id=c.servicio.id, servicio=limpiar(c.servicio.nombre),
