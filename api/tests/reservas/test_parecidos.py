@@ -271,8 +271,10 @@ def test_si_lo_pedido_no_tiene_lugar_y_el_parecido_no_contesta_se_avisa(red, mon
     def se_corta(candidato, *cuando):
         if candidato.parecido:
             raise AgendaCaida("no contesta")
-        return []
+        return [] if cuando[1].isoformat() == "2026-12-15" else horarios(candidato, *cuando)
 
+    horarios = buscador._horarios
     monkeypatch.setattr(buscador, "_horarios", se_corta)
-    r = buscador.buscar_turnos("limpieza facial")
+    r = buscador.buscar_turnos("limpieza facial", desde="2026-12-15", hasta="2026-12-15")
     assert r.sin_resultados and [n.nombre for n in r.omitidos] == ["Las dos"]
+    assert [g.filtro for g in r.sugerencias] == ["fechas"]  # si se puede leer, se sugiere igual

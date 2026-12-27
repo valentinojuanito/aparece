@@ -36,7 +36,7 @@ RUBROS = {
     "gastronomia": ("gastronom", "restaurant", "resto", "comida", "parrilla"),
 }
 ZONAS = {
-    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "capital federal", "caba", "c a b a"),
+    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "capital federal", "cap federal", "cap fed", "caba", "c a b a"),
     "la plata": ("la plata",),
 }
 
@@ -127,8 +127,9 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
 _NO_DICEN_DONDE = re.compile(
-    r"\b(?:argentina|barrios?(?! norte| chino)|zona (?:norte|sur|este|oeste)|zonas?|cerca|toda|todo|ciudad|alrededores|"
+    r"\b(?:argentina|barrios?(?! norte| chino)|zonas?(?! norte| sur| este| oeste)|cerca|toda|todo|ciudad|alrededores|"
     r"cualquier|cualquiera|lado|parte|buenos aires|bs as)\b(?: (?:de|del)\b)?")
+_ZONA_NORTE = re.compile(r"\bzona (?:norte|sur|este|oeste)\b")
 _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
 _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
@@ -177,6 +178,8 @@ def _es_ahi(zona: str, negocio: Negocio) -> bool:
     como_vino = _sin_signos(zona)
     zona, provincia = _LA_PROVINCIA.subn(" ", zona)
     ciudades, barrios, otros = _sin_la_ciudad(_sin_signos(zona))[0], set(), []
+    if ciudades:  # sin la ciudad, «zona norte» es la del Gran Buenos Aires: tiene que decirlo el negocio
+        zona = _ZONA_NORTE.sub(" ", zona)
     for trozo in re.split(r"[^\w\s'’]| [ye] ", zona):
         trozo = _el_lugar(_sin_la_ciudad(_sin_signos(trozo))[1])
         if suyos := _barrios_de(trozo, con_ciudad=bool(ciudades)):
@@ -198,7 +201,8 @@ def _es_ahi(zona: str, negocio: Negocio) -> bool:
             return True
         palabras = [palabra for otro in otros for palabra in ([otro] if _esta(otro, donde) else otro.split())
                     if len(palabra) > 2]
-        return bool(barrios or palabras) and (not barrios or en_un_barrio) and all(_esta(p, donde) for p in palabras)
+        return bool(barrios or palabras) and (not barrios or en_un_barrio) and all(
+            re.search(rf"\b{re.escape(p)}" if len(p) > 3 else rf"\b{re.escape(p)}\b", donde) for p in palabras)
     # Con la ciudad nombrada, lo que no es un barrio («todos los barrios de CABA», «calle 7, La Plata») no achica.
     if any(_en_la_ciudad(ciudad, negocio, donde) for ciudad in ciudades) and (not barrios or en_un_barrio):
         return True
