@@ -147,7 +147,7 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
 
     De los barrios que nombra alcanza con uno, y de las ciudades, también; si nombra las dos cosas, se cumplen las dos:
     «Belgrano, CABA» no es toda la ciudad, y «Belgrano, Rosario» no es el de CABA. Con la ciudad nombrada, lo que no es
-    un barrio ni otra ciudad («todos los barrios de CABA», «centro, La Plata») no achica: se muestra la ciudad."""
+    un barrio ni otra ciudad («todos los barrios de CABA», «calle 7, La Plata») no achica: se muestra la ciudad."""
     donde = _sin_signos(_normal(limpiar(" | ".join(filter(None, (
         negocio.zona, listas.nombre_del_barrio(negocio.localidad, negocio.barrio),
         listas.nombre_de_la_localidad(negocio.localidad), negocio.direccion_visible))), 400)))
