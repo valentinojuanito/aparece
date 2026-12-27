@@ -217,7 +217,7 @@ def test_la_zona_norte_del_gran_buenos_aires_y_las_palabras_cortadas(base):
         A.negocio(s, "Cuatro", zona="Barrio Norte, CABA", id="barrio")
         s.commit()
     for zona, esperados in (("zona norte GBA", ["norte"]), ("GBA zona sur", ["sur"]), ("Zona Sur, GBA", ["sur"]), ("GBA", ["norte", "sur"]),
-                            ("Cap. Fed.", ["barrio", "capital"]), ("cap fed", ["barrio", "capital"]), ("Quilm", ["sur"])):
+                            ("Cap. Fed.", ["barrio", "capital"]), ("Buenos Aires ciudad", ["barrio", "capital"]), ("ciudad Buenos Aires", ["barrio", "capital"]), ("cap fed", ["barrio", "capital"]), ("Quilm", ["sur"])):
         assert sorted(negocios(zona=zona)) == esperados, zona
 
 
@@ -253,3 +253,11 @@ def test_dos_barrios_sin_coma_el_centro_de_un_barrio_y_dos_ciudades(base):
                             ("Palermo y Belgrano, CABA", ["belgrano", "palermo"]), ("7 y 50, La Plata", ["gonnet", "platense"]),
                             ("CABA y La Plata", [*ciudad[:1], "gonnet", *ciudad[1:3], "platense", "recoleta"])):
         assert sorted(negocios(zona=zona)) == esperados, zona
+
+
+def test_buenos_aires_ciudad_encuentra_a_ciudad_de_buenos_aires(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Ciudad de Buenos Aires", id="uno")
+        A.negocio(s, "Dos", zona="Pinamar, Buenos Aires", id="dos")
+        s.commit()
+    assert negocios(zona="Buenos Aires ciudad") == negocios(zona="Ciudad Buenos Aires") == ["uno"]

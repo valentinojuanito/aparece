@@ -278,3 +278,16 @@ def test_si_lo_pedido_no_tiene_lugar_y_el_parecido_no_contesta_se_avisa(red, mon
     r = buscador.buscar_turnos("limpieza facial", desde="2026-12-15", hasta="2026-12-15")
     assert r.sin_resultados and [n.nombre for n in r.omitidos] == ["Las dos"]
     assert [g.filtro for g in r.sugerencias] == ["fechas"]  # si se puede leer, se sugiere igual
+
+
+@pytest.mark.parametrize("nombre", ["Arreglo de manos", "Manos en gel"])
+def test_un_nombre_que_no_esta_en_ninguna_lista_sigue_siendo_lo_pedido(red, monkeypatch, nombre):
+    """Con lugar es una opción; sin lugar esos días, se sugiere otro día y la lista de espera, como siempre."""
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Manos", rubro="estetica", horario=((JUE, "9:00", "18:00"),), servicios=((nombre, 45, 30000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos("hacerme las manos")
+    assert [o.servicio.nombre for o in r.opciones] == [nombre] and r.parecidos == [] and not r.sin_resultados
+    r = buscador.buscar_turnos("hacerme las manos", desde="2026-12-15", hasta="2026-12-15")  # martes
+    assert r.sin_resultados and [g.filtro for g in r.sugerencias] == ["fechas"] and [n.nombre for n in r.lista_de_espera] == ["Manos"]

@@ -36,7 +36,8 @@ RUBROS = {
     "gastronomia": ("gastronom", "restaurant", "resto", "comida", "parrilla"),
 }
 ZONAS = {
-    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "capital federal", "cap federal", "cap fed", "caba", "c a b a"),
+    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "ciudad buenos aires",
+             "buenos aires ciudad", "capital federal", "cap federal", "cap fed", "caba", "c a b a"),
     "la plata": ("la plata",),
 }
 

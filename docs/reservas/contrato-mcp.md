@@ -152,7 +152,7 @@ Cada opción:
 
 **El orden es fijo y nadie paga para salir primero.** Primero las opciones que cumplen todo lo pedido; después, la del primer horario libre; a igual horario, la más cercana (si se pasó un punto); a igual distancia, la más barata. Si todo eso empata, por nombre, para que la misma búsqueda dé siempre el mismo orden. Lo dice `orden` en cada respuesta. Como mucho 2 servicios por negocio.
 
-**Los parecidos van aparte** *(27/12/2026)*. `parecidos` trae hasta 3 turnos de servicios que coinciden por el nombre pero pueden ser otra cosa: «Limpieza de cejas» si se pidió «limpieza facial». Tienen los mismos campos que una opción, con `cumple_todo: false` y un `por_que` que empieza con «Es un parecido». No cuentan para `sin_resultados`, no generan sugerencias ni lista de espera, y un aviso lo dice. Qué es lo pedido y qué es un parecido sale de la tabla fija de `categorias.py` (`lo_justo`).
+**Los parecidos van aparte** *(27/12/2026)*. `parecidos` trae hasta 3 turnos de servicios que coinciden por el nombre pero pueden ser otra cosa: «Limpieza de cejas» si se pidió «limpieza facial». Tienen los mismos campos que una opción, con `cumple_todo: false` y un `por_que` que empieza con «Es un parecido». No cuentan para `sin_resultados`, no generan sugerencias ni lista de espera, y un aviso lo dice. Qué es lo pedido y qué es un parecido sale de la tabla fija de `categorias.py` (`otra_cosa`): se aparta solo lo que seguro es otro servicio, y ante la duda va entre las opciones.
 
 **Sin resultados** (`sin_resultados: true`, `opciones` vacía), por ejemplo `{"que": "limpieza dental demo", "barrio": "caba", "desde": "2026-12-27", "hasta": "2026-12-27", "franja": "noche"}` (un domingo):
 
