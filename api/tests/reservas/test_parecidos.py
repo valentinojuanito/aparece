@@ -1,0 +1,182 @@
+"""Elegir los 2 servicios de cada negocio después de mirar los horarios, y mostrar aparte lo que solo se parece.
+
+El reloj está quieto el domingo 13/12/2026 a las 20:00 (la fixture «red» de test_buscador.py).
+"""
+
+from app.db import sesion
+from app.reservas import buscador
+from app.reservas.modelos import Servicio
+
+from .ayudas import JUE
+from .test_buscador import buscar, consultorio, red  # noqa: F401  («red» es una fixture)
+
+
+# --- Los 2 servicios se eligen después de mirar los horarios ---
+
+
+def _en_ese_orden(s, neg):
+    """El orden en que el negocio los cargó, como lo deja el alta (si no, decide el id, que es al azar)."""
+    for n, id_ in enumerate(neg.servicios):
+        s.get(Servicio, id_).orden = n
+    s.commit()
+
+
+def test_el_tope_de_dos_servicios_no_esconde_el_que_si_se_puede_reservar(red):
+    """Los dos primeros piden seña y el negocio no tiene Mercado Pago; el tercero no pide y tiene lugar."""
+    with sesion() as s:
+        neg = consultorio(s, "Tres limpiezas", servicios=(
+            ("Limpieza con ultrasonido", 45, 50000, 5000), ("Limpieza profunda", 45, 45000, 5000),
+            ("Limpieza dental", 45, 30000, 0)))
+        _en_ese_orden(s, neg)
+    r = buscar()
+    assert not r.sin_resultados
+    assert r.opciones[0].servicio.id == neg.servicios[2]
+
+
+def test_el_tope_de_dos_servicios_no_esconde_el_que_tiene_lugar(red):
+    """Los dos primeros no entran en el rato que atiende ese día; el tercero, de 30 minutos, sí."""
+    with sesion() as s:
+        neg = consultorio(s, "Atiende una hora", horario=((JUE, "9:00", "10:00"),), servicios=(
+            ("Limpieza y blanqueamiento", 90, 50000, 0), ("Limpieza profunda", 90, 45000, 0),
+            ("Limpieza dental", 30, 30000, 0)))
+        _en_ese_orden(s, neg)
+    r = buscar()
+    assert [o.servicio.id for o in r.opciones] == [neg.servicios[2]]
+
+
+def test_a_una_agenda_de_afuera_no_se_le_pregunta_por_mas_servicios_de_los_que_salen(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Con cuatro", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(4)))
+        s.commit()
+    preguntados, leidos = [], {}
+    horarios = buscador._horarios
+
+    def contar(candidato, *cuando):
+        preguntados.append(candidato.servicio.nombre)
+        if candidato.servicio.id not in leidos:
+            leidos[candidato.servicio.id] = horarios(candidato, *cuando)
+        return leidos[candidato.servicio.id]
+
+    monkeypatch.setattr(buscador, "_horarios", contar)
+    assert len(buscar().opciones) == 2 and len(preguntados) == 4  # la propia: los mira a todos y salen los 2 mejores
+    preguntados.clear()
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)  # con los horarios que ya se leyeron
+    assert len(buscar().opciones) == 2 and len(preguntados) == 2
+    # Uno sin vincular no se pregunta y no deja afuera a los otros de su negocio.
+    preguntados.clear()
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: {list(leidos)[2]})
+    assert [o.servicio.id for o in buscar().opciones] == [list(leidos)[2]] and len(preguntados) == 1
+
+
+class Todos(set):
+    def __contains__(self, _):
+        return True
+
+
+def test_para_sugerir_otra_fecha_tampoco_se_le_pregunta_de_mas(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Con seis", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(6)))
+        s.commit()
+    pedidos = []
+    horarios = buscador._horarios
+
+    def contar(candidato, desde, hasta, momento):
+        pedidos.append(desde)
+        with monkeypatch.context() as m:  # los de verdad, sin salir a ninguna agenda de afuera
+            m.setattr(buscador.fuentes, "externa", lambda negocio: False)
+            return horarios(candidato, desde, hasta, momento)
+
+    monkeypatch.setattr(buscador, "_horarios", contar)
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
+    r = buscador.buscar_turnos("limpieza dental", desde="2026-12-15", hasta="2026-12-15")  # martes: atiende los lunes
+    assert r.sin_resultados and [g.filtro for g in r.sugerencias] == ["fechas"]
+    assert len([d for d in pedidos if d.isoformat() == "2026-12-15"]) == 6 and len(pedidos) == 8
+
+
+def test_si_la_base_no_contesta_por_una_agenda_de_afuera_se_omite_solo_ese_negocio(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "De afuera")
+        propio = consultorio(s, "Propio")
+        s.commit()
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: negocio.nombre == "De afuera")
+
+    def ocupada(negocio_id):
+        raise buscador.reservas.BaseOcupada("ocupada")
+
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", ocupada)
+    r = buscar()
+    assert [o.negocio_id for o in r.opciones] == [propio.id] and [n.nombre for n in r.omitidos] == ["De afuera"]
+
+
+def test_si_la_agenda_de_afuera_se_corta_despues_no_se_pierde_lo_que_habia(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Con tres", servicios=tuple((f"Limpieza {n}", 45, 30000, 0) for n in range(3)))
+        s.commit()
+    horarios, vistos = buscador._horarios, []
+
+    def se_corta(candidato, *cuando):
+        vistos.append(candidato)
+        if len(vistos) > 1:
+            raise buscador.AgendaCaida("no contesta")
+        with monkeypatch.context() as m:
+            m.setattr(buscador.fuentes, "externa", lambda negocio: False)
+            return horarios(candidato, *cuando)
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    monkeypatch.setattr(buscador.fuentes, "externa", lambda negocio: True)
+    monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
+    r = buscar()
+    assert len(r.opciones) == 1 and r.omitidos == []
+
+
+# --- Lo que solo se parece va aparte ---
+
+
+def test_lo_que_solo_se_parece_va_aparte_y_rotulado(red):
+    with sesion() as s:
+        consultorio(s, "Las dos", rubro="estetica", servicios=(("Limpieza de cejas", 30, 9000, 0), ("Limpieza facial", 45, 30000, 0)))
+        consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza facial")
+    assert [(o.nombre, o.servicio.nombre, o.cumple_todo) for o in r.opciones] == [("Las dos", "Limpieza facial", True)]
+    assert {(o.nombre, o.servicio.nombre) for o in r.parecidos} == {("Las dos", "Limpieza de cejas"), ("Solo cejas", "Limpieza de cejas")}
+    assert all(not o.cumple_todo and o.por_que.startswith("Es un parecido") and o.horarios for o in r.parecidos)
+    assert buscador.HAY_PARECIDOS in r.avisos and not r.sin_resultados
+
+
+def test_con_solo_parecidos_no_hay_resultados_ni_sugerencias_de_ellos(red, monkeypatch):
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza facial", precio_maximo=5000)
+    assert r.sin_resultados and r.opciones == r.parecidos == r.sugerencias == r.lista_de_espera == []
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.sin_resultados and len(r.parecidos) == 1 and r.sugerencias == r.lista_de_espera == []
+
+
+def test_un_negocio_con_parecidos_no_le_saca_el_lugar_a_uno_con_lo_pedido(red, monkeypatch):
+    monkeypatch.setattr(buscador, "TOPE_NEGOCIOS", 1)
+    with sesion() as s:
+        for n in range(4):
+            consultorio(s, f"Cejas {n}", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        consultorio(s, "La facial", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0),))
+        s.commit()
+    assert [o.nombre for o in buscador.buscar_turnos("limpieza facial").opciones] == ["La facial"]
+
+
+def test_un_parecido_que_no_contesta_no_tapa_lo_pedido(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "De afuera", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        s.commit()
+
+    def horarios(candidato, desde, hasta, momento):
+        if candidato.parecido:
+            raise buscador.AgendaCaida("no contesta")
+        return []
+
+    monkeypatch.setattr(buscador, "_horarios", horarios)
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.omitidos == [] and [e.servicio for e in r.lista_de_espera] == ["Limpieza facial"]

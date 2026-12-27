@@ -191,3 +191,21 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     assert interpretar("implante capilar") == Pedido(palabras=("implante", "capilar"))
     assert interpretar("extracción de puntos negros") == Pedido(palabras=("extraccion", "puntos", "negros"))
     assert interpretar("un implante") == Pedido(palabras=("implante",)) and interpretar("un implante").le_sirve("Implante dental")
+
+
+@pytest.mark.parametrize("que, justo, parecido", [
+    ("limpieza facial", ("Limpieza facial profunda", "Limpieza de cutis", "Limpieza", "Limpieza profunda"),
+     ("Limpieza de cejas", "Relleno facial", "Masaje facial")),
+    ("depilación láser", ("Depilación láser", "Depilación definitiva", "Láser axilas", "Láser", "Láser cuerpo entero", "Láser espalda"), ("Borrado de tatuajes con láser",)),
+    ("nutrición capilar", ("Tratamiento capilar", "Baño de crema"), ("Implante capilar",)),
+    ("manicura", ("Uñas esculpidas", "Belleza de manos", "Kapping"), ("Masaje de manos",)),
+    ("borrar tatuajes con láser", ("Borrado de tatuaje con láser",), ("Depilación láser",)),
+    ("láser para tatuajes", ("Láser para borrar tatuajes",), ()), ("limpieza facial con espátula", ("Limpieza facial",), ()),
+    ("pedicura", ("Pedicuría", "Belleza de pies", "Semipermanente pies", "Esmaltado de pies", "Manos y pies"), ("Masaje de pies",)),
+    ("pestañas", ("Lifting de pestañas", "Extensiones de pestañas"), ()),
+    ("limpieza dental", ("Limpieza", "Profilaxis y pulido"), ()), ("corte de pelo", ("Corte", "Corte y barba"), ()),
+])
+def test_que_es_lo_pedido_y_que_solo_se_parece(que, justo, parecido):
+    pedido = interpretar(que)
+    assert all(pedido.le_sirve(nombre) for nombre in (*justo, *parecido))
+    assert [n for n in justo if pedido.es_un_parecido(n)] == [] and [n for n in parecido if not pedido.es_un_parecido(n)] == []

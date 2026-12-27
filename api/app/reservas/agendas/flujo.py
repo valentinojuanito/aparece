@@ -297,9 +297,14 @@ def mirar_para_ofrecer(negocio_id: str, *, ahora: datetime) -> dict[str, Mirada]
          (hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()) for servicio, desde, hasta in filas], ahora)
 
 
-def _mirar_varios(negocio: Negocio, pedidos: list[tuple[Servicio, date, date]], ahora: datetime) -> dict[str, Mirada]:
+def servicios_vinculados(negocio_id: str) -> set[str]:
+    """Los servicios de ese negocio que tienen a qué responder en su agenda de afuera."""
     with reservas.errores_de_la_base(), sesion() as s:
-        vinculados = {v.servicio_id for v in conexiones.vinculos(s, negocio.id)}
+        return {v.servicio_id for v in conexiones.vinculos(s, negocio_id)}
+
+
+def _mirar_varios(negocio: Negocio, pedidos: list[tuple[Servicio, date, date]], ahora: datetime) -> dict[str, Mirada]:
+    vinculados = servicios_vinculados(negocio.id)
     miradas: dict[str, Mirada] = {}
     caida: Mirada | None = None
     for servicio, desde, hasta in pedidos:

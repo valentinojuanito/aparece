@@ -507,6 +507,23 @@ function Resultados({
           </details>
         </>
       )}
+      {(r.parecidos ?? []).length > 0 && (
+        <section aria-labelledby="titulo-parecidos" className="mt-7">
+          <h2 id="titulo-parecidos" className="titular text-[20px] leading-tight font-bold">
+            Parecidos a lo que buscás
+          </h2>
+          <p className="mt-1 text-[15px] text-(--r-texto-2)">
+            El nombre se parece, pero pueden ser otro servicio. Fijate antes de reservar.
+          </p>
+          <ul className="mt-4 grid gap-3">
+            {r.parecidos?.map((o) => (
+              <li key={`${o.negocio_id}:${o.servicio.id}`}>
+                <TarjetaDeOpcion opcion={o} via={via} parecido />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {r.hay_mas && (
         <p className="mt-3 text-[15px] text-(--r-texto-2)">
           Hay más negocios que coinciden: para verlos, elegí un barrio, acercá las fechas o poné un precio máximo.
@@ -516,11 +533,12 @@ function Resultados({
   );
 }
 
-function TarjetaDeOpcion({ opcion: o, via }: { opcion: OpcionDeTurno; via: Via }) {
+function TarjetaDeOpcion({ opcion: o, via, parecido }: { opcion: OpcionDeTurno; via: Via; parecido?: boolean }) {
   const lugar = [o.barrio, o.localidad].filter(Boolean).join(", ");
   return (
     <article className="r-tarjeta px-5 py-4" data-negocio={o.negocio_id}>
       <div className="flex flex-wrap items-center gap-2">
+        {parecido && <span className="r-estado r-estado-neutro">Parecido</span>}
         {o.demo && <span className="r-estado r-estado-sena">Demostración</span>}
         {o.matricula_verificada && (
           <span className="r-estado r-estado-ok">

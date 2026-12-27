@@ -396,6 +396,24 @@ _OTROS_NOMBRES_DE_BARRIOS = {
     "la-plata": {"citybell": "city-bell", "olmos": "lisandro-olmos", "romero": "melchor-romero",
                  "hornos": "los-hornos", "mondongo": "el-mondongo"},
 }
+
+
+def es_de_afuera(nombre: str) -> bool:
+    """¿Es una ciudad de afuera de las listas? Sin las que también son una calle («Santa Fe», «Corrientes»)."""
+    return nombre in ("gba", "gran buenos aires", "conurbano") \
+        or (nombre in _LUGARES_DE_AFUERA and nombre not in _AFUERA_O_UN_NOMBRE)
+
+
+def es_un_barrio(nombre: str) -> bool:
+    """¿Es un barrio de las listas, dicho de alguna de las maneras conocidas?"""
+    return any(nombre == otro for otro, _, _ in _BARRIOS)
+
+
+def otros_nombres_de_barrios(localidad: str | None) -> dict[str, str]:
+    """«palermo hollywood» → «palermo»: cómo le dice la gente a los barrios de esa localidad."""
+    return _OTROS_NOMBRES_DE_BARRIOS.get(localidad or "", {})
+
+
 _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos aires", "caba"),
                 ("capital federal", "caba"), ("c a b a", "caba"), ("caba", "caba"), ("capital", "caba"),
                 ("la plata", "la-plata"))

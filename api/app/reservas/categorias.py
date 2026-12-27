@@ -66,6 +66,11 @@ class ServicioConocido:
     maneras: tuple[str, ...]
     en_el_nombre: tuple[str, ...]
     tambien: tuple[str, ...] = ()
+    # Si alguna palabra de «en_el_nombre» también es de otros servicios («limpieza» de cejas, relleno «facial»), qué
+    # tiene que decir el nombre para ser justo lo pedido: todas las palabras de alguno de estos grupos. Lo que coincide
+    # y no llega es un parecido: se muestra aparte y con su rótulo. Vacío: todo lo que coincide es lo pedido.
+    lo_justo: tuple[tuple[str, ...], ...] = ()
+    otra_cosa: tuple[str, ...] = ()  # al revés: con una de estas palabras en el nombre, es un parecido
 
 
 # La tabla de sinónimos. Chica a propósito: lo que no está acá se busca por las palabras del nombre del servicio. Las
@@ -96,9 +101,13 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("implantes", "odontologia", ("implante dental", "implantes dentales", "implantes", "implante"),
                      ("implante",)),
     ServicioConocido("limpieza-facial", "estetica", ("limpieza facial", "limpieza de cutis", "limpieza de cara"),
-                     ("limpieza", "facial", "cutis")),
+                     ("limpieza", "facial", "cutis"),
+                     lo_justo=(("limpieza", "facial"), ("limpieza", "cutis"), ("limpieza", "cara"), ("limpieza", "rostro"),
+                               ("limpieza", "profunda"), ("higiene", "facial"))),
     ServicioConocido("depilacion-laser", "estetica",
-                     ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva")),
+                     ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
+                     # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
+                     otra_cosa=("tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne")),
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
     ServicioConocido("cejas", "estetica", ("perfilado de cejas", "lifting de cejas", "laminado de cejas", "cejas"),
@@ -113,11 +122,14 @@ SERVICIOS_CONOCIDOS = (
                       "unas acrilicas", "unas semipermanentes", "hacerme las unas", "hacer las unas",
                       "arreglarme las unas", "hacerme las manos", "hacer las manos", "belleza de manos"),
                      ("manicur", "unas", "esmaltado", "semipermanente", "kapping", "capping", "manos"),
-                     tambien=("peluqueria",)),
+                     tambien=("peluqueria",),
+                     lo_justo=(("manicur",), ("unas",), ("esmaltado",), ("semipermanente",), ("kapping",), ("capping",),
+                               ("belleza", "manos"), ("manos", "pies"), ("spa", "manos"))),
     ServicioConocido("pies", "estetica",
                      ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
                       "belleza de pies"),
-                     ("pedicur", "pies"), tambien=("peluqueria",)),
+                     ("pedicur", "pies"), tambien=("peluqueria",), lo_justo=(("pedicur",), ("belleza", "pies"), ("manos", "pies"), ("esmaltado", "pies"), ("semi", "pies"),
+                               ("unas", "pies"), ("spa", "pies"))),
     ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
     ServicioConocido("alisado", "peluqueria",
                      ("alisado", "alisarme", "keratina", "queratina", "botox capilar", "shock de keratina"),
@@ -133,7 +145,9 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("peinado", "peluqueria", ("peinado", "peinarme", "brushing"), ("peinado", "brushing")),
     ServicioConocido("tratamiento-capilar", "peluqueria",
                      ("nutricion capilar", "tratamiento capilar", "bano de crema"),
-                     ("capilar", "bano de crema"), tambien=("estetica", "barberia")),
+                     ("capilar", "bano de crema"), tambien=("estetica", "barberia"),
+                     lo_justo=(("nutricion", "capilar"), ("tratamiento", "capilar"), ("hidratacion", "capilar"),
+                               ("bano de crema",))),
     ServicioConocido("barba", "barberia",
                      ("arreglo de barba", "perfilado de barba", "corte y barba", "cortarme la barba",
                       "recortarme la barba", "barba", "afeitado", "afeitarme"),
@@ -238,6 +252,7 @@ class Pedido:
     categoria: str | None = None  # en qué categoría buscar; None: en todas
     tambien: tuple[str, ...] = ()  # otras categorías donde también se ofrece el servicio conocido
     conocido: ServicioConocido | None = None  # el renglón de la tabla de sinónimos que coincidió
+    dichas: tuple[str, ...] = ()  # con renglón: las palabras del pedido que nombran algo
     palabras: tuple[str, ...] = ()  # sin renglón: todas tienen que estar en el nombre del servicio
     demo: bool = False  # el texto dice «demo»: se busca solo entre los negocios de demostración
 
@@ -247,6 +262,28 @@ class Pedido:
         if self.conocido is not None:
             return any(re.search(rf"\b{re.escape(palabra)}", nombre) for palabra in self.conocido.en_el_nombre)
         return all(re.search(rf"\b{re.escape(palabra)}", nombre) for palabra in self.palabras)
+
+    def es_un_parecido(self, nombre_del_servicio: str | None) -> bool:
+        """De los que le sirven: ¿coincide el nombre, pero puede ser otro servicio? («Limpieza de cejas» para una facial)"""
+        if self.conocido is None:
+            return False
+        nombre = normal(nombre_del_servicio)
+
+        def dice(palabra: str) -> bool:
+            return re.search(rf"\b{re.escape(palabra)}", nombre) is not None
+
+        if self.dichas and all(map(dice, self.dichas)):
+            return False  # se llama como lo pidió
+        pedida = [raiz for raiz in self.conocido.otra_cosa if any(p.startswith(raiz) for p in self.dichas)]
+        if pedida:  # «borrar tatuajes con láser»: lo que se parece es la depilación
+            return not any(map(dice, pedida))
+        if any(map(dice, self.conocido.otra_cosa)):
+            return True
+        if not self.conocido.lo_justo:
+            return False
+        # Una sola palabra («Limpieza», en una estética) no dice que sea otra cosa.
+        solo_eso = len([p for p in nombre.split() if p not in _SUELTAS]) == 1
+        return not solo_eso and not any(all(map(dice, grupo)) for grupo in self.conocido.lo_justo)
 
 
 def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
@@ -273,7 +310,8 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
         if (not categoria or categoria in (conocido.categoria, *conocido.tambien)) \
                 and re.search(rf"\b{re.escape(manera)}\b", texto):
             return Pedido(categoria=categoria or conocido.categoria, tambien=() if categoria else conocido.tambien,
-                          conocido=conocido, demo=demo)
+                          conocido=conocido, demo=demo,
+                          dichas=tuple(p for p in palabras if (p not in _SUELTAS or p in con_enie) and len(p) > 1))
     if para_mascota:
         for lo_piden, clave in _PARA_UNA_MASCOTA:
             if any(p in lo_piden for p in palabras):

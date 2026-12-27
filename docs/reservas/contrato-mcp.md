@@ -52,8 +52,8 @@ Busca negocios activos que toman turnos con Aparecé. Solo lee (`readOnlyHint`, 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
 | `rubro` | no | Tipo de negocio: `odontologia`, `estetica`, `peluqueria`, `kinesiologia` o `gastronomia`. Entiende sinónimos: «dentista», «odontólogo», «consultorio odontológico» → `odontologia`; «cosmetóloga» → `estetica`. |
-| `zona` | no | Barrio o ciudad. Se busca en la zona y en la dirección del negocio. «Capital Federal» y «Ciudad de Buenos Aires» son `CABA`. |
-| `texto` | no | Palabras que tienen que aparecer, todas, en el nombre, el rubro, la zona o la dirección. |
+| `zona` | no | Barrio o ciudad. Se busca en la zona, el barrio y la dirección del negocio. «Capital Federal» y «Ciudad de Buenos Aires» son `CABA`. La ciudad se mira entera («La Plata» no trae «Mar del Plata») y además del barrio: «Belgrano, CABA» no trae toda la ciudad *(26/12/2026)*. |
+| `texto` | no | Palabras que tienen que aparecer, todas, en el nombre, el rubro, la zona o la dirección. Las comas, los puntos y las comillas no cuentan. |
 
 Ninguno distingue tildes ni mayúsculas. Sin filtros, devuelve todos los negocios activos (como mucho 20, por nombre).
 
@@ -133,7 +133,7 @@ Ejemplo: `{"que": "limpieza dental demo", "lat": -34.581, "lng": -58.421, "desde
      "precio": 28000, "sena": 5000, "pide_sena": true, "cumple_todo": true,
      "por_que": "Cumple todo lo pedido y tiene el mismo primer horario que la anterior (el jueves 24/12 a las 12:00). Va después porque queda más lejos: a 3,8 km."}
   ],
-  "sin_resultados": false, "sugerencias": [], "lista_de_espera": [], "omitidos": [],
+  "parecidos": [], "sin_resultados": false, "sugerencias": [], "lista_de_espera": [], "omitidos": [],
   "negocios_mirados": 3, "negocios_omitidos": 0, "hay_mas": false,
   "orden": "Orden fijo: primero las opciones que cumplen todo lo pedido; después, la que tiene el primer horario libre más cercano; a igual horario, la que queda más cerca (si se dio una ubicación); a igual distancia, la más barata. Ningún negocio paga para salir primero.",
   "avisos": ["Negocio de demostración: los datos y los horarios son inventados, para probar."]
@@ -152,11 +152,13 @@ Cada opción:
 
 **El orden es fijo y nadie paga para salir primero.** Primero las opciones que cumplen todo lo pedido; después, la del primer horario libre; a igual horario, la más cercana (si se pasó un punto); a igual distancia, la más barata. Si todo eso empata, por nombre, para que la misma búsqueda dé siempre el mismo orden. Lo dice `orden` en cada respuesta. Como mucho 2 servicios por negocio.
 
+**Los parecidos van aparte** *(27/12/2026)*. `parecidos` trae hasta 3 turnos de servicios que coinciden por el nombre pero pueden ser otra cosa: «Limpieza de cejas» si se pidió «limpieza facial». Tienen los mismos campos que una opción, con `cumple_todo: false` y un `por_que` que empieza con «Es un parecido». No cuentan para `sin_resultados`, no generan sugerencias ni lista de espera, y un aviso lo dice. Qué es lo pedido y qué es un parecido sale de la tabla fija de `categorias.py` (`lo_justo`).
+
 **Sin resultados** (`sin_resultados: true`, `opciones` vacía), por ejemplo `{"que": "limpieza dental demo", "barrio": "caba", "desde": "2026-12-27", "hasta": "2026-12-27", "franja": "noche"}` (un domingo):
 
 ```json
 {
-  "opciones": [], "sin_resultados": true,
+  "opciones": [], "parecidos": [], "sin_resultados": true,
   "sugerencias": [
     {"filtro": "fechas", "texto": "Hay turnos el lunes 28/12 a la noche.", "probar_con": {"desde": "2026-12-28", "hasta": "2026-12-28"}}
   ],
@@ -709,7 +711,7 @@ Errores:
 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
-| `reserva_id` | sí | El número de la reserva que se quiere cambiar. |
+| `reserva_id` | sí | El número de la reserva que se quiere cambiar. En las tres tools vale igual si se copió con un espacio, un salto de línea o en mayúsculas. |
 | `codigo` | sí | El código para ver y cancelar, el mismo de `cancelar_reserva`. **El teléfono no alcanza.** |
 | `horario_id` | sí | El horario nuevo, de `ver_horarios` o `buscar_turnos`, del mismo servicio. |
 
