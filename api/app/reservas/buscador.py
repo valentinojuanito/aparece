@@ -43,6 +43,7 @@ SERVICIOS_POR_NEGOCIO = 2  # un negocio no llena la lista con todos sus servicio
 NO_SE_ENTENDIO = ("No se entendió qué días u horas no le sirven a la persona: se buscó sin filtrar por día ni por hora. "
                   "Fijate que el horario le sirva antes de ofrecerlo, o buscá con «desde», «hasta» y «franja».")
 SERVICIOS_QUE_SE_MIRAN = 6  # de cada negocio, para quedarse con los 2 que mejor quedan
+PARECIDOS_QUE_SE_MUESTRAN = 3
 TOPE_POR_SUGERENCIA = 15  # negocios que se miran para cada sugerencia, cuando no hubo resultados
 LIMITE_POR_DEFECTO = 5
 LIMITE_MAXIMO = 10
@@ -66,6 +67,8 @@ _OTRAS_MANERAS_DE_LA_LOCALIDAD = {"caba": ("capital federal", "ciudad autonoma d
 ORDEN = ("Orden fijo: primero las opciones que cumplen todo lo pedido; después, la que tiene el primer horario libre "
          "más cercano; a igual horario, la que queda más cerca (si se dio una ubicación); a igual distancia, la más "
          "barata. Ningún negocio paga para salir primero.")
+HAY_PARECIDOS = ("En «parecidos» hay turnos de servicios que se parecen por el nombre, pero pueden ser otra cosa: decilo, y "
+                 "preguntá antes de reservar uno.")
 SIN_RESULTADOS = "No encontramos turnos con todo lo que pediste."
 CON_SUGERENCIAS = "Cada sugerencia dice qué filtro cambiar para encontrar, y sale de las agendas: no es un invento."
 SIN_SUGERENCIAS = "Tampoco aparecen cambiando uno solo de los filtros: probá con otra zona, otros días u otro servicio."
@@ -182,6 +185,9 @@ class TurnosEncontrados(BaseModel):
     hasta: date = Field(description="Último día en el que se buscó, incluido.")
     entendido: Entendido
     opciones: list[Opcion] = Field(description="En el orden que explica «orden». Vacía si no hay.")
+    parecidos: list[Opcion] = Field(description="Hasta 3 turnos de servicios que se parecen por el nombre pero pueden ser "
+                                                "otra cosa («Limpieza de cejas» si se pidió una limpieza facial). No son "
+                                                "lo pedido: decí que son parecidos y preguntá antes de reservar uno.")
     sin_resultados: bool = Field(description="true si ninguna opción tiene horarios para ofrecer.")
     sugerencias: list[Sugerencia] = Field(description="Solo sin resultados: qué filtro cambiar para encontrar algo. "
                                                       "Vacía si tampoco así hay.")
@@ -387,6 +393,7 @@ class _Candidato:
     distancia: float | None = None  # km, con un decimal
     horarios: list[Horario] = field(default_factory=list)  # libres en esos días, de horas distintas
     en_franja: list[Horario] = field(default_factory=list)
+    parecido: bool = False  # coincide por el nombre, pero puede ser otro servicio: va aparte
     hay_en_el_rango: bool = False  # algún horario libre entre «desde» y «hasta», aunque sea en un día que no se pidió
 
     @property
@@ -411,12 +418,13 @@ def _de_la_categoria(categoria: str):
 
 
 def _candidatos(s, b: _Busqueda, *, lugares=None, radio: float | None = None, mas_caros: bool = False,
-                desde_km: float | None = None) -> list[_Candidato]:
+                desde_km: float | None = None, parecidos: bool = False) -> list[_Candidato]:
     """Los servicios activos de negocios activos que coinciden con qué, dónde y precio. Sin horarios todavía.
 
     La categoría, el lugar (barrio o un cuadrado alrededor del punto) y el precio se filtran en la base; el nombre del
     servicio y la distancia exacta, acá. «mas_caros»: los que quedaron afuera por el precio máximo, del más barato al
-    más caro (para sugerir). «desde_km»: solo los que están más lejos que eso.
+    más caro (para sugerir). «desde_km»: solo los que están más lejos que eso. «parecidos»: también los que solo se
+    parecen por el nombre, marcados; sin eso no vienen, así ninguna sugerencia sale de uno.
     """
     lugares = b.lugares if lugares is None else lugares
     consulta = (select(Servicio, Negocio).join(Negocio, Negocio.id == Servicio.negocio_id)
@@ -442,10 +450,13 @@ def _candidatos(s, b: _Busqueda, *, lugares=None, radio: float | None = None, ma
     for servicio, negocio in s.execute(consulta.order_by(Servicio.negocio_id, Servicio.orden, Servicio.id)):
         if not b.pedido.le_sirve(servicio.nombre):
             continue
+        parecido = b.pedido.es_un_parecido(servicio.nombre)
+        if parecido and not parecidos:
+            continue
         distancia = _distancia(b.punto, negocio) if b.punto else None
         if distancia is not None and (distancia > radio or (desde_km is not None and distancia <= desde_km)):
             continue
-        candidatos.append(_Candidato(negocio, servicio, distancia))
+        candidatos.append(_Candidato(negocio, servicio, distancia, parecido=parecido))
     return candidatos
 
 
@@ -456,14 +467,15 @@ def _turno_del_dia(b: _Busqueda, negocio_id: str) -> str:
 
 
 def _por_negocio(b: _Busqueda, candidatos: list[_Candidato], tope: int) -> tuple[list[list[_Candidato]], bool]:
-    """Los candidatos agrupados por negocio (hasta SERVICIOS_QUE_SE_MIRAN de cada uno: primero los que se pueden
-    reservar, en el orden del negocio), los «tope» primeros: los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron negocios afuera."""
+    """Los candidatos agrupados por negocio (hasta SERVICIOS_QUE_SE_MIRAN de cada uno: primero lo pedido y,
+    de eso, lo que se puede reservar, en el orden del negocio), los «tope» primeros: antes los que tienen lo pedido que
+    los que solo tienen un parecido, y de esos los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron negocios afuera."""
     grupos: dict[str, list[_Candidato]] = {}
     for candidato in candidatos:
         grupos.setdefault(candidato.negocio.id, []).append(candidato)
-    de_cada_uno = [sorted(grupo, key=lambda c: not c.se_puede_reservar)[:SERVICIOS_QUE_SE_MIRAN]
+    de_cada_uno = [sorted(grupo, key=lambda c: (c.parecido, not c.se_puede_reservar))[:SERVICIOS_QUE_SE_MIRAN]
                    for grupo in grupos.values()]
-    en_orden = sorted(de_cada_uno, key=lambda g: (g[0].distancia if g[0].distancia is not None else 0,
+    en_orden = sorted(de_cada_uno, key=lambda g: (g[0].parecido, g[0].distancia if g[0].distancia is not None else 0,
                                                       _turno_del_dia(b, g[0].negocio.id)))
     return en_orden[:tope], len(en_orden) > tope
 
@@ -574,7 +586,7 @@ def _km(distancia: float) -> str:
 
 
 def _cumple_todo(b: _Busqueda, c: _Candidato) -> bool:
-    return bool(c.en_franja) and (b.precio_maximo is None or c.servicio.precio is not None)
+    return not c.parecido and bool(c.en_franja) and (b.precio_maximo is None or c.servicio.precio is not None)
 
 
 def _clave(b: _Busqueda, c: _Candidato) -> tuple:
@@ -594,6 +606,10 @@ def _lo_que_falta(b: _Busqueda, c: _Candidato) -> str:
 
 def _por_que(b: _Busqueda, c: _Candidato, anterior: _Candidato | None) -> str:
     """Por qué esta opción va donde va, comparada con la que tiene arriba. No repite nada que haya escrito el negocio."""
+    if c.parecido:
+        sin_precio = " No publica el precio." if b.precio_maximo is not None and c.servicio.precio is None else ""
+        return ("Es un parecido: el nombre se parece a lo pedido, pero puede ser otro servicio. Fijate antes de reservar. "
+                f"Su primer horario libre es {_cuando(c.en_franja[0].inicio)}.{sin_precio}")
     if not _cumple_todo(b, c):
         return f"Va después de las opciones que cumplen todo lo pedido: {_lo_que_falta(b, c)}."
     primero = _cuando(c.en_franja[0].inicio)
@@ -768,11 +784,15 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
     b = _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, precio_maximo, limite, momento)
 
     with reservas.errores_de_la_base(), sesion() as s:
-        candidatos = _candidatos(s, b)
+        candidatos = _candidatos(s, b, parecidos=True)
     grupos, quedaron_afuera = _por_negocio(b, candidatos, TOPE_NEGOCIOS)
     omitidos: dict[str, Negocio] = {}
     mirados = _mirar(b, grupos, b.desde, b.hasta, omitidos)  # sin ninguna transacción abierta
 
+    # Lo que solo se parece va aparte, y no cambia nada de lo demás: ni si hubo resultados, ni qué se sugiere.
+    parecidos = _los_que_mejor_quedan(sorted((c for c in mirados if c.parecido and c.en_franja),
+                                             key=lambda c: _clave(b, c)))[:PARECIDOS_QUE_SE_MUESTRAN]
+    mirados = [c for c in mirados if not c.parecido]
     # Entran las que tienen un horario para ofrecer y, al final, las que no se pueden reservar por acá (lo dicen).
     en_orden = _los_que_mejor_quedan(sorted((c for c in mirados if c.en_franja or not c.se_puede_reservar),
                                             key=lambda c: _clave(b, c)))
@@ -784,6 +804,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
     with reservas.errores_de_la_base(), sesion() as s:
         fichas: dict[str, tuple] = {}
         opciones = [_opcion(s, b, c, elegidas[n - 1] if n else None, fichas) for n, c in enumerate(elegidas)]
+        los_parecidos = [_opcion(s, b, c, None, fichas) for c in parecidos]
         esperan: dict[str, _Candidato] = {}
         # Como anotar_espera: solo para días en los que se puede anotar (ni pasados ni más allá de lo que se reserva)...
         # ...y no si dijo que un día del medio no le sirve: la lista toma el rango entero y le ofrecería justo ese.
@@ -811,13 +832,15 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
             cuantos = "1 negocio que coincide" if len(esperan) == 1 else f"{len(esperan)} negocios que coinciden"
             avisos.append(f"Hay {cuantos} con lo pedido y tiene{'' if len(esperan) == 1 else 'n'} lista de espera: la "
                           "persona se puede anotar para que le avisen si se libera un turno.")
+    if parecidos:
+        avisos.append(HAY_PARECIDOS)
     if omitidos:
         cuantos = "1 negocio" if len(omitidos) == 1 else f"{len(omitidos)} negocios"
         avisos.append(f"No pudimos consultar la agenda de {cuantos} en este momento: no quiere decir que no haya "
                       "horarios. Probá de nuevo en unos minutos.")
     if any(not opcion.se_puede_reservar for opcion in opciones):
         avisos.append(NO_TOMA_SENAS)
-    if any(flujo.sujeto_a_confirmacion(c.negocio) for c in elegidas if c.en_franja):
+    if any(flujo.sujeto_a_confirmacion(c.negocio) for c in (*elegidas, *parecidos) if c.en_franja):
         avisos.append(SUJETO_A_CONFIRMACION)  # lo mismo que avisa ver_horarios de ese negocio
     if quedaron_afuera:
         avisos.append(HAY_MAS_NEGOCIOS)
@@ -835,7 +858,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
                             hora_desde=_hhmm(b.horas[0]) if a_medida and b.horas[0] > 0 else None,
                             hora_hasta=_hhmm(b.horas[1]) if a_medida and b.horas[1] < 24 * 60 else None,
                             dias=sorted(b.dias) if b.dias else None, sin_filtrar=b.dudoso, demo=b.pedido.demo),
-        opciones=opciones, sin_resultados=sin_resultados, sugerencias=sugerencias,
+        opciones=opciones, parecidos=los_parecidos, sin_resultados=sin_resultados, sugerencias=sugerencias,
         lista_de_espera=[ConListaDeEspera(negocio_id=c.negocio.id, nombre=limpiar(c.negocio.nombre),
                                           servicio_id=c.servicio.id, servicio=limpiar(c.servicio.nombre),
                                           barrio=listas.nombre_del_barrio(c.negocio.localidad, c.negocio.barrio),

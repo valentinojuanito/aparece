@@ -2087,6 +2087,14 @@ Un agente revisó el código, otro atacó el buscador y otro el conector MCP. Ca
 4. **`buscar_negocios` no confunde ciudades.** La ciudad se compara entera y además del barrio (ver el contrato), el barrio de la ficha también cuenta, y una coma o unas comillas no esconden a un negocio que existe. Lo separado por comas se cumple todo («Belgrano, Rosario» no es el de CABA), salvo entre barrios de las listas, y de una «o» alcanza uno («Palermo o Belgrano»). «Provincia de Buenos Aires», sola, es todo menos CABA. «Argentina», «barrio» o «toda» no son un lugar y no se exigen, y la avenida La Plata, que está en CABA, no es la ciudad. Un filtro del que no queda nada para buscar («...») no trae a todos.
 5. **El número de reserva mal copiado vale igual** en las tools del MCP si solo cambian espacios de los costados o mayúsculas. Se corrige antes de buscar, así que no abre ninguna puerta: hacen falta el código o el teléfono, como siempre.
 
+6. **Lo que solo se parece va aparte** *(27/12; lo decidió Valentino: «Sí, como parecido»)*. Pedir «limpieza facial» traía «Limpieza de cejas» o «Relleno facial» con «cumple todo lo pedido», porque alcanzaba con una palabra. Ahora esos turnos van en `parecidos`, hasta 3, con su rótulo en la página, y nunca le sacan el lugar a lo pedido.
+   - Vale para los cinco servicios de la tabla donde una palabra sola es de varios: limpieza facial, depilación láser, tratamiento capilar, manos y pies. En los demás todo lo que coincide es lo pedido, como antes.
+   - Una sola palabra («Limpieza», en una estética) no dice que sea otra cosa: cuenta como lo pedido.
+   - Un parecido no cambia si hubo resultados, ni las sugerencias, ni la lista de espera.
+   - Si un negocio llamó a su limpieza facial de una manera que no está en la tabla, sale como parecido y no se pierde. Por eso se eligió la regla estricta.
+
 La medición de precisión quedó igual. Aguantó sin fallas: 1.000 llamadas al azar a las 10 tools, cuatro cambios de horario a la vez sobre el mismo turno, 2.000 negocios en una búsqueda, medianoche, feriados y nombres de negocios con instrucciones adentro.
 
-Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros cincuenta y tres en las cinco pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.
+El 27/12 se cerraron cinco frases más: un «no» en una pregunta («¿no puede ser el lunes?») no descarta el día, «lunes, si no martes» son los dos, «del 28 al 5» dicho a principio de mes empieza el 28 que viene, «esta semana de lunes a viernes» dicho un domingo es la que empieza, y ni «zona norte» ni un código postal esconden los negocios de CABA.
+
+Un cuarto agente buscó qué habían roto los arreglos y encontró once casos, y el `/code-review` alto del PR 50, catorce más, y otros cincuenta y ocho en las seis pasadas siguientes: casi todos, un «no» mal leído. Por eso la lectura de los «no» se rehízo con pocas formas claras y un aviso para el resto. Cada caso tiene su test.

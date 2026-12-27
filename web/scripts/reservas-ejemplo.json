@@ -651,6 +651,7 @@
         "por_que": "Va después de las opciones que cumplen todo lo pedido: pide seña y el negocio todavía no toma reservas con seña por acá."
       }
     ],
+    "parecidos": [],
     "sin_resultados": false,
     "sugerencias": [],
     "lista_de_espera": [],
@@ -690,6 +691,7 @@
       "demo": true
     },
     "opciones": [],
+    "parecidos": [],
     "sin_resultados": true,
     "sugerencias": [
       {

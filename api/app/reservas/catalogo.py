@@ -126,7 +126,7 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 
 
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
-_NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrio|zona|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
+_NO_DICEN_DONDE = re.compile(r"\b(?:argentina|barrio|zona (?:norte|sur|este|oeste)|zona|cerca|toda|todo|ciudad|alrededores|cualquier|cualquiera|lado|parte|"
                              r"buenos aires)\b(?: (?:de|del)\b)?")
 _LA_AVENIDA = r"\b(?:avenida|avda|av|calle) la plata\b"  # está en CABA: no es la ciudad
 _LA_PROVINCIA = r"(?:provincia|pcia) (?:de )?buenos aires"
@@ -199,7 +199,9 @@ def _es_ahi(lugar: str, donde: str, negocio: Negocio) -> bool | None:
     lugar = " ".join(_NO_DICEN_DONDE.sub(" ", lugar).split())
     if negocio.barrio and apodos.get(lugar) == negocio.barrio:
         return True
-    palabras = [palabra for palabra in lugar.split() if len(palabra) > 2]
+    # «CABA 1414», «CABA, C1414ABC»: el código postal no achica.
+    palabras = [palabra for palabra in lugar.split() if len(palabra) > 2
+                and not ((nombra or palabra == lugar) and re.fullmatch(r"[a-z]?\d{4}(?:[a-z]{3})?", palabra))]
     if not palabras:
         return True if nombra else None
     # El lugar tal cual, o sus palabras enteras: «mar» no está en «Martín» ni «Mar del Plata» en «La Plata».

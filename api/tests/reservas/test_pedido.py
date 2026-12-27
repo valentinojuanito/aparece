@@ -588,3 +588,37 @@ def test_rangos_con_semana_con_o_y_con_hora(texto, esperados):
 def test_de_doce_a_tres_no_es_una_duracion():
     assert horas("corte el lunes 12-16 hs") == (h(12), h(16))
     assert horas("corte mañana 12-3 hs") == (h(12), h(15))
+
+
+@pytest.mark.parametrize("texto, esperados", [
+    ("corte ¿no puede ser el lunes?", _del(18, 18)), ("corte, no podría ser el lunes?", _del(18, 18)),
+    ("corte ¿por qué no el lunes?", _del(18, 18)), ("corte ¿no el lunes?", _del(18, 18)),
+    ("corte lunes, si no martes", _del(18, 19)), ("corte viernes, si no sábado", _del(15, 16)),
+    ("corte jueves o si no viernes", _del(14, 15)), ("corte mañana y si no el 20", _del(14, 14) + _del(20, 20)),
+])
+def test_preguntar_con_un_no_y_la_segunda_opcion(texto, esperados):
+    assert _que_dias(texto) == esperados and not leer(texto).dudoso and leer(texto).que in ("corte", "corte o")
+
+
+def test_una_pregunta_que_si_descarta():
+    leido = leer("corte ¿tienen algo que no sea el lunes?")
+    assert leido.dias and date(2027, 1, 18) not in leido.dias
+    assert date(2027, 1, 18) not in leer("corte ¿hay algo? el lunes no puedo").dias
+
+
+def test_del_28_al_5_dicho_a_principio_de_mes():
+    for texto in ("corte del 28 al 5", "corte entre el 28 y el 5", "corte desde el 28 hasta el 5"):
+        leido = pedido.leer(texto, date(2027, 1, 3))
+        assert (leido.desde, leido.hasta) == (date(2027, 1, 28), date(2027, 2, 5)), texto
+    # Ya empezado, es el que está corriendo.
+    leido = pedido.leer("corte del 28 al 5", date(2027, 1, 29))
+    assert (leido.desde, leido.hasta) == (date(2027, 1, 29), date(2027, 2, 5))
+
+
+@pytest.mark.parametrize("texto, desde, hasta", [
+    ("corte esta semana de lunes a viernes", 18, 22), ("corte esta semana entre semana", 18, 22),
+    ("corte esta semana hasta el viernes", 18, 22), ("corte esta semana", 17, 17),
+])
+def test_esta_semana_dicho_un_domingo(texto, desde, hasta):
+    leido = pedido.leer(texto, date(2027, 1, 17))
+    assert (leido.desde, leido.hasta) == (date(2027, 1, desde), date(2027, 1, hasta))

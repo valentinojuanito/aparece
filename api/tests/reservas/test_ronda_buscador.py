@@ -261,3 +261,39 @@ def test_si_la_agenda_de_afuera_se_corta_despues_no_se_pierde_lo_que_habia(red, 
     monkeypatch.setattr(buscador.flujo, "servicios_vinculados", lambda negocio_id: Todos())
     r = buscar()
     assert len(r.opciones) == 1 and r.omitidos == []
+
+
+# --- Lo que solo se parece va aparte ---
+
+
+def test_lo_que_solo_se_parece_va_aparte_y_rotulado(red):
+    with sesion() as s:
+        consultorio(s, "Las dos", rubro="estetica", servicios=(("Limpieza de cejas", 30, 9000, 0), ("Limpieza facial", 45, 30000, 0)))
+        consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza facial")
+    assert [(o.nombre, o.servicio.nombre, o.cumple_todo) for o in r.opciones] == [("Las dos", "Limpieza facial", True)]
+    assert {(o.nombre, o.servicio.nombre) for o in r.parecidos} == {("Las dos", "Limpieza de cejas"), ("Solo cejas", "Limpieza de cejas")}
+    assert all(not o.cumple_todo and o.por_que.startswith("Es un parecido") and o.horarios for o in r.parecidos)
+    assert buscador.HAY_PARECIDOS in r.avisos and not r.sin_resultados
+
+
+def test_con_solo_parecidos_no_hay_resultados_ni_sugerencias_de_ellos(red, monkeypatch):
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos("limpieza facial", precio_maximo=5000)
+    assert r.sin_resultados and r.opciones == r.parecidos == r.sugerencias == r.lista_de_espera == []
+    r = buscador.buscar_turnos("limpieza facial")
+    assert r.sin_resultados and len(r.parecidos) == 1 and r.sugerencias == r.lista_de_espera == []
+
+
+def test_un_negocio_con_parecidos_no_le_saca_el_lugar_a_uno_con_lo_pedido(red, monkeypatch):
+    monkeypatch.setattr(buscador, "TOPE_NEGOCIOS", 1)
+    with sesion() as s:
+        for n in range(4):
+            consultorio(s, f"Cejas {n}", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        consultorio(s, "La facial", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0),))
+        s.commit()
+    assert [o.nombre for o in buscador.buscar_turnos("limpieza facial").opciones] == ["La facial"]

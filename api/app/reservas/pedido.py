@@ -505,6 +505,8 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
     finde = [hoy, hoy] if hoy.weekday() == 6 else [sabado, sabado + timedelta(days=1)]
     lunes_que_viene = hoy + timedelta(days=7 - hoy.weekday())
 
+    # «esta semana de lunes a viernes», dicho un domingo: de esta ya no queda ninguno de esos días.
+    es_la_otra = hoy.weekday() >= 5 and ((solo and max(solo) < 5) or (rango is not None and rango[1] >= lunes_que_viene))
     semanas = False
 
     def una_semana(primero: date, ultimo: date) -> list[date]:
@@ -528,7 +530,8 @@ def _los_dias(texto: str, hoy: date, menos: frozenset[int] = frozenset(),
     sacar(r" (?:la |de la |para la )?(?:semana que viene|proxima semana|semana proxima|semana siguiente) ",
           lambda _: una_semana(lunes_que_viene, lunes_que_viene + timedelta(days=6)))
     sacar(r" (?:en |durante |para )?(?:esta|la) semana ",
-          lambda _: una_semana(hoy, hoy + timedelta(days=6 - hoy.weekday())))
+          lambda _: una_semana(lunes_que_viene, lunes_que_viene + timedelta(days=6)) if es_la_otra
+          else una_semana(hoy, hoy + timedelta(days=6 - hoy.weekday())))
     sacar(r" pasado manana ", lambda _: [hoy + timedelta(days=2)])
     # «hoy miércoles», «mañana jueves»: el nombre repite el día, no suma otro. Si no coincide, no se adivina cuál.
     sacar(rf" (?:para )?hoy ({_NOMBRE_DE_DIA}) ", lambda e: [hoy] if _DIAS[e.group(1)] == hoy.weekday() else None)
@@ -616,6 +619,11 @@ def _de_una_fecha_a_otra(encontrado: re.Match, hoy: date) -> list[date] | None:
     ultimo = _fecha(hoy, int(dia_b), del_final or del_comienzo)  # el que no pasó: el comienzo puede ser de hace unos días
     if ultimo is None:
         return None
+    if not del_comienzo and not del_final and int(dia_a) > max(int(dia_b), hoy.day):
+        # «del 28 al 5», dicho el 3: empieza el 28 que viene, no el que pasó.
+        primero = _fecha(hoy, int(dia_a))
+        ultimo = primero and _fecha(primero, int(dia_b))
+        return _de_corrido(primero, ultimo) if ultimo else None
     mes = del_comienzo or (ultimo.month if int(dia_a) <= int(dia_b) else (ultimo.month - 2) % 12 + 1)
     anio = ultimo.year if mes <= ultimo.month else ultimo.year - 1
     if not 1 <= mes <= 12 or not _existe(anio, mes, int(dia_a)):
@@ -728,7 +736,7 @@ def _los_no(texto: str, hoy: date) -> tuple[str, _Nos]:
         return f" {antes or ''} "
 
     texto = re.sub(r" no (?:me sirven?|podria|puede ser) ", " no puedo ", texto)
-    texto = re.sub(r" si no (?=(?:puede ser |se puede )?(?:el|la|los|hoy|manana|a)\b)", " o ", texto).replace(" sino ", f" {_CORTE} ")
+    texto = re.sub(rf" (?:[oy] )?si no (?=(?:puede ser |se puede )?(?:el|la|los|hoy|pasado|manana|a|(?:{_NOMBRE_DE_DIA})s?|\d+)\b)", " o ", texto).replace(" sino ", f" {_CORTE} ")
     for patron, en_su_lugar in _AL_REVES:
         texto = patron.sub(lambda e, x=en_su_lugar: e.group(0) if de_un_dia_solo(e) else x, texto)
     dudoso = _UN_NO_ENTRE_DOS.search(texto) is not None or " si no puedo " in texto
@@ -953,6 +961,12 @@ def _que_no_quede_un_lugar(texto: str) -> None:
 _SEPARA = re.compile(r"\||\d{1,3}(?:\.\d{3})+(?!\d)|\d{1,2}[:.]\d{2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?|[a-z]+|\d+")
 
 
+# «¿no puede ser el lunes?», «¿por qué no el lunes?»: pide el lunes. «¿tienen algo que no sea el lunes?» sí lo descarta.
+_UNA_PREGUNTA_CON_NO = re.compile(
+    rf"((?:^|[¿,;.!\n])\s*(?:y |o )?(?:(?:por ?que )?no (?:puede|podria|podra) ser|por ?que no|no(?= (?:(?:el|la|los|para) )*(?:{_NOMBRE_DE_DIA}|hoy|manana)\b))"
+    r"|\bno (?:puede|podria|podra) ser)(?=[^¿?,;!\n]*\?)")
+
+
 def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     """Separa zona, días y horas de un pedido escrito de corrido. Rechazo si no es un pedido que se pueda buscar.
 
@@ -967,6 +981,7 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     # «18-20 hs», «18:00-20:00»: de una hora a la otra.
     crudo = _HORAS_CON_GUION.sub(_con_guion, crudo)
     crudo = re.sub(r"\bno ?\?", "?", crudo)  # «¿tienen mañana, no?»: es para confirmar
+    crudo = _UNA_PREGUNTA_CON_NO.sub(", ", crudo)
     # Los cortes de la frase sirven para leer los «no»; después se sacan. «p. m.» y «10.30» no son cortes.
     con_cortes = re.sub(r"[,;?!¿¡\n]+|\.(?= [a-z]{2,}|\s*$)", f" {_CORTE} ", crudo.replace(_CORTE, " "))
     con_cortes = _SEPARA.findall(re.sub(r"(\d)(hs|horas|hrs|h)\b", r"\1 hs", con_cortes))
