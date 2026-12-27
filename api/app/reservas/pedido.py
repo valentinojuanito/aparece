@@ -399,9 +399,12 @@ _OTROS_NOMBRES_DE_BARRIOS = {
 
 
 def es_de_afuera(nombre: str) -> bool:
-    """¿Es una ciudad de afuera de las listas? Sin las que también son una calle («Santa Fe», «Corrientes»)."""
-    return nombre in ("gba", "gran buenos aires", "conurbano") \
-        or (nombre in _LUGARES_DE_AFUERA and nombre not in _AFUERA_O_UN_NOMBRE)
+    """¿Es una ciudad de afuera de las listas?"""
+    return nombre in ("gba", "gran buenos aires", "conurbano") or nombre in _LUGARES_DE_AFUERA
+
+
+def es_de_otra_provincia(nombre: str) -> bool:
+    return nombre in _DE_OTRA_PROVINCIA
 
 
 def es_un_barrio(nombre: str) -> bool:
@@ -441,7 +444,9 @@ _LUGARES_DE_AFUERA = tuple(sorted((
     "escobar", "caseros", "berisso", "ensenada", "berazategui", "ezeiza", "canning", "zarate", "campana", "lujan",
     "chascomus", "magdalena", "brandsen", "montevideo"), key=len, reverse=True))
 
-
+_DE_OTRA_PROVINCIA = frozenset((
+    "rosario", "cordoba capital", "cordoba", "mendoza", "tucuman", "salta", "jujuy", "neuquen", "bariloche", "ushuaia", "posadas",
+    "corrientes", "resistencia", "parana", "santa fe", "montevideo"))
 # Los de esa lista que también son un nombre, un apellido o una calle («con Pilar», «color moreno», «por Santa Fe y
 # Callao»): valen como lugar con «en», «por», «zona»… delante, o sueltos al final del pedido («dentista rosario»).
 _AFUERA_O_UN_NOMBRE = frozenset(("pilar", "moreno", "martinez", "merlo", "lujan", "campana", "magdalena", "escobar",

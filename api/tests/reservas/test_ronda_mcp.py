@@ -70,14 +70,19 @@ def test_la_avenida_la_plata_no_es_la_ciudad(base):
 
 
 @pytest.mark.parametrize("zona, esperados", [
-    ("Mar del Plata", ["mdq"]), ("Mar del Plata, Provincia de Buenos Aires", ["mdq"]), ("Centro, Mar del Plata", []),
+    ("Mar del Plata", ["mdq"]), ("Mar del Plata, Provincia de Buenos Aires", ["mdq"]), ("Centro, Mar del Plata", ["mdq"]),
     ("Pinamar, provincia de Buenos Aires", ["pinamar"]), ("Pinamar, Buenos Aires", ["pinamar"]),
     ("Provincia de Buenos Aires", ["mdq", "pinamar", "platense"]), ("Belgrano, Rosario", []),
     ("Las Cañitas, CABA", ["palermo"]), ("Palermo Hollywood, CABA", ["palermo"]), ("Barrio Chino, CABA", ["belgrano"]),
     ("La Plata, Provincia de Buenos Aires", ["platense"]), ("Belgrano o La Plata", ["belgrano", "platense"]),
     ("CABA, Pinamar", ["belgrano", "palermo", "pinamar"]), ("CABA, GBA", ["belgrano", "palermo"]), ("CABA, Gran Buenos Aires", ["belgrano", "palermo"]),
     ("Belgrano, Pinamar", []), ("Barrio Norte", []), ("Belg", []), ("CABA, zona norte", ["belgrano", "palermo"]), ("CABA 1414", ["belgrano", "palermo"]), ("Palermo, C1414ABC, CABA", ["palermo"]),
-    ("CABA, La Plata", ["belgrano", "palermo", "platense"]), ("Palermo, Belgrano o alrededores", ["belgrano", "palermo"]),
+    ("CABA, La Plata", ["belgrano", "palermo", "platense"]),
+    ("todos los barrios de CABA", ["belgrano", "palermo"]), ("cualquier lugar de CABA", ["belgrano", "palermo"]), ("CABA - todas las zonas", ["belgrano", "palermo"]),
+    ("CABA (todos los barrios)", ["belgrano", "palermo"]), ("por CABA", ["belgrano", "palermo"]), ("cerca del bosque, La Plata", ["platense"]), ("Centro, La Plata", []), ("centro de CABA", ["belgrano", "palermo"]), ("Belgrano R, CABA", ["belgrano"]), ("San Martín, La Plata", ["platense"]),
+    ("CABA, Rosario", ["belgrano", "palermo"]), ("CABA, Martínez", ["belgrano", "palermo"]), ("Belgrano CABA, Palermo CABA", ["belgrano", "palermo"]),
+    ("La Plata, Pcia. de Buenos Aires", ["platense"]), ("La Plata, Prov. de Buenos Aires", ["platense"]), ("Pcia. de Bs. As.", ["mdq", "pinamar", "platense"]),
+    ("Belgrano CABA o La Plata", ["belgrano", "platense"]), ("Recoleta, CABA", []), ("Belgrano, La Plata", []), ("La Plata, Rosario", ["platense"]), ("Palermo, Belgrano o alrededores", ["belgrano", "palermo"]),
     ("Belgrano, Provincia de Buenos Aires", []), ("Palermo, Belgrano y Recoleta, CABA", ["belgrano", "palermo"]),
 ])
 def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):
@@ -89,6 +94,17 @@ def test_la_zona_no_mezcla_ciudades_ni_esconde_otras(base, zona, esperados):
         A.negocio(s, "Cinco", zona="CABA", localidad="caba", barrio="belgrano", id="belgrano")
         s.commit()
     assert sorted(negocios(zona=zona)) == esperados
+
+
+def test_la_provincia_de_buenos_aires_no_trae_otras_provincias_ni_la_ciudad(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Rosario", id="rosario")
+        A.negocio(s, "Dos", zona="Palermo", direccion="Av. Santa Fe 3500", id="palermo")
+        A.negocio(s, "Tres", zona="Pinamar", direccion="Av. Bunge 100", id="pinamar")
+        A.negocio(s, "Cuatro", zona="Gonnet", localidad="la-plata", barrio="gonnet", id="gonnet")
+        s.commit()
+    assert sorted(negocios(zona="Provincia de Buenos Aires")) == ["gonnet", "pinamar"]
+    assert negocios(zona="Rosario, Santa Fe") == ["rosario"]  # «Av. Santa Fe 3500» es una calle
 
 
 def test_un_texto_con_solo_signos_no_trae_a_todos(base):

@@ -70,7 +70,8 @@ class ServicioConocido:
     # tiene que decir el nombre para ser justo lo pedido: todas las palabras de alguno de estos grupos. Lo que coincide
     # y no llega es un parecido: se muestra aparte y con su rótulo. Vacío: todo lo que coincide es lo pedido.
     lo_justo: tuple[tuple[str, ...], ...] = ()
-    otra_cosa: tuple[str, ...] = ()  # al revés: con una de estas palabras en el nombre, es un parecido
+    otra_cosa: tuple[str, ...] = ()  # al revés: con una de estas palabras en el nombre, es un parecido...
+    salvo: tuple[str, ...] = ()  # ...salvo que también diga una de estas («Esmaltado de manos y pies»)
 
 
 # La tabla de sinónimos. Chica a propósito: lo que no está acá se busca por las palabras del nombre del servicio. Las
@@ -107,7 +108,8 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("depilacion-laser", "estetica",
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
                      # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
-                     otra_cosa=("tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne")),
+                     otra_cosa=("tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne"),
+                     salvo=("depil", "definitiv")),
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
     ServicioConocido("cejas", "estetica", ("perfilado de cejas", "lifting de cejas", "laminado de cejas", "cejas"),
@@ -124,7 +126,9 @@ SERVICIOS_CONOCIDOS = (
                      ("manicur", "unas", "esmaltado", "semipermanente", "kapping", "capping", "manos"),
                      tambien=("peluqueria",),
                      lo_justo=(("manicur",), ("unas",), ("esmaltado",), ("semipermanente",), ("kapping",), ("capping",),
-                               ("belleza", "manos"), ("manos", "pies"), ("spa", "manos"))),
+                               ("belleza", "manos"), ("manos", "pies"), ("spa", "manos"), ("semi", "manos")),
+                     otra_cosa=("pies", "pedicur", "maquillaje", "delineado", "micropigment", "cejas", "pestanas", "labios"),
+                     salvo=("manos", "manicur")),
     ServicioConocido("pies", "estetica",
                      ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
                       "belleza de pies"),
@@ -208,6 +212,7 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
+_CUANTO = frozenset(("min", "mins", "minuto", "minutos", "h", "hs", "hora", "horas", "x", "sesion", "sesiones"))  # lo que dura
 
 
 def normal(texto: str | None) -> str:
@@ -272,17 +277,20 @@ class Pedido:
         def dice(palabra: str) -> bool:
             return re.search(rf"\b{re.escape(palabra)}", nombre) is not None
 
-        if self.dichas and all(map(dice, self.dichas)):
-            return False  # se llama como lo pidió
-        pedida = [raiz for raiz in self.conocido.otra_cosa if any(p.startswith(raiz) for p in self.dichas)]
-        if pedida:  # «borrar tatuajes con láser»: lo que se parece es la depilación
+        # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos».
+        if len(self.dichas) > 1 and all(map(dice, self.dichas)):
+            return False
+        # «Depilación láser, tengo tatuajes» pide la depilación; «borrar tatuajes con láser», no.
+        pedida = [] if any(p.startswith(self.conocido.salvo) for p in self.dichas) else \
+            [raiz for raiz in self.conocido.otra_cosa if any(p.startswith(raiz) for p in self.dichas)]
+        if pedida and not self.conocido.lo_justo:  # lo que se parece, entonces, es la depilación
             return not any(map(dice, pedida))
-        if any(map(dice, self.conocido.otra_cosa)):
+        if any(dice(raiz) for raiz in self.conocido.otra_cosa if raiz not in pedida) and not any(map(dice, self.conocido.salvo)):
             return True
         if not self.conocido.lo_justo:
             return False
-        # Una sola palabra («Limpieza», en una estética) no dice que sea otra cosa.
-        solo_eso = len([p for p in nombre.split() if p not in _SUELTAS]) == 1
+        # Una sola palabra («Limpieza», «Limpieza 60 min», en una estética) no dice que sea otra cosa.
+        solo_eso = len([p for p in _PALABRA.findall(nombre) if p not in _SUELTAS and p not in _CUANTO and p.isalpha()]) == 1
         return not solo_eso and not any(all(map(dice, grupo)) for grupo in self.conocido.lo_justo)
 
 
