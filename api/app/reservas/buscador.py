@@ -31,7 +31,7 @@ from ..db import sesion
 from . import catalogo, categorias, disponibilidad, ficha, listas, politica, reservas
 from . import pedido as pedido_escrito
 from .agendas import flujo, fuentes
-from .agendas.base import AgendaCaida
+from .agendas.base import AgendaCaida, AgendaSinPermiso
 from .disponibilidad import (
     AVISO_DEMO, DIAS_SEMANA, DatoInvalido, Horario, HorarioLibre, _dia, publicar_horario,
 )
@@ -446,7 +446,7 @@ def _turno_del_dia(b: _Busqueda, negocio_id: str) -> str:
 def _por_negocio(b: _Busqueda, candidatos: list[_Candidato], tope: int) -> tuple[list[list[_Candidato]], bool]:
     """Los candidatos agrupados por negocio (hasta SERVICIOS_QUE_SE_MIRAN de cada uno: primero lo pedido y,
     de eso, lo que se puede reservar, en el orden del negocio), los «tope» primeros: antes los que tienen lo pedido que
-    los que solo tienen un parecido, y de esos los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron negocios afuera."""
+    los que solo tienen un parecido, y de esos los más cercanos si hay ubicación; si no, por la rotación del día. Y si quedaron afuera negocios con lo pedido."""
     grupos: dict[str, list[_Candidato]] = {}
     for candidato in candidatos:
         grupos.setdefault(candidato.negocio.id, []).append(candidato)
@@ -454,7 +454,7 @@ def _por_negocio(b: _Busqueda, candidatos: list[_Candidato], tope: int) -> tuple
                    for grupo in grupos.values()]
     en_orden = sorted(de_cada_uno, key=lambda g: (g[0].parecido, g[0].distancia if g[0].distancia is not None else 0,
                                                       _turno_del_dia(b, g[0].negocio.id)))
-    return en_orden[:tope], len(en_orden) > tope
+    return en_orden[:tope], sum(not grupo[0].parecido for grupo in en_orden) > tope
 
 
 def _los_que_mejor_quedan(en_orden: list[_Candidato]) -> list[_Candidato]:
@@ -481,7 +481,7 @@ def _horarios(c: _Candidato, desde: date, hasta: date, momento: datetime) -> lis
     """
     mirada = flujo.mirar(c.negocio, c.servicio, desde, hasta, ahora=momento)
     if mirada.falla:
-        raise AgendaCaida(mirada.falla)
+        raise (AgendaSinPermiso if mirada.sin_permiso else AgendaCaida)(mirada.falla)
     libres = fuentes.la("propia").horarios_libres(c.negocio, c.servicio, desde, hasta, conexion=None, ahora=momento)
     primeros: dict[datetime, Horario] = {}
     for horario in mirada.filtrar(libres):
@@ -526,8 +526,11 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                                               if h.inicio.astimezone(ZONA_HORARIA).date() in b.dias]
                     candidato.en_franja = _en_franja(candidato.horarios, b.horas)
                     con_lugar += bool(candidato.en_franja)
-        except AgendaCaida:
-            if omitidos is not None:
+        except AgendaCaida as error:
+            if vistos and vistos[-1].parecido and not isinstance(error, AgendaSinPermiso):
+                mirados += vistos[:-1]  # lo pedido ya se leyó (los parecidos van últimos): quedan afuera solo ellos
+                continue
+            if omitidos is not None and not grupo[0].parecido:  # el que solo tiene un parecido no ofrece lo pedido
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
             continue
         mirados += vistos

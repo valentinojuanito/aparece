@@ -3,8 +3,11 @@
 El reloj está quieto el domingo 13/12/2026 a las 20:00 (la fixture «red» de test_buscador.py).
 """
 
+import pytest
+
 from app.db import sesion
 from app.reservas import buscador
+from app.reservas.agendas.base import AgendaCaida, AgendaSinPermiso
 from app.reservas.modelos import Servicio
 
 from .ayudas import JUE
@@ -164,3 +167,31 @@ def test_un_negocio_con_parecidos_no_le_saca_el_lugar_a_uno_con_lo_pedido(red, m
         consultorio(s, "La facial", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0),))
         s.commit()
     assert [o.nombre for o in buscador.buscar_turnos("limpieza facial").opciones] == ["La facial"]
+
+
+@pytest.mark.parametrize("error, quedan", [(AgendaCaida, ["Limpieza facial"]), (AgendaSinPermiso, [])])
+def test_un_parecido_que_no_contesta_no_tapa_lo_pedido_pero_sin_permiso_no_se_ofrece_nada(red, monkeypatch, error, quedan):
+    with sesion() as s:
+        consultorio(s, "Las dos", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        s.commit()
+    horarios = buscador._horarios
+
+    def se_corta(candidato, *cuando):
+        if candidato.parecido:
+            raise error("no contesta")
+        return horarios(candidato, *cuando)
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert [o.servicio.nombre for o in r.opciones] == quedan and r.parecidos == []
+    assert [n.nombre for n in r.omitidos] == ([] if quedan else ["Las dos"])
+
+
+def test_no_dice_que_hay_mas_negocios_si_los_que_faltan_solo_tienen_un_parecido(red, monkeypatch):
+    monkeypatch.setattr(buscador, "TOPE_NEGOCIOS", 1)
+    with sesion() as s:
+        consultorio(s, "La facial", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0),))
+        consultorio(s, "Solo cejas", rubro="estetica", servicios=(("Limpieza de cejas", 30, 8000, 0),))
+        s.commit()
+    assert not buscador.buscar_turnos("limpieza facial").hay_mas

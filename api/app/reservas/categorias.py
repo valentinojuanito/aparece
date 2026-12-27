@@ -287,12 +287,13 @@ class Pedido:
         # Se llama como lo pidió. Una palabra sola no alcanza: «hacerme las manos» no es un «Masaje de manos».
         if len(self.dichas) > 1 and all(map(dice, self.dichas)):
             return False
-        for otras, salvo in self.conocido.otra_cosa:
-            # «Depilación láser, tengo tatuajes» pide la depilación; «borrar tatuajes con láser», no.
-            la_pidio = any(p.startswith(otras) for p in self.dichas) and not any(p.startswith(salvo) for p in self.dichas)
-            la_dice = any(map(dice, otras))
-            if la_pidio != la_dice and (la_pidio or not any(map(dice, salvo))):
-                return True
+        # «Depilación láser, tengo tatuajes» pide la depilación; «borrar tatuajes con láser», no.
+        pedidas = [raiz for otras, salvo in self.conocido.otra_cosa for raiz in otras
+                   if any(p.startswith(otras) for p in self.dichas) and not any(p.startswith(salvo) for p in self.dichas)]
+        if pedidas and not any(map(dice, pedidas)):  # de «manchas y cicatrices», alcanza con una
+            return True
+        if not pedidas and any(any(map(dice, otras)) and not any(map(dice, salvo)) for otras, salvo in self.conocido.otra_cosa):
+            return True
         if not self.conocido.lo_justo:
             return False
         # Una sola palabra («Limpieza», «Limpieza premium 60 min», en una estética) no dice que sea otra cosa.

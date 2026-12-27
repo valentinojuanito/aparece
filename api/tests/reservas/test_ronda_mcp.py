@@ -120,7 +120,8 @@ def test_un_lugar_adentro_de_otro_y_una_calle_con_nombre_de_ciudad(base):
     for zona, esperados in (("Centro de Pinamar", ["carilo", "pinamar"]), ("Centro de Rosario", ["rosario"]), ("Centro de Mar del Plata", []),
                             ("San Carlos de Bariloche", []), ("Belgrano Córdoba", []), ("Cariló, Pinamar", ["carilo"]),
                             ("Santa Fe, CABA", ["belgrano"]), ("Santa Fe CABA", ["belgrano"]), ("Rosario o CABA", ["belgrano", "rosario"]),
-                            ("CABA, Rosario", ["belgrano", "rosario"]), ("Moreno, La Plata", ["centro-lp"])):
+                            ("CABA, Rosario", ["belgrano", "rosario"]), ("Moreno, La Plata", ["centro-lp"]), ("en Belgrano, CABA", ["belgrano"]), ("en Palermo, CABA", []),
+                            ("el centro de La Plata", ["centro-lp"]), ("dentro de La Boca, CABA", []), ("en City Bell, La Plata", [])):
         assert sorted(negocios(zona=zona)) == esperados, zona
 
 

@@ -206,7 +206,7 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("depilación láser, tengo tatuajes", ("Depilación láser", "Láser axilas"), ("Borrado de tatuajes con láser",)),
     ("uñas semipermanentes de pies", ("Esmaltado de pies", "Uñas de los pies", "Pedicura con esmaltado semipermanente"), ("Esmaltado de manos", "Kapping")), ("hacerme las uñas y pestañas", ("Uñas esculpidas",), ()),
     ("limpieza de cutis", ("Limpieza 60 min", "Facial 60'", "Limpieza x3 sesiones", "Higiene de cutis", "Limpieza premium", "Limpieza de piel", "Limpieza con punta de diamante"), ("Limpieza de cejas 60 min",)),
-    ("borrar tatuajes con láser", ("Borrado de tatuaje con láser",), ("Depilación láser",)),
+    ("láser para manchas y cicatrices", ("Láser para manchas",), ("Depilación láser",)), ("borrar tatuajes con láser", ("Borrado de tatuaje con láser",), ("Depilación láser",)),
     ("láser para tatuajes", ("Láser para borrar tatuajes",), ()), ("limpieza facial con espátula", ("Limpieza facial",), ()),
     ("pedicura", ("Pedicuría", "Belleza de pies", "Semipermanente pies", "Esmaltado de pies", "Manos y pies"), ("Masaje de pies",)),
     ("pestañas", ("Lifting de pestañas", "Extensiones de pestañas"), ()),

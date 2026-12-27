@@ -132,6 +132,7 @@ _EL_CENTRO = r"\bcentro\b(?: de\b)?"
 # «Cariló, Pinamar»: el primero queda adentro del segundo, no son dos lugares para elegir.
 _ADENTRO_DE = {"carilo": "pinamar", "olivos": "vicente lopez", "martinez": "san isidro", "banfield": "lomas de zamora",
                "ramos mejia": "la matanza", "san justo": "la matanza", "haedo": "moron", "canning": "ezeiza"}
+_ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
 _LA_AVENIDA = r"\b(?:avenida|avda|av|calle) la plata\b"  # está en CABA: no es la ciudad
 _LA_PROVINCIA = r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b"
 
@@ -201,6 +202,8 @@ def _sin_la_ciudad(lugar: str) -> str:
     if pedido.es_un_barrio(lugar):
         return lugar  # «barrio chino», «barrio norte»: ahí «barrio» es parte del nombre
     palabras = _NO_DICEN_DONDE.sub(" ", lugar).split()
+    while len(palabras) > 1 and palabras[0] in _ANTES_DEL_LUGAR and not pedido.es_un_barrio(" ".join(palabras)):
+        palabras = palabras[1:]  # «en Palermo», «el centro»; «La Boca» es así
     # «Belgrano R», «Palermo Viejo»: es ese barrio. «Belgrano 1500» es la avenida.
     for n in range(len(palabras) - 1, 0, -1):
         if pedido.es_un_barrio(" ".join(palabras[:n])) and not palabras[n].isdigit() \
