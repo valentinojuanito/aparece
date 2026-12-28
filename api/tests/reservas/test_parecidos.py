@@ -391,3 +391,21 @@ def test_los_parecidos_sin_vincular_tampoco_gastan_el_tope(red, monkeypatch):
     _con_agenda_de_afuera(monkeypatch, [neg.servicios[5]])
     r = buscador.buscar_turnos("limpieza facial")
     assert [o.servicio.id for o in r.parecidos] == [neg.servicios[5]] and r.opciones == r.omitidos == []
+
+
+def test_el_que_perdio_el_permiso_tampoco_sale_en_las_sugerencias(red, monkeypatch):
+    """Aunque los horarios de su otro servicio sigan en la caché."""
+    with sesion() as s:
+        consultorio(s, "Las tres", rubro="estetica", servicios=(("Limpieza facial", 45, 3000, 0), ("Limpieza facial premium", 45, 90000, 0),
+                                                                ("Limpieza de cejas", 30, 3000, 0)))
+        s.commit()
+    horarios = buscador._horarios
+
+    def mirar(candidato, *cuando):
+        if candidato.parecido:
+            raise AgendaSinPermiso("sin permiso")
+        return horarios(candidato, *cuando) if "premium" in candidato.servicio.nombre else []
+
+    monkeypatch.setattr(buscador, "_horarios", mirar)
+    r = buscador.buscar_turnos("limpieza facial", precio_maximo=5000)
+    assert [n.nombre for n in r.omitidos] == ["Las tres"] and r.sugerencias == r.opciones == r.parecidos == []

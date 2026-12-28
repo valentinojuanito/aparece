@@ -220,6 +220,7 @@ class _Busqueda:
     horas: tuple[int, int] | None = None  # minutos del día [desde, hasta): la franja o lo que dijo el texto
     horas_del_texto: bool = False  # la hora salió de «que», no del campo «franja»
     dias: frozenset[date] | None = None  # días salteados que nombró el texto: solo esos
+    sin_estos: frozenset[str] = frozenset()  # negocios que ya no dan permiso para ver su agenda: ni se sugieren
 
     @property
     def a_que_hora(self) -> str:
@@ -427,7 +428,7 @@ def _candidatos(s, b: _Busqueda, *, lugares=None, radio: float | None = None, ma
         consulta = consulta.where(or_(Servicio.precio.is_(None), Servicio.precio <= b.precio_maximo))
     candidatos = []
     for servicio, negocio in s.execute(consulta.order_by(Servicio.negocio_id, Servicio.orden, Servicio.id)):
-        if not b.pedido.le_sirve(servicio.nombre):
+        if negocio.id in b.sin_estos or not b.pedido.le_sirve(servicio.nombre):
             continue
         parecido = b.pedido.es_un_parecido(servicio.nombre)
         if parecido and not parecidos:
@@ -824,9 +825,10 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
     # al mirarlo se descubra que el negocio ya no da permiso para ver su agenda: ahí no se ofrece nada suyo.
     con_lugar, sin_permiso = _mirar_parecidos(b, grupos, mirados, omitidos)
     parecidos = _los_que_mejor_quedan(sorted(con_lugar, key=lambda c: _clave(b, c)))[:PARECIDOS_QUE_SE_MUESTRAN]
-    if perdidos := {c.negocio.id: c.negocio for c in mirados if c.negocio.id in sin_permiso}:
-        omitidos.update(perdidos)
-        mirados = [c for c in mirados if c.negocio.id not in perdidos]
+    if sin_permiso:
+        b = replace(b, sin_estos=frozenset(sin_permiso))
+        omitidos.update({c.negocio.id: c.negocio for c in mirados if c.negocio.id in sin_permiso})
+        mirados = [c for c in mirados if c.negocio.id not in sin_permiso]
         en_orden, sin_resultados, sugerencias = lo_que_queda()
     elegidas = en_orden[:b.limite]
 

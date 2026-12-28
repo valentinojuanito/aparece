@@ -224,11 +224,16 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
 # Para decidir si un nombre es seguro otro servicio (Pedido.es_un_parecido).
-_NOMBRE_EN_PARTES = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
+_NOMBRE_EN_PARTES = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas|incluye|con(?! laser))\b")  # «con láser» dice cómo
 _NO_CUENTAN = frozenset(("de", "del", "la", "las", "el", "los", "en", "para", "min", "minutos", "hs", "h", "x"))
 _NO_DICEN_QUE_ES = ("profund", "premium", "complet", "express", "basic", "definitiv", "eliminacion", "borrado", "remocion",
                     "tratamiento", "sesion", "perfilado", "laminado", "extension", "diseno", "belleza", "arreglo")
-_DEL_CUERPO = ("pierna", "brazo", "cuello", "espalda", "cabeza", "craneal", "facial", "cara", "rostro", "manos", "pies", "corporal")
+_DEL_CUERPO = ("pierna", "brazo", "cuello", "espalda", "cabeza", "craneal", "cara", "rostro", "manos", "pies", "corporal")
+# Otra manera de nombrar lo mismo: quien dice «limpieza de cara y cuerpo» nombró «Limpieza corporal».
+_TAMBIEN_LO_NOMBRA = {"cuerpo": "corporal", "pelo": "capilar", "cabello": "capilar", "diente": "dental", "dientes": "dental",
+                      "boca": "dental", "manicura": "unas", "pedicura": "pies", "mano": "manos", "maquillarme": "maquillaje",
+                      "masajear": "masaje", "tattoo": "tatuaje", "tattoos": "tatuaje", "tatoo": "tatuaje", "trasplantar": "trasplante",
+                      "injertar": "injerto", "reflexologia": "reflexolog", "granitos": "acne", "arana": "varic", "aranitas": "varic"}
 _DE_REGALO = re.compile(r"\b(?:incluid|regalo|gratis|cortesia|sin cargo|opcional)")
 
 
@@ -296,7 +301,8 @@ class Pedido:
                        for raiz in raices)  # «^facial»: arranca así
 
         def nombro(raices: tuple[str, ...]) -> bool:
-            return any(palabra.startswith(raices) or f"{palabra}s" in raices for palabra in self.dichas)  # «pie», «ceja»
+            return any(palabra.startswith(raices) or f"{palabra}s" in raices or _TAMBIEN_LO_NOMBRA.get(palabra) in raices
+                       for palabra in self.dichas)  # «pie», «ceja»
 
         otras = tuple(raiz for otras, lo_pedido, si_dijo in self.conocido.otra_cosa
                       if not dice(texto, lo_pedido) and not nombro(otras) and (not si_dijo or nombro(si_dijo)) for raiz in otras)
@@ -306,13 +312,16 @@ class Pedido:
         # «Masaje facial», «Limpieza de cejas», «Láser (tatuajes)». Con cualquier otra palabra antes («Láser axilas sin
         # manchas», «Limpieza no incluye cejas», «Spa de manos masaje», «Peeling y masaje facial») ya es una duda.
         no_alcanzan = (*self.conocido.en_el_nombre, *_NO_DICEN_QUE_ES)
+        con_el_lugar = False
         for n, parte in enumerate(_NOMBRE_EN_PARTES.split(texto)):
             palabras = [p for p in _PALABRA.findall(parte) if p not in _NO_CUENTAN and not p[0].isdigit()]
             primera = next((p for p in palabras if p.startswith(otras) or not p.startswith(no_alcanzan)), None)
             if primera is not None and primera.startswith(otras):
+                con_el_lugar = any(p.startswith((*_DEL_CUERPO, "facial")) for p in palabras)
                 continue
-            # Lo que sigue tampoco puede traer algo que no se conoce: «Masaje de manos y pies» sí, «Masaje y peeling facial» no.
-            if n == 0 or not all(p.startswith((*otras, *no_alcanzan, *_DEL_CUERPO)) for p in palabras):
+            # Lo que sigue solo puede decir otra parte del cuerpo: «Masaje de manos y pies» es un masaje; «Masaje y pies» y
+            # «Masaje y peeling facial», quizá los dos.
+            if n == 0 or not con_el_lugar or not all(p.startswith(_DEL_CUERPO) for p in palabras):
                 return False
         return True
 
