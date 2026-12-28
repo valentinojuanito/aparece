@@ -358,3 +358,11 @@ def test_si_al_mirar_un_parecido_se_pierde_el_permiso_no_queda_nada_de_ese_negoc
     r = buscador.buscar_turnos("limpieza facial")
     assert [n.nombre for n in r.omitidos] == ["Las dos"]
     assert r.opciones == r.parecidos == r.sugerencias == r.lista_de_espera == []
+
+
+def test_el_que_pide_una_sena_que_no_se_puede_cobrar_se_muestra_aunque_los_otros_no_tengan_lugar(red):
+    with sesion() as s:
+        consultorio(s, "Cinco", servicios=(("Limpieza con seña", 30, 9000, 3000), *((f"Limpieza {n}", 700, 1000, 0) for n in range(5))))
+        s.commit()
+    r = buscar()
+    assert [(o.servicio.nombre, o.se_puede_reservar) for o in r.opciones] == [("Limpieza con seña", False)]

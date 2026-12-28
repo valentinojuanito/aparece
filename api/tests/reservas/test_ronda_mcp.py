@@ -405,3 +405,18 @@ def test_la_zona_se_lee_una_vez_por_busqueda_y_no_una_por_negocio(base, monkeypa
     catalogo._los_lugares.cache_clear()
     negocios(zona="Palermo Hollywood y una cuadra, CABA")
     assert len(veces) == 1
+
+
+def test_una_ciudad_que_se_llama_como_un_barrio_no_trae_el_barrio(base):
+    with sesion() as s:
+        for barrio in ("flores", "parque-chacabuco", "san-nicolas"):
+            A.negocio(s, "Uno", zona="CABA", localidad="caba", barrio=barrio, id=barrio)
+        A.negocio(s, "Dos", zona="Las Flores, Buenos Aires", id="las-flores")
+        s.commit()
+    assert negocios(zona="Las Flores") == negocios(zona="en Las Flores, Buenos Aires") == ["las-flores"]
+    assert negocios(zona="Chacabuco, Buenos Aires") == negocios(zona="San Nicolás, Buenos Aires") == []
+    for zona in ("Flores, CABA", "en el barrio de Flores, CABA", "los alrededores de Flores, CABA"):
+        assert negocios(zona=zona) == ["flores"], zona
+    assert sorted(negocios(zona="los alrededores de Flores")) == ["flores", "las-flores"]
+    assert negocios(zona="Chacabuco, CABA") == negocios(zona="Parque Chacabuco") == ["parque-chacabuco"]
+    assert negocios(zona="San Nicolás, CABA") == ["san-nicolas"]

@@ -413,6 +413,9 @@ def nombra_una_de_afuera(texto: str) -> bool:
     return _NOMBRA_UNA_DE_AFUERA.search(texto) is not None
 
 
+# Barrios de CABA que también son una ciudad de afuera: sin decir «CABA» no se sabe cuál es.
+TAMBIEN_ES_UNA_CIUDAD = frozenset(("chacabuco", "patricios", "san nicolas", "san cristobal"))
+
 # En las listas son barrios de La Plata, y en CABA la gente les dice así a otros dos.
 _TAMBIEN_EN_CABA = {"barrio norte": {("caba", "recoleta")}, "abasto": {("caba", "balvanera")}}
 

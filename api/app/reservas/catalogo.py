@@ -130,11 +130,11 @@ def _canonico(filtro: str, sinonimos: dict[str, tuple[str, ...]]) -> str:
 
 # «CABA, Argentina», «barrio Palermo», «toda la ciudad»: palabras que no son parte de ningún lugar.
 _NO_DICEN_DONDE = re.compile(
-    r"\b(?:argentina|barrios?(?! norte| chino)|zonas?(?! norte| sur| este| oeste)|cerca|toda|todo|ciudad|alrededores|"
+    r"\b(?:(?:los|las) )?(?:argentina|barrios?(?! norte| chino)|zonas?(?! norte| sur| este| oeste)|cerca|toda|todo|ciudad|alrededores|"
     r"cualquier|cualquiera|lado|parte|buenos aires|bs as)\b(?: (?:de|del)\b)?")
 _ZONA_NORTE = re.compile(r"\bzona (?:norte|sur|este|oeste)\b")
 _SE_LLAMA_ASI = re.compile(r"\b(?:ciudad|barrio) (?!del?\b)\w.*")  # «Ciudad Madero», «Barrio Parque»
-_ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
+_ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
 _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
 # Una calle con su altura o su esquina: «av belgrano 2200», «camino gral belgrano», «calle 473 y 14». Lo que sigue («av
 # santa fe 3500 palermo») ya no es la calle.
@@ -304,7 +304,7 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
 def _es_una_esquina(tramo: str) -> bool:
     """«Santa Fe y Pueyrredón», «Belgrano y 7»: un barrio y algo que no es un lugar son dos calles."""
     partes = [_el_lugar(_sin_la_ciudad(_sin_signos(parte))[1]) for parte in re.split(r" [ye] ", tramo)]
-    barrios = [bool(_barrios_de(parte)) for parte in partes]
+    barrios = [bool(_barrios_de(parte) or pedido.barrios_que_se_llaman(parte)) for parte in partes]
     return any(barrios) and any(parte and not es_barrio and (not pedido.es_de_afuera(parte) or pedido.es_tambien_una_calle(parte))
                                 for parte, es_barrio in zip(partes, barrios))
 
@@ -335,7 +335,10 @@ def _barrios_de(lugar: str, con_ciudad: bool = False) -> set[tuple[str, str]]:
         if resto and (any(p.isdigit() for p in palabras[n:]) or palabras[n] in ("de", "del") or palabras[0] == "centro"
                       or not (con_ciudad or _VARIANTES.issuperset(palabras[n:])) or pedido.nombra_una_de_afuera(resto)):
             continue
-        if suyos := pedido.barrios_que_se_llaman(" ".join(palabras[:n])):
+        nombre = " ".join(palabras[:n])
+        if nombre in pedido.TAMBIEN_ES_UNA_CIUDAD and not con_ciudad:
+            continue
+        if suyos := pedido.barrios_que_se_llaman(nombre):
             otros = (_barrios_de(" ".join(palabras[i:]), con_ciudad) for i in range(n, len(palabras)))
             return suyos | next(filter(None, otros), set())  # «Palermo Recoleta, CABA»
     return set()

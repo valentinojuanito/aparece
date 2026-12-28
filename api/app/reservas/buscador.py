@@ -519,17 +519,17 @@ def _mirar(b: _Busqueda, grupos: list[list[_Candidato]], desde: date, hasta: dat
                 if any(c.se_puede_reservar for c in grupo) and not any(c.se_puede_reservar for c in quedan):
                     raise AgendaCaida("Lo pedido no está vinculado con la agenda del negocio.")
                 grupo = quedan
-            for candidato in grupo[:SERVICIOS_QUE_SE_MIRAN]:
+            for candidato in [c for c in grupo if c.se_puede_reservar][:SERVICIOS_QUE_SE_MIRAN]:
                 if con_lugar == SERVICIOS_POR_NEGOCIO:
                     break
                 vistos.append(candidato)
-                if candidato.se_puede_reservar:
-                    candidato.horarios = _horarios(candidato, desde, hasta, b.momento)
-                    if b.dias and (desde, hasta) == (b.desde, b.hasta):  # «el lunes o el jueves»: no los del medio
-                        candidato.horarios = [h for h in candidato.horarios
-                                              if h.inicio.astimezone(ZONA_HORARIA).date() in b.dias]
-                    candidato.en_franja = _en_franja(candidato.horarios, b.horas)
-                    con_lugar += bool(candidato.en_franja)
+                candidato.horarios = _horarios(candidato, desde, hasta, b.momento)
+                if b.dias and (desde, hasta) == (b.desde, b.hasta):  # «el lunes o el jueves»: no los del medio
+                    candidato.horarios = [h for h in candidato.horarios
+                                          if h.inicio.astimezone(ZONA_HORARIA).date() in b.dias]
+                candidato.en_franja = _en_franja(candidato.horarios, b.horas)
+                con_lugar += bool(candidato.en_franja)
+            vistos += [c for c in grupo if not c.se_puede_reservar]  # no cuestan ninguna consulta
         except AgendaCaida as error:
             if omitidos is not None:
                 omitidos[grupo[0].negocio.id] = grupo[0].negocio
@@ -550,11 +550,11 @@ def _mirar_parecidos(b: _Busqueda, grupos: list[list[_Candidato]], mirados: list
     sin_permiso: set[str] = set()
     for grupo in grupos:
         id_ = grupo[0].negocio.id
-        suyos = [c for c in mirados if c.negocio.id == id_]
+        suyos = [c for c in mirados if c.negocio.id == id_ and c.se_puede_reservar]
         faltan = SERVICIOS_POR_NEGOCIO - sum(bool(c.en_franja) for c in suyos)
         if id_ in omitidos:
             continue
-        for candidato in [c for c in grupo if c.parecido][:max(0, SERVICIOS_QUE_SE_MIRAN - len(suyos))]:
+        for candidato in [c for c in grupo if c.parecido and c.se_puede_reservar][:max(0, SERVICIOS_QUE_SE_MIRAN - len(suyos))]:
             if faltan <= 0:
                 break
             visto = _mirar(b, [[candidato]], b.desde, b.hasta, sin_permiso=sin_permiso)
