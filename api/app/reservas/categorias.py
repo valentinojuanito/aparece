@@ -79,7 +79,7 @@ def _una_por_una(otras: tuple[str, ...], lo_pedido: tuple[str, ...], si_dijo: tu
 
 
 # Con una de estas, «Pedicura spa masaje incluido» es una pedicura; «Masaje de pies», no.
-_DE_UNAS = ("manicur", "pedicur", "unas", "esmalt", "semi", "kapping", "capping", "belleza")
+_DE_UNAS = ("manicur", "pedicur", "unas", "esmalt", "semi", "kapping", "capping", "belleza", "^manos", "^pies")
 
 
 # La tabla de sinónimos. Chica a propósito: lo que no está acá se busca por las palabras del nombre del servicio. Las
@@ -114,7 +114,7 @@ SERVICIOS_CONOCIDOS = (
                      otra_cosa=(*_una_por_una(("espalda", "corporal", "cejas", "pestana", "manos", "pies", "unas", "dental",
                                                "barba", "capilar"), ("facial", "cutis", "cara", "rostro")),
                                 *_una_por_una(("relleno", "botox", "masaje", "depil", "lifting", "maquillaje"),
-                                              ("limpieza", "higiene", "cutis")))),
+                                              ("limpieza", "higiene", "cutis", "^facial")))),
     ServicioConocido("depilacion-laser", "estetica",
                      ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
                      # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
@@ -291,7 +291,8 @@ class Pedido:
         texto = _NO_DICE_QUE_ES.sub(" ", _sin_tildes(nombre_del_servicio or "").casefold())
 
         def dice(trozo: str, raices: tuple[str, ...]) -> bool:
-            return any(re.search(rf"\b{re.escape(raiz)}", trozo) for raiz in raices)
+            return any(trozo.strip().startswith(raiz[1:]) if raiz[0] == "^" else re.search(rf"\b{re.escape(raiz)}", trozo)
+                       for raiz in raices)  # «^facial»: arranca así
 
         def nombro(raices: tuple[str, ...]) -> bool:
             return any(palabra.startswith(raices) or f"{palabra}s" in raices for palabra in self.dichas)  # «pie», «ceja»
