@@ -789,6 +789,7 @@ def buscar_turnos(que: object = None, *, categoria: object = None, barrio: objec
             for c in mirados:
                 # ...y solo si en esos días ese servicio no tiene ningún horario libre, a ninguna hora.
                 if c.se_puede_reservar and not c.horarios and c.negocio.id not in esperan \
+                        and c.negocio.id not in omitidos \
                         and catalogo.lista_de_espera(c.negocio):
                     esperan[c.negocio.id] = c
 

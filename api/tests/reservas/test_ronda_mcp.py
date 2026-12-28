@@ -327,3 +327,42 @@ def test_el_barrio_despues_de_una_esquina_de_la_plata(base):
         A.negocio(s, "Dos", zona="La Plata", direccion="Calle 14 entre 473 y 474 City Bell", id="dos")
         s.commit()
     assert sorted(negocios(zona="City Bell, La Plata")) == ["dos", "uno"]
+
+
+@pytest.mark.parametrize("cargada, pedida", [
+    ("Urquiza, CABA", "Villa Urquiza, CABA"), ("Once, CABA", "Balvanera, CABA"), ("Microcentro, CABA", "San Nicolás, CABA"),
+    ("Las Cañitas, CABA", "Palermo, CABA"), ("Boca, CABA", "La Boca, CABA"), ("Barrio Norte, CABA", "Recoleta, CABA"),
+    ("Villa del Parque / Devoto", "Villa Devoto"), ("Olmos, La Plata", "Lisandro Olmos, La Plata")])
+def test_un_barrio_se_encuentra_con_cualquiera_de_sus_nombres(base, cargada, pedida):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona=cargada, id="uno")
+        A.negocio(s, "Dos", zona="Urquiza, Rosario", id="rosario")
+        s.commit()
+    assert negocios(zona=pedida) == ["uno"]
+
+
+def test_una_esquina_con_nombre_de_barrio_no_achica(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="CABA", localidad="caba", barrio="recoleta", direccion="Av. Pueyrredón 1500 y Santa Fe", id="recoleta")
+        A.negocio(s, "Dos", zona="CABA", localidad="caba", barrio="villa-pueyrredon", id="pueyrredon")
+        A.negocio(s, "Tres", zona="CABA", localidad="caba", barrio="monserrat", direccion="Av. Belgrano 1200", id="monserrat")
+        s.commit()
+    for zona in ("Santa Fe y Pueyrredón, CABA", "Pueyrredón esq. Santa Fe, CABA", "Belgrano y Entre Ríos, CABA", "CABA, Rivadavia y Boedo",
+                 "Belgrano al 1200, CABA", "Belgrano 1200, CABA"):
+        assert sorted(negocios(zona=zona)) == ["monserrat", "pueyrredon", "recoleta"], zona
+    assert negocios(zona="Santa Fe y Pueyrredón") == ["recoleta"]
+
+
+def test_el_centro_de_buenos_aires_no_es_el_de_la_plata(base):
+    with sesion() as s:
+        A.negocio(s, "Dental Centro", zona="La Plata", localidad="la-plata", barrio="centro", id="platense")
+        A.negocio(s, "Dental Centro", zona="Mar del Plata", id="mdq")
+        A.negocio(s, "Tres", zona="CABA", localidad="caba", barrio="san-nicolas", id="porteno")
+        s.commit()
+    for zona in ("Centro de Buenos Aires", "Centro, Buenos Aires", "centro de Bs As", "Centro Bs. As."):
+        assert negocios(zona=zona) == ["porteno"], zona
+    assert negocios(zona="Centro, La Plata, Buenos Aires") == ["platense"]
+    # Por el nombre pasa lo mismo: «Mar del Plata» tiene adentro las letras de «la» y «plata».
+    for texto in ("Dental Centro, La Plata", "dental centro la plata"):
+        assert negocios(texto=texto) == ["platense"], texto
+    assert negocios(texto="dental centro mar del plata") == negocios(texto="dental centro mar de la plata") == ["mdq"]

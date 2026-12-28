@@ -224,7 +224,10 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
 _UN_EXTRA = re.compile(r"\b(?:con|incluye)\b|[(\[:.|–—]|\s-\s*")
-_NO_DICE_QUE_ES = re.compile(r"\b(?:sin|no|evita|apto|apta)\b(?: (?:apto|apta|deja|para|de|en|es))* \w+(?:(?:\s*,\s*|\s+(?:ni|y|o)\s+)\w+)*")
+_NO_DICE_QUE_ES = re.compile(  # «sin manchas ni cicatrices», «no se aplica en tatuajes»; «masaje incluido», «cejas de regalo»
+    r"\b(?:sin|no|evita|apto|apta|excepto|salvo)\b(?: (?:apto|apta|deja|para|de|en|es|se|aplica|hace|sobre))* \w+"
+    r"(?:(?:\s*,\s*|\s+(?:ni|y|o)\s+)\w+)*|"
+    r"\b\w+(?: de \w+)? (?:incluid[oa]s?|de regalo|gratis|de cortesia|sin cargo|opcional(?:es)?)\b")
 _SEPARA = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
 
 def normal(texto: str | None) -> str:

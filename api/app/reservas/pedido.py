@@ -422,6 +422,12 @@ def barrios_que_se_llaman(nombre: str) -> set[tuple[str, str]]:
         | _TAMBIEN_EN_CABA.get(nombre, set())
 
 
+def nombres_del_barrio(localidad: str, barrio: str) -> set[str]:
+    """Las maneras conocidas de decirle: «villa urquiza» y «urquiza»."""
+    return {nombre for nombre, de, id_ in _BARRIOS if (de, id_) == (localidad, barrio)} \
+        | {nombre for nombre, suyos in _TAMBIEN_EN_CABA.items() if (localidad, barrio) in suyos}
+
+
 _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos aires", "caba"),
                 ("capital federal", "caba"), ("c a b a", "caba"), ("caba", "caba"), ("capital", "caba"),
                 ("la plata", "la-plata"))

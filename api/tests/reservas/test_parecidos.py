@@ -306,5 +306,7 @@ def test_un_negocio_no_sale_a_la_vez_entre_los_parecidos_y_los_que_no_contestaro
         return horarios(candidato, *cuando) if candidato.parecido else []
 
     monkeypatch.setattr(buscador, "_horarios", se_corta)
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
     r = buscador.buscar_turnos("limpieza facial")
     assert r.parecidos == r.opciones == [] and [n.nombre for n in r.omitidos] == ["Las tres"]
+    assert r.lista_de_espera == []
