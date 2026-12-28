@@ -189,7 +189,7 @@ def test_un_barrio_dicho_de_otra_manera_y_un_negocio_sin_ficha(base):
         s.commit()
     for zona, esperados in (("City Bell, Provincia de Buenos Aires", ["citybell"]), ("barrios de Palermo y City Bell", ["citybell", "palermo"]),
                             ("Palermo Hollywood, CABA", ["palermo"]), ("Palermo Soho, CABA", ["palermo"]), ("Avellaneda", ["avellaneda"]),
-                            ("La Plata o Necochea", ["necochea", "platense"]), ("Parque Avellaneda", ["parque"]), ("zona norte", ["gba"])):
+                            ("La Plata o Necochea", ["citybell", "necochea", "platense"]), ("Parque Avellaneda", ["parque"]), ("zona norte", ["gba"])):
         assert sorted(negocios(zona=zona)) == esperados, zona
 
 
@@ -420,3 +420,24 @@ def test_una_ciudad_que_se_llama_como_un_barrio_no_trae_el_barrio(base):
     assert sorted(negocios(zona="los alrededores de Flores")) == ["flores", "las-flores"]
     assert negocios(zona="Chacabuco, CABA") == negocios(zona="Parque Chacabuco") == ["parque-chacabuco"]
     assert negocios(zona="San Nicolás, CABA") == ["san-nicolas"]
+
+
+def test_un_negocio_que_solo_dice_su_barrio_es_de_esa_ciudad(base):
+    with sesion() as s:
+        for zona in ("Caballito", "Palermo", "Gonnet", "Palermo, Buenos Aires", "Abasto", "Centro", "Belgrano, Rosario", "Flores, Pinamar",
+                     "Palermo, Provincia de Bs. As."):
+            A.negocio(s, "Uno", zona=zona, id=zona)
+        s.commit()
+    assert negocios(zona="Caballito, CABA") == ["Caballito"] and negocios(zona="Gonnet, La Plata") == ["Gonnet"]
+    assert sorted(negocios(zona="CABA")) == ["Caballito", "Palermo", "Palermo, Buenos Aires"]
+    assert negocios(zona="La Plata") == ["Gonnet"]
+    assert sorted(negocios(zona="Las Cañitas")) == ["Palermo", "Palermo, Buenos Aires"]
+
+
+def test_un_apodo_no_trae_la_ciudad_que_se_llama_como_su_barrio(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="San Nicolás de los Arroyos, Buenos Aires", id="arroyos")
+        A.negocio(s, "Dos", zona="San Nicolás, CABA", id="porteno")
+        s.commit()
+    for zona in ("Microcentro", "Tribunales", "Microcentro, CABA"):
+        assert negocios(zona=zona) == ["porteno"], zona

@@ -274,7 +274,6 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
 
     def en_uno(de_estos: set[tuple[str, str, str]]) -> bool:
         return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, en_la_zona)
-                   or _esta(_normal(listas.nombre_del_barrio(localidad, barrio)), en_la_zona)
                    or all(_esta(palabra, la_zona) for palabra in dicho.split())  # «Villa del Parque / Devoto»
                    or _en_la_ciudad(localidad.replace("-", " "), negocio, donde) and any(
                        _esta(nombre, en_la_zona) for nombre in pedido.nombres_del_barrio(localidad, barrio))
@@ -310,7 +309,19 @@ def _es_una_esquina(tramo: str) -> bool:
 
 
 def _en_la_ciudad(ciudad: str, negocio: Negocio, donde: str) -> bool:
-    return (negocio.localidad or "").replace("-", " ") == ciudad or any(_esta(manera, donde) for manera in ZONAS[ciudad])
+    return (negocio.localidad or "").replace("-", " ") == ciudad or any(_esta(manera, donde) for manera in ZONAS[ciudad]) \
+        or not negocio.localidad and _ciudad_de_la_zona(_normal(negocio.zona)) == ciudad
+
+
+@lru_cache(maxsize=4096)
+def _ciudad_de_la_zona(zona: str) -> str | None:
+    """«Caballito», solo, es de CABA: todo lo que dice son barrios de las listas que están en una sola ciudad."""
+    if _LA_PROVINCIA.search(zona.replace(".", " ")):
+        return None
+    partes = [lugar for parte in re.split(r"[^\w\s.'’]", _BS_AS.sub("buenos aires", zona)) if (lugar := _el_lugar(_sin_signos(parte)))]
+    barrios = [set() if parte == "centro" else _barrios_de(parte) for parte in partes]
+    ciudades = {localidad for suyos in barrios for localidad, _ in suyos}
+    return ciudades.pop().replace("-", " ") if len(ciudades) == 1 and all(barrios) else None
 
 
 def _el_lugar(trozo: str) -> str:
