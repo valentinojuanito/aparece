@@ -395,44 +395,8 @@ _OTROS_NOMBRES_DE_BARRIOS = {
              "congreso": "balvanera", "tribunales": "san-nicolas",
              "palermo hollywood": "palermo", "chacabuco": "parque-chacabuco", "patricios": "parque-patricios"},
     "la-plata": {"citybell": "city-bell", "olmos": "lisandro-olmos", "romero": "melchor-romero",
-                 "hornos": "los-hornos", "mondongo": "el-mondongo",
-                 "manuel b gonnet": "gonnet", "manuel gonnet": "gonnet", "joaquin gorina": "gorina"},
+                 "hornos": "los-hornos", "mondongo": "el-mondongo"},
 }
-
-
-def es_de_afuera(nombre: str) -> bool:
-    """¿Es una ciudad de afuera de las listas?"""
-    return nombre in ("gba", "gran buenos aires", "conurbano") or nombre in _LUGARES_DE_AFUERA
-
-
-def es_tambien_una_calle(nombre: str) -> bool:
-    """«santa fe», «corrientes», «moreno»: ciudades de afuera que además son una avenida o una calle de acá."""
-    return nombre in _AFUERA_O_UN_NOMBRE
-
-
-def nombra_una_de_afuera(texto: str) -> bool:
-    return _NOMBRA_UNA_DE_AFUERA.search(texto) is not None
-
-
-# Barrios de CABA que también son una ciudad de afuera: sin decir «CABA» no se sabe cuál es.
-TAMBIEN_ES_UNA_CIUDAD = frozenset(("chacabuco", "patricios", "san nicolas", "san cristobal"))
-
-# En las listas son barrios de La Plata, y en CABA la gente les dice así a otros dos.
-_TAMBIEN_EN_CABA = {"barrio norte": {("caba", "recoleta")}, "abasto": {("caba", "balvanera")}}
-
-
-def barrios_que_se_llaman(nombre: str) -> set[tuple[str, str]]:
-    """(localidad, barrio) de las listas, dicho de alguna de las maneras conocidas."""
-    return {(localidad, id_) for otro, localidad, id_ in _BARRIOS if otro == nombre} \
-        | _TAMBIEN_EN_CABA.get(nombre, set())
-
-
-def nombres_del_barrio(localidad: str, barrio: str) -> set[str]:
-    """Las maneras conocidas de decirle: «villa urquiza» y «urquiza»."""
-    return {nombre for nombre, de, id_ in _BARRIOS if (de, id_) == (localidad, barrio)} \
-        | {nombre for nombre, suyos in _TAMBIEN_EN_CABA.items() if (localidad, barrio) in suyos}
-
-
 _LOCALIDADES = (("ciudad autonoma de buenos aires", "caba"), ("ciudad de buenos aires", "caba"),
                 ("capital federal", "caba"), ("c a b a", "caba"), ("caba", "caba"), ("capital", "caba"),
                 ("la plata", "la-plata"))
@@ -459,8 +423,6 @@ _LUGARES_DE_AFUERA = tuple(sorted((
     "banfield", "adrogue", "moron", "haedo", "ituzaingo", "merlo", "moreno", "olivos", "martinez", "tigre", "pilar",
     "escobar", "caseros", "berisso", "ensenada", "berazategui", "ezeiza", "canning", "zarate", "campana", "lujan",
     "chascomus", "magdalena", "brandsen", "montevideo"), key=len, reverse=True))
-
-_NOMBRA_UNA_DE_AFUERA = re.compile(rf"\b(?:{'|'.join(_LUGARES_DE_AFUERA)})\b")
 
 
 # Los de esa lista que también son un nombre, un apellido o una calle («con Pilar», «color moreno», «por Santa Fe y

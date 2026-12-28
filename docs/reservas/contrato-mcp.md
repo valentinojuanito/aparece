@@ -52,8 +52,8 @@ Busca negocios activos que toman turnos con Aparecé. Solo lee (`readOnlyHint`, 
 | Argumento | Obligatorio | Qué es |
 | --- | --- | --- |
 | `rubro` | no | Tipo de negocio: `odontologia`, `estetica`, `peluqueria`, `kinesiologia` o `gastronomia`. Entiende sinónimos: «dentista», «odontólogo», «consultorio odontológico» → `odontologia`; «cosmetóloga» → `estetica`. |
-| `zona` | no | Barrio o ciudad. Se busca en la zona, el barrio y la dirección del negocio. «Capital Federal» y «Ciudad de Buenos Aires» son `CABA`. La ciudad se mira entera («La Plata» no trae «Mar del Plata») y además del barrio: «Belgrano, CABA» no trae toda la ciudad *(26/12/2026)*. |
-| `texto` | no | Palabras que tienen que aparecer, todas, en el nombre, el rubro, la zona o la dirección. Las comas, los puntos y las comillas no cuentan. |
+| `zona` | no | Barrio o ciudad. Se busca en la zona y en la dirección del negocio. «Capital Federal» y «Ciudad de Buenos Aires» son `CABA`. |
+| `texto` | no | Palabras que tienen que aparecer, todas, en el nombre, el rubro, la zona o la dirección. |
 
 Ninguno distingue tildes ni mayúsculas. Sin filtros, devuelve todos los negocios activos (como mucho 20, por nombre).
 
