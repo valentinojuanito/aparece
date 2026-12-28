@@ -305,3 +305,25 @@ def test_dos_barrios_que_estan_en_las_dos_ciudades_cada_uno_con_la_suya(base):
         A.negocio(s, "Tres", zona="Barrio Norte, La Plata", id="norte")
         s.commit()
     assert sorted(negocios(zona="Barrio Norte, La Plata y Palermo, CABA")) == ["norte", "palermo"]
+
+
+@pytest.mark.parametrize("direccion, barrio", [
+    ("Av. Santa Fe 3500 Palermo", True), ("Av. Santa Fe 3500, Palermo", True), ("Palermo, Av. Santa Fe 3500", True),
+    ("Palermo Av. Santa Fe 3500", True), ("Honduras 4800 Palermo", True), ("Honduras 4800, Palermo 1414", True),
+    ("Av. Santa Fe Palermo", True), ("Calle Honduras 4800 1° B Palermo", True), ("Palermo - Honduras 4800", True),
+    ("Honduras 4800 (Palermo)", True), ("Thames y Honduras, Palermo", True), ("Palermo", True),
+    ("Av. Palermo 200", False), ("Palermo 200", False), ("Av. Palermo", False), ("Calle Palermo y 7", False),
+    ("Palermo y 7", False), ("Camino Gral. Palermo 2500", False), ("Av. Rivadavia y Palermo", False)])
+def test_el_barrio_se_lee_despues_de_la_calle_aunque_no_haya_coma(base, direccion, barrio):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="CABA", direccion=direccion, id="uno")
+        s.commit()
+    assert negocios(zona="Palermo, CABA") == (["uno"] if barrio else [])
+
+
+def test_el_barrio_despues_de_una_esquina_de_la_plata(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="La Plata", direccion="Calle 473 y 14 City Bell", id="uno")
+        A.negocio(s, "Dos", zona="La Plata", direccion="Calle 14 entre 473 y 474 City Bell", id="dos")
+        s.commit()
+    assert sorted(negocios(zona="City Bell, La Plata")) == ["dos", "uno"]

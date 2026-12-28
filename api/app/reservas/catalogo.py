@@ -134,9 +134,13 @@ _ZONA_NORTE = re.compile(r"\bzona (?:norte|sur|este|oeste)\b")
 _SE_LLAMA_ASI = re.compile(r"\b(?:ciudad|barrio) (?!del?\b)\w.*")  # «Ciudad Madero», «Barrio Parque»
 _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "los", "las", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
 _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
-# Una calle con su número o su esquina, hasta la coma: «Av. Belgrano 2200», «Belgrano 500», «Camino Gral. Belgrano y 7».
-_UNA_CALLE = re.compile(r"\b(?:avenida|avda|av|calle|camino|pasaje|pje|diagonal|diag|bulevar|boulevard|bv|ruta|general|gral)\b[^,|(-]*|"
-                        r"[^,|(-]*?\b\d+")
+# Una calle con su altura o su esquina: «av belgrano 2200», «camino gral belgrano», «calle 473 y 14». Lo que sigue («av
+# santa fe 3500 palermo») ya no es la calle.
+_ESQUINA = r"(?: (?:y|e|esq|esquina|entre) \w+)?"
+_UNA_CALLE = re.compile(
+    r"\b(?:avenida|avda|av|calle|camino|pasaje|pje|diagonal|diag|bulevar|boulevard|bv|ruta)"
+    r"(?:(?: [^\W\d]\w*){0,5}? \d+|(?: (?:general|gral|san|santa|santo|de|del|la|las|los))* \w+)\b" + _ESQUINA)
+_UNA_ALTURA = re.compile(r"\b[^\W\d]\w*(?: y)? \d+\b" + _ESQUINA)  # «belgrano 500», «belgrano y 7»
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
 _LA_PROVINCIA = re.compile(r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b")
 
@@ -149,6 +153,13 @@ def _sin_signos(texto: str) -> str:
 def _esta(palabras: str, donde: str) -> bool:
     """¿Están esas palabras, enteras y seguidas? «flores» no está en «floresta»."""
     return bool(palabras) and re.search(rf"\b{re.escape(palabras)}\b", donde) is not None
+
+
+def _sin_la_calle(direccion: str) -> str:
+    """«av. santa fe 3500 palermo» → «palermo». Sin «av.» ni «calle», la calle es la primera que tenga un número."""
+    tramos = " | ".join(_sin_signos(tramo) for tramo in re.split(r"[,|(-]", direccion))
+    sin, veces = _UNA_CALLE.subn("|", tramos)
+    return sin if veces else _UNA_ALTURA.sub("|", tramos, count=1)
 
 
 def _zona_coincide(zona: str, negocio: Negocio) -> bool:
@@ -221,7 +232,7 @@ def _es_ahi(zona: str, negocio: Negocio, uno_solo: bool) -> bool:
     # «Av. Belgrano 2200» no está en Belgrano.
     en_la_zona = _sin_signos(_normal(negocio.zona))
     if not (negocio.localidad and negocio.barrio):
-        en_la_zona += " | " + _sin_signos(_UNA_CALLE.sub(" ", _normal(negocio.direccion_visible)))
+        en_la_zona += " | " + _sin_la_calle(_normal(negocio.direccion_visible))
 
     def en_uno(de_estos: set[tuple[str, str, str]]) -> bool:
         return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, en_la_zona)
