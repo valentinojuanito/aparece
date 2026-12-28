@@ -286,6 +286,10 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
         # «Belgrano, Mar del Plata»: con otra ciudad nombrada puede ser la calle.
         if barrios and otros and all(_esta(palabra, donde) for palabra in como_vino.split() if len(palabra) > 2):
             return True
+        # «San Martín, Buenos Aires» es una ciudad: la calle San Martín de otro lado no alcanza. Con su altura, es la calle.
+        if _esta("buenos aires", como_vino) and not _esta("buenos aires", donde) and not any(
+                _UNA_CALLE.search(otro) or re.search(r"\d", otro) for otro in otros):
+            donde = la_zona + " | " + _sin_la_calle(_normal(negocio.direccion_visible))
         palabras = [palabra for otro in otros for palabra in ([otro] if _esta(otro, donde) else otro.split())
                     if len(palabra) > 2]
         return bool(barrios or palabras or enteros) and (not barrios or en_uno(barrios)) and all(
@@ -298,6 +302,19 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
         return True
     return not barrios and any(  # «CABA, Pinamar»; «Santa Fe, CABA» es la avenida
         _esta(otro, donde) for otro in otros if pedido.es_de_afuera(otro) and not pedido.es_tambien_una_calle(otro))
+
+
+def _los_mas_cerca(zona: str, negocios: list[Negocio]) -> list[Negocio]:
+    """«Tolosa Chica, La Plata»: si alguno de la ciudad dice también lo que no está en las listas, solo esos."""
+    lugares = _los_lugares(zona)
+    if len(lugares) != 1 or not lugares[0].ciudades or lugares[0].barrios or len(lugares[0].otros) != 1:
+        return negocios
+    otro, = lugares[0].otros  # una esquina, una calle con su altura o una segunda ciudad no achican
+    if re.search(r"\d| [ye] ", otro) or pedido.es_de_afuera(otro):
+        return negocios
+    dichas = [palabra for palabra in otro.split() if len(palabra) > 2]
+    return [n for n in negocios if dichas and all(
+        _esta(palabra, _sin_signos(_normal(f"{n.zona} | {n.direccion_visible or ''}"))) for palabra in dichas)] or negocios
 
 
 def _es_una_esquina(tramo: str) -> bool:
@@ -367,6 +384,7 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
     texto = _filtro(texto, "texto", 100)
     # Sin los signos de los costados: «Dental Centro, La Plata». Los de adentro quedan: «T&T» se busca así.
     palabras = [limpia for limpia in (re.sub(r"^\W+|\W+$", "", p) for p in texto.split()) if limpia]
+    palabras += [p for p in texto.split() if p in ("&", "+")]  # «T & T»: ese signo es parte del nombre
     de_la_plata = _esta("la plata", _MAR_DEL_PLATA.sub("mar del plata", _sin_signos(texto)))
     with sesion() as s:
         activos = s.scalars(select(Negocio).where(Negocio.activo.is_(True))).all()
@@ -390,6 +408,8 @@ def buscar_negocios(rubro: object = None, zona: object = None, texto: object = N
         if negocio.demo and not pide_demo:
             continue
         elegidos.append(negocio)
+    if zona:
+        elegidos = _los_mas_cerca(zona, elegidos)
     elegidos.sort(key=lambda n: (_normal(n.nombre), n.id))
 
     negocios = [NegocioEncontrado(negocio_id=n.id, nombre=limpiar(n.nombre), rubro=limpiar(n.rubro, 40),

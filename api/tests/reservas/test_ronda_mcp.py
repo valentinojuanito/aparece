@@ -441,3 +441,33 @@ def test_un_apodo_no_trae_la_ciudad_que_se_llama_como_su_barrio(base):
         s.commit()
     for zona in ("Microcentro", "Tribunales", "Microcentro, CABA"):
         assert negocios(zona=zona) == ["porteno"], zona
+
+
+def test_una_ciudad_de_la_provincia_no_es_la_calle_de_otro_lado(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Rosario", direccion="San Martín 900", id="rosario")
+        A.negocio(s, "Dos", zona="Mar del Plata", direccion="Av. Colón 2000", id="mdq")
+        A.negocio(s, "Tres", zona="San Martín", direccion="Mitre 100", id="sanmartin")
+        s.commit()
+    assert negocios(zona="San Martín, Buenos Aires") == negocios(zona="San Martín, Provincia de Buenos Aires") == ["sanmartin"]
+    assert negocios(zona="Colón, Buenos Aires") == []
+    assert negocios(zona="Av. Colón 2000, Buenos Aires") == ["mdq"]
+
+
+def test_un_lugar_que_no_esta_en_las_listas_achica_si_algun_negocio_lo_dice(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Manuel B. Gonnet, La Plata", id="gonnet")
+        A.negocio(s, "Dos", zona="City Bell, La Plata", id="citybell")
+        A.negocio(s, "Tres", zona="Barrio Aeropuerto, La Plata", id="aeropuerto")
+        s.commit()
+    assert negocios(zona="Manuel B. Gonnet, La Plata") == negocios(zona="Gonnet, La Plata") == ["gonnet"]
+    assert negocios(zona="Aeropuerto, La Plata") == ["aeropuerto"]
+    assert sorted(negocios(zona="cerca del bosque, La Plata")) == ["aeropuerto", "citybell", "gonnet"]
+
+
+def test_un_nombre_con_el_signo_suelto_encuentra_solo_a_ese_negocio(base):
+    with sesion() as s:
+        for nombre in ("T & T Peluquería", "Dental Costa", "Estética Sol"):
+            A.negocio(s, nombre, id=nombre)
+        s.commit()
+    assert negocios(texto="T & T") == ["T & T Peluquería"]

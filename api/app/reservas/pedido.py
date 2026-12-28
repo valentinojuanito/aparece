@@ -395,7 +395,8 @@ _OTROS_NOMBRES_DE_BARRIOS = {
              "congreso": "balvanera", "tribunales": "san-nicolas",
              "palermo hollywood": "palermo", "chacabuco": "parque-chacabuco", "patricios": "parque-patricios"},
     "la-plata": {"citybell": "city-bell", "olmos": "lisandro-olmos", "romero": "melchor-romero",
-                 "hornos": "los-hornos", "mondongo": "el-mondongo"},
+                 "hornos": "los-hornos", "mondongo": "el-mondongo",
+                 "manuel b gonnet": "gonnet", "manuel gonnet": "gonnet", "joaquin gorina": "gorina"},
 }
 
 
