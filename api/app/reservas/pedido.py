@@ -54,6 +54,7 @@ class Leido:
     hora_desde: int | None = None  # minutos desde la medianoche, incluido
     hora_hasta: int | None = None  # sin incluir
     dias: tuple[date, ...] | None = None  # «el lunes o el jueves»: solo esos días, no los del medio. None: de corrido
+    dijo_unas: bool = False  # pidió «uñas», que en «que» queda como «manicura», y no dijo «manicura»
 
 
 # --- Órdenes: el texto le habla al sistema o al asistente, no pide un turno ---
@@ -619,7 +620,7 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     igual, pero nada de eso lo rechaza: «corte en capas» con el barrio elegido no es un lugar desconocido."""
     escrito = (texto or "").casefold()
     # «uñas», con eñe, no es el artículo «unas»: es el servicio.
-    escrito = re.sub(r"\bu[ñ]as?\b", " manicura ", escrito)
+    escrito, unas = re.subn(r"\bu[ñ]as?\b", " manicura ", dicho := escrito)
     crudo = _sin_tildes(escrito)
     if _trae_una_orden(crudo):
         raise Rechazo(ORDEN)
@@ -638,4 +639,4 @@ def leer(texto: str | None, hoy: date, con_lugar: bool = False) -> Leido:
     desde, hasta = (dias[0], dias[-1]) if dias else (None, None)
     salteados = tuple(dias) if dias and len(dias) < (hasta - desde).days + 1 else None
     return Leido(que=que, lugares=lugares, desde=desde, hasta=hasta, hora_desde=hora_desde, hora_hasta=hora_hasta,
-                 dias=salteados)
+                 dias=salteados, dijo_unas=bool(unas) and "manicur" not in dicho)

@@ -11,7 +11,7 @@ from app.reservas.agendas.base import AgendaCaida, AgendaSinPermiso
 from app.reservas.modelos import Servicio
 
 from .ayudas import JUE
-from .test_buscador import buscar, consultorio, red  # noqa: F401  («red» es una fixture)
+from .test_buscador import DIA, buscar, consultorio, red  # noqa: F401  («red» es una fixture)
 
 
 # --- Los 2 servicios se eligen después de mirar los horarios ---
@@ -310,3 +310,32 @@ def test_un_negocio_no_sale_a_la_vez_entre_los_parecidos_y_los_que_no_contestaro
     r = buscador.buscar_turnos("limpieza facial")
     assert r.parecidos == r.opciones == [] and [n.nombre for n in r.omitidos] == ["Las tres"]
     assert r.lista_de_espera == []
+
+
+@pytest.mark.parametrize("que, aparte", [
+    ("uñas esculpidas", False), ("uñas", False), ("hacerme las uñas", False), ("hacerme las uñas de los pies", False),
+    ("manicura", True), ("manicura de uñas", True), ("uñas de las manos", True)])
+def test_quien_pide_unas_sin_decir_cuales_ve_tambien_las_de_los_pies(red, que, aparte):
+    with sesion() as s:
+        consultorio(s, "Uno", rubro="estetica", servicios=(("Uñas de los pies", 45, 9000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos(que, **DIA)
+    assert (bool(r.opciones), bool(r.parecidos)) == (not aparte, aparte)
+
+
+def test_se_sugiere_otro_dia_aunque_la_agenda_no_conteste_por_un_servicio(red, monkeypatch):
+    with sesion() as s:
+        neg = consultorio(s, "Uno", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cutis", 45, 9000, 0)))
+        _en_ese_orden(s, neg)
+    horarios = buscador._horarios
+
+    def se_corta(candidato, desde, hasta, momento):
+        if desde == hasta:
+            return []
+        if candidato.servicio.nombre == "Limpieza de cutis":
+            raise AgendaCaida("no contesta")
+        return horarios(candidato, desde, hasta, momento)
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    r = buscador.buscar_turnos("limpieza facial", **DIA)
+    assert [s.filtro for s in r.sugerencias] == ["fechas"]

@@ -36,8 +36,8 @@ RUBROS = {
     "gastronomia": ("gastronom", "restaurant", "resto", "comida", "parrilla"),
 }
 ZONAS = {
-    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "ciudad buenos aires",
-             "buenos aires ciudad", "capital federal", "cap federal", "cap fed", "caba", "c a b a"),
+    "caba": ("ciudad autonoma de buenos aires", "ciudad de buenos aires", "capital federal", "cap federal", "cap fed",
+             "caba", "c a b a"),
     "la plata": ("la plata",),
 }
 
@@ -143,7 +143,10 @@ _UNA_CALLE = re.compile(
 _UNA_ALTURA = re.compile(r"\b[^\W\d]\w*(?: y)? \d+\b" + _ESQUINA)  # «belgrano 500», «belgrano y 7»
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
 _MAR_DEL_PLATA = re.compile(r"\bmar de la plata\b")
-_EL_CENTRO_DE_CABA = re.compile(r"\bcentro(?: de|,)? (?:buenos aires|bs\.? as\b\.?)")  # «centro», solo, es el de La Plata
+# «Buenos Aires ciudad» es CABA; «Pinamar ciudad, Buenos Aires», no: tiene que ser todo lo que hay entre las comas.
+_BUENOS_AIRES_CIUDAD = re.compile(r"(^|[,|(-]\s*)(?:ciudad buenos aires|buenos aires ciudad)(?=\s*(?:$|[,|)-]))")
+_EL_CENTRO_DE_CABA = re.compile(  # «centro», solo, es el de La Plata; «Pinamar centro, Buenos Aires» no es ninguno de los dos
+    r"(?:(?:en )?el )?centro(?: de|,)? (?:la ciudad de )?(?:buenos aires|bs\.? as\.?)")
 _EN_LA_ESQUINA = re.compile(r" (?:esquina|esq\b\.?) ")
 _LA_PROVINCIA = re.compile(r"\b(?:provincia|pcia|prov) (?:de )?(?:buenos aires|bs as)\b")
 
@@ -170,9 +173,10 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
 
     Tienen que estar todas las palabras. Tres cosas se miran aparte: CABA y La Plata, enteras («La Plata» no es «Mar del
     Plata»); los barrios de las listas, dichos como sea, de los que alcanza con uno; y los lugares separados con «o»."""
-    zona = _EL_CENTRO_DE_CABA.sub("centro, caba", _MAR_DEL_PLATA.sub("mar del plata", zona))
-    lugares = [suyo for lugar in re.split(r" [ou] ", _EN_LA_ESQUINA.sub(" y ", zona))
-               for suyo in _de_ciudades_distintas(lugar)]
+    dichos = [_BUENOS_AIRES_CIUDAD.sub(r"\1caba", lugar)
+              for lugar in re.split(r" [ou] ", _EN_LA_ESQUINA.sub(" y ", _MAR_DEL_PLATA.sub("mar del plata", zona)))]
+    lugares = [suyo for lugar in dichos
+               for suyo in _de_ciudades_distintas("centro, caba" if _EL_CENTRO_DE_CABA.fullmatch(lugar) else lugar)]
     # «Belgrano o Palermo, CABA», «CABA, Palermo o Belgrano»: si se nombra una sola ciudad, es la de todos sus barrios.
     nombradas = [_sin_la_ciudad(_LA_AVENIDA.sub(" ", _sin_signos(lugar)))[0] for lugar in lugares]
     if len(ciudades := set().union(*nombradas)) == 1:
@@ -210,8 +214,8 @@ def _sin_la_ciudad(lugar: str) -> tuple[set[str], str]:
 
 
 def _es_ahi(zona: str, negocio: Negocio, uno_solo: bool) -> bool:
-    donde = _LA_AVENIDA.sub("avlaplata", _sin_signos(_normal(limpiar(
-        " | ".join(filter(None, (negocio.zona, negocio.direccion_visible))), 400))))
+    donde = _LA_AVENIDA.sub("avlaplata", _sin_signos(_BUENOS_AIRES_CIUDAD.sub(r"\1caba", _normal(limpiar(
+        " | ".join(filter(None, (negocio.zona, negocio.direccion_visible))), 400)))))
     zona = _LA_AVENIDA.sub("avlaplata", " ".join(zona.replace(".", " ").split()))
     como_vino = _sin_signos(zona)
     zona, provincia = _LA_PROVINCIA.subn(" ", zona)

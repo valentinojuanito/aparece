@@ -366,3 +366,18 @@ def test_el_centro_de_buenos_aires_no_es_el_de_la_plata(base):
     for texto in ("Dental Centro, La Plata", "dental centro la plata"):
         assert negocios(texto=texto) == ["platense"], texto
     assert negocios(texto="dental centro mar del plata") == negocios(texto="dental centro mar de la plata") == ["mdq"]
+
+
+def test_buenos_aires_despues_de_otra_ciudad_es_la_provincia(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="CABA", localidad="caba", barrio="palermo", id="porteno")
+        A.negocio(s, "Dos", zona="La Plata", localidad="la-plata", barrio="centro", id="platense")
+        A.negocio(s, "Tres", zona="Pinamar ciudad, Buenos Aires", id="pinamar")
+        s.commit()
+    for zona in ("Pinamar centro, Buenos Aires", "Mar del Plata centro, Buenos Aires", "Tandil, centro, Buenos Aires"):
+        assert negocios(zona=zona) == [], zona
+    for zona in ("La Plata centro, Buenos Aires", "La Plata, Centro, Buenos Aires", "La Plata ciudad, Buenos Aires"):
+        assert negocios(zona=zona) == ["platense"], zona
+    assert negocios(zona="Pinamar ciudad, Buenos Aires") == ["pinamar"]
+    for zona in ("CABA", "Buenos Aires ciudad", "Palermo, Buenos Aires ciudad", "el centro de la ciudad de Buenos Aires"):
+        assert negocios(zona=zona) == ["porteno"], zona

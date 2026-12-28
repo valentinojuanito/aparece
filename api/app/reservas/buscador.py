@@ -20,7 +20,7 @@ pasan, y nunca para más de TOPE_NEGOCIOS por búsqueda.
 
 import hashlib
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field
@@ -308,6 +308,8 @@ def _leer(que, categoria, barrio, lat, lng, radio_km, desde, hasta, franja, prec
     if pedida and de_la_lista is None:
         raise DatoInvalido("Eso no es una categoría de la lista: " + ", ".join(categorias.CATEGORIAS) + ".")
     pedido = categorias.interpretar(texto, de_la_lista)
+    if leido.dijo_unas:  # quedó como «manicura» para buscarlo, y no dijo si las de las manos o las de los pies
+        pedido = replace(pedido, dichas=tuple("unas" if p == "manicura" else p for p in pedido.dichas))
     if not (pedido.categoria or pedido.conocido or pedido.palabras):
         raise DatoInvalido("Decí qué servicio buscás en «que» (por ejemplo, «limpieza dental») o pasá una «categoria».")
 
@@ -619,6 +621,18 @@ def _primero_con_turnos(b: _Busqueda, grupos: list[list[_Candidato]]) -> _Candid
     return None
 
 
+def _primeros_inicios(b: _Busqueda, grupo: list[_Candidato], desde: date, hasta: date) -> list[datetime]:
+    """El primer horario de cada servicio de un negocio, hasta los que hacen falta. De a uno: si la agenda no contesta
+    por un servicio, lo que se leyó de otro sirve igual para sugerir un día."""
+    inicios: list[datetime] = []
+    for c in grupo:
+        if len(inicios) == SERVICIOS_POR_NEGOCIO:
+            break
+        inicios += [visto.en_franja[0].inicio for visto in _mirar(b, [[_Candidato(c.negocio, c.servicio, c.distancia)]],
+                                                                  desde, hasta) if visto.en_franja]
+    return inicios
+
+
 def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
     """Qué se encuentra cambiando un solo filtro y dejando los demás. Cada una sale de mirar agendas de verdad."""
     sugerencias = []
@@ -642,8 +656,7 @@ def _sugerencias(b: _Busqueda, mirados: list[_Candidato]) -> list[Sugerencia]:
         min(hasta + timedelta(days=DIAS_DE_SUGERENCIA), reservable_hasta)
     if primero <= ultimo and reservables:
         grupos, _ = _por_negocio(b, reservables, TOPE_POR_SUGERENCIA)
-        otros_dias = [[_Candidato(c.negocio, c.servicio, c.distancia) for c in grupo] for grupo in grupos]
-        inicios = [c.en_franja[0].inicio for c in _mirar(b, otros_dias, primero, ultimo) if c.en_franja]
+        inicios = [inicio for grupo in grupos for inicio in _primeros_inicios(b, grupo, primero, ultimo)]
         if inicios:
             dia = min(inicios).astimezone(ZONA_HORARIA).date()
             sugerencias.append(Sugerencia(filtro="fechas", texto=f"Hay turnos {_el_dia(dia)}{franja}.",
