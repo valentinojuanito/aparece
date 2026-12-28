@@ -223,18 +223,14 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
-_UN_EXTRA = re.compile(r"\b(?:con|incluye)\b|[(\[:.|–—]|\s-\s*")
-# Lo que se hace, a diferencia de dónde: «masaje facial» es otra cosa, y «radiofrecuencia y masaje facial» no es seguro.
-_SE_HACEN = frozenset(("relleno", "botox", "masaje", "depil", "lifting", "maquillaje", "reflexolog"))
-# «Limpieza (cejas)», «Láser: manchas»: después de una palabra que sola no dice qué es, el signo no suma un extra: aclara.
-_SOLA_NO_DICE = re.compile(r"\s*\w+(?: profunda| premium| completa| express)?\s*")
-_UNA_ACLARACION = re.compile(r"\s*[(\[:.|–—-]\s*(?:(?:de|en|para|la|las|el|los) )*(?!con\b|incluye\b|masaje|reflexolog|depil)")
-_NO_DICE_QUE_ES = re.compile(  # «sin manchas ni cicatrices», «no se aplica en tatuajes»; «masaje incluido», «cejas de regalo»
-    r"\b(?:sin|no|evita|apto|apta|excepto|salvo)\b(?: (?:apto|apta|deja|para|de|en|es|se|aplica|hace|sobre))* \w+"
-    r"(?:(?:\s*,\s*|\s+(?:ni|y|o)\s+)\w+)*|"
-    r"\b(?:post?[\s-]+|(?:despues|luego) de )(?:de |un |una )*\w+|"  # «Mesoterapia capilar post trasplante»
-    r"\b\w+(?: de \w+)? (?:incluid[oa]s?|de regalo|gratis|de cortesia|sin cargo|opcional(?:es)?)\b")
-_SEPARA = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
+# Para decidir si un nombre es seguro otro servicio (Pedido.es_un_parecido).
+_NOMBRE_EN_PARTES = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
+_NO_CUENTAN = frozenset(("de", "del", "la", "las", "el", "los", "en", "para", "min", "minutos", "hs", "h", "x"))
+_NO_DICEN_QUE_ES = ("profund", "premium", "complet", "express", "basic", "definitiv", "eliminacion", "borrado", "remocion",
+                    "tratamiento", "sesion", "perfilado", "laminado", "extension", "diseno", "belleza", "arreglo")
+_DEL_CUERPO = ("pierna", "brazo", "cuello", "espalda", "cabeza", "craneal", "facial", "cara", "rostro", "manos", "pies", "corporal")
+_DE_REGALO = re.compile(r"\b(?:incluid|regalo|gratis|cortesia|sin cargo|opcional)")
+
 
 def normal(texto: str | None) -> str:
     """Minúsculas, sin tildes y sin signos: «Depilación láser» → «depilacion laser»."""
@@ -293,8 +289,7 @@ class Pedido:
         """De los que le sirven: ¿seguro que es otro servicio? («Limpieza de cejas» para una facial). Ante la duda, no."""
         if self.conocido is None or not self.conocido.otra_cosa:
             return False
-        # «Láser axilas (sin manchas)», «Láser rostro, no apto manchas»: lo que no es o para quién sirve no dice qué es.
-        texto = _NO_DICE_QUE_ES.sub(" ", _sin_tildes(nombre_del_servicio or "").casefold())
+        texto = _sin_tildes(nombre_del_servicio or "").casefold()
 
         def dice(trozo: str, raices: tuple[str, ...]) -> bool:
             return any(trozo.strip().startswith(raiz[1:]) if raiz[0] == "^" else re.search(rf"\b{re.escape(raiz)}", trozo)
@@ -303,28 +298,23 @@ class Pedido:
         def nombro(raices: tuple[str, ...]) -> bool:
             return any(palabra.startswith(raices) or f"{palabra}s" in raices for palabra in self.dichas)  # «pie», «ceja»
 
-        def es_otra(trozo: str) -> bool:
-            return any(dice(trozo, otras) and not dice(trozo, lo_pedido) and not nombro(otras)
-                       and (not si_dijo or nombro(si_dijo)) for otras, lo_pedido, si_dijo in self.conocido.otra_cosa)
-
-        if not es_otra(texto):
+        otras = tuple(raiz for otras, lo_pedido, si_dijo in self.conocido.otra_cosa
+                      if not dice(texto, lo_pedido) and not nombro(otras) and (not si_dijo or nombro(si_dijo)) for raiz in otras)
+        if not otras or not dice(texto, otras) or _DE_REGALO.search(texto):
             return False
-        # «Radiofrecuencia y masaje facial»: arranca con otro tratamiento, que no está en ninguna lista. No es seguro.
-        antes, *despues = _SEPARA.split(texto)
-        todas = tuple(raiz for otras, lo_pedido, _ in self.conocido.otra_cosa for raiz in (*otras, *lo_pedido))
-        if despues and re.search(r"\w{4}", antes) and not dice(antes, (*todas, *self.conocido.en_el_nombre)) and not any(
-                dice(texto, otras) for otras, _, _ in self.conocido.otra_cosa if not set(otras) <= _SE_HACEN):
-            return False
-        # Lo pedido con algo más también es lo pedido: «Limpieza profunda con masaje de manos», «Kapping (masaje de
-        # regalo)», «Esmaltado y cejas». Pero «Masaje de manos y pies» es un masaje: ahí «pies» solo dice dónde.
-        adelante = _UN_EXTRA.split(texto)[0]
-        if _SOLA_NO_DICE.fullmatch(adelante) and (aclara := _UNA_ACLARACION.match(texto, len(adelante.rstrip()))):
-            if any(dice(texto[aclara.end():].split(" ")[0], otras) for otras, _, _ in self.conocido.otra_cosa):
-                adelante = texto
-        primero, *otros = _SEPARA.split(texto)
-        nombran = tuple(raiz for raiz in self.conocido.en_el_nombre if raiz not in ("manos", "pies"))
-        return not any(dice(trozo, raices) and not es_otra(trozo) for trozo, raices in (
-            (adelante, self.conocido.en_el_nombre), (primero, self.conocido.en_el_nombre), *((otro, nombran) for otro in otros)))
+        # Es seguro si el nombre arranca con la otra cosa, o la dice justo después de una palabra que sola no alcanza:
+        # «Masaje facial», «Limpieza de cejas», «Láser (tatuajes)». Con cualquier otra palabra antes («Láser axilas sin
+        # manchas», «Limpieza no incluye cejas», «Spa de manos masaje», «Peeling y masaje facial») ya es una duda.
+        no_alcanzan = (*self.conocido.en_el_nombre, *_NO_DICEN_QUE_ES)
+        for n, parte in enumerate(_NOMBRE_EN_PARTES.split(texto)):
+            palabras = [p for p in _PALABRA.findall(parte) if p not in _NO_CUENTAN and not p[0].isdigit()]
+            primera = next((p for p in palabras if p.startswith(otras) or not p.startswith(no_alcanzan)), None)
+            if primera is not None and primera.startswith(otras):
+                continue
+            # Lo que sigue tampoco puede traer algo que no se conoce: «Masaje de manos y pies» sí, «Masaje y peeling facial» no.
+            if n == 0 or not all(p.startswith((*otras, *no_alcanzan, *_DEL_CUERPO)) for p in palabras):
+                return False
+        return True
 
 
 def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
