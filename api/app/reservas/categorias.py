@@ -224,6 +224,8 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
 _UN_EXTRA = re.compile(r"\b(?:con|incluye)\b|[(\[:.|–—]|\s-\s*")
+# Lo que se hace, a diferencia de dónde: «masaje facial» es otra cosa, y «radiofrecuencia y masaje facial» no es seguro.
+_SE_HACEN = frozenset(("relleno", "botox", "masaje", "depil", "lifting", "maquillaje", "reflexolog"))
 # «Limpieza (cejas)», «Láser: manchas»: después de una palabra que sola no dice qué es, el signo no suma un extra: aclara.
 _SOLA_NO_DICE = re.compile(r"\s*\w+(?: profunda| premium| completa| express)?\s*")
 _UNA_ACLARACION = re.compile(r"\s*[(\[:.|–—-]\s*(?:(?:de|en|para|la|las|el|los) )*(?!con\b|incluye\b|masaje|reflexolog|depil)")
@@ -305,6 +307,12 @@ class Pedido:
                        and (not si_dijo or nombro(si_dijo)) for otras, lo_pedido, si_dijo in self.conocido.otra_cosa)
 
         if not es_otra(texto):
+            return False
+        # «Radiofrecuencia y masaje facial»: arranca con otro tratamiento, que no está en ninguna lista. No es seguro.
+        antes, *despues = _SEPARA.split(texto)
+        todas = tuple(raiz for otras, lo_pedido, _ in self.conocido.otra_cosa for raiz in (*otras, *lo_pedido))
+        if despues and re.search(r"\w{4}", antes) and not dice(antes, (*todas, *self.conocido.en_el_nombre)) and not any(
+                dice(texto, otras) for otras, _, _ in self.conocido.otra_cosa if not set(otras) <= _SE_HACEN):
             return False
         # Lo pedido con algo más también es lo pedido: «Limpieza profunda con masaje de manos», «Kapping (masaje de
         # regalo)», «Esmaltado y cejas». Pero «Masaje de manos y pies» es un masaje: ahí «pies» solo dice dónde.

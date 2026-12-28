@@ -138,7 +138,8 @@ _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "de", "del", "dentro", "a
 _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
 _ARTICULOS = frozenset(("de", "del", "la", "las", "el", "los"))
 _ESQUINAS = frozenset(("y", "e", "esq", "esquina", "entre"))
-_UNA_VIA = frozenset(("avenida", "avda", "av", "calle", "camino", "pasaje", "pje", "diagonal", "diag", "bulevar", "boulevard", "bv", "ruta"))
+_UNA_VIA = frozenset(("avenida", "avda", "av", "calle", "camino", "pasaje", "pje", "diagonal", "diag", "bulevar", "boulevard", "bv",
+                      "bvd", "blvd", "blv", "bvar", "cno", "cmno", "psje", "ave", "autopista", "au", "ruta"))
 _ANTES_DE_UN_APELLIDO = frozenset(  # «Venancio Flores», «Camino General Belgrano»
     """general gral coronel cnel capitan cap almirante alte virrey presidente pte doctor dr don fray padre manuel venancio cornelio
     honorio juan jose martin antonio carlos luis pedro miguel francisco justo maria julio""".split())
@@ -297,8 +298,13 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
     la_zona = _sin_signos(_normal(negocio.zona))
     direccion = None if negocio.localidad and negocio.barrio else negocio.direccion_visible
 
+    def de_otra(localidad: str) -> bool:  # la dirección de un negocio de La Plata no nombra un barrio de CABA
+        return not _en_la_ciudad(localidad.replace("-", " "), negocio, donde) and any(
+            _en_la_ciudad(ciudad, negocio, donde) for ciudad in ZONAS)
+
     def en_uno(de_estos: set[tuple[str, str, str]]) -> bool:
-        return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, la_zona) or _lo_dice_la_direccion(dicho, direccion)
+        return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, la_zona)
+                   or not de_otra(localidad) and _lo_dice_la_direccion(dicho, direccion)
                    or all(_esta(palabra, la_zona) for palabra in dicho.split())  # «Villa del Parque / Devoto»
                    or _en_la_ciudad(localidad.replace("-", " "), negocio, donde) and any(
                        _esta(nombre, la_zona) or _lo_dice_la_direccion(nombre, direccion, apodo=True)
@@ -335,10 +341,10 @@ def _los_mas_cerca(zona: str, negocios: list[Negocio]) -> list[Negocio]:
     lugares = _los_lugares(zona)
     if len(lugares) != 1 or not lugares[0].ciudades or lugares[0].barrios or len(lugares[0].otros) != 1:
         return negocios
-    otro, = lugares[0].otros  # una esquina, una calle con su altura o una segunda ciudad no achican
-    if re.search(r"\d| [ye] ", otro) or pedido.es_de_afuera(otro):
+    otro, = lugares[0].otros  # una esquina, «Belgrano al 1200» o una segunda ciudad no achican
+    if re.search(r" (?:y|e|al) ", otro) or pedido.es_de_afuera(otro):
         return negocios
-    dichas = [palabra for palabra in otro.split() if len(palabra) > 2]
+    dichas = [palabra for palabra in otro.split() if len(palabra) > 2 or palabra.isdigit()]
     return [n for n in negocios if dichas and all(
         _esta(palabra, _sin_signos(_normal(f"{n.zona} | {n.direccion_visible or ''}"))) for palabra in dichas)] or negocios
 

@@ -349,9 +349,10 @@ def test_una_esquina_con_nombre_de_barrio_no_achica(base):
         A.negocio(s, "Tres", zona="CABA", localidad="caba", barrio="monserrat", direccion="Av. Belgrano 1200", id="monserrat")
         s.commit()
     for zona in ("Santa Fe y Pueyrredón, CABA", "Pueyrredón esq. Santa Fe, CABA", "Belgrano y Entre Ríos, CABA", "CABA, Rivadavia y Boedo",
-                 "Belgrano al 1200, CABA", "Belgrano 1200, CABA"):
+                 "Belgrano al 1200, CABA", "Belgrano 1300, CABA"):
         assert sorted(negocios(zona=zona)) == ["monserrat", "pueyrredon", "recoleta"], zona
     assert negocios(zona="Santa Fe y Pueyrredón") == ["recoleta"]
+    assert negocios(zona="Belgrano 1200, CABA") == ["monserrat"]  # con la dirección entera, ese negocio
 
 
 def test_el_centro_de_buenos_aires_no_es_el_de_la_plata(base):
@@ -494,3 +495,17 @@ def test_un_apodo_que_es_un_apellido_no_se_busca_en_la_direccion_y_dos_barrios_c
         s.commit()
     assert negocios(zona="Villa Pueyrredón") == []
     assert sorted(negocios(zona="CABA")) == ["dos", "honorio", "recoleta"] and negocios(zona="Almagro, CABA") == ["dos"]
+
+
+def test_la_direccion_de_otra_ciudad_no_nombra_un_barrio_y_una_direccion_entera_achica(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Gonnet, La Plata", direccion="Cno. Belgrano 2500", id="camino")
+        A.negocio(s, "Dos", zona="La Plata", direccion="Galería Belgrano", id="galeria")
+        A.negocio(s, "Tres", zona="La Plata", direccion="Calle 7 1234", id="siete")
+        A.negocio(s, "Cuatro", zona="CABA", direccion="Bvd. Belgrano 100", id="bulevar")
+        A.negocio(s, "Cinco", zona="", direccion="Honduras 4800, Palermo", id="palermo")
+        s.commit()
+    assert negocios(zona="Palermo o Belgrano") == negocios(zona="Belgrano y Palermo") == ["palermo"]
+    assert negocios(zona="Belgrano, CABA") == []
+    assert negocios(zona="Calle 7 1234, La Plata") == ["siete"]
+    assert sorted(negocios(zona="Calle 7 9999, La Plata")) == ["camino", "galeria", "siete"]
