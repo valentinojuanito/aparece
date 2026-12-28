@@ -72,6 +72,7 @@ class Mirada:
     provisionales: bool = True
     libres: frozenset[tuple[str, datetime]] | None = None  # (recurso_id, inicio); None: con la propia, todo pasa
     falla: str | None = None
+    sin_permiso: bool = False  # la falla es que perdió el permiso: no se arregla probando de nuevo
     firme: str | None = None  # el id allá, si el turno ya quedó anotado firme (una oferta sin seña que se toma)
 
     def filtrar(self, horarios: list[Horario]) -> list[Horario]:
@@ -233,7 +234,8 @@ def mirar(negocio: Negocio, servicio: Servicio, desde: date, hasta: date, *, aho
     except AgendaCaida as error:
         if preguntando and not isinstance(error, AgendaSinPermiso):
             _cache.frenar(negocio.id)
-        return Mirada(externa=True, provisionales=provisionales, falla=str(error))
+        return Mirada(externa=True, provisionales=provisionales, falla=str(error),
+                      sin_permiso=isinstance(error, AgendaSinPermiso))
     except reservas.BaseOcupada:
         return Mirada(externa=True, provisionales=provisionales, falla=_CAIDA)
     return Mirada(externa=True, provisionales=provisionales,
@@ -297,9 +299,14 @@ def mirar_para_ofrecer(negocio_id: str, *, ahora: datetime) -> dict[str, Mirada]
          (hasta - timedelta(microseconds=1)).astimezone(ZONA_HORARIA).date()) for servicio, desde, hasta in filas], ahora)
 
 
-def _mirar_varios(negocio: Negocio, pedidos: list[tuple[Servicio, date, date]], ahora: datetime) -> dict[str, Mirada]:
+def servicios_vinculados(negocio_id: str) -> set[str]:
+    """Los servicios de ese negocio que tienen a qué responder en su agenda de afuera."""
     with reservas.errores_de_la_base(), sesion() as s:
-        vinculados = {v.servicio_id for v in conexiones.vinculos(s, negocio.id)}
+        return {v.servicio_id for v in conexiones.vinculos(s, negocio_id)}
+
+
+def _mirar_varios(negocio: Negocio, pedidos: list[tuple[Servicio, date, date]], ahora: datetime) -> dict[str, Mirada]:
+    vinculados = servicios_vinculados(negocio.id)
     miradas: dict[str, Mirada] = {}
     caida: Mirada | None = None
     for servicio, desde, hasta in pedidos:

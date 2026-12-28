@@ -66,6 +66,20 @@ class ServicioConocido:
     maneras: tuple[str, ...]
     en_el_nombre: tuple[str, ...]
     tambien: tuple[str, ...] = ()
+    # Lo que coincide por una palabra pero seguro es otro servicio («Limpieza de cejas» para una facial): se muestra
+    # aparte, como parecido. Cada fila es (otra cosa, lo pedido, si dijo): cuenta si el nombre dice algo de lo primero y
+    # nada de lo segundo, y la persona no nombró lo primero. Lo tercero, si está, es lo que tuvo que decir: «manicura»
+    # no es «Esmaltado de pies», pero «semipermanente» puede ser. Ante la duda, es lo pedido.
+    otra_cosa: tuple[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] = ()
+
+
+def _una_por_una(otras: tuple[str, ...], lo_pedido: tuple[str, ...], si_dijo: tuple[str, ...] = ()):
+    """Una fila por palabra: si la persona nombró una («limpieza facial y de cejas»), las demás siguen siendo otra cosa."""
+    return tuple(((otra,), lo_pedido, si_dijo) for otra in otras)
+
+
+# Con una de estas, «Pedicura spa masaje incluido» es una pedicura; «Masaje de pies», no.
+_DE_UNAS = ("manicur", "pedicur", "unas", "esmalt", "semi", "kapping", "capping", "belleza", "^manos", "^pies")
 
 
 # La tabla de sinónimos. Chica a propósito: lo que no está acá se busca por las palabras del nombre del servicio. Las
@@ -96,9 +110,16 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("implantes", "odontologia", ("implante dental", "implantes dentales", "implantes", "implante"),
                      ("implante",)),
     ServicioConocido("limpieza-facial", "estetica", ("limpieza facial", "limpieza de cutis", "limpieza de cara"),
-                     ("limpieza", "facial", "cutis")),
+                     ("limpieza", "facial", "cutis"),
+                     otra_cosa=(*_una_por_una(("espalda", "corporal", "cejas", "pestana", "manos", "pies", "unas", "dental",
+                                               "barba", "capilar"), ("facial", "cutis", "cara", "rostro")),
+                                *_una_por_una(("relleno", "botox", "masaje", "depil", "lifting", "maquillaje"),
+                                              ("limpieza", "higiene", "cutis", "^facial")))),
     ServicioConocido("depilacion-laser", "estetica",
-                     ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva")),
+                     ("depilacion laser", "depilacion definitiva", "laser"), ("laser", "definitiva"),
+                     # «Láser espalda», «Láser cuerpo entero»: en una estética es depilación, salvo que diga otra cosa.
+                     otra_cosa=_una_por_una(("tatuaje", "mancha", "cicatri", "estria", "rejuvenec", "hongo", "varic", "acne"),
+                                            ("depil",), ("depil",))),
     ServicioConocido("depilacion", "estetica", ("depilacion", "depilarme", "depilar"), ("depilacion",),
                      tambien=("peluqueria",)),
     ServicioConocido("cejas", "estetica", ("perfilado de cejas", "lifting de cejas", "laminado de cejas", "cejas"),
@@ -113,11 +134,17 @@ SERVICIOS_CONOCIDOS = (
                       "unas acrilicas", "unas semipermanentes", "hacerme las unas", "hacer las unas",
                       "arreglarme las unas", "hacerme las manos", "hacer las manos", "belleza de manos"),
                      ("manicur", "unas", "esmaltado", "semipermanente", "kapping", "capping", "manos"),
-                     tambien=("peluqueria",)),
+                     tambien=("peluqueria",),
+                     otra_cosa=((("pies", "pedicur"), ("manos", "manicur"), ("manos", "manicur")),
+                                *_una_por_una(("masaje", "reflexolog", "depil"), _DE_UNAS),
+                                (("maquillaje", "delineado", "micropigment", "cejas", "pestanas", "labios"),
+                                 ("manos", "manicur", "unas", "esmalt", "kapping", "capping"),
+                                 ("manos", "manicur", "unas", "esmalt", "kapping", "capping")))),
     ServicioConocido("pies", "estetica",
                      ("pedicura", "pedicuria", "pedicure", "pedicuro", "hacerme los pies", "hacer los pies",
                       "belleza de pies"),
-                     ("pedicur", "pies"), tambien=("peluqueria",)),
+                     ("pedicur", "pies"), tambien=("peluqueria",),
+                     otra_cosa=_una_por_una(("masaje", "reflexolog", "depil"), _DE_UNAS)),
     ServicioConocido("masajes", "estetica", ("masajes", "masaje"), ("masaje",), tambien=("kinesiologia",)),
     ServicioConocido("alisado", "peluqueria",
                      ("alisado", "alisarme", "keratina", "queratina", "botox capilar", "shock de keratina"),
@@ -133,7 +160,9 @@ SERVICIOS_CONOCIDOS = (
     ServicioConocido("peinado", "peluqueria", ("peinado", "peinarme", "brushing"), ("peinado", "brushing")),
     ServicioConocido("tratamiento-capilar", "peluqueria",
                      ("nutricion capilar", "tratamiento capilar", "bano de crema"),
-                     ("capilar", "bano de crema"), tambien=("estetica", "barberia")),
+                     ("capilar", "bano de crema"), tambien=("estetica", "barberia"),
+                     otra_cosa=_una_por_una(("implante", "trasplante", "injerto"),
+                                            ("tratamiento", "nutricion", "hidratacion", "bano de crema"))),
     ServicioConocido("barba", "barberia",
                      ("arreglo de barba", "perfilado de barba", "corte y barba", "cortarme la barba",
                       "recortarme la barba", "barba", "afeitado", "afeitarme"),
@@ -194,6 +223,18 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
+# Para decidir si un nombre es seguro otro servicio (Pedido.es_un_parecido).
+_NOMBRE_EN_PARTES = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas|incluye|con(?! laser))\b")  # «con láser» dice cómo
+_NO_CUENTAN = frozenset(("de", "del", "la", "las", "el", "los", "en", "para", "min", "minutos", "hs", "h", "x"))
+_NO_DICEN_QUE_ES = ("profund", "premium", "complet", "express", "basic", "definitiv", "eliminacion", "borrado", "remocion",
+                    "tratamiento", "sesion", "perfilado", "laminado", "extension", "diseno", "belleza", "arreglo")
+_DEL_CUERPO = ("pierna", "brazo", "cuello", "espalda", "cabeza", "craneal", "cara", "rostro", "manos", "pies", "corporal")
+# Otra manera de nombrar lo mismo: quien dice «limpieza de cara y cuerpo» nombró «Limpieza corporal».
+_TAMBIEN_LO_NOMBRA = {"cuerpo": "corporal", "pelo": "capilar", "cabello": "capilar", "diente": "dental", "dientes": "dental",
+                      "boca": "dental", "manicura": "unas", "pedicura": "pies", "mano": "manos", "maquillarme": "maquillaje",
+                      "masajear": "masaje", "tattoo": "tatuaje", "tattoos": "tatuaje", "tatoo": "tatuaje", "trasplantar": "trasplante",
+                      "injertar": "injerto", "reflexologia": "reflexolog", "granitos": "acne", "arana": "varic", "aranitas": "varic"}
+_DE_REGALO = re.compile(r"\b(?:incluid|regalo|gratis|cortesia|sin cargo|opcional)")
 
 
 def normal(texto: str | None) -> str:
@@ -238,6 +279,7 @@ class Pedido:
     categoria: str | None = None  # en qué categoría buscar; None: en todas
     tambien: tuple[str, ...] = ()  # otras categorías donde también se ofrece el servicio conocido
     conocido: ServicioConocido | None = None  # el renglón de la tabla de sinónimos que coincidió
+    dichas: tuple[str, ...] = ()  # con renglón: las palabras del pedido que nombran algo
     palabras: tuple[str, ...] = ()  # sin renglón: todas tienen que estar en el nombre del servicio
     demo: bool = False  # el texto dice «demo»: se busca solo entre los negocios de demostración
 
@@ -247,6 +289,44 @@ class Pedido:
         if self.conocido is not None:
             return any(re.search(rf"\b{re.escape(palabra)}", nombre) for palabra in self.conocido.en_el_nombre)
         return all(re.search(rf"\b{re.escape(palabra)}", nombre) for palabra in self.palabras)
+
+    def es_un_parecido(self, nombre_del_servicio: str | None) -> bool:
+        """De los que le sirven: ¿seguro que es otro servicio? («Limpieza de cejas» para una facial). Ante la duda, no."""
+        if self.conocido is None or not self.conocido.otra_cosa:
+            return False
+        texto = _sin_tildes(nombre_del_servicio or "").casefold()
+
+        # Sin los signos ni los números del principio: «✨ Facial masaje» y «1. Facial masaje» arrancan con «facial».
+        arranca = next((p for p in _PALABRA.findall(texto) if not p[0].isdigit()), "")
+
+        def dice(raices: tuple[str, ...]) -> bool:
+            return any(arranca.startswith(raiz[1:]) if raiz[0] == "^" else re.search(rf"\b{re.escape(raiz)}", texto)
+                       for raiz in raices)  # «^facial»: arranca así
+
+        def nombro(raices: tuple[str, ...]) -> bool:
+            return any(palabra.startswith(raices) or f"{palabra}s" in raices or _TAMBIEN_LO_NOMBRA.get(palabra) in raices
+                       for palabra in self.dichas)  # «pie», «ceja»
+
+        otras = tuple(raiz for otras, lo_pedido, si_dijo in self.conocido.otra_cosa
+                      if not dice(lo_pedido) and not nombro(otras) and (not si_dijo or nombro(si_dijo)) for raiz in otras)
+        if not otras or not dice(otras) or _DE_REGALO.search(texto):
+            return False
+        # Es seguro si el nombre arranca con la otra cosa, o la dice justo después de una palabra que sola no alcanza:
+        # «Masaje facial», «Limpieza de cejas», «Láser (tatuajes)». Con cualquier otra palabra antes («Láser axilas sin
+        # manchas», «Limpieza no incluye cejas», «Spa de manos masaje», «Peeling y masaje facial») ya es una duda.
+        no_alcanzan = (*self.conocido.en_el_nombre, *_NO_DICEN_QUE_ES)
+        con_el_lugar = False
+        for n, parte in enumerate(_NOMBRE_EN_PARTES.split(texto)):
+            palabras = [p for p in _PALABRA.findall(parte) if p not in _NO_CUENTAN and not p[0].isdigit()]
+            primera = next((p for p in palabras if p.startswith(otras) or not p.startswith(no_alcanzan)), None)
+            if primera is not None and primera.startswith(otras):
+                con_el_lugar = any(p.startswith((*_DEL_CUERPO, "facial")) for p in palabras)
+                continue
+            # Lo que sigue solo puede decir otra parte del cuerpo: «Masaje de manos y pies» es un masaje; «Masaje y pies» y
+            # «Masaje y peeling facial», quizá los dos.
+            if n == 0 or not con_el_lugar or not all(p.startswith(_DEL_CUERPO) for p in palabras):
+                return False
+        return True
 
 
 def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
@@ -273,7 +353,8 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
         if (not categoria or categoria in (conocido.categoria, *conocido.tambien)) \
                 and re.search(rf"\b{re.escape(manera)}\b", texto):
             return Pedido(categoria=categoria or conocido.categoria, tambien=() if categoria else conocido.tambien,
-                          conocido=conocido, demo=demo)
+                          conocido=conocido, demo=demo,
+                          dichas=tuple(p for p in palabras if (p not in _SUELTAS or p in con_enie) and len(p) > 1))
     if para_mascota:
         for lo_piden, clave in _PARA_UNA_MASCOTA:
             if any(p in lo_piden for p in palabras):

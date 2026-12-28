@@ -204,6 +204,8 @@ export type TurnosEncontrados = {
     demo: boolean;
   };
   opciones: OpcionDeTurno[];
+  // Se parecen por el nombre, pero pueden ser otro servicio: van aparte y rotulados. Falta en una API de antes.
+  parecidos?: OpcionDeTurno[];
   sin_resultados: boolean;
   sugerencias: Sugerencia[];
   lista_de_espera: ConListaDeEspera[];
