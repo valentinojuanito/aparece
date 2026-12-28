@@ -237,6 +237,7 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("pedicura", ("Pies (masaje incluido)", "Pedicura spa masaje incluido"), ("Masaje spa de pies",)), ("manicura", ("Manicura spa masaje", "Uñas esculpidas masaje de regalo"), ()),
     ("tratamiento capilar", ("Tratamiento capilar post implante",), ("Implante capilar",)), ("depilación láser", ("Láser definitiva sin manchas ni cicatrices", "Láser axilas sin dolor ni manchas", "Láser sin manchas, cicatrices o estrías"), ()),
     ("limpieza facial", ("Facial antiage - masaje incluido", "Limpieza: con masaje"), ()),
+    ("tratamiento capilar", ("Mesoterapia capilar post trasplante", "PRP capilar post-implante", "Lavado capilar después de un injerto"), ("Implante capilar", "Trasplante capilar")),
     ("limpieza facial", ("Radiofrecuencia y masaje facial", "Peeling y masaje facial", "Dermapen y botox facial"), ("Masaje facial", "Botox y masaje facial", "Perfilado y limpieza de cejas")),
     ("pedicura", ("Exfoliación y masaje de pies",), ("Masaje de pies y piernas",)),
     ("limpieza facial", ("Limpieza (masaje)", "Limpieza (cejas incluidas)", "Limpieza (con cejas)"), ("Limpieza (cejas)", "Limpieza - Espalda", "Limpieza profunda: espalda")),

@@ -186,6 +186,8 @@ def _es_la_calle(antes: list[str], despues: list[str], ya_hay_calle: bool) -> bo
     («Honduras 4800, Palermo 1414» ya dijo la calle: 1414 es el código postal)."""
     while antes and antes[-1] in _ARTICULOS:
         antes = antes[:-1]  # «Av. de los Patricios»
+    if antes and antes[-1] in ("a", "hacia", "sentido"):
+        return True  # «Panamericana km 20, mano a Capital Federal»
     while despues and despues[0] in ("n", "no", "nº", "nro", "num", "numero", "al"):
         despues = despues[1:]  # «Belgrano N° 500»
     con_altura = bool(despues) and despues[0][0].isdigit()
@@ -299,14 +301,14 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
     direccion = None if negocio.localidad and negocio.barrio else negocio.direccion_visible
 
     def de_otra(localidad: str) -> bool:  # la dirección de un negocio de La Plata no nombra un barrio de CABA
-        return not _en_la_ciudad(localidad.replace("-", " "), negocio, donde) and any(
-            _en_la_ciudad(ciudad, negocio, donde) for ciudad in ZONAS)
+        return not _en_la_ciudad(localidad.replace("-", " "), negocio) and any(
+            _en_la_ciudad(ciudad, negocio) for ciudad in ZONAS)
 
     def en_uno(de_estos: set[tuple[str, str, str]]) -> bool:
         return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, la_zona)
                    or not de_otra(localidad) and _lo_dice_la_direccion(dicho, direccion)
                    or all(_esta(palabra, la_zona) for palabra in dicho.split())  # «Villa del Parque / Devoto»
-                   or _en_la_ciudad(localidad.replace("-", " "), negocio, donde) and any(
+                   or _en_la_ciudad(localidad.replace("-", " "), negocio) and any(
                        _esta(nombre, la_zona) or _lo_dice_la_direccion(nombre, direccion, apodo=True)
                        for nombre in pedido.nombres_del_barrio(localidad, barrio))
                    for localidad, barrio, dicho in de_estos)
@@ -330,7 +332,7 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
     # Con la ciudad nombrada, lo que no es un barrio suyo («todos los barrios de CABA», «Centro, CABA», «Belgrano y 7, La
     # Plata») no achica.
     suyos = [(ciudad, {b for b in barrios if b[0] == ciudad.replace(" ", "-")}) for ciudad in ciudades]
-    if any(_en_la_ciudad(ciudad, negocio, donde) and (not de_ella or en_uno(de_ella)) for ciudad, de_ella in suyos):
+    if any(_en_la_ciudad(ciudad, negocio) and (not de_ella or en_uno(de_ella)) for ciudad, de_ella in suyos):
         return True
     return not barrios and any(  # «CABA, Pinamar»; «Santa Fe, CABA» es la avenida
         _esta(otro, donde) for otro in otros if pedido.es_de_afuera(otro) and not pedido.es_tambien_una_calle(otro))
@@ -345,7 +347,9 @@ def _los_mas_cerca(zona: str, negocios: list[Negocio]) -> list[Negocio]:
     if re.search(r" (?:y|e|al) ", otro) or pedido.es_de_afuera(otro):
         return negocios
     dichas = [palabra for palabra in otro.split() if len(palabra) > 2 or palabra.isdigit()]
-    return [n for n in negocios if dichas and all(
+    if all(palabra.isdigit() for palabra in dichas):
+        return negocios  # «La Plata 1900» es el código postal
+    return [n for n in negocios if all(
         _esta(palabra, _sin_signos(_normal(f"{n.zona} | {n.direccion_visible or ''}"))) for palabra in dichas)] or negocios
 
 
@@ -357,9 +361,19 @@ def _es_una_esquina(tramo: str) -> bool:
                                 for parte, es_barrio in zip(partes, barrios))
 
 
-def _en_la_ciudad(ciudad: str, negocio: Negocio, donde: str) -> bool:
-    return (negocio.localidad or "").replace("-", " ") == ciudad or any(_esta(manera, donde) for manera in ZONAS[ciudad]) \
-        or not negocio.localidad and _ciudad_de_la_zona(_normal(negocio.zona)) == ciudad
+def _en_la_ciudad(ciudad: str, negocio: Negocio) -> bool:
+    """Manda la localidad de la ficha. Sin ella, la que diga su zona, su barrio o su dirección."""
+    if negocio.localidad:
+        return negocio.localidad.replace("-", " ") == ciudad
+    return _la_nombra(ciudad, _normal(limpiar(negocio.zona, 200)), _normal(limpiar(negocio.direccion_visible, 200)))
+
+
+@lru_cache(maxsize=4096)
+def _la_nombra(ciudad: str, zona: str, direccion: str) -> bool:
+    zona, direccion = (_BUENOS_AIRES_CIUDAD.sub(r"\1caba", _BS_AS.sub("buenos aires", texto)) for texto in (zona, direccion))
+    en_la_zona = _LA_AVENIDA.sub("avlaplata", _sin_signos(zona))
+    return any(_esta(manera, en_la_zona) or _lo_dice_la_direccion(manera, direccion) for manera in ZONAS[ciudad]) \
+        or _ciudad_de_la_zona(zona) == ciudad
 
 
 @lru_cache(maxsize=4096)

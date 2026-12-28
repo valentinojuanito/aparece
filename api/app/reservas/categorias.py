@@ -232,6 +232,7 @@ _UNA_ACLARACION = re.compile(r"\s*[(\[:.|–—-]\s*(?:(?:de|en|para|la|las|el|l
 _NO_DICE_QUE_ES = re.compile(  # «sin manchas ni cicatrices», «no se aplica en tatuajes»; «masaje incluido», «cejas de regalo»
     r"\b(?:sin|no|evita|apto|apta|excepto|salvo)\b(?: (?:apto|apta|deja|para|de|en|es|se|aplica|hace|sobre))* \w+"
     r"(?:(?:\s*,\s*|\s+(?:ni|y|o)\s+)\w+)*|"
+    r"\b(?:post?[\s-]+|(?:despues|luego) de )(?:de |un |una )*\w+|"  # «Mesoterapia capilar post trasplante»
     r"\b\w+(?: de \w+)? (?:incluid[oa]s?|de regalo|gratis|de cortesia|sin cargo|opcional(?:es)?)\b")
 _SEPARA = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas)\b")
 

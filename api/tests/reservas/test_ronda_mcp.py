@@ -481,10 +481,11 @@ def test_despues_de_una_calle_un_barrio_no_es_parte_de_su_nombre(base):
     no_estan = ("Av. Palermo 1500", "Palermo 1500", "Av. Venancio Flores 3500", "Av. Gral. Belgrano 500", "Manuel Belgrano 500",
                 "Santa Fe y Palermo 1500", "Belgrano N° 500", "Belgrano al 500", "Belgrano nro. 500", "Belgrano y 7", "Calle Belgrano")
     with sesion() as s:
-        for direccion in (*estan, *no_estan):
-            A.negocio(s, "Uno", zona="CABA", direccion=direccion, id=direccion[:40])
+        for n, direccion in enumerate((*estan, *no_estan)):
+            A.negocio(s, "Uno", zona="CABA", direccion=direccion, id=f"n{n}")
         s.commit()
-    assert sorted(negocios(zona="Palermo, CABA") + negocios(zona="Belgrano, CABA") + negocios(zona="Flores, CABA")) == sorted(estan)
+    salen = {*negocios(zona="Palermo, CABA"), *negocios(zona="Belgrano, CABA"), *negocios(zona="Flores, CABA")}
+    assert [d for n, d in enumerate((*estan, *no_estan)) if f"n{n}" in salen] == list(estan)
 
 
 def test_un_apodo_que_es_un_apellido_no_se_busca_en_la_direccion_y_dos_barrios_con_y(base):
@@ -509,3 +510,16 @@ def test_la_direccion_de_otra_ciudad_no_nombra_un_barrio_y_una_direccion_entera_
     assert negocios(zona="Belgrano, CABA") == []
     assert negocios(zona="Calle 7 1234, La Plata") == ["siete"]
     assert sorted(negocios(zona="Calle 7 9999, La Plata")) == ["camino", "galeria", "siete"]
+
+
+def test_el_codigo_postal_no_achica_y_la_ciudad_es_la_de_la_ficha(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="La Plata", direccion="Calle 7 1234", id="siete")
+        A.negocio(s, "Dos", zona="La Plata", direccion="Calle 50 1900", id="cincuenta")
+        A.negocio(s, "Tres", zona="San Isidro", direccion="Panamericana km 20, mano a Capital Federal", id="sanisidro")
+        A.negocio(s, "Cuatro", zona="CABA", localidad="caba", barrio="boedo", direccion="La Plata 1500", id="boedo")
+        A.negocio(s, "Cinco", zona="Consultorio", direccion="Diagonal 74 1500, La Plata 1900", id="diagonal")
+        s.commit()
+    for zona in ("La Plata", "La Plata 1900", "La Plata (1900)", "La Plata, CP 1900"):
+        assert sorted(negocios(zona=zona)) == ["cincuenta", "diagonal", "siete"], zona
+    assert negocios(zona="CABA") == ["boedo"]
