@@ -222,6 +222,7 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
                       "mas", "bien", "ir", "ver", "falta", "posible", "antes", "cualquier", "dia", "dias"))
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
+_UNAS_SIN_ENIE = re.compile(r"\b(?:las|mis) unas\b|\bunas (?:semi|esculpid|gel|de gel|en gel|acrilic)")
 _PALABRA = re.compile(r"[a-z0-9]+")
 # Para decidir si un nombre es seguro otro servicio (Pedido.es_un_parecido).
 _NOMBRE_EN_PARTES = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas|incluye|con(?! laser))\b")  # «con láser» dice cómo
@@ -296,8 +297,11 @@ class Pedido:
             return False
         texto = _sin_tildes(nombre_del_servicio or "").casefold()
 
-        def dice(trozo: str, raices: tuple[str, ...]) -> bool:
-            return any(trozo.strip().startswith(raiz[1:]) if raiz[0] == "^" else re.search(rf"\b{re.escape(raiz)}", trozo)
+        # Sin los signos ni los números del principio: «✨ Facial masaje» y «1. Facial masaje» arrancan con «facial».
+        arranca = next((p for p in _PALABRA.findall(texto) if not p[0].isdigit()), "")
+
+        def dice(raices: tuple[str, ...]) -> bool:
+            return any(arranca.startswith(raiz[1:]) if raiz[0] == "^" else re.search(rf"\b{re.escape(raiz)}", texto)
                        for raiz in raices)  # «^facial»: arranca así
 
         def nombro(raices: tuple[str, ...]) -> bool:
@@ -305,8 +309,8 @@ class Pedido:
                        for palabra in self.dichas)  # «pie», «ceja»
 
         otras = tuple(raiz for otras, lo_pedido, si_dijo in self.conocido.otra_cosa
-                      if not dice(texto, lo_pedido) and not nombro(otras) and (not si_dijo or nombro(si_dijo)) for raiz in otras)
-        if not otras or not dice(texto, otras) or _DE_REGALO.search(texto):
+                      if not dice(lo_pedido) and not nombro(otras) and (not si_dijo or nombro(si_dijo)) for raiz in otras)
+        if not otras or not dice(otras) or _DE_REGALO.search(texto):
             return False
         # Es seguro si el nombre arranca con la otra cosa, o la dice justo después de una palabra que sola no alcanza:
         # «Masaje facial», «Limpieza de cejas», «Láser (tatuajes)». Con cualquier otra palabra antes («Láser axilas sin
@@ -337,6 +341,8 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
     """
     palabras = normal(que).split()
     con_enie = _escritas_con_enie(que)
+    if not con_enie and _UNAS_SIN_ENIE.search(" ".join(palabras)):
+        con_enie = {"unas"}  # «hacerme las unas»: escrito sin eñe, pero no es el artículo
     demo = "demo" in palabras
     palabras = [p for p in palabras if p != "demo"]
     texto = " ".join(palabras)
