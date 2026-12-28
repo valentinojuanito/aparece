@@ -381,3 +381,14 @@ def test_buenos_aires_despues_de_otra_ciudad_es_la_provincia(base):
     assert negocios(zona="Pinamar ciudad, Buenos Aires") == ["pinamar"]
     for zona in ("CABA", "Buenos Aires ciudad", "Palermo, Buenos Aires ciudad", "el centro de la ciudad de Buenos Aires"):
         assert negocios(zona=zona) == ["porteno"], zona
+
+
+def test_bs_as_es_buenos_aires(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Ciudad de Buenos Aires", id="uno")
+        A.negocio(s, "Dos", zona="Palermo, Ciudad de Bs. As.", id="dos")
+        A.negocio(s, "Tres", zona="Pinamar, Bs. As.", id="tres")
+        s.commit()
+    for zona in ("Ciudad de Bs. As.", "Ciudad de Bs As", "Ciudad Autónoma de Bs. As.", "CABA", "Ciudad de Buenos Aires"):
+        assert sorted(negocios(zona=zona)) == ["dos", "uno"], zona
+    assert negocios(zona="Pinamar, Bs. As.") == negocios(zona="Pinamar, Buenos Aires") == ["tres"]
