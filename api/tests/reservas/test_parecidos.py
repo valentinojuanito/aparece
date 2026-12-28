@@ -366,3 +366,19 @@ def test_el_que_pide_una_sena_que_no_se_puede_cobrar_se_muestra_aunque_los_otros
         s.commit()
     r = buscar()
     assert [(o.servicio.nombre, o.se_puede_reservar) for o in r.opciones] == [("Limpieza con seña", False)]
+
+
+def test_si_la_base_esta_ocupada_al_mirar_un_parecido_no_se_pierde_lo_pedido(red, monkeypatch):
+    with sesion() as s:
+        consultorio(s, "Las dos", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        s.commit()
+    horarios = buscador._horarios
+
+    def ocupada(candidato, *cuando):
+        if candidato.parecido:
+            raise buscador.reservas.BaseOcupada("ocupada")
+        return horarios(candidato, *cuando)
+
+    monkeypatch.setattr(buscador, "_horarios", ocupada)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert [o.servicio.nombre for o in r.opciones] == ["Limpieza facial"] and r.parecidos == r.omitidos == []

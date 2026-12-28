@@ -557,7 +557,10 @@ def _mirar_parecidos(b: _Busqueda, grupos: list[list[_Candidato]], mirados: list
         for candidato in [c for c in grupo if c.parecido and c.se_puede_reservar][:max(0, SERVICIOS_QUE_SE_MIRAN - len(suyos))]:
             if faltan <= 0:
                 break
-            visto = _mirar(b, [[candidato]], b.desde, b.hasta, sin_permiso=sin_permiso)
+            try:
+                visto = _mirar(b, [[candidato]], b.desde, b.hasta, sin_permiso=sin_permiso)
+            except reservas.BaseOcupada:  # lo pedido ya está listo: no se pierde por uno que solo se parece
+                return con_lugar, sin_permiso
             if id_ in sin_permiso:
                 con_lugar = [c for c in con_lugar if c.negocio.id != id_]
                 break
