@@ -222,7 +222,6 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
                       "mas", "bien", "ir", "ver", "falta", "posible", "antes", "cualquier", "dia", "dias"))
 # Con eñe son otra palabra: «uñas» no es el artículo «unas». Escritas así, se buscan en el nombre del servicio.
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
-_UNAS_SIN_ENIE = re.compile(r"\b(?:las|mis) unas\b|\bunas (?:semi|esculpid|gel|de gel|en gel|acrilic)")
 _PALABRA = re.compile(r"[a-z0-9]+")
 # Para decidir si un nombre es seguro otro servicio (Pedido.es_un_parecido).
 _NOMBRE_EN_PARTES = re.compile(r"[,;/+&]|\b(?:y|e|o|u|mas|incluye|con(?! laser))\b")  # «con láser» dice cómo
@@ -341,8 +340,6 @@ def interpretar(que: str | None, categoria: str | None = None) -> Pedido:
     """
     palabras = normal(que).split()
     con_enie = _escritas_con_enie(que)
-    if not con_enie and _UNAS_SIN_ENIE.search(" ".join(palabras)):
-        con_enie = {"unas"}  # «hacerme las unas»: escrito sin eñe, pero no es el artículo
     demo = "demo" in palabras
     palabras = [p for p in palabras if p != "demo"]
     texto = " ".join(palabras)

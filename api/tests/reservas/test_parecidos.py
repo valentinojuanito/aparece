@@ -3,10 +3,12 @@
 El reloj está quieto el domingo 13/12/2026 a las 20:00 (la fixture «red» de test_buscador.py).
 """
 
+from datetime import date
+
 import pytest
 
 from app.db import sesion
-from app.reservas import buscador
+from app.reservas import buscador, pedido
 from app.reservas.agendas.base import AgendaCaida, AgendaSinPermiso
 from app.reservas.modelos import Servicio
 
@@ -409,3 +411,19 @@ def test_el_que_perdio_el_permiso_tampoco_sale_en_las_sugerencias(red, monkeypat
     monkeypatch.setattr(buscador, "_horarios", mirar)
     r = buscador.buscar_turnos("limpieza facial", precio_maximo=5000)
     assert [n.nombre for n in r.omitidos] == ["Las tres"] and r.sugerencias == r.opciones == r.parecidos == []
+
+
+@pytest.mark.parametrize("que", ["las uñas", "las unas", "mis unas", "hacerme las unas", "pintarme las unas", "unas esculpidas",
+                                 "unas semipermanentes", "unas de gel", "arreglarme las unas el jueves"])
+def test_unas_sin_enie_es_lo_mismo_que_con_enie(red, que):
+    with sesion() as s:
+        consultorio(s, "Manos", rubro="estetica", servicios=(("Kapping", 45, 3000, 0),))
+        consultorio(s, "Cejas", rubro="estetica", servicios=(("Semipermanente cejas", 45, 3000, 0),))
+        s.commit()
+    r = buscador.buscar_turnos(que)
+    assert ({o.servicio.nombre for o in r.opciones}, {o.servicio.nombre for o in r.parecidos}) == ({"Kapping"}, {"Semipermanente cejas"})
+
+
+def test_unas_que_es_el_articulo_no_es_un_servicio():
+    for que in ("limpieza facial, tengo unas manchas", "limpieza dental, unas 2 horas", "corte a las unas 5"):
+        assert not pedido.leer(que, date(2026, 12, 14)).dijo_unas

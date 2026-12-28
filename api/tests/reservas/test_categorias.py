@@ -246,7 +246,7 @@ def test_implante_y_extraccion_son_de_dentista_solo_si_el_texto_lo_dice():
     ("limpieza facial", ("Masaje y facial", "Depilación + facial", "Masaje de espalda y facial"), ("Masaje facial y craneal",)),
     ("pedicura", ("Masaje y pies",), ("Masaje de espalda y pies",)), ("manicura", ("Masaje + manos",), ("Masaje de manos y pies",)),
     *((que, ("Uñas esculpidas", "Kapping", "Esmaltado de pies"), ("Maquillaje semipermanente", "Semipermanente cejas"))
-      for que in ("hacerme las uñas", "hacerme las unas", "unas semipermanentes", "unas esculpidas", "unas de gel", "arreglarme las unas")),
+      for que in ("hacerme las uñas",)),
     ("limpieza facial", ("✨ Facial masaje", "- Facial masaje", "* Facial masaje", "1. Facial masaje"), ("✨ Masaje facial", "1. Limpieza de cejas")),
     ("manicura", ("💅 Manos masaje",), ("💅 Masaje de manos",)), ("pedicura", ("2) Pies masaje",), ("• Masaje de pies",)),
     ("limpieza de cara y cuerpo", ("Limpieza corporal", "Limpieza facial"), ("Limpieza de cejas",)),
