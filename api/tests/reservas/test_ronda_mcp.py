@@ -473,9 +473,14 @@ def test_un_nombre_con_el_signo_suelto_encuentra_solo_a_ese_negocio(base):
     assert negocios(texto="T & T") == ["T & T Peluquería"]
 
 
-def test_el_numero_del_local_o_del_piso_no_es_la_altura_de_la_calle(base):
+def test_despues_de_una_calle_un_barrio_no_es_parte_de_su_nombre(base):
+    estan = ("Av. Santa Fe Palermo local 12", "Av. Scalabrini Ortiz Palermo Piso 3", "Av. Santa Fe Palermo 1° B", "Santa Fe Palermo 3500",
+             "Av. Santa Fe y Callao Palermo 3° piso", "Av. Corrientes esq. Medrano Palermo 2° B", "Av. Santa Fe 3500 Palermo 1425",
+             "Av. Cabildo Belgrano 1428", "Av. Rivadavia Flores CABA 1406")
+    no_estan = ("Av. Palermo 1500", "Palermo 1500", "Av. Venancio Flores 3500", "Av. Gral. Belgrano 500", "Manuel Belgrano 500",
+                "Santa Fe y Palermo 1500")
     with sesion() as s:
-        for n, direccion in enumerate(("Av. Santa Fe Palermo local 12", "Av. Scalabrini Ortiz Palermo Piso 3", "Av. Palermo 1500")):
-            A.negocio(s, "Uno", zona="CABA", direccion=direccion, id=f"n{n}")
+        for direccion in (*estan, *no_estan):
+            A.negocio(s, "Uno", zona="CABA", direccion=direccion, id=direccion[:40])
         s.commit()
-    assert sorted(negocios(zona="Palermo, CABA")) == ["n0", "n1"]
+    assert sorted(negocios(zona="Palermo, CABA") + negocios(zona="Belgrano, CABA") + negocios(zona="Flores, CABA")) == sorted(estan)

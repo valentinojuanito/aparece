@@ -164,9 +164,29 @@ def _esta(palabras: str, donde: str) -> bool:
     return bool(palabras) and re.search(rf"\b{re.escape(palabras)}\b", donde) is not None
 
 
+_VA_ANTES_DE_UN_APELLIDO = frozenset(  # «Venancio Flores 3500», «Camino General Belgrano 4000»: toda la calle se llama así
+    """avenida avda av calle camino pasaje pje diagonal diag bulevar boulevard bv ruta y e esq esquina entre
+    general gral coronel cnel capitan cap almirante alte virrey presidente pte doctor dr don fray padre san santa santo de del la
+    las los manuel venancio cornelio juan jose martin antonio carlos luis pedro miguel francisco justo maria julio b m""".split())
+
+
+def _con_el_barrio_aparte(tramo: str) -> str:
+    """«av santa fe palermo 3» → «av santa fe | palermo | 3»: después de una calle, un barrio de las listas no es parte
+    de su nombre, aunque lo siga un número (el del piso, el código postal o la altura)."""
+    palabras = tramo.split()
+    for i in range(len(palabras) - 1, 0, -1):
+        if not palabras[i][0].isdigit():
+            continue
+        for desde in range(max(1, i - 4), i):
+            if palabras[desde - 1] not in _VA_ANTES_DE_UN_APELLIDO and pedido.barrios_que_se_llaman(" ".join(palabras[desde:i])):
+                palabras[desde:i] = ["|", *palabras[desde:i], "|"]
+                break
+    return " ".join(palabras)
+
+
 def _sin_la_calle(direccion: str) -> str:
     """«av. santa fe 3500 palermo» → «palermo». Sin «av.» ni «calle», la calle es la primera que tenga un número."""
-    tramos = " | ".join(_sin_signos(tramo) for tramo in re.split(r"[,|(-]", direccion))
+    tramos = " | ".join(_con_el_barrio_aparte(_sin_signos(tramo)) for tramo in re.split(r"[,|(-]", direccion))
     sin, veces = _UNA_CALLE.subn("|", tramos)
     return sin if veces else _UNA_ALTURA.sub("|", tramos, count=1)
 
