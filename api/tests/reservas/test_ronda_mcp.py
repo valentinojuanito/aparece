@@ -471,3 +471,11 @@ def test_un_nombre_con_el_signo_suelto_encuentra_solo_a_ese_negocio(base):
             A.negocio(s, nombre, id=nombre)
         s.commit()
     assert negocios(texto="T & T") == ["T & T Peluquería"]
+
+
+def test_el_numero_del_local_o_del_piso_no_es_la_altura_de_la_calle(base):
+    with sesion() as s:
+        for n, direccion in enumerate(("Av. Santa Fe Palermo local 12", "Av. Scalabrini Ortiz Palermo Piso 3", "Av. Palermo 1500")):
+            A.negocio(s, "Uno", zona="CABA", direccion=direccion, id=f"n{n}")
+        s.commit()
+    assert sorted(negocios(zona="Palermo, CABA")) == ["n0", "n1"]

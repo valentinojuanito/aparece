@@ -141,7 +141,7 @@ _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "h
 _ESQUINA = r"(?: (?:y|e|esq|esquina|entre) \w+)?"
 _UNA_CALLE = re.compile(
     r"\b(?:avenida|avda|av|calle|camino|pasaje|pje|diagonal|diag|bulevar|boulevard|bv|ruta)"
-    r"(?:(?: [^\W\d]\w*){0,5}? \d+|(?: (?:general|gral|san|santa|santo|de|del|la|las|los))* \w+)\b" + _ESQUINA)
+    r"(?:(?: (?!(?:piso|local|loc|dpto|depto|departamento|oficina|of|cp|caba)\b)[^\W\d]\w*){0,5}? \d+|(?: (?:general|gral|san|santa|santo|de|del|la|las|los))* \w+)\b" + _ESQUINA)
 _UNA_ALTURA = re.compile(r"\b[^\W\d]\w*(?: y)? \d+\b" + _ESQUINA)  # «belgrano 500», «belgrano y 7»
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
 _BS_AS = re.compile(r"\b(?:bs|bue?nos)\.? ?as\b\.?")

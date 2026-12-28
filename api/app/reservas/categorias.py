@@ -224,6 +224,9 @@ _SUELTAS = frozenset(("de", "del", "la", "las", "el", "los", "un", "una", "unos"
 _CON_ENIE_SON_OTRA = frozenset(("una", "unas"))
 _PALABRA = re.compile(r"[a-z0-9]+")
 _UN_EXTRA = re.compile(r"\b(?:con|incluye)\b|[(\[:.|–—]|\s-\s*")
+# «Limpieza (cejas)», «Láser: manchas»: después de una palabra que sola no dice qué es, el signo no suma un extra: aclara.
+_SOLA_NO_DICE = re.compile(r"\s*\w+(?: profunda| premium| completa| express)?\s*")
+_UNA_ACLARACION = re.compile(r"\s*[(\[:.|–—-]\s*(?:(?:de|en|para|la|las|el|los) )*(?!con\b|incluye\b|masaje|reflexolog|depil)")
 _NO_DICE_QUE_ES = re.compile(  # «sin manchas ni cicatrices», «no se aplica en tatuajes»; «masaje incluido», «cejas de regalo»
     r"\b(?:sin|no|evita|apto|apta|excepto|salvo)\b(?: (?:apto|apta|deja|para|de|en|es|se|aplica|hace|sobre))* \w+"
     r"(?:(?:\s*,\s*|\s+(?:ni|y|o)\s+)\w+)*|"
@@ -306,6 +309,9 @@ class Pedido:
         # Lo pedido con algo más también es lo pedido: «Limpieza profunda con masaje de manos», «Kapping (masaje de
         # regalo)», «Esmaltado y cejas». Pero «Masaje de manos y pies» es un masaje: ahí «pies» solo dice dónde.
         adelante = _UN_EXTRA.split(texto)[0]
+        if _SOLA_NO_DICE.fullmatch(adelante) and (aclara := _UNA_ACLARACION.match(texto, len(adelante.rstrip()))):
+            if any(dice(texto[aclara.end():].split(" ")[0], otras) for otras, _, _ in self.conocido.otra_cosa):
+                adelante = texto
         primero, *otros = _SEPARA.split(texto)
         nombran = tuple(raiz for raiz in self.conocido.en_el_nombre if raiz not in ("manos", "pies"))
         return not any(dice(trozo, raices) and not es_otra(trozo) for trozo, raices in (
