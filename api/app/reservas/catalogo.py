@@ -136,13 +136,12 @@ _ZONA_NORTE = re.compile(r"\bzona (?:norte|sur|este|oeste)\b")
 _SE_LLAMA_ASI = re.compile(r"\b(?:ciudad|barrio) (?!del?\b)\w.*")  # «Ciudad Madero», «Barrio Parque»
 _ANTES_DEL_LUGAR = frozenset(("en", "por", "el", "la", "de", "del", "dentro", "a", "al", "desde", "hacia", "para"))
 _VARIANTES = frozenset(("r", "c", "viejo", "vieja", "chico", "nuevo", "soho", "hollywood", "norte", "sur", "este", "oeste"))
-# Una calle con su altura o su esquina: «av belgrano 2200», «camino gral belgrano», «calle 473 y 14». Lo que sigue («av
-# santa fe 3500 palermo») ya no es la calle.
-_ESQUINA = r"(?: (?:y|e|esq|esquina|entre) \w+)?"
-_UNA_CALLE = re.compile(
-    r"\b(?:avenida|avda|av|calle|camino|pasaje|pje|diagonal|diag|bulevar|boulevard|bv|ruta)"
-    r"(?:(?: (?!(?:piso|local|loc|dpto|depto|departamento|oficina|of|cp|caba)\b)[^\W\d]\w*){0,5}? \d+|(?: (?:general|gral|san|santa|santo|de|del|la|las|los))* \w+)\b" + _ESQUINA)
-_UNA_ALTURA = re.compile(r"\b[^\W\d]\w*(?: y)? \d+\b" + _ESQUINA)  # «belgrano 500», «belgrano y 7»
+_ARTICULOS = frozenset(("de", "del", "la", "las", "el", "los"))
+_ESQUINAS = frozenset(("y", "e", "esq", "esquina", "entre"))
+_UNA_VIA = frozenset(("avenida", "avda", "av", "calle", "camino", "pasaje", "pje", "diagonal", "diag", "bulevar", "boulevard", "bv", "ruta"))
+_ANTES_DE_UN_APELLIDO = frozenset(  # «Venancio Flores», «Camino General Belgrano»
+    """general gral coronel cnel capitan cap almirante alte virrey presidente pte doctor dr don fray padre manuel venancio cornelio
+    honorio juan jose martin antonio carlos luis pedro miguel francisco justo maria julio""".split())
 _LA_AVENIDA = re.compile(r"\b(?:avenida|avda|av|calle) la plata\b")  # está en CABA: no es la ciudad
 _BS_AS = re.compile(r"\b(?:bs|bue?nos)\.? ?as\b\.?")
 _MAR_DEL_PLATA = re.compile(r"\bmar de la plata\b")
@@ -164,31 +163,38 @@ def _esta(palabras: str, donde: str) -> bool:
     return bool(palabras) and re.search(rf"\b{re.escape(palabras)}\b", donde) is not None
 
 
-_VA_ANTES_DE_UN_APELLIDO = frozenset(  # «Venancio Flores 3500», «Camino General Belgrano 4000»: toda la calle se llama así
-    """avenida avda av calle camino pasaje pje diagonal diag bulevar boulevard bv ruta y e esq esquina entre
-    general gral coronel cnel capitan cap almirante alte virrey presidente pte doctor dr don fray padre san santa santo de del la
-    las los manuel venancio cornelio juan jose martin antonio carlos luis pedro miguel francisco justo maria julio b m""".split())
+def _lo_dice_la_direccion(nombre: str, direccion: str | None, apodo: bool = False) -> bool:
+    """¿La dirección nombra ese lugar, sin que sea la calle? «Av. Santa Fe 3500 Palermo» dice Palermo; «Av. Belgrano 2200»,
+    «Belgrano N° 500», «Gral. Belgrano» y «Belgrano y 7» son la calle. Solo si seguro es la calle; ante la duda, lo dice.
+
+    Otro nombre del que dijo la persona («Pueyrredón» por «Villa Pueyrredón») vale solo o después de la altura."""
+    buscado, ya_hay_calle = nombre.split(), False
+    for tramo in re.split(r"[,|(-]", _normal(direccion)):
+        palabras = _sin_signos(tramo).split()
+        for i in range(len(palabras) - len(buscado) + 1):
+            antes, despues = palabras[:i], palabras[i + len(buscado):]
+            if buscado and palabras[i:i + len(buscado)] == buscado and not _es_la_calle(antes, despues, ya_hay_calle) \
+                    and not (apodo and antes and not antes[-1][0].isdigit()):
+                return True
+        ya_hay_calle = ya_hay_calle or any(palabra[0].isdigit() for palabra in palabras)
+    return False
 
 
-def _con_el_barrio_aparte(tramo: str) -> str:
-    """«av santa fe palermo 3» → «av santa fe | palermo | 3»: después de una calle, un barrio de las listas no es parte
-    de su nombre, aunque lo siga un número (el del piso, el código postal o la altura)."""
-    palabras = tramo.split()
-    for i in range(len(palabras) - 1, 0, -1):
-        if not palabras[i][0].isdigit():
-            continue
-        for desde in range(max(1, i - 4), i):
-            if palabras[desde - 1] not in _VA_ANTES_DE_UN_APELLIDO and pedido.barrios_que_se_llaman(" ".join(palabras[desde:i])):
-                palabras[desde:i] = ["|", *palabras[desde:i], "|"]
-                break
-    return " ".join(palabras)
-
-
-def _sin_la_calle(direccion: str) -> str:
-    """«av. santa fe 3500 palermo» → «palermo». Sin «av.» ni «calle», la calle es la primera que tenga un número."""
-    tramos = " | ".join(_con_el_barrio_aparte(_sin_signos(tramo)) for tramo in re.split(r"[,|(-]", direccion))
-    sin, veces = _UNA_CALLE.subn("|", tramos)
-    return sin if veces else _UNA_ALTURA.sub("|", tramos, count=1)
+def _es_la_calle(antes: list[str], despues: list[str], ya_hay_calle: bool) -> bool:
+    """Un nombre es la calle si viene después de «av.» o de «general», en una esquina, o al principio y con su altura
+    («Honduras 4800, Palermo 1414» ya dijo la calle: 1414 es el código postal)."""
+    while antes and antes[-1] in _ARTICULOS:
+        antes = antes[:-1]  # «Av. de los Patricios»
+    while despues and despues[0] in ("n", "no", "nº", "nro", "num", "numero", "al"):
+        despues = despues[1:]  # «Belgrano N° 500»
+    con_altura = bool(despues) and despues[0][0].isdigit()
+    if not antes:
+        return con_altura and not ya_hay_calle or despues[:1] == ["s"] or bool(despues) and despues[0] in _ESQUINAS
+    if antes[-1] in _UNA_VIA or antes[-1] in _ESQUINAS:
+        return True
+    de_un_santo = antes[-2:-1] in (["san"], ["santa"], ["santo"])  # «Av. San Juan Boedo 1232» es en Boedo
+    inicial = len(antes[-1]) == 1 and antes[-1].isalpha() and con_altura and not (len(antes) > 1 and antes[-2][0].isdigit())
+    return antes[-1] in _ANTES_DE_UN_APELLIDO and not de_un_santo or inicial
 
 
 def _zona_coincide(zona: str, negocio: Negocio) -> bool:
@@ -288,15 +294,15 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
     # Un barrio se busca en la ficha y en la zona. En la dirección, solo si la ficha no lo dice, y nunca una calle:
     # «Av. Belgrano 2200» no está en Belgrano.
     # Con otro de sus nombres («Urquiza» y «Villa Urquiza») vale si el negocio es de esa ciudad.
-    en_la_zona = la_zona = _sin_signos(_normal(negocio.zona))
-    if not (negocio.localidad and negocio.barrio):
-        en_la_zona += " | " + _sin_la_calle(_normal(negocio.direccion_visible))
+    la_zona = _sin_signos(_normal(negocio.zona))
+    direccion = None if negocio.localidad and negocio.barrio else negocio.direccion_visible
 
     def en_uno(de_estos: set[tuple[str, str, str]]) -> bool:
-        return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, en_la_zona)
+        return any((negocio.localidad, negocio.barrio) == (localidad, barrio) or _esta(dicho, la_zona) or _lo_dice_la_direccion(dicho, direccion)
                    or all(_esta(palabra, la_zona) for palabra in dicho.split())  # «Villa del Parque / Devoto»
                    or _en_la_ciudad(localidad.replace("-", " "), negocio, donde) and any(
-                       _esta(nombre, en_la_zona) for nombre in pedido.nombres_del_barrio(localidad, barrio))
+                       _esta(nombre, la_zona) or _lo_dice_la_direccion(nombre, direccion, apodo=True)
+                       for nombre in pedido.nombres_del_barrio(localidad, barrio))
                    for localidad, barrio, dicho in de_estos)
 
     if not ciudades:
@@ -308,8 +314,8 @@ def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
             return True
         # «San Martín, Buenos Aires» es una ciudad: la calle San Martín de otro lado no alcanza. Con su altura, es la calle.
         if _esta("buenos aires", como_vino) and not _esta("buenos aires", donde) and not any(
-                _UNA_CALLE.search(otro) or re.search(r"\d", otro) for otro in otros):
-            donde = la_zona + " | " + _sin_la_calle(_normal(negocio.direccion_visible))
+                not _UNA_VIA.isdisjoint(otro.split()) or re.search(r"\d", otro) for otro in otros):
+            donde = " | ".join((la_zona, *(otro for otro in otros if _lo_dice_la_direccion(otro, negocio.direccion_visible))))
         palabras = [palabra for otro in otros for palabra in ([otro] if _esta(otro, donde) else otro.split())
                     if len(palabra) > 2]
         return bool(barrios or palabras or enteros) and (not barrios or en_uno(barrios)) and all(
@@ -355,7 +361,7 @@ def _ciudad_de_la_zona(zona: str) -> str | None:
     """«Caballito», solo, es de CABA: todo lo que dice son barrios de las listas que están en una sola ciudad."""
     if _LA_PROVINCIA.search(zona.replace(".", " ")):
         return None
-    partes = [lugar for parte in re.split(r"[^\w\s.'’]", _BS_AS.sub("buenos aires", zona)) if (lugar := _el_lugar(_sin_signos(parte)))]
+    partes = [lugar for parte in re.split(r"[^\w\s.'’]| [ye] ", _BS_AS.sub("buenos aires", zona)) if (lugar := _el_lugar(_sin_signos(parte)))]
     barrios = [set() if parte == "centro" else _barrios_de(parte) for parte in partes]
     ciudades = {localidad for suyos in barrios for localidad, _ in suyos}
     return ciudades.pop().replace("-", " ") if len(ciudades) == 1 and all(barrios) else None

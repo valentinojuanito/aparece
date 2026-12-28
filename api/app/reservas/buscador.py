@@ -554,7 +554,14 @@ def _mirar_parecidos(b: _Busqueda, grupos: list[list[_Candidato]], mirados: list
         faltan = SERVICIOS_POR_NEGOCIO - sum(bool(c.en_franja) for c in suyos)
         if id_ in omitidos:
             continue
-        for candidato in [c for c in grupo if c.parecido and c.se_puede_reservar][:max(0, SERVICIOS_QUE_SE_MIRAN - len(suyos))]:
+        posibles = [c for c in grupo if c.parecido and c.se_puede_reservar]
+        if posibles and faltan > 0 and fuentes.externa(grupo[0].negocio):  # los que no están vinculados no gastan el tope
+            try:
+                vinculados = flujo.servicios_vinculados(id_)
+            except reservas.BaseOcupada:
+                return con_lugar, sin_permiso
+            posibles = [c for c in posibles if c.servicio.id in vinculados]
+        for candidato in posibles[:max(0, SERVICIOS_QUE_SE_MIRAN - len(suyos))]:
             if faltan <= 0:
                 break
             try:

@@ -476,11 +476,21 @@ def test_un_nombre_con_el_signo_suelto_encuentra_solo_a_ese_negocio(base):
 def test_despues_de_una_calle_un_barrio_no_es_parte_de_su_nombre(base):
     estan = ("Av. Santa Fe Palermo local 12", "Av. Scalabrini Ortiz Palermo Piso 3", "Av. Santa Fe Palermo 1° B", "Santa Fe Palermo 3500",
              "Av. Santa Fe y Callao Palermo 3° piso", "Av. Corrientes esq. Medrano Palermo 2° B", "Av. Santa Fe 3500 Palermo 1425",
-             "Av. Cabildo Belgrano 1428", "Av. Rivadavia Flores CABA 1406")
+             "Av. Cabildo Belgrano 1428", "Av. Rivadavia Flores CABA 1406", "Av. San Juan Flores 1232", "Av. San Martín Palermo 1417")
     no_estan = ("Av. Palermo 1500", "Palermo 1500", "Av. Venancio Flores 3500", "Av. Gral. Belgrano 500", "Manuel Belgrano 500",
-                "Santa Fe y Palermo 1500")
+                "Santa Fe y Palermo 1500", "Belgrano N° 500", "Belgrano al 500", "Belgrano nro. 500", "Belgrano y 7", "Calle Belgrano")
     with sesion() as s:
         for direccion in (*estan, *no_estan):
             A.negocio(s, "Uno", zona="CABA", direccion=direccion, id=direccion[:40])
         s.commit()
     assert sorted(negocios(zona="Palermo, CABA") + negocios(zona="Belgrano, CABA") + negocios(zona="Flores, CABA")) == sorted(estan)
+
+
+def test_un_apodo_que_es_un_apellido_no_se_busca_en_la_direccion_y_dos_barrios_con_y(base):
+    with sesion() as s:
+        A.negocio(s, "Uno", zona="Caballito, CABA", direccion="Av. Honorio Pueyrredón 1200", id="honorio")
+        A.negocio(s, "Dos", zona="Recoleta, CABA", direccion="Pueyrredón Nº 1200", id="recoleta")
+        A.negocio(s, "Tres", zona="Caballito y Almagro", id="dos")
+        s.commit()
+    assert negocios(zona="Villa Pueyrredón") == []
+    assert sorted(negocios(zona="CABA")) == ["dos", "honorio", "recoleta"] and negocios(zona="Almagro, CABA") == ["dos"]

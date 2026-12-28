@@ -382,3 +382,12 @@ def test_si_la_base_esta_ocupada_al_mirar_un_parecido_no_se_pierde_lo_pedido(red
     monkeypatch.setattr(buscador, "_horarios", ocupada)
     r = buscador.buscar_turnos("limpieza facial")
     assert [o.servicio.nombre for o in r.opciones] == ["Limpieza facial"] and r.parecidos == r.omitidos == []
+
+
+def test_los_parecidos_sin_vincular_tampoco_gastan_el_tope(red, monkeypatch):
+    with sesion() as s:
+        neg = consultorio(s, "Seis", rubro="estetica", servicios=tuple((f"Limpieza de cejas {n}", 30, 1000, 0) for n in range(6)))
+        _en_ese_orden(s, neg)
+    _con_agenda_de_afuera(monkeypatch, [neg.servicios[5]])
+    r = buscador.buscar_turnos("limpieza facial")
+    assert [o.servicio.id for o in r.parecidos] == [neg.servicios[5]] and r.opciones == r.omitidos == []
