@@ -261,23 +261,27 @@ def test_lo_que_la_persona_nombro_nunca_es_un_parecido(red, que, nombre):
     assert [o.servicio.nombre for o in r.opciones] == [nombre] and r.parecidos == [] and not r.sin_resultados
 
 
-def test_si_lo_pedido_no_tiene_lugar_y_el_parecido_no_contesta_se_avisa(red, monkeypatch):
-    """La agenda queda frenada unos segundos: las sugerencias tampoco la pueden leer, y hay que decirlo."""
+def test_un_parecido_que_no_contesta_no_cambia_nada_de_lo_pedido(red, monkeypatch):
+    """Ni la sugerencia ni la lista de espera. La agenda que falla queda frenada unos segundos: por eso los parecidos se
+    miran al final."""
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    frenada = []
     with sesion() as s:
         neg = consultorio(s, "Las dos", rubro="estetica",
                           servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
         _en_ese_orden(s, neg)
 
     def se_corta(candidato, *cuando):
-        if candidato.parecido:
+        if candidato.parecido or frenada:
+            frenada.append(candidato)
             raise AgendaCaida("no contesta")
         return [] if cuando[1].isoformat() == "2026-12-15" else horarios(candidato, *cuando)
 
     horarios = buscador._horarios
     monkeypatch.setattr(buscador, "_horarios", se_corta)
     r = buscador.buscar_turnos("limpieza facial", desde="2026-12-15", hasta="2026-12-15")
-    assert r.sin_resultados and [n.nombre for n in r.omitidos] == ["Las dos"]
-    assert [g.filtro for g in r.sugerencias] == ["fechas"]  # si se puede leer, se sugiere igual
+    assert r.sin_resultados and frenada and r.omitidos == r.parecidos == []
+    assert [g.filtro for g in r.sugerencias] == ["fechas"] and [n.nombre for n in r.lista_de_espera] == ["Las dos"]
 
 
 @pytest.mark.parametrize("nombre", ["Arreglo de manos", "Manos en gel"])
@@ -293,7 +297,7 @@ def test_un_nombre_que_no_esta_en_ninguna_lista_sigue_siendo_lo_pedido(red, monk
     assert r.sin_resultados and [g.filtro for g in r.sugerencias] == ["fechas"] and [n.nombre for n in r.lista_de_espera] == ["Manos"]
 
 
-def test_un_negocio_no_sale_a_la_vez_entre_los_parecidos_y_los_que_no_contestaron(red, monkeypatch):
+def test_un_parecido_que_no_contesta_no_tapa_a_otro_ni_omite_al_negocio(red, monkeypatch):
     with sesion() as s:
         neg = consultorio(s, "Las tres", rubro="estetica", servicios=(
             ("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0), ("Limpieza de espalda", 30, 9000, 0)))
@@ -306,10 +310,8 @@ def test_un_negocio_no_sale_a_la_vez_entre_los_parecidos_y_los_que_no_contestaro
         return horarios(candidato, *cuando) if candidato.parecido else []
 
     monkeypatch.setattr(buscador, "_horarios", se_corta)
-    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
     r = buscador.buscar_turnos("limpieza facial")
-    assert r.parecidos == r.opciones == [] and [n.nombre for n in r.omitidos] == ["Las tres"]
-    assert r.lista_de_espera == []
+    assert [o.servicio.nombre for o in r.parecidos] == ["Limpieza de cejas"] and r.opciones == r.omitidos == []
 
 
 @pytest.mark.parametrize("que, aparte", [
@@ -339,3 +341,20 @@ def test_se_sugiere_otro_dia_aunque_la_agenda_no_conteste_por_un_servicio(red, m
     monkeypatch.setattr(buscador, "_horarios", se_corta)
     r = buscador.buscar_turnos("limpieza facial", **DIA)
     assert [s.filtro for s in r.sugerencias] == ["fechas"]
+
+
+def test_si_al_mirar_un_parecido_se_pierde_el_permiso_no_queda_nada_de_ese_negocio(red, monkeypatch):
+    monkeypatch.setattr(buscador.catalogo, "lista_de_espera", lambda negocio: True)
+    with sesion() as s:
+        consultorio(s, "Las dos", rubro="estetica", servicios=(("Limpieza facial", 45, 30000, 0), ("Limpieza de cejas", 30, 9000, 0)))
+        s.commit()
+
+    def se_corta(candidato, *cuando):
+        if candidato.parecido:
+            raise AgendaSinPermiso("sin permiso")
+        return []
+
+    monkeypatch.setattr(buscador, "_horarios", se_corta)
+    r = buscador.buscar_turnos("limpieza facial")
+    assert [n.nombre for n in r.omitidos] == ["Las dos"]
+    assert r.opciones == r.parecidos == r.sugerencias == r.lista_de_espera == []

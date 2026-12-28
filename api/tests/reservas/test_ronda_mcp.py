@@ -7,6 +7,7 @@ persona algo que no es cierto.
 import pytest
 
 from app.db import sesion
+from app.reservas import catalogo
 
 from . import ayudas as A
 from .test_mcp_reservas import codigo_del_mail, demo, llamar, reservar  # noqa: F401 (demo es una fixture)
@@ -392,3 +393,15 @@ def test_bs_as_es_buenos_aires(base):
     for zona in ("Ciudad de Bs. As.", "Ciudad de Bs As", "Ciudad Autónoma de Bs. As.", "CABA", "Ciudad de Buenos Aires"):
         assert sorted(negocios(zona=zona)) == ["dos", "uno"], zona
     assert negocios(zona="Pinamar, Bs. As.") == negocios(zona="Pinamar, Buenos Aires") == ["tres"]
+
+
+def test_la_zona_se_lee_una_vez_por_busqueda_y_no_una_por_negocio(base, monkeypatch):
+    with sesion() as s:
+        for n in range(5):
+            A.negocio(s, f"Negocio {n}", zona="CABA", id=f"n{n}")
+        s.commit()
+    leer, veces = catalogo._leer_lugar, []
+    monkeypatch.setattr(catalogo, "_leer_lugar", lambda zona: veces.append(zona) or leer(zona))
+    catalogo._los_lugares.cache_clear()
+    negocios(zona="Palermo Hollywood y una cuadra, CABA")
+    assert len(veces) == 1

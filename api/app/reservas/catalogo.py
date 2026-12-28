@@ -4,7 +4,9 @@ Solo lectura. Todo lo que cargó el negocio se limpia y viaja en su campo (regla
 """
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -176,6 +178,23 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
     Plata»); los barrios de las listas, dichos como sea, de los que alcanza con uno; y los lugares separados con «o»."""
     if _sin_signos(zona) == _sin_signos(_normal(negocio.zona)):
         return True  # tal cual la cargó el negocio
+    lugares = _los_lugares(zona)
+    return any(_es_ahi(lugar, negocio, uno_solo=len(lugares) == 1) for lugar in lugares)
+
+
+@dataclass(frozen=True)
+class _Lugar:
+    """Un lugar de la zona pedida, ya leído."""
+    como_vino: str
+    ciudades: frozenset[str]
+    barrios: frozenset[tuple[str, str, str]]  # (localidad, barrio, como lo dijo)
+    otros: tuple[str, ...]  # las palabras que no son de ninguna lista
+    enteros: tuple[str, ...]  # nombres que van enteros: «ciudad madero»
+
+
+@lru_cache(maxsize=256)
+def _los_lugares(zona: str) -> tuple[_Lugar, ...]:
+    """Lo que dice la zona. Se lee una vez por búsqueda y no una por negocio."""
     dichos = [_BUENOS_AIRES_CIUDAD.sub(r"\1caba", lugar)
               for lugar in re.split(r" [ou] ", _EN_LA_ESQUINA.sub(" y ", _MAR_DEL_PLATA.sub("mar del plata", _BS_AS.sub("buenos aires", zona))))]
     lugares = [suyo for lugar in dichos
@@ -188,7 +207,7 @@ def _zona_coincide(zona: str, negocio: Negocio) -> bool:
                        barrio == "centro" or de == ciudad.replace(" ", "-")  # el centro es el de la ciudad que se nombró
                        for de, barrio in _barrios_de(_el_lugar(_sin_signos(lugar)), con_ciudad=True))
                    else lugar for lugar, suya in zip(lugares, nombradas)]
-    return any(_es_ahi(lugar, negocio, uno_solo=len(lugares) == 1) for lugar in lugares)
+    return tuple(leido for lugar in lugares if (leido := _leer_lugar(lugar)))
 
 
 def _de_ciudades_distintas(lugar: str) -> list[str]:
@@ -216,9 +235,7 @@ def _sin_la_ciudad(lugar: str) -> tuple[set[str], str]:
     return ciudades, lugar
 
 
-def _es_ahi(zona: str, negocio: Negocio, uno_solo: bool) -> bool:
-    donde = _LA_AVENIDA.sub("avlaplata", _sin_signos(_BUENOS_AIRES_CIUDAD.sub(r"\1caba", _BS_AS.sub("buenos aires", _normal(
-        limpiar(" | ".join(filter(None, (negocio.zona, negocio.direccion_visible))), 400))))))
+def _leer_lugar(zona: str) -> _Lugar | None:
     zona = _LA_AVENIDA.sub("avlaplata", " ".join(zona.replace(".", " ").split()))
     como_vino = _sin_signos(zona)
     zona, provincia = _LA_PROVINCIA.subn(" ", zona)
@@ -240,8 +257,14 @@ def _es_ahi(zona: str, negocio: Negocio, uno_solo: bool) -> bool:
     if provincia and "caba" not in ciudades and barrios:  # «Belgrano, Provincia de Buenos Aires» no es el de la Ciudad
         barrios = {b for b in barrios if b[0] != "caba"}
         if not barrios:
-            return False
+            return None
+    return _Lugar(como_vino, frozenset(ciudades), frozenset(barrios), tuple(otros), tuple(enteros))
 
+
+def _es_ahi(lugar: _Lugar, negocio: Negocio, uno_solo: bool) -> bool:
+    donde = _LA_AVENIDA.sub("avlaplata", _sin_signos(_BUENOS_AIRES_CIUDAD.sub(r"\1caba", _BS_AS.sub("buenos aires", _normal(
+        limpiar(" | ".join(filter(None, (negocio.zona, negocio.direccion_visible))), 400))))))
+    como_vino, ciudades, barrios, otros, enteros = lugar.como_vino, lugar.ciudades, lugar.barrios, lugar.otros, lugar.enteros
     # Un barrio se busca en la ficha y en la zona. En la dirección, solo si la ficha no lo dice, y nunca una calle:
     # «Av. Belgrano 2200» no está en Belgrano.
     # Con otro de sus nombres («Urquiza» y «Villa Urquiza») vale si el negocio es de esa ciudad.

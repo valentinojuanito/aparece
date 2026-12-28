@@ -410,7 +410,7 @@ def es_tambien_una_calle(nombre: str) -> bool:
 
 
 def nombra_una_de_afuera(texto: str) -> bool:
-    return any(re.search(rf"\b{lugar}\b", texto) for lugar in _LUGARES_DE_AFUERA)
+    return _NOMBRA_UNA_DE_AFUERA.search(texto) is not None
 
 
 # En las listas son barrios de La Plata, y en CABA la gente les dice así a otros dos.
@@ -455,6 +455,8 @@ _LUGARES_DE_AFUERA = tuple(sorted((
     "banfield", "adrogue", "moron", "haedo", "ituzaingo", "merlo", "moreno", "olivos", "martinez", "tigre", "pilar",
     "escobar", "caseros", "berisso", "ensenada", "berazategui", "ezeiza", "canning", "zarate", "campana", "lujan",
     "chascomus", "magdalena", "brandsen", "montevideo"), key=len, reverse=True))
+
+_NOMBRA_UNA_DE_AFUERA = re.compile(rf"\b(?:{'|'.join(_LUGARES_DE_AFUERA)})\b")
 
 
 # Los de esa lista que también son un nombre, un apellido o una calle («con Pilar», «color moreno», «por Santa Fe y
